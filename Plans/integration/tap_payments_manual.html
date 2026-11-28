@@ -185,15 +185,15 @@ Accept: application/json</pre>
     "refunded_by_user": "1"
   },
   "post": {
-    "url": "https://your-server-domain/integrations/webhooks/tap"
+    "url": "http://185.216.203.50:8000/integrations/webhooks/tap"
   }
 }</pre>
     </div>
 
     <div class="card">
         <h2>4. معادلة التحقق من التوقيع الأمني للـ Webhook (<code>hashstring</code> HMAC-SHA256)</h2>
-        <p>عند وصول إشعار الدفع من Tap إلى <code>POST /integrations/webhooks/tap</code> (أو
-            <code>POST /integrations/webhooks/tap_knet</code> للدفع المباشر)، يتم التحقق من ترويسة
+        <p>عند وصول إشعار الدفع من Tap إلى <code>POST http://185.216.203.50:8000/integrations/webhooks/tap</code> (أو
+            <code>POST http://185.216.203.50:8000/integrations/webhooks/tap_kent</code> للدفع المباشر — ويقبل الخادم كذلك <code>tap_knet</code>)، يتم التحقق من ترويسة
             <code>hashstring</code> باستخدام المفتاح السري <code>SecretKey</code> كالتالي:
         </p>
         <pre>StringToHash = "x_id" + id
@@ -296,7 +296,11 @@ ComputedHash = HMAC_SHA256(StringToHash, SecretKey);</pre>
                     <td><strong>عوارض وملاحظات Sandbox / Live</strong></td>
                     <td>خوادم Tap ترفض العملة غير <code>KWD</code>، وتشترط في الـ Live رابط <code>post.url</code> بـ
                         HTTPS عام؛ لذا يعتمد Flutter POS أيضاً على الفحص الفوري (<code>GET /v2/charges/{id}</code>) عبر
-                        Backend عند العودة من KPay لضمان العمل حتى على الشبكات المحلية.</td>
+                        Backend عند العودة من KPay لضمان العمل حتى على الشبكات المحلية. يقوم النظام تلقائياً بتطبيع رابط الـ Webhook الافتراضي لـ <code>TAP_KNET</code> إلى <code>http://185.216.203.50:8000/integrations/webhooks/tap_kent</code>.</td>
+                </tr>
+                <tr>
+                    <td><strong>دعم الاسترداد الكلي والجزئي (KNET Refund)</strong></td>
+                    <td>موثق رسمياً في <code>developers.tap.company</code> أن <code>POST /v2/refunds/</code> يدعم الاسترداد الكامل والجزئي لمعاملات KNET (<code>src_kw.knet</code>) بحالة <code>CAPTURED</code> عند توفر الرصيد المستحق في محفظة التاجر (وعند تقييد البنك يعيد الرمز <code>503</code> أو <code>504</code>).</td>
                 </tr>
             </tbody>
         </table>

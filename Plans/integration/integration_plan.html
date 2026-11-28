@@ -1771,10 +1771,10 @@ Vegtablity_App/lib/
     "id": "src_all"
   },
   "post": {
-    "url": "https://your-server-domain/api/integrations/webhook/tap"
+    "url": "http://185.216.203.50:8000/integrations/webhooks/tap"
   },
   "redirect": {
-    "url": "https://your-server-domain/api/integrations/redirect/tap"
+    "url": "http://185.216.203.50:8000/integrations/webhooks/tap"
   }
 }</pre>
                     </li>
@@ -2044,8 +2044,8 @@ Vegtablity_App/lib/
   "ExpiryDate": "2026-11-09T21:30:00",
   "CustomerReference": "INV_10452",
   "UserDefinedField": "InvID=10452;IsConsolidated=0;InvoiceList=10452",
-  "CallBackUrl": "https://your-server-domain/api/integrations/redirect/myfatoorah/success",
-  "ErrorUrl": "https://your-server-domain/api/integrations/redirect/myfatoorah/error"
+  "CallBackUrl": "http://185.216.203.50:8000/integrations/webhooks/myfatoorah",
+  "ErrorUrl": "http://185.216.203.50:8000/integrations/webhooks/myfatoorah"
 }</pre>
                     </li>
                 </ul>
@@ -2275,9 +2275,9 @@ Vegtablity_App/lib/
   "paymentGateway": {
     "src": "create-invoice"
   },
-  "returnUrl": "https://your-server-domain/integrations/webhooks/upayments",
-  "cancelUrl": "https://your-server-domain/integrations/webhooks/upayments",
-  "notificationUrl": "https://your-server-domain/integrations/webhooks/upayments",
+  "returnUrl": "http://185.216.203.50:8000/integrations/webhooks/upayments",
+  "cancelUrl": "http://185.216.203.50:8000/integrations/webhooks/upayments",
+  "notificationUrl": "http://185.216.203.50:8000/integrations/webhooks/upayments",
   "notificationType": "link"
 }</pre>
                     </li>
@@ -3694,8 +3694,8 @@ Vegtablity_App/lib/
                     </li>
                 </ul>
 
-                <h3>ثالثاً: التوكنات والإعدادات الافتراضية لبيئة الاختبار (Sandbox Auto-Defaults)</h3>
-                <p>تم ضبط التوكنات المرجعية وروابط <code>BaseUrl</code> و<code>DefaultCurrency = 'KWD'</code> و<code>WebhookSecret</code> تلقائياً في <code>SQLVegtablity.sql</code> و<code>IntegrationSettingsViewModel.vb</code> (<code>SandboxDefaultSecretTokens</code>، <code>SandboxDefaultBaseUrls</code>، <code>ApplySandboxDefaultTokens</code>، <code>ClearSandboxDefaultTokensForLive</code>، مع شريط التنبيه <code>ProviderCredentialsHintAr</code> في <code>IntegrationSettingsPage.xaml</code>) وتوثيق قسم <strong>Test Token</strong> في كتيبات Tap وMyFatoorah وUPayments:</p>
+                <h3>ثالثاً: حوكمة مفاتيح التجربة (Secrets Hygiene) والإعدادات الافتراضية لبيئة الاختبار (Sandbox Auto-Defaults)</h3>
+                <p>تم ضبط روابط <code>BaseUrl</code> و<code>DefaultCurrency = 'KWD'</code> وروابط الـ Webhook تلقائياً في <code>SQLVegtablity.sql</code> و<code>IntegrationSettingsViewModel.vb</code> (<code>SandboxDefaultSecretTokens</code> لبوابتي MyFatoorah وUPayments، و<code>SandboxDefaultBaseUrls</code>، و<code>ApplySandboxDefaultTokens</code>، و<code>ClearSandboxDefaultTokensForLive</code>، مع شريط التنبيه <code>ProviderCredentialsHintAr</code>)، مع استبعاد مفاتيح <code>sk_test_...</code> النصية من الكود المصدري و<code>SQLVegtablity.sql</code> التزاماً بمعايير <strong>GitHub Push Protection</strong>:</p>
                 <table>
                     <thead>
                         <tr>
@@ -3838,7 +3838,7 @@ Vegtablity_App/lib/
                         </tr>
                         <tr>
                             <td><code>POST /integrations/webhooks/{provider_code}</code></td>
-                            <td>نقطة استقبال Webhooks الموحدة لـ <code>TAP</code> و<code>TAP_KNET</code> و<code>MYFATOORAH</code> و<code>MYFATOORAH_KNET</code> و<code>UPAYMENTS</code> مع التحقق من التوقيع.</td>
+                            <td>نقطة استقبال Webhooks الموحدة لـ <code>TAP</code> و<code>TAP_KNET</code> / <code>TAP_KENT</code> و<code>MYFATOORAH</code> و<code>MYFATOORAH_KNET</code> / <code>MYFATOORAH_KENT</code> و<code>UPAYMENTS</code> مع التحقق من التوقيع.</td>
                             <td><code>payment_gateway_webhook</code> + <code>sp_InvoicePaymentLink_UpdateStatus</code></td>
                         </tr>
                         <tr>
@@ -3848,6 +3848,32 @@ Vegtablity_App/lib/
                         </tr>
                     </tbody>
                 </table>
+
+                <h3>سادساً: التحديثات النهائية المعتمدة (Webhook Auto-Normalization، دعم KNET Refund، ومنظومة SnapMessage)</h3>
+                <div class="grid-2">
+                    <div class="provider-box">
+                        <h4>🔗 التطبيع التلقائي لروابط الـ Webhook الموحدة</h4>
+                        <ul>
+                            <li><strong>نقطة مركزية واحدة:</strong> <code>IntegrationManagerService.NormalizeWebhookUrl</code> (في WPF) و<code>normalize_webhook_url</code> (في <code>integration_service.py</code>) وإجراءات <code>[Settings].[sp_Integration_GetProviders]</code> / <code>sp_Integration_SaveProviderConfig</code> وأمر <code>UPDATE</code> في <code>SQLVegtablity.sql</code>.</li>
+                            <li>تستبدل تلقائياً أي رابط قديم أو فارغ يحتوي على <code>vegtablity.local</code> أو <code>/api/integrations/webhooks/</code> أو <code>tap_knet</code> بالروابط المعتمدة:
+                                <ul>
+                                    <li><code>TAP_KNET</code>: <code>http://185.216.203.50:8000/integrations/webhooks/tap_kent</code> (والمسار يقبل <code>tap_kent</code> و<code>tap_knet</code> معاً).</li>
+                                    <li><code>MYFATOORAH</code>: <code>http://185.216.203.50:8000/integrations/webhooks/myfatoorah</code></li>
+                                    <li><code>MYFATOORAH_KNET</code>: <code>http://185.216.203.50:8000/integrations/webhooks/myfatoorah_knet</code></li>
+                                    <li><code>TAP</code>: <code>http://185.216.203.50:8000/integrations/webhooks/tap</code></li>
+                                    <li><code>UPAYMENTS</code>: <code>http://185.216.203.50:8000/integrations/webhooks/upayments</code></li>
+                                </ul>
+                            </li>
+                        </ul>
+                    </div>
+                    <div class="provider-box blue">
+                        <h4>↩️ تأكيد دعم KNET Refund ومنظومة رسائل SnapMessage</h4>
+                        <ul>
+                            <li><strong>دعم Refund لعمليات KNET رسمياً:</strong> تم التحقق من الوثائق الرسمية لبوابتي <strong>Tap Payments</strong> (<code>POST /v2/refunds/</code> — كلي وجزئي لمعاملات <code>src_kw.knet</code> بحالة <code>CAPTURED</code>) و<strong>MyFatoorah</strong> (<code>POST /v2/MakeRefund</code> عبر <code>PaymentId</code> / <code>InvoiceId</code>)، لذا أُبقيت منظومة وإعدادات الاسترداد لـ <code>TAP_KNET</code> و<code>MYFATOORAH_KNET</code> فعّالة بالكامل.</li>
+                            <li><strong>الربط الشامل مع <code>SnapMessage</code> و<code>SystemMessages</code>:</strong> تُعرض تنبيهات النجاح والتحذير والأخطاء عبر <code>SnapMessageHostControl</code> أسفل يسار الشاشة (بجانب القائمة الجانبية مع Animation وتكديس تصاعدي) وحوارات <code>SnapConfirmDialog</code> و<code>ErrorDetailsDialog</code>، مع قاموس الرسائل المركزي <code>SystemMessages</code> ومترجم الأخطاء الموحد في WPF وFastAPI وFlutter.</li>
+                        </ul>
+                    </div>
+                </div>
             </section>
         </main>
     </div>

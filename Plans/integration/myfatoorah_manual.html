@@ -177,8 +177,8 @@ Accept: application/json</pre>
   "CustomerReference": "INV_10452",
   "UserDefinedField": "INV_10452",
   "ExpiryDate": "2026-11-21T23:59:59",
-  "CallBackUrl": "https://your-domain/integrations/webhooks/myfatoorah",
-  "ErrorUrl": "https://your-domain/integrations/webhooks/myfatoorah",
+  "CallBackUrl": "http://185.216.203.50:8000/integrations/webhooks/myfatoorah",
+  "ErrorUrl": "http://185.216.203.50:8000/integrations/webhooks/myfatoorah",
   "CustomerCivilId": ""
 }</pre>
         <p>تُعيد MyFatoorah الحقلين <code>Data.InvoiceId</code> (يُحفظ في <code>ExternalChargeID</code> و<code>ExternalInvoiceID</code>) و<code>Data.InvoiceURL</code> (يُحفظ في <code>PaymentUrl</code>). وعند استخدام <code>ExecutePayment</code> يُمرر نفس الحقول إضافةً إلى <code>PaymentMethodId</code> ليُرجع <code>Data.PaymentURL</code>.</p>
@@ -240,7 +240,7 @@ Accept: application/json</pre>
 
     <div class="card">
         <h2>4. Webhook V2 والتحقق من التوقيع الأمني (<code>MyFatoorah-Signature</code>)</h2>
-        <p>تستقبل نقطة النهاية <code>POST /integrations/webhooks/myfatoorah</code> (وكذلك <code>POST /integrations/webhooks/myfatoorah_knet</code> للدفع المباشر) أحداث MyFatoorah V2 (<code>PAYMENT_STATUS_CHANGED</code> / EventType <code>1</code>، و<code>REFUND_STATUS_CHANGED</code> / EventType <code>2</code>) مع دعم الحمولات المسطحة (Flat Payloads) أو المتداخلة:</p>
+        <p>تستقبل نقطة النهاية <code>POST http://185.216.203.50:8000/integrations/webhooks/myfatoorah</code> (وكذلك <code>/integrations/webhooks/myfatoorah_knet</code> أو <code>/integrations/webhooks/myfatoorah_kent</code> للدفع المباشر) أحداث MyFatoorah V2 (<code>PAYMENT_STATUS_CHANGED</code> / EventType <code>1</code>، و<code>REFUND_STATUS_CHANGED</code> / EventType <code>2</code>) مع دعم الحمولات المسطحة (Flat Payloads) أو المتداخلة، كما تدعم البوابة رسمياً استرداد مدفوعات KNET الكامل والجزئي عبر <code>POST /v2/MakeRefund</code>:</p>
         <ol>
             <li>قراءة الترويسة <code>myfatoorah-signature</code> ومقارنتها بتوقيع <code>HMAC-SHA256</code> (Base64 Binary) باستخدام <code>WebhookSecret</code> عند ضبطه في الإعدادات.</li>
             <li>بناء سلسلة التوقيع بترتيب الحقول القياسي (<code>key=value,key2=value2</code> مع استبدال <code>null</code> بسلسلة فارغة <code>""</code>):
@@ -266,7 +266,7 @@ Accept: application/json</pre>
             <tbody>
                 <tr>
                     <td><strong>WPF (VB.NET)</strong></td>
-                    <td><code>Vegtablity\Services\Integrations\MyFatoorahProvider.vb</code><br />(يطبق <code>IPaymentGatewayProvider</code> بمعزل عن <code>TapPaymentProvider</code> ويسجل في <code>IntegrationManagerService</code>)</td>
+                    <td><code>Vegtablity\Services\Integrations\MyFatoorahProvider.vb</code> و<code>MyFatoorahKnetDirectProvider.vb</code><br />(يطبقان <code>IPaymentGatewayProvider</code> ويسجلان في <code>IntegrationManagerService</code> مع تطبيع الرابط عبر <code>NormalizeWebhookUrl</code>)</td>
                     <td>
                         <code>[Settings].[sp_Integration_SaveProviderConfig]</code><br />
                         <code>[Accounting].[sp_Integration_EnsureProviderEntityAndAccount]</code><br />

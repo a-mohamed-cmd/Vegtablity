@@ -194,9 +194,9 @@ Content-Type: application/json</pre>
     "email": "customer@vegtablity.local",
     "mobile": "+96550000000"
   },
-  "returnUrl": "https://your-server-domain/integrations/webhooks/upayments",
-  "cancelUrl": "https://your-server-domain/integrations/webhooks/upayments",
-  "notificationUrl": "https://your-server-domain/integrations/webhooks/upayments"
+  "returnUrl": "http://185.216.203.50:8000/integrations/webhooks/upayments",
+  "cancelUrl": "http://185.216.203.50:8000/integrations/webhooks/upayments",
+  "notificationUrl": "http://185.216.203.50:8000/integrations/webhooks/upayments"
 }</pre>
         <p><strong>تنبيه مهم لتعقب المعاملة:</strong> في وضع <em>Non-Whitelabel</em> تعيد الاستجابة <code>{"data": {"link": "https://sandbox.upayments.com?session_id=..."}}</code> دون <code>trackId</code>، وفي وضع <em>create-invoice</em> قد تعيد <code>invoice_id</code>. لذا يحفظ النظام المعرف بصيغة <code>trackId</code> أو <code>invoice_id:...</code> أو <code>session_id:...</code> في <code>ExternalChargeID</code> للاستعلام الصحيح لاحقاً عبر <code>get-payment-status</code>.</p>
 
@@ -208,14 +208,14 @@ Content-Type: application/json</pre>
   "customerEmail": "customer@vegtablity.local",
   "customerMobileNumber": "+96550000000",
   "reference": "REF_88",
-  "notifyUrl": "https://your-server-domain/integrations/webhooks/upayments",
+  "notifyUrl": "http://185.216.203.50:8000/integrations/webhooks/upayments",
   "refundReason": "استرجاع فاتورة رقم #10452"
 }</pre>
     </div>
 
     <div class="card">
         <h2>5. Webhook والتحقق الأمني (<code>X-Signature</code> &amp; <code>X-Timestamp</code> + <code>isTerminalStatus</code>)</h2>
-        <p>يستقبل الخادم إشعارات الدفع في المسار الموحد <code>POST /integrations/webhooks/upayments</code> ويُطبّق الآتي:</p>
+        <p>يستقبل الخادم إشعارات الدفع في المسار الموحد <code>POST http://185.216.203.50:8000/integrations/webhooks/upayments</code> ويُطبّق الآتي:</p>
         <ol>
             <li><strong>التحقق الأمني HMAC-SHA256:</strong> عند ضبط <code>WebhookSecret</code> في الإعدادات (بمفتاح HMAC Secret الخاص بـ UPayments) يتم التحقق من الترويستين <code>X-Timestamp</code> و<code>X-Signature</code> عبر التوقيع:<br />
                 <code>HMAC_SHA256(X-Timestamp + HTTP_METHOD + FULL_NOTIFICATION_URL + RAW_REQUEST_BODY, WebhookSecret)</code>
