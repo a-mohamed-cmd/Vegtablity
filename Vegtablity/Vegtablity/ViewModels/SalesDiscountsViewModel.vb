@@ -167,6 +167,7 @@ Namespace ViewModels
             End Get
             Set(value As String)
                 SetProperty(_statusMessage, value)
+                Errors.SnapMessageService.ShowFromStatusMessage(value, "SalesDiscountsViewModel")
             End Set
         End Property
 #End Region
@@ -273,12 +274,12 @@ Namespace ViewModels
 
         Private Sub ExecuteSave(obj As Object)
             If String.IsNullOrWhiteSpace(EditDiscountName) Then
-                MessageBox.Show("يرجى إدخال اسم الخصم / الباقة.", "تنبيه", MessageBoxButton.OK, MessageBoxImage.Warning)
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.DiscountsAndShifts.DiscountNameRequired, Errors.SystemMessages.Common.DefaultWarningTitle, "SalesDiscountsViewModel")
                 Exit Sub
             End If
 
             If EditDiscountValue <= 0 Then
-                MessageBox.Show("يرجى إدخال قيمة خصم أكبر من الصفر.", "تنبيه", MessageBoxButton.OK, MessageBoxImage.Warning)
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.DiscountsAndShifts.DiscountValuePositive, Errors.SystemMessages.Common.DefaultWarningTitle, "SalesDiscountsViewModel")
                 Exit Sub
             End If
 
@@ -298,11 +299,11 @@ Namespace ViewModels
                 Dim selectedIDs = AllProducts.Where(Function(p) p.IsSelected).Select(Function(p) p.ProductID).ToList()
 
                 Dim savedID = _discountService.SaveDiscount(disc, selectedIDs)
-                StatusMessage = "تم حفظ الخصم والباقة بنجاح! 💾"
+                StatusMessage = Errors.SystemMessages.DiscountsAndShifts.DiscountSavedSuccess
 
                 LoadData()
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "تعذر حفظ الخصم")
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.DiscountsAndShifts.DiscountSaveError)
             End Try
         End Sub
 
@@ -311,13 +312,13 @@ Namespace ViewModels
                 Exit Sub
             End If
 
-            If MessageBox.Show("هل أنت تأكد من حذف هذا الخصم / الباقة نهائياً؟", "تأكيد الحذف", MessageBoxButton.YesNo, MessageBoxImage.Question) = MessageBoxResult.Yes Then
+            If Errors.SnapMessageService.Confirm(Errors.SystemMessages.DiscountsAndShifts.ConfirmDeleteDiscount, Errors.SystemMessages.UsersAndRoles.ConfirmDeleteTitle, Errors.SnapConfirmIntent.DangerDelete) Then
                 Try
                     _discountService.DeleteDiscount(EditDiscountID)
-                    StatusMessage = "تم حذف الخصم بنجاح."
+                    StatusMessage = Errors.SystemMessages.DiscountsAndShifts.DiscountDeletedSuccess
                     LoadData()
                 Catch ex As Exception
-                    Helpers.SnackbarService.ShowError(ex, "تعذر حذف الخصم")
+                    Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.DiscountsAndShifts.DiscountDeleteError)
                 End Try
             End If
         End Sub

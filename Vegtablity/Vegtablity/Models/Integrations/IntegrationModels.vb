@@ -21,6 +21,8 @@ Namespace Models.Integrations
         Public Property ProviderNameAr As String = ""
         Public Property ProviderNameEn As String = ""
         Public Property ProviderCategory As String = "PAYMENT_GATEWAY"
+        Public Property ProviderFlowType As String = "PAYMENT_LINK"
+        Public Property EnableNfcMode As Boolean = False
         Public Property IsEnabledInCompany As Boolean = False
         Public Property IsConfigured As Boolean = False
         Public Property EnvironmentMode As String = "Sandbox"
@@ -89,6 +91,22 @@ Namespace Models.Integrations
         Public ReadOnly Property IsPaymentGateway As Boolean
             Get
                 Return String.Equals(ProviderCategory, "PAYMENT_GATEWAY", StringComparison.OrdinalIgnoreCase)
+            End Get
+        End Property
+
+        Public ReadOnly Property IsDirectKnetFlow As Boolean
+            Get
+                Return String.Equals(ProviderFlowType, "DIRECT_KNET", StringComparison.OrdinalIgnoreCase) OrElse
+                       String.Equals(ProviderCode, "TAP_KNET", StringComparison.OrdinalIgnoreCase) OrElse
+                       String.Equals(ProviderCode, "MYFATOORAH_KNET", StringComparison.OrdinalIgnoreCase)
+            End Get
+        End Property
+
+        Public ReadOnly Property FlowBadgeText As String
+            Get
+                If IsDeliveryPlatform Then Return "🛵 منصة توصيل"
+                If IsDirectKnetFlow Then Return "💳 دفع مباشر (KNET)"
+                Return "🔗 رابط دفع إلكتروني"
             End Get
         End Property
 
@@ -201,6 +219,7 @@ Namespace Models.Integrations
         Public Property ProviderID As Integer
         Public Property ProviderCode As String = ""
         Public Property ProviderNameAr As String = ""
+        Public Property ProviderFlowType As String = "PAYMENT_LINK"
         Public Property ExternalChargeID As String = ""
         Public Property ExternalInvoiceID As String = ""
         Public Property PaymentUrl As String = ""

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../services/update_service.dart';
 import '../core/localization/app_localizations.dart';
+import '../errors/snap_message_service.dart';
 
 class UpdateDialog extends StatefulWidget {
   final UpdateInfoModel updateInfo;
@@ -18,12 +19,9 @@ class UpdateDialog extends StatefulWidget {
         builder: (ctx) => UpdateDialog(updateInfo: info),
       );
     } else if (showNoUpdateToast && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(context.tr('update_already_latest')),
-          backgroundColor: Colors.teal,
-          duration: const Duration(seconds: 3),
-        ),
+      SnapMessageService.showInfo(
+        context,
+        context.tr('update_already_latest'),
       );
     }
   }
@@ -77,12 +75,9 @@ class _UpdateDialogState extends State<UpdateDialog> {
           _isDownloading = false;
           _statusText = context.tr('update_install_failed');
         });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(context.tr('update_install_permission_warn')),
-            backgroundColor: Colors.orangeAccent,
-            duration: const Duration(seconds: 4),
-          ),
+        SnapMessageService.showWarning(
+          context,
+          context.tr('update_install_permission_warn'),
         );
       }
     }

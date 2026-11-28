@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../providers/shift_provider.dart';
 import '../providers/auth_provider.dart';
 import '../core/localization/app_localizations.dart';
+import '../errors/snap_message_service.dart';
 import 'home_screen.dart';
 import 'login_screen.dart';
 
@@ -57,22 +58,18 @@ class _ShiftScreenState extends State<ShiftScreen> {
     final double? startingCash = double.tryParse(cashText);
 
     if (startingCash == null || startingCash < 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(context.tr('shift_open_error_empty'), textAlign: TextAlign.right),
-          backgroundColor: Colors.red,
-        ),
+      SnapMessageService.showWarning(
+        context,
+        context.tr('shift_open_error_empty'),
       );
       return;
     }
 
     final shiftProvider = Provider.of<ShiftProvider>(context, listen: false);
     if (shiftProvider.selectedWarehouseId == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(context.tr('shift_warehouse_error'), textAlign: TextAlign.right),
-          backgroundColor: Colors.red,
-        ),
+      SnapMessageService.showWarning(
+        context,
+        context.tr('shift_warehouse_error'),
       );
       return;
     }
@@ -86,11 +83,10 @@ class _ShiftScreenState extends State<ShiftScreen> {
           MaterialPageRoute(builder: (context) => const HomeScreen()),
         );
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(shiftProvider.errorMessage ?? context.tr('shift_open_failed_fallback'), textAlign: TextAlign.right),
-            backgroundColor: Colors.red,
-          ),
+        SnapMessageService.showErrorMessage(
+          context,
+          shiftProvider.errorMessage ?? context.tr('shift_open_failed_fallback'),
+          source: 'ShiftProvider.openShift',
         );
       }
     }

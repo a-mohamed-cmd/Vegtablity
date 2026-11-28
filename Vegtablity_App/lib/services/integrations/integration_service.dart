@@ -1,8 +1,11 @@
 import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../core/utils/integration_error_handler.dart';
 import '../../models/integration_models.dart';
 import '../api_service.dart';
 import 'myfatoorah_gateway_service.dart';
+import 'upayments_gateway_service.dart';
+import 'knet_direct_gateway_service.dart';
 
 class IntegrationPosService {
   Future<Dio> _buildDio() async {
@@ -107,47 +110,24 @@ class IntegrationPosService {
           callbackUrl: callbackUrl,
         );
       } else if (code == 'UPAYMENTS') {
-        final isLive = provider.environmentMode.toLowerCase() == 'live';
-        final baseUrl = provider.baseUrl.trim().isNotEmpty
-            ? provider.baseUrl.trim().replaceAll(RegExp(r'/$'), '')
-            : (isLive ? 'https://uapi.upayments.com/api/v1' : 'https://sandboxapi.upayments.com/api/v1');
-        final orderId = 'ORD_${invId}_${DateTime.now().millisecondsSinceEpoch}';
-        final res = await gwDio.post(
-          '$baseUrl/charge',
-          data: {
-            'order': {
-              'id': orderId,
-              'reference': 'INV_$invId',
-              'description': 'Invoice #$invId',
-              'currency': currencyCode.isEmpty ? 'KWD' : currencyCode,
-              'amount': double.parse(amount.toStringAsFixed(3)),
-            },
-            'language': 'ar',
-            'paymentGateway': {'src': 'create-invoice'},
-            'reference': {'id': 'INV_$invId'},
-            'customer': {
-              'uniqueId': 'CUST_$invId',
-              'name': custName,
-              'mobile': '+965$phoneDigits',
-            },
-            'returnUrl': callbackUrl,
-            'cancelUrl': callbackUrl,
-            'notificationUrl': callbackUrl,
-          },
+        return await UPaymentsGatewayService().createPaymentLink(
+          provider: provider,
+          invId: invId,
+          amount: amount,
+          currencyCode: currencyCode,
+          customerName: custName,
+          phoneDigits: phoneDigits,
+          callbackUrl: callbackUrl,
         );
-        if (res.data is Map) {
-          final map = Map<String, dynamic>.from(res.data);
-          final dObj = map['data'] is Map ? Map<String, dynamic>.from(map['data']) : map;
-          final payUrl = (dObj['link'] ?? '').toString();
-          final extId = (dObj['trackId'] ?? orderId).toString();
-          if (payUrl.isNotEmpty) {
-            return {
-              'PaymentUrl': payUrl,
-              'ExternalChargeID': extId,
-              'ExternalInvoiceID': extId,
-            };
-          }
-        }
+      } else if (code == 'TAP_KNET' || code == 'MYFATOORAH_KNET') {
+        return await KnetDirectGatewayService().createDirectKnetSession(
+          provider: provider,
+          invId: invId,
+          amount: amount,
+          customerName: custName,
+          phoneDigits: phoneDigits,
+          callbackUrl: callbackUrl,
+        );
       }
     } catch (_) {}
     return null;
@@ -215,20 +195,25 @@ class IntegrationPosService {
     }).toList();
   }
 
-  String _extractErrorMessage(dynamic e, String fallback) {
-    if (e is DioException) {
-      final data = e.response?.data;
-      if (data is Map && data['detail'] != null) {
-        return data['detail'].toString();
-      }
-      if (data is String && data.trim().isNotEmpty) {
-        return data;
-      }
-      if (e.message != null && e.message!.trim().isNotEmpty) {
-        return e.message!;
-      }
-    }
-    return fallback;
+  String _extractErrorMessage(
+    dynamic e,
+    String fallback, {
+    bool isAr = true,
+    String? providerName,
+    String? endpoint,
+    String? operationAr,
+    String? operationEn,
+  }) {
+    final res = IntegrationErrorHandler.classify(
+      e,
+      isAr: isAr,
+      providerName: providerName,
+      endpoint: endpoint,
+      operationAr: operationAr,
+      operationEn: operationEn,
+    );
+    final formatted = res.formatted(isAr);
+    return formatted.trim().isNotEmpty ? formatted : fallback;
   }
 
   Future<List<GatewayCustomerModel>> fetchGatewayCustomers({String search = ''}) async {
@@ -407,8 +392,22 @@ class IntegrationPosService {
     } catch (e) {
       return GatewayOperationResult(
         success: false,
-        messageAr: _extractErrorMessage(e, '❌ تعذر إنشاء رابط الدفع الإلكتروني.'),
-        messageEn: _extractErrorMessage(e, '❌ Failed to create payment link.'),
+        messageAr: _extractErrorMessage(
+          e,
+          '❌ تعذر إنشاء رابط الدفع الإلكتروني.',
+          isAr: true,
+          providerName: providerCode,
+          endpoint: '/integrations/payment-links',
+          operationAr: 'إصدار وحفظ رابط الدفع',
+        ),
+        messageEn: _extractErrorMessage(
+          e,
+          '❌ Failed to create payment link.',
+          isAr: false,
+          providerName: providerCode,
+          endpoint: '/integrations/payment-links',
+          operationEn: 'Creating and saving payment link',
+        ),
       );
     }
   }
@@ -479,8 +478,20 @@ class IntegrationPosService {
     } catch (e) {
       return GatewayOperationResult(
         success: false,
-        messageAr: _extractErrorMessage(e, '❌ تعذر التحقق من حالة الرابط.'),
-        messageEn: _extractErrorMessage(e, '❌ Failed to verify link status.'),
+        messageAr: _extractErrorMessage(
+          e,
+          '❌ تعذر التحقق من حالة الرابط.',
+          isAr: true,
+          endpoint: '/integrations/payment-links/$linkId/refresh',
+          operationAr: 'فحص حالة الدفع والقيد المحاسبي',
+        ),
+        messageEn: _extractErrorMessage(
+          e,
+          '❌ Failed to verify link status.',
+          isAr: false,
+          endpoint: '/integrations/payment-links/$linkId/refresh',
+          operationEn: 'Checking payment status and accounting entry',
+        ),
       );
     }
   }
@@ -498,143 +509,14 @@ class IntegrationPosService {
   }
 
   String _translateRefundError(dynamic e, {required bool isAr}) {
-    int? statusCode;
-    String raw = '';
-    if (e is DioException) {
-      statusCode = e.response?.statusCode;
-      if (e.type == DioExceptionType.connectionTimeout ||
-          e.type == DioExceptionType.sendTimeout ||
-          e.type == DioExceptionType.receiveTimeout) {
-        return isAr
-            ? '⏱️ انتهت مهلة الاتصال بالخادم أثناء تنفيذ الاسترداد؛ يرجى فحص حالة الرابط للتأكد قبل إعادة المحاولة.'
-            : '⏱️ Connection timed out during refund; please check link status before retrying.';
-      }
-      if (e.type == DioExceptionType.connectionError) {
-        return isAr
-            ? '🌐 تعذر الوصول إلى خادم النظام؛ يرجى التحقق من الشبكة وحالة الخادم.'
-            : '🌐 Could not reach the server; please check network connectivity.';
-      }
-    }
-
-    raw = _extractErrorMessage(e, '').trim();
-    final lower = raw.toLowerCase();
-
-    final hasArabic = RegExp(r'[\u0600-\u06FF]').hasMatch(raw);
-    final looksRawJson = raw.contains('{') || raw.contains('errors') || raw.contains('ValidationErrors');
-
-    // If backend already returned a clean Arabic user message without raw JSON dump
-    if (isAr && hasArabic && !looksRawJson) {
-      return raw;
-    }
-
-    if (statusCode == 401 ||
-        lower.contains('unauthorized') ||
-        lower.contains('invalid token') ||
-        lower.contains('invalid key') ||
-        lower.contains('authentication') ||
-        lower.contains('مفتاح الربط')) {
-      return isAr
-          ? '🔐 فشل التحقق من الجلسة أو مفتاح الربط السري للبوابة؛ يرجى إعادة تسجيل الدخول أو مراجعة إعدادات البوابة.'
-          : '🔐 Authentication failed (expired session or invalid gateway Secret Key).';
-    }
-
-    if (statusCode == 403 ||
-        lower.contains('permission') ||
-        lower.contains('forbidden') ||
-        lower.contains('not authorized') ||
-        lower.contains('not allowed') ||
-        lower.contains('not enabled') ||
-        lower.contains('لا تملك صلاحية')) {
-      return isAr
-          ? '⛔ لا تملك صلاحية تنفيذ الاسترداد، أو أن ميزة الاسترداد غير مفعلة في حساب البوابة.'
-          : '⛔ Refund permission denied, or refund is not enabled on the merchant gateway account.';
-    }
-
-    if (lower.contains('already refunded') ||
-        lower.contains('fully refunded') ||
-        lower.contains('مسترد مسبقاً') ||
-        lower.contains('تم استرداد كامل')) {
-      return isAr
-          ? 'ℹ️ تم استرداد كامل مبلغ هذا الرابط مسبقاً لدى بوابة الدفع.'
-          : 'ℹ️ This payment has already been fully refunded at the gateway.';
-    }
-
-    if (lower.contains('exceed') ||
-        lower.contains('greater than') ||
-        lower.contains('remaining amount') ||
-        lower.contains('refundable amount') ||
-        lower.contains('يتجاوز الرصيد المتاح')) {
-      return isAr
-          ? '⚠️ مبلغ الاسترداد المطلوب يتجاوز الرصيد المتاح للاسترداد في هذه العملية.'
-          : '⚠️ Requested refund amount exceeds the remaining refundable amount.';
-    }
-
-    if (lower.contains('insufficient') ||
-        lower.contains('enough balance') ||
-        lower.contains('wallet balance') ||
-        lower.contains('غير كاف')) {
-      return isAr
-          ? '⚠️ الرصيد المتاح في حساب التاجر لدى البوابة غير كافٍ لتنفيذ الاسترداد.'
-          : '⚠️ Insufficient merchant balance at the payment gateway to process this refund.';
-    }
-
-    if (lower.contains('not captured') ||
-        lower.contains('not paid') ||
-        lower.contains('cannot be refunded') ||
-        lower.contains('unpaid') ||
-        lower.contains('غير محصلة') ||
-        lower.contains('غير مدفوعة')) {
-      return isAr
-          ? '⚠️ لا يمكن استرداد هذا الرابط لأن عملية الدفع غير محصلة لدى البوابة؛ يرجى فحص الحالة أولاً.'
-          : '⚠️ Cannot refund because the transaction is not captured/paid at the gateway; check status first.';
-    }
-
-    if (statusCode == 404 ||
-        lower.contains('charge not found') ||
-        lower.contains('invoice not found') ||
-        lower.contains('order not found') ||
-        lower.contains('invalid charge') ||
-        lower.contains('invalid invoice') ||
-        lower.contains('لم يتم العثور') ||
-        lower.contains('محاكاة')) {
-      return isAr
-          ? '⚠️ لم يتم العثور على عملية الدفع الأصلية لدى البوابة (تأكد من مرجع العملية أو أن الرابط لم يُنشأ تجريبياً).'
-          : '⚠️ Original payment transaction was not found at the gateway (verify charge ID or environment mode).';
-    }
-
-    if (lower.contains('currency')) {
-      return isAr
-          ? '⚠️ عملة الاسترداد غير مطابقة لعملة عملية الدفع الأصلية.'
-          : '⚠️ Refund currency does not match the original transaction currency.';
-    }
-
-    if (statusCode == 429 || lower.contains('rate limit') || lower.contains('too many requests')) {
-      return isAr
-          ? '⏳ تم تجاوز الحد المؤقت لطلبات البوابة؛ يرجى الانتظار دقيقة ثم المحاولة مجدداً.'
-          : '⏳ Gateway rate limit reached; please wait a moment and try again.';
-    }
-
-    if (lower.contains('reason') ||
-        lower.contains('validation') ||
-        statusCode == 422) {
-      return isAr
-          ? '⚠️ بيانات طلب الاسترداد غير صالحة حسب متطلبات البوابة (تحقق من المبلغ وسبب الاسترداد).'
-          : '⚠️ Invalid refund request parameters rejected by the gateway (check amount and reason).';
-    }
-
-    if (statusCode != null && statusCode >= 500) {
-      return isAr
-          ? '🛠️ حدث خطأ مؤقت في الخادم أو بوابة الدفع ($statusCode)؛ يرجى المحاولة لاحقاً.'
-          : '🛠️ Temporary server or payment gateway error ($statusCode); please try again shortly.';
-    }
-
-    if (!isAr && raw.isNotEmpty && !hasArabic && !looksRawJson) {
-      return raw;
-    }
-
-    return isAr
-        ? '❌ تعذر تنفيذ إرجاع المبلغ عبر البوابة؛ يرجى مراجعة حالة الرابط وإعدادات البوابة.'
-        : '❌ Failed to execute refund via gateway; please verify link status and gateway settings.';
+    return IntegrationErrorHandler.classify(
+      e,
+      isAr: isAr,
+      providerName: isAr ? 'بوابة الدفع' : 'Payment Gateway',
+      endpoint: '/integrations/payment-links/refund',
+      operationAr: 'تنفيذ الاسترداد المالي',
+      operationEn: 'Refund',
+    ).formatted(isAr);
   }
 
   Future<GatewayOperationResult<bool>> refundPaymentLinkWithFeedback({

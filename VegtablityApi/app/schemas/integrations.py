@@ -28,6 +28,7 @@ class ProviderConfigSaveRequest(BaseModel):
     AutoPostRefundJournalEntry: bool = True
     RefundChargeOnCustomer: bool = False
     ServiceChargeOnCustomer: bool = False
+    EnableNfcMode: bool = False
     ConnectionStatus: str = "Disconnected"
     StatusMessageAr: Optional[str] = None
 

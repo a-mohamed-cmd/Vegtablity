@@ -5,6 +5,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../core/localization/app_localizations.dart';
 import '../core/utils/app_snackbar.dart';
+import '../core/utils/integration_error_handler.dart';
 import '../models/integration_models.dart';
 import '../providers/auth_provider.dart';
 import '../providers/shift_provider.dart';
@@ -75,8 +76,12 @@ class _PaymentGatewayInvoicesScreenState
     switch (item.providerCode.toUpperCase()) {
       case 'TAP':
         return 'Tap Payments';
+      case 'TAP_KNET':
+        return 'Tap KNET Direct';
       case 'MYFATOORAH':
         return 'MyFatoorah';
+      case 'MYFATOORAH_KNET':
+        return 'MyFatoorah KNET Direct';
       case 'UPAYMENTS':
         return 'UPayments';
       default:
@@ -88,14 +93,19 @@ class _PaymentGatewayInvoicesScreenState
 
   void _showSnack(String message, {Color color = Colors.teal}) {
     if (!mounted) return;
-    final cleanMsg = DbErrorHelper.format(message, isArabic: _isAr);
     if (color == Colors.red ||
         color.toARGB32() == Colors.red.shade700.toARGB32()) {
-      AppSnackBar.show(context, cleanMsg, isError: true);
+      IntegrationErrorHandler.showError(
+        context,
+        message,
+        operationAr: 'بوابات الدفع والروابط',
+        operationEn: 'Payment Gateways',
+        isArabic: _isAr,
+      );
     } else if (color == Colors.orange) {
-      AppSnackBar.show(context, cleanMsg, isWarning: true);
+      AppSnackBar.show(context, DbErrorHelper.format(message, isArabic: _isAr), isWarning: true);
     } else {
-      AppSnackBar.show(context, cleanMsg, isError: false);
+      AppSnackBar.show(context, message, isError: false);
     }
   }
 
@@ -1502,8 +1512,14 @@ class _PaymentGatewayInvoicesScreenState
                                         value: 'TAP',
                                         child: Text('Tap Payments')),
                                     const DropdownMenuItem(
+                                        value: 'TAP_KNET',
+                                        child: Text('Tap KNET Direct')),
+                                    const DropdownMenuItem(
                                         value: 'MYFATOORAH',
                                         child: Text('MyFatoorah')),
+                                    const DropdownMenuItem(
+                                        value: 'MYFATOORAH_KNET',
+                                        child: Text('MyFatoorah KNET Direct')),
                                     const DropdownMenuItem(
                                         value: 'UPAYMENTS',
                                         child: Text('UPayments')),

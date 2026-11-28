@@ -112,7 +112,10 @@
                                 <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,6">
                                     <StackPanel>
                                         <TextBlock Text="{Binding ProviderNameAr}" FontSize="13.5" FontWeight="Bold" Foreground="#0F172A"/>
-                                        <TextBlock Text="{Binding ProviderCode}" FontSize="11" Foreground="#64748B" Margin="0,2,0,4"/>
+                                        <StackPanel Orientation="Horizontal" Margin="0,2,0,4">
+                                            <TextBlock Text="{Binding FlowBadgeText}" FontSize="10.5" FontWeight="Bold" Foreground="#0F766E" Margin="0,0,6,0"/>
+                                            <TextBlock Text="{Binding ProviderCode}" FontSize="10.5" Foreground="#64748B"/>
+                                        </StackPanel>
                                         <TextBlock Text="{Binding StatusBadgeText}" FontSize="11" FontWeight="SemiBold" Foreground="#2563EB"/>
                                     </StackPanel>
                                 </Border>
@@ -151,6 +154,10 @@
                                 </StackPanel>
                             </Grid>
 
+                            <Border Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,10">
+                                <TextBlock Text="{Binding ProviderCredentialsHintAr}" FontSize="11.5" Foreground="#334155" TextWrapping="Wrap"/>
+                            </Border>
+
                             <UniformGrid Columns="2" Margin="0,4,0,0">
                                 <StackPanel Margin="0,0,10,10">
                                     <TextBlock Text="وضع البيئة الحالي (Environment Mode):" FontSize="12" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,4"/>
@@ -183,15 +190,43 @@
                                 <UniformGrid Columns="3">
                                     <StackPanel Margin="0,0,6,10">
                                         <TextBlock Text="العملة:" FontSize="12" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,4"/>
-                                        <TextBox Text="{Binding SelectedProvider.DefaultCurrency, UpdateSourceTrigger=PropertyChanged}" Height="34" Padding="8,4" FlowDirection="LeftToRight"/>
+                                        <TextBox Text="{Binding SelectedProvider.DefaultCurrency, UpdateSourceTrigger=PropertyChanged}" Height="36" Padding="8,4" FlowDirection="LeftToRight" Style="{DynamicResource ModernTextBoxStyle}"/>
                                     </StackPanel>
                                     <StackPanel Margin="0,0,6,10">
                                         <TextBlock Text="نسبة العمولة (%):" FontSize="12" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,4"/>
-                                        <TextBox Text="{Binding SelectedProvider.CommissionPercent, UpdateSourceTrigger=PropertyChanged}" Height="34" Padding="8,4" FlowDirection="LeftToRight"/>
+                                        <TextBox x:Name="CommissionPercentBox"
+                                                 Height="36"
+                                                 Padding="6,4"
+                                                 Text="{Binding SelectedProvider.CommissionPercent, UpdateSourceTrigger=LostFocus, StringFormat=\{0:0.###\}}"
+                                                 FontWeight="Bold"
+                                                 Foreground="#0F172A"
+                                                 TextAlignment="Center"
+                                                 HorizontalContentAlignment="Center"
+                                                 VerticalContentAlignment="Center"
+                                                 FlowDirection="LeftToRight"
+                                                 Style="{DynamicResource ModernTextBoxStyle}"
+                                                 GotFocus="DecimalBox_GotFocus"
+                                                 LostFocus="CommissionPercentBox_LostFocus"
+                                                 PreviewTextInput="DecimalBox_PreviewTextInput"
+                                                 PreviewKeyDown="DecimalBox_PreviewKeyDown"/>
                                     </StackPanel>
                                     <StackPanel Margin="0,0,0,10">
                                         <TextBlock Text="رسوم ثابتة:" FontSize="12" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,4"/>
-                                        <TextBox Text="{Binding SelectedProvider.FixedFee, UpdateSourceTrigger=PropertyChanged}" Height="34" Padding="8,4" FlowDirection="LeftToRight"/>
+                                        <TextBox x:Name="FixedFeeBox"
+                                                 Height="36"
+                                                 Padding="6,4"
+                                                 Text="{Binding SelectedProvider.FixedFee, UpdateSourceTrigger=LostFocus, StringFormat=\{0:0.###\}}"
+                                                 FontWeight="Bold"
+                                                 Foreground="#0F172A"
+                                                 TextAlignment="Center"
+                                                 HorizontalContentAlignment="Center"
+                                                 VerticalContentAlignment="Center"
+                                                 FlowDirection="LeftToRight"
+                                                 Style="{DynamicResource ModernTextBoxStyle}"
+                                                 GotFocus="DecimalBox_GotFocus"
+                                                 LostFocus="FixedFeeBox_LostFocus"
+                                                 PreviewTextInput="DecimalBox_PreviewTextInput"
+                                                 PreviewKeyDown="DecimalBox_PreviewKeyDown"/>
                                     </StackPanel>
                                 </UniformGrid>
                             </UniformGrid>
@@ -364,10 +399,26 @@
                                 <CheckBox IsChecked="{Binding SelectedProvider.AutoSendWhatsApp, Mode=TwoWay}" Content="إرسال رابط الدفع عبر واتساب (WhatsApp) تلقائياً للعميل" Margin="0,6"/>
                                 <CheckBox IsChecked="{Binding SelectedProvider.AutoSendSms, Mode=TwoWay}" Content="إرسال رابط الدفع عبر رسالة نصية (SMS) من البوابة" Margin="0,6"/>
                                 <CheckBox IsChecked="{Binding SelectedProvider.EnableConsolidatedLinks, Mode=TwoWay}" Content="تفعيل الروابط المجمعة (دمج عدة فواتير للعميل في رابط دفع واحد)" Margin="0,6"/>
+                                <CheckBox IsChecked="{Binding SelectedProvider.EnableNfcMode, Mode=TwoWay}" Content="📱 تفعيل جاهزية NFC لعمليات السداد المباشر KNET (قابل للتعطيل — في حال تعذر SoftPOS يُفتح رابط KNET مباشرة)" Margin="0,6" FontWeight="SemiBold" Foreground="#0F766E" Visibility="{Binding IsDirectKnetSelected, Converter={StaticResource BoolToVis}}"/>
                                 <CheckBox IsChecked="{Binding SelectedProvider.DeductCommissionOnShiftClose, Mode=TwoWay}" Content="تجميع وترحيل عمولة البوابة في قيد موحد عند إغلاق الوردية" Margin="0,6" Visibility="Collapsed"/>
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,6">
                                     <TextBlock Text="مدة صلاحية الرابط (ساعات):" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                    <TextBox Text="{Binding SelectedProvider.LinkExpiryHours, UpdateSourceTrigger=PropertyChanged}" Width="70" Height="28" Padding="4,2" FlowDirection="LeftToRight"/>
+                                    <TextBox x:Name="LinkExpiryHoursBox"
+                                             Width="82"
+                                             Height="34"
+                                             Padding="6,2"
+                                             Text="{Binding SelectedProvider.LinkExpiryHours, UpdateSourceTrigger=LostFocus}"
+                                             FontWeight="Bold"
+                                             Foreground="#0F172A"
+                                             TextAlignment="Center"
+                                             HorizontalContentAlignment="Center"
+                                             VerticalContentAlignment="Center"
+                                             FlowDirection="LeftToRight"
+                                             Style="{DynamicResource ModernTextBoxStyle}"
+                                             GotFocus="IntegerBox_GotFocus"
+                                             LostFocus="LinkExpiryHoursBox_LostFocus"
+                                             PreviewTextInput="IntegerBox_PreviewTextInput"
+                                             PreviewKeyDown="DecimalBox_PreviewKeyDown"/>
                                 </StackPanel>
                             </UniformGrid>
                         </StackPanel>

@@ -5,6 +5,7 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:Vegtablity.Views"
         xmlns:vm="clr-namespace:Vegtablity.ViewModels"
+        xmlns:errors="clr-namespace:Vegtablity.Errors"
         xmlns:lvc="clr-namespace:LiveCharts.Wpf;assembly=LiveCharts.Wpf"
         mc:Ignorable="d"
         Title="Vegtablity - Dashboard" Height="700" Width="1100"
@@ -719,6 +720,9 @@
 
                     <!-- EMBEDDED PAGES: Shown when a page is selected (CurrentPage != null) -->
                     <ContentControl Content="{Binding CurrentPage}" />
+
+                    <!-- GLOBAL UNIFIED SNAP MESSAGE OVERLAY (عرض الأخطاء بالتفاصيل والنسخ + إشعارات النجاح والتحذير) -->
+                    <errors:SnapMessageHostControl x:Name="GlobalSnapHost" Panel.ZIndex="10000"/>
 
                     <!-- GLOBAL SNAP MESSAGE OVERLAY (عرض أخطاء قاعدة البيانات والإشعارات بشكل غير معطّل للواجهة) -->
                     <Border x:Name="GlobalSnackbarBorder"

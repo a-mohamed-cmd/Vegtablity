@@ -303,6 +303,11 @@ class ApiService {
     return await _dio.post('/sales/invoice', data: invoiceData);
   }
 
+  Future<Response> updateInvoiceWithDelivery(
+      int invId, Map<String, dynamic> invoiceData) async {
+    return await _dio.put('/invoices/$invId/with-delivery', data: invoiceData);
+  }
+
   Future<Response> savePartnerInvoice(Map<String, dynamic> invoiceData) async {
     return await _dio.post('/invoices/', data: invoiceData);
   }

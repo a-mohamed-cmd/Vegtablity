@@ -5,6 +5,7 @@ import '../providers/settings_provider.dart';
 import '../viewmodels/language_viewmodel.dart';
 import '../viewmodels/barcode_print_viewmodel.dart';
 import '../core/localization/app_localizations.dart';
+import '../errors/snap_message_service.dart';
 
 class BarcodePrintScreen extends StatefulWidget {
   const BarcodePrintScreen({super.key});
@@ -175,7 +176,6 @@ class _BarcodePrintScreenState extends State<BarcodePrintScreen> {
                   // Print Action Button
                   ElevatedButton.icon(
                     onPressed: () async {
-                      final messenger = ScaffoldMessenger.of(this.context);
                       final successMsg = context.tr('barcode_print_success');
                       final failMsg = context.tr('barcode_print_failed');
                       final printerService = Provider.of<PrinterService>(this.context, listen: false);
@@ -186,15 +186,15 @@ class _BarcodePrintScreenState extends State<BarcodePrintScreen> {
                         isArabic: isArabic,
                       );
                       if (mounted) {
-                        messenger.showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              success ? successMsg : failMsg,
-                              textAlign: TextAlign.right,
-                            ),
-                            backgroundColor: success ? Colors.green : Colors.red,
-                          ),
-                        );
+                        if (success) {
+                          SnapMessageService.showSuccess(this.context, successMsg);
+                        } else {
+                          SnapMessageService.showErrorMessage(
+                            this.context,
+                            failMsg,
+                            source: 'BarcodePrintScreen',
+                          );
+                        }
                       }
                     },
                     icon: const Icon(Icons.print, size: 24),

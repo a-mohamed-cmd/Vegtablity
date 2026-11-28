@@ -152,9 +152,9 @@ Namespace ViewModels
                 }
                 _settingsService.SaveCompanyInfo(info)
 
-                Helpers.SnackbarService.ShowSuccess("تم حفظ الإعدادات بنجاح")
+                Helpers.SnackbarService.ShowSuccess(Errors.SystemMessages.Settings.CompanySettingsSaved)
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "تعذر حفظ الإعدادات")
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.Settings.CompanySettingsError)
             End Try
         End Sub
 

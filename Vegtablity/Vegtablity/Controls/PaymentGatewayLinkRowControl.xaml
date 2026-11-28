@@ -97,6 +97,7 @@
             <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="6,0">
                 <TextBlock Text="{Binding ProviderNameAr}" FontWeight="Bold" FontSize="12.5" Foreground="#0F172A" TextTrimming="CharacterEllipsis"/>
                 <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+                    <TextBlock Text="{Binding ProviderCode}" FontSize="10" FontWeight="Bold" Foreground="#0F766E" Margin="0,0,6,0" VerticalAlignment="Center"/>
                     <TextBlock Text="🕒 " FontSize="10" Foreground="#94A3B8" VerticalAlignment="Center"/>
                     <TextBlock Text="{Binding CreatedAt, StringFormat=\{0:yyyy/MM/dd HH:mm\}}" FontSize="11" Foreground="#64748B" FlowDirection="LeftToRight"/>
                 </StackPanel>

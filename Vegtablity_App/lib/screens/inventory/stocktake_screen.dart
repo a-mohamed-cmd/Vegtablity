@@ -4,6 +4,7 @@ import '../../providers/stocktake_provider.dart';
 import '../../services/printer_service.dart';
 import '../../widgets/product_entry_scanner.dart';
 import '../../core/localization/app_localizations.dart';
+import '../../errors/snap_message_service.dart';
 
 class StockTakeScreen extends StatefulWidget {
   const StockTakeScreen({super.key});
@@ -23,11 +24,9 @@ class _StockTakeScreenState extends State<StockTakeScreen> {
 
   Future<void> _handleSaveAndPrint(StockTakeProvider provider) async {
     if (provider.items.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(context.tr('st_empty_cart_error'), textAlign: TextAlign.right),
-          backgroundColor: Colors.orange,
-        ),
+      SnapMessageService.showWarning(
+        context,
+        context.tr('st_empty_cart_error'),
       );
       return;
     }
@@ -73,29 +72,25 @@ class _StockTakeScreenState extends State<StockTakeScreen> {
         final isVirtual = printerService.connectionType == 'None';
         final showWarning = !printSuccess && !isVirtual;
 
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              showWarning
-                  ? context.tr('st_save_success_print_failed').replaceAll('{id}', id.toString())
-                  : context.tr('st_save_success_printing').replaceAll('{id}', id.toString()),
-              textAlign: TextAlign.right,
-            ),
-            backgroundColor: showWarning ? Colors.orange : Colors.green,
-          ),
-        );
+        if (showWarning) {
+          SnapMessageService.showWarning(
+            context,
+            context.tr('st_save_success_print_failed').replaceAll('{id}', id.toString()),
+          );
+        } else {
+          SnapMessageService.showSuccess(
+            context,
+            context.tr('st_save_success_printing').replaceAll('{id}', id.toString()),
+          );
+        }
         _notesController.clear();
       }
     } else {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              provider.errorMessage ?? context.tr('st_save_failed'),
-              textAlign: TextAlign.right,
-            ),
-            backgroundColor: Colors.red,
-          ),
+        SnapMessageService.showErrorMessage(
+          context,
+          provider.errorMessage ?? context.tr('st_save_failed'),
+          source: 'StockTakeScreen.Submit',
         );
       }
     }

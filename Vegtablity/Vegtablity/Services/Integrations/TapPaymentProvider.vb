@@ -70,17 +70,20 @@ Namespace Services.Integrations
                         Else
                             res.IsSuccess = False
                             res.VerifiedStatus = "Error"
-                            res.MessageAr = $"❌ فشل الاتصال ببوابة Tap (كود HTTP {CInt(resp.StatusCode)}): تأكد من صحة المفتاح السري."
-                            res.NextStepGuidanceAr = "تأكد من نسخ Secret Key بالكامل دون مسافات إضافية، وتطابق وضع البيئة (Sandbox / Live)."
+                            Dim errInfo = Helpers.IntegrationErrorClassifier.ClassifyGatewayResponse("Tap Payments", CInt(resp.StatusCode), res.RawResponse, "/v2/charges/list", "اختبار الاتصال")
+                            res.MessageAr = errInfo.FormatCompact()
+                            res.NextStepGuidanceAr = errInfo.ActionHintAr
                         End If
                     End Using
                 End Using
             Catch ex As Exception
                 sw.Stop()
+                Dim errInfo = Helpers.IntegrationErrorClassifier.ClassifyException(ex, "Tap Payments", ResolveBaseUrl(config) & "/charges/list", "اختبار الاتصال")
                 res.IsSuccess = False
                 res.VerifiedStatus = "Error"
-                res.MessageAr = "❌ تعذر الاتصال بخوادم Tap Payments: " & ex.Message
-                res.NextStepGuidanceAr = "تحقق من اتصال الإنترنت، أو من عنوان Base URL (https://api.tap.company/v2)."
+                res.LatencyMs = sw.ElapsedMilliseconds
+                res.MessageAr = errInfo.FormatCompact()
+                res.NextStepGuidanceAr = errInfo.ActionHintAr
             End Try
 
             Return res
@@ -96,7 +99,7 @@ Namespace Services.Integrations
                 Dim amtStr As String = request.Amount.ToString("0.000", CultureInfo.InvariantCulture)
                 Dim custName As String = EscapeJson(If(String.IsNullOrWhiteSpace(request.CustomerName), "عميل نقدي", request.CustomerName))
                 Dim phoneDigits As String = CleanPhoneDigits(request.CustomerPhone)
-                Dim callbackUrl As String = EscapeJson(If(String.IsNullOrWhiteSpace(config.CallbackUrl), "https://vegtablity.local/api/integrations/webhooks/tap", config.CallbackUrl))
+                Dim callbackUrl As String = EscapeJson(IntegrationManagerService.NormalizeWebhookUrl(config.CallbackUrl, "TAP"))
                 Dim desc As String = EscapeJson(If(String.IsNullOrWhiteSpace(request.Description), $"فاتورة مبيعات رقم #{request.InvID}", request.Description))
 
                 Dim payload As String =
@@ -130,13 +133,13 @@ Namespace Services.Integrations
                             End If
                         Else
                             result.IsSuccess = False
-                            result.ErrorMessageAr = $"خطأ من بوابة Tap ({CInt(resp.StatusCode)}): {ExtractJsonString(result.RawJson, "description")}"
+                            result.ErrorMessageAr = Helpers.IntegrationErrorClassifier.ClassifyGatewayResponse("Tap Payments", CInt(resp.StatusCode), result.RawJson, "/v2/charges", "إنشاء رابط الدفع").FormatCompact()
                         End If
                     End Using
                 End Using
             Catch ex As Exception
                 result.IsSuccess = False
-                result.ErrorMessageAr = "استثناء أثناء إنشاء رابط Tap: " & ex.Message
+                result.ErrorMessageAr = Helpers.IntegrationErrorClassifier.ClassifyException(ex, "Tap Payments", ResolveBaseUrl(config) & "/charges", "إنشاء رابط الدفع").FormatCompact()
             End Try
             Return result
         End Function

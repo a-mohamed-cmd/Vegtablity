@@ -435,13 +435,13 @@ Namespace ViewModels
         End Function
 
         Private Sub Approve()
-            If MessageBox.Show("هل أنت متأكد من اعتماد الجرد وتعديل الكميات في النظام لتطابق الكميات الفعلية؟ لا يمكن التراجع عن هذه العملية.", "تأكيد الاعتماد", MessageBoxButton.YesNo, MessageBoxImage.Warning) = MessageBoxResult.Yes Then
+            If Errors.SnapMessageService.Confirm(Errors.SystemMessages.StockTake.ConfirmApproveMessage, Errors.SystemMessages.StockTake.ConfirmApproveTitle, Errors.SnapConfirmIntent.WarningAction, Errors.SystemMessages.StockTake.ConfirmApproveBtn, Errors.SystemMessages.Common.BtnCancel) Then
                 Try
                     _stockTakeService.ApproveStockTake(SelectedStockTake.StockTakeID, Services.Session.CurrentUser.UserID)
-                    RaiseEvent RequestSnackbar("✅ تم اعتماد الجرد وتعديل الكميات بنجاح")
+                    RaiseEvent RequestSnackbar(Errors.SystemMessages.StockTake.ApprovedSuccess)
                     LoadHistory()
                 Catch ex As Exception
-                    Helpers.SnackbarService.ShowError(ex, "تعذر اعتماد الجرد")
+                    Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.StockTake.ApproveError)
                 End Try
             End If
         End Sub
@@ -528,10 +528,10 @@ Namespace ViewModels
                 End Using
 
                 Process.Start(New System.Diagnostics.ProcessStartInfo(dlg.FileName) With {.UseShellExecute = True})
-                RaiseEvent RequestSnackbar("✅ تم إنشاء القالب — افتحه وأدخل البيانات ثم استورد")
+                RaiseEvent RequestSnackbar(Errors.SystemMessages.StockTake.TemplateCreatedSuccess)
 
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "تعذر إنشاء القالب")
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.StockTake.TemplateError)
             End Try
         End Sub
 
@@ -545,7 +545,7 @@ Namespace ViewModels
         Private Sub PrintStockTake()
             Try
                 If SelectedStockTake Is Nothing OrElse SelectedStockTake.StockTakeID = 0 Then
-                    RaiseEvent RequestSnackbar("⚠️ اختر مستند جرد محفوظ من القائمة أولاً")
+                    RaiseEvent RequestSnackbar(Errors.SystemMessages.StockTake.SelectSavedDocFirst)
                     Return
                 End If
 
@@ -563,7 +563,7 @@ Namespace ViewModels
 
                 Helpers.ReportExporter.ExportStockTakeVoucherToPdf(SelectedStockTake)
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "تعذر طباعة سند الجرد")
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.StockTake.PrintError)
             End Try
         End Sub
 
@@ -589,7 +589,7 @@ Namespace ViewModels
                     Dim wbPart  = doc.WorkbookPart
                     Dim sheet   = wbPart.Workbook.Sheets.Elements(Of DocumentFormat.OpenXml.Spreadsheet.Sheet)().FirstOrDefault()
                     If sheet Is Nothing Then
-                        RaiseEvent RequestSnackbar("⚠️ الملف فارغ أو لا يحتوي على بيانات")
+                        RaiseEvent RequestSnackbar(Errors.SystemMessages.StockTake.EmptyImportFile)
                         Return
                     End If
 
@@ -598,7 +598,7 @@ Namespace ViewModels
                     Dim sst As DocumentFormat.OpenXml.Packaging.SharedStringTablePart = wbPart.SharedStringTablePart
 
                     If allRows.Count = 0 Then
-                        RaiseEvent RequestSnackbar("⚠️ الملف فارغ أو لا يحتوي على بيانات")
+                        RaiseEvent RequestSnackbar(Errors.SystemMessages.StockTake.EmptyImportFile)
                         Return
                     End If
 
@@ -662,14 +662,13 @@ Namespace ViewModels
 
                 Dim msg = $"✅ تم استيراد {matchedCount} صنف بنجاح."
                 If unmatchedList.Length > 0 Then
-                    msg &= $"{vbCrLf}⚠️ الأصناف التالية لم تُعثر عليها:{vbCrLf}{unmatchedList}"
-                    MessageBox.Show(msg, "نتيجة الاستيراد", MessageBoxButton.OK, MessageBoxImage.Warning)
+                    Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.StockTake.ImportPartialSummary(matchedCount), Errors.SystemMessages.StockTake.ImportResultTitle, Errors.SystemMessages.StockTake.ImportPartialDetails(unmatchedList.ToString()))
                 Else
                     RaiseEvent RequestSnackbar(msg)
                 End If
 
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "تعذر الاستيراد من Excel")
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.StockTake.ImportExcelError)
             End Try
         End Sub
 

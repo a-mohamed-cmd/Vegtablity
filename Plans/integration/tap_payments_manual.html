@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
+
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -14,7 +15,14 @@
             max-width: 1120px;
             margin: 0 auto;
         }
-        h1, h2, h3 { color: #10b981; margin-top: 22px; }
+
+        h1,
+        h2,
+        h3 {
+            color: #10b981;
+            margin-top: 22px;
+        }
+
         .card {
             background: #1e293b;
             border: 1px solid #334155;
@@ -22,17 +30,25 @@
             padding: 24px;
             margin-bottom: 22px;
         }
+
         table {
             width: 100%;
             border-collapse: collapse;
             margin: 14px 0;
         }
-        th, td {
+
+        th,
+        td {
             border: 1px solid #334155;
             padding: 10px 14px;
             text-align: right;
         }
-        th { background: #090d16; color: #6ee7b7; }
+
+        th {
+            background: #090d16;
+            color: #6ee7b7;
+        }
+
         pre {
             background: #090d16;
             border: 1px solid #334155;
@@ -43,6 +59,7 @@
             color: #a7f3d0;
             overflow-x: auto;
         }
+
         code {
             background: rgba(15, 23, 42, 0.8);
             color: #fcd34d;
@@ -51,15 +68,20 @@
         }
     </style>
 </head>
+
 <body>
     <h1>📘 الكتيب المرجعي الفني لربط بوابة Tap Payments (API v2 — الكويت KWD)</h1>
-    <p>تم إعداد هذا المرجع بناءً على فحص التوثيق الرسمي لبوابة Tap Payments (<code>https://developers.tap.company/reference/api-endpoint</code>) لتنفيذه في كلاس <code>TapPaymentProvider</code> ضمن منظومة Vegtablity.</p>
+    <p>تم إعداد هذا المرجع بناءً على فحص التوثيق الرسمي لبوابة Tap Payments
+        (<code>https://developers.tap.company/reference/api-endpoint</code>) لتنفيذه في كلاس
+        <code>TapPaymentProvider</code> ضمن منظومة Vegtablity.
+    </p>
 
     <div class="card">
         <h2>1. إعدادات الاتصال والمصادقة (Authentication &amp; Headers)</h2>
         <ul>
             <li><strong>Base URL الموحد:</strong> <code>https://api.tap.company/v2</code></li>
-            <li><strong>آلية التمييز بين الاختبار (Sandbox) والوضع الفعلي (Live):</strong> تستخدم Tap نفس الرابط الأساسي، ويتحدد الوضع تلقائياً حسب المفتاح السري:
+            <li><strong>آلية التمييز بين الاختبار (Sandbox) والوضع الفعلي (Live):</strong> تستخدم Tap نفس الرابط
+                الأساسي، ويتحدد الوضع تلقائياً حسب المفتاح السري:
                 <ul>
                     <li>وضع الاختبار (<code>IsLiveMode = 0</code>): يبدأ المفتاح بـ <code>sk_test_...</code></li>
                     <li>الوضع الفعلي (<code>IsLiveMode = 1</code>): يبدأ المفتاح بـ <code>sk_live_...</code></li>
@@ -70,7 +92,9 @@
 Content-Type: application/json
 Accept: application/json</pre>
             </li>
-            <li><strong>الحساب المحاسبي (يُنشأ فقط بعد حفظ إعدادات البوابة في WPF):</strong> حساب حركي باسم <code>Tap Payments</code> تحت الحساب الأب <code>AccountID = 10</code> (الكود <code>11</code>).</li>
+            <li><strong>الحساب المحاسبي (يُنشأ فقط بعد حفظ إعدادات البوابة في WPF):</strong> حساب حركي باسم
+                <code>Tap Payments</code> تحت الحساب الأب <code>AccountID = 10</code> (الكود <code>11</code>).
+            </li>
         </ul>
     </div>
 
@@ -88,12 +112,16 @@ Accept: application/json</pre>
                 <tr>
                     <td>إنشاء عملية تحصيل / رابط دفع مباشر</td>
                     <td><code>POST /v2/charges</code></td>
-                    <td>إصدار رابط دفع لعملية مفردة أو مجمعة عبر <code>transaction.url</code> مع دعم <code>src_all</code> أو <code>src_kw.knet</code>.</td>
+                    <td>إصدار رابط دفع لعملية مفردة أو مجمعة عبر <code>transaction.url</code> مع دعم
+                        <code>src_all</code> أو <code>src_kw.knet</code>.
+                    </td>
                 </tr>
                 <tr>
                     <td>الاستعلام عن حالة عملية تحصيل</td>
                     <td><code>GET /v2/charges/{charge_id}</code></td>
-                    <td>جلب الحالة الحالية (<code>INITIATED</code>, <code>CAPTURED</code>, <code>DECLINED</code>, <code>TIMEDOUT</code>) ورقم مرجع KNET (<code>reference.payment</code>).</td>
+                    <td>جلب الحالة الحالية (<code>INITIATED</code>, <code>CAPTURED</code>, <code>DECLINED</code>,
+                        <code>TIMEDOUT</code>) ورقم مرجع KNET (<code>reference.payment</code>).
+                    </td>
                 </tr>
                 <tr>
                     <td>إنشاء فاتورة مستضافة (Tap Invoice)</td>
@@ -118,7 +146,8 @@ Accept: application/json</pre>
                 <tr>
                     <td>إرجاع المبلغ للعميل (كلي أو جزئي — Refund) ↩️</td>
                     <td><code>POST /v2/refunds</code></td>
-                    <td>إرجاع المبلغ المحصل كلياً أو جزئياً إلى حساب العميل البنكي برقم العملية <code>charge_id</code> مع تحديد السبب <code>reason</code>.</td>
+                    <td>إرجاع المبلغ المحصل كلياً أو جزئياً إلى حساب العميل البنكي برقم العملية <code>charge_id</code>
+                        مع تحديد السبب <code>reason</code>.</td>
                 </tr>
                 <tr>
                     <td>الاستعلام عن حالة عملية الاسترجاع</td>
@@ -136,7 +165,11 @@ Accept: application/json</pre>
 
     <div class="card">
         <h2>3. إرجاع المبالغ عبر بوابة Tap (Refunds API — <code>POST /v2/refunds</code>) ↩️</h2>
-        <p>تدعم بوابة Tap استرجاع المبالغ المحصلة (<code>CAPTURED</code>) كلياً أو جزئياً (بدقة 3 خانات عشرية للدينار الكويتي <code>KWD</code>). يتم تفعيل هذه الميزة من إعدادات البوابة عبر الخيار <code>EnableGatewayRefunds</code> الذي يتحكم في إظهار أو إخفاء زر <strong>"↩️ إرجاع المبلغ"</strong> في صفحة متابعة روابط الدفع (WPF &amp; Flutter):</p>
+        <p>تدعم بوابة Tap استرجاع المبالغ المحصلة (<code>CAPTURED</code>) كلياً أو جزئياً (بدقة 3 خانات عشرية للدينار
+            الكويتي <code>KWD</code>). يتم تفعيل هذه الميزة من إعدادات البوابة عبر الخيار
+            <code>EnableGatewayRefunds</code> الذي يتحكم في إظهار أو إخفاء زر <strong>"↩️ إرجاع المبلغ"</strong> في صفحة
+            متابعة روابط الدفع (WPF &amp; Flutter):
+        </p>
         <pre>{
   "charge_id": "chg_TS07A2520261432x9m1004",
   "amount": 12.500,
@@ -152,14 +185,17 @@ Accept: application/json</pre>
     "refunded_by_user": "1"
   },
   "post": {
-    "url": "https://your-server-domain/api/integrations/webhook/tap"
+    "url": "https://your-server-domain/integrations/webhooks/tap"
   }
 }</pre>
     </div>
 
     <div class="card">
         <h2>4. معادلة التحقق من التوقيع الأمني للـ Webhook (<code>hashstring</code> HMAC-SHA256)</h2>
-        <p>عند وصول إشعار الدفع من Tap إلى <code>POST /api/integrations/webhook/tap</code>، يتم التحقق من ترويسة <code>hashstring</code> باستخدام المفتاح السري <code>SecretKey</code> كالتالي:</p>
+        <p>عند وصول إشعار الدفع من Tap إلى <code>POST /integrations/webhooks/tap</code> (أو
+            <code>POST /integrations/webhooks/tap_knet</code> للدفع المباشر)، يتم التحقق من ترويسة
+            <code>hashstring</code> باستخدام المفتاح السري <code>SecretKey</code> كالتالي:
+        </p>
         <pre>StringToHash = "x_id" + id
              + "x_amount" + Format(amount, "0.000")   // 3 خانات عشرية للعملة KWD
              + "x_currency" + currency
@@ -170,5 +206,101 @@ Accept: application/json</pre>
 
 ComputedHash = HMAC_SHA256(StringToHash, SecretKey);</pre>
     </div>
+
+    <div class="card">
+        <h2>5. بيانات الاختبار والتوكن التجريبي لـ Tap Payments (Test Token &amp; Sandbox Testing)</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>البند</th>
+                    <th>القيمة المرجعية الرسمية (<code>developers.tap.company</code>)</th>
+                    <th>مكان إدخاله في شاشة إعدادات البوابات (WPF)</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>Base URL (Sandbox &amp; Live)</strong></td>
+                    <td><code>https://api.tap.company/v2</code></td>
+                    <td>يُملأ تلقائياً؛ التمييز بين بيئة التجربة والإنتاج في Tap يتم عبر بادئة المفتاح
+                        (<code>sk_test_</code> مقابل <code>sk_live_</code>).</td>
+                </tr>
+                <tr>
+                    <td><strong>Sandbox Secret API Key</strong></td>
+                    <td><code>sk_test_...</code> (مفتاح الاختبار من <em>Tap Dashboard &rarr; goCollect &rarr; API
+                            Credentials</em>)
+                    </td>
+                    <td>يُوضع في حقل <strong>المفتاح السري / التوكن (Secret Key)</strong> عند تفعيل وضع
+                        التجربة لاختبار <code>POST /v2/charges/list</code> والربط الفوري.</td>
+                </tr>
+                <tr>
+                    <td><strong>Sandbox Public API Key</strong></td>
+                    <td><code>pk_test_...</code> (من نفس صفحة API Credentials في لوحة Tap)</td>
+                    <td>يُوضع في حقل <strong>المفتاح العام (Public Key)</strong>، مع إدخال <code>Merchant ID</code> في
+                        حقل معرف التاجر عند استخدامه في التقارير.</td>
+                </tr>
+                <tr>
+                    <td><strong>محاكاة الدفع KNET &amp; Cards (Sandbox)</strong></td>
+                    <td>KNET: اختيار <strong>KNET Test Card [KNET1]</strong> من قائمة البنوك<br />Cards (Visa/MC):
+                        بطاقات الاختبار المعلنة في صفحة Tap Test Cards</td>
+                    <td>عند فتح رابط الفاتورة التجريبية تتحول حالة الشحنة إلى <code>CAPTURED</code> ويُفعل القيد
+                        المحاسبي عند الفحص أو Webhook.</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <div class="card">
+        <h2>6. تفعيل الدفع المباشر KNET عبر Tap (<code>TAP_KNET</code> — <code>src_kw.knet</code>)</h2>
+        <p>بالتوازي مع إعدادات الروابط (<code>TAP</code>)، تم توفير بطاقة وإعدادات مستقلة للدفع المباشر باسم
+            <strong><code>TAP_KNET</code></strong> تظهر تلقائياً في شاشة إعدادات البوابات فور تفعيل
+            <code>EnableTapIntegration</code> في <code>CompanySettings</code>، مع إمكانية تفعيل/تعطيل كل بطاقة بشكل
+            منفصل تماماً:
+        </p>
+        <table>
+            <thead>
+                <tr>
+                    <th>العنصر</th>
+                    <th>التنفيذ والضوابط الحقيقية من Endpoint Tap</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>Endpoint الدفع المباشر</strong></td>
+                    <td><code>POST https://api.tap.company/v2/charges</code> مع تمرير <code>"currency": "KWD"</code>
+                        (إلزامي لـ KNET) و<code>"source": {"id": "src_kw.knet"}</code> لاستلام رابط KPay المباشر في
+                        <code>transaction.url</code> دون شاشة اختيار الوسائل.
+                    </td>
+                </tr>
+                <tr>
+                    <td><strong>الربط المحاسبي التلقائي</strong></td>
+                    <td>عند نجاح اختبار الاتصال وحفظ إعدادات <code>TAP_KNET</code> يُنشأ حساب بنكي فرعي مستقل باسم
+                        <strong><code>TapKnet</code></strong> تحت الحساب الرئيسي <code>11</code>، ويتم ربط حساب مصروف
+                        العمولة الخاص ببوابة Tap تحت <code>65</code> تلقائياً (أو إنشاؤه إن لم يوجد).
+                    </td>
+                </tr>
+                <tr>
+                    <td><strong>التحصيل والـ Trigger الموحّد</strong></td>
+                    <td>تُحفظ كل عملية <code>TAP_KNET</code> في نفس جدول <code>[Sales].[InvoicePaymentLinks]</code>
+                        وتظهر في صفحة سجل عمليات سداد البوابات (WPF &amp; Flutter) وتخضع لنفس الـ Triggers
+                        (<code>trg_InvoicePaymentLinks_OnStatusPaid</code> و<code>OnStatusRefunded</code>).</td>
+                </tr>
+                <tr>
+                    <td><strong>اعتماد السداد في Flutter POS &amp; خيار NFC</strong></td>
+                    <td>تُفتح صفحة KNET المباشرة عبر المتصفح المدمج ولا يُعتمد السداد إلا بعد عودة الحالة
+                        <code>CAPTURED</code> / <code>Paid</code> من البوابة. كما يتوفر خيار اختياري
+                        <code>EnableNfcMode</code> للتنبيه بجاهزية SoftPOS عند توفر SDK مرخص مستقبلاً مع السقوط الآمن
+                        على صفحة KNET WebView.
+                    </td>
+                </tr>
+                <tr>
+                    <td><strong>عوارض وملاحظات Sandbox / Live</strong></td>
+                    <td>خوادم Tap ترفض العملة غير <code>KWD</code>، وتشترط في الـ Live رابط <code>post.url</code> بـ
+                        HTTPS عام؛ لذا يعتمد Flutter POS أيضاً على الفحص الفوري (<code>GET /v2/charges/{id}</code>) عبر
+                        Backend عند العودة من KPay لضمان العمل حتى على الشبكات المحلية.</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
 </body>
+
 </html>

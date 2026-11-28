@@ -424,7 +424,7 @@ Namespace ViewModels
                         End Try
                     End If
                 Catch ex As Exception
-                    MessageBox.Show("خطأ أثناء جلب بيانات الصنف: " & ex.Message)
+                    Errors.SnapMessageService.ShowError(ex, "خطأ أثناء جلب بيانات الصنف", "WastageViewModel")
                 End Try
                 _isUpdatingDetail = False
             ElseIf e.PropertyName = "ProductID" AndAlso detail.ProductID > 0 Then
@@ -450,7 +450,7 @@ Namespace ViewModels
                         End Try
                     End If
                 Catch ex As Exception
-                    MessageBox.Show("خطأ أثناء جلب بيانات الصنف: " & ex.Message)
+                    Errors.SnapMessageService.ShowError(ex, "خطأ أثناء جلب بيانات الصنف", "WastageViewModel")
                 End Try
                 _isUpdatingDetail = False
             ElseIf e.PropertyName = "Quantity" Then
@@ -489,11 +489,11 @@ Namespace ViewModels
 
                 CurrentWastage.TotalValue = CurrentWastage.Details.Sum(Function(d) d.TotalCost)
                 Dim newId = _wastageService.SaveWastage(CurrentWastage, CurrentWastage.Details.ToList())
-                MessageBox.Show("تم حفظ سجل الهالك بنجاح", "نجاح", MessageBoxButton.OK, MessageBoxImage.Information)
+                Errors.SnapMessageService.ShowSuccess(Errors.SystemMessages.Wastage.SavedSuccess, "نجاح")
                 IsEditing = False
                 LoadHistory()
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "تعذر تنفيذ العملية")
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.Wastage.OperationFailed)
             End Try
         End Sub
 
@@ -502,15 +502,15 @@ Namespace ViewModels
         End Function
 
         Private Sub Post()
-            If MessageBox.Show("هل أنت متأكد من اعتماد هذا الهالك وخصم الكميات من المخزون؟ لا يمكن التراجع عن هذه العملية.",
-                               "تأكيد", MessageBoxButton.YesNo, MessageBoxImage.Warning) = MessageBoxResult.Yes Then
+            If Errors.SnapMessageService.Confirm(Errors.SystemMessages.Wastage.ConfirmPostMessage,
+                                                 Errors.SystemMessages.Wastage.ConfirmPostTitle, Errors.SnapConfirmIntent.WarningAction, Errors.SystemMessages.Wastage.ConfirmPostBtn, Errors.SystemMessages.Common.BtnCancel) Then
                 Try
                     _wastageService.PostWastage(CurrentWastage.WastageID)
                     CurrentWastage.IsPosted = True
-                    MessageBox.Show("تم الاعتماد وخصم الكميات بنجاح", "نجاح", MessageBoxButton.OK, MessageBoxImage.Information)
+                    Errors.SnapMessageService.ShowSuccess(Errors.SystemMessages.Wastage.PostedSuccess, "نجاح")
                     LoadHistory()
                 Catch ex As Exception
-                    Helpers.SnackbarService.ShowError(ex, "تعذر تنفيذ العملية")
+                    Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.Wastage.OperationFailed)
                 End Try
             End If
         End Sub
@@ -522,15 +522,15 @@ Namespace ViewModels
         End Function
 
         Private Sub Unpost()
-            If MessageBox.Show("هل أنت متأكد من إلغاء ترحيل هذا الهالك؟ سيتم إعادة الكميات للمخزون وحذف القيد المحاسبي.",
-                               "تأكيد إلغاء الترحيل", MessageBoxButton.YesNo, MessageBoxImage.Warning) = MessageBoxResult.Yes Then
+            If Errors.SnapMessageService.Confirm(Errors.SystemMessages.Wastage.ConfirmUnpostMessage,
+                                                 Errors.SystemMessages.Wastage.ConfirmUnpostTitle, Errors.SnapConfirmIntent.WarningAction, Errors.SystemMessages.Wastage.ConfirmUnpostBtn, Errors.SystemMessages.Common.BtnBack) Then
                 Try
                     _wastageService.UnpostWastage(CurrentWastage.WastageID)
                     CurrentWastage.IsPosted = False
-                    RaiseEvent RequestSnackbar("✅ تم إلغاء الترحيل — الرصيد أُعيد وحُذف القيد")
+                    RaiseEvent RequestSnackbar(Errors.SystemMessages.Wastage.UnpostedSuccess)
                     LoadHistory()
                 Catch ex As Exception
-                    Helpers.SnackbarService.ShowError(ex, "تعذر تنفيذ العملية")
+                    Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.Wastage.OperationFailed)
                 End Try
             End If
         End Sub
@@ -545,7 +545,7 @@ Namespace ViewModels
         Private Sub PrintWastage()
             Try
                 If CurrentWastage Is Nothing OrElse CurrentWastage.WastageID = 0 Then
-                    RaiseEvent RequestSnackbar("⚠️ احفظ المستند أولاً قبل الطباعة")
+                    RaiseEvent RequestSnackbar(Errors.SystemMessages.Wastage.SaveBeforePrint)
                     Return
                 End If
                 ' Ensure details are loaded for printing
@@ -559,7 +559,7 @@ Namespace ViewModels
 
                 Helpers.ReportExporter.ExportWastageVoucherToPdf(CurrentWastage)
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "خطأ أثناء الطباعة")
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.Wastage.PrintError)
             End Try
         End Sub
 
@@ -668,14 +668,13 @@ Namespace ViewModels
 
                 Dim msg = $"✅ تم استيراد {matchedCount} صنف بنجاح."
                 If unmatchedList.Length > 0 Then
-                    msg &= $"{vbCrLf}⚠️ الأصناف التالية لم تُعثر عليها:{vbCrLf}{unmatchedList}"
-                    MessageBox.Show(msg, "نتيجة الاستيراد", MessageBoxButton.OK, MessageBoxImage.Warning)
+                    Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.StockTake.ImportPartialSummary(matchedCount), Errors.SystemMessages.Wastage.ImportResultTitle, Errors.SystemMessages.StockTake.ImportPartialDetails(unmatchedList.ToString()))
                 Else
                     RaiseEvent RequestSnackbar(msg)
                 End If
 
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "تعذر الاستيراد من Excel")
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.Wastage.ImportExcelError)
             End Try
         End Sub
 

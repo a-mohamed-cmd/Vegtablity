@@ -67,16 +67,7 @@ Namespace Views
         End Sub
 
         Private Sub ShowSnackbar(message As String)
-            SnackbarText.Text = message
-            SnackbarBorder.Visibility = Visibility.Visible
-
-            Dim timer As New DispatcherTimer()
-            timer.Interval = TimeSpan.FromSeconds(3)
-            AddHandler timer.Tick, Sub(sender, e)
-                                       SnackbarBorder.Visibility = Visibility.Collapsed
-                                       timer.Stop()
-                                   End Sub
-            timer.Start()
+            Errors.SnapMessageService.ShowFromLegacyMessage(message, Nothing, "QuotePage")
         End Sub
 
         Private Sub HistoryButton_Click(sender As Object, e As RoutedEventArgs)

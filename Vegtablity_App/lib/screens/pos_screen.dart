@@ -13,7 +13,11 @@ import '../services/api_service.dart';
 import '../services/printer_service.dart';
 import '../core/localization/app_localizations.dart';
 import '../core/utils/app_snackbar.dart';
+import '../core/utils/integration_error_handler.dart';
+import '../errors/snap_message_service.dart';
 import '../widgets/product_entry_scanner.dart';
+import '../widgets/knet_direct_payment_dialog.dart';
+import '../widgets/delivery_info_edit_dialog.dart';
 import '../models/integration_models.dart';
 import '../services/integrations/integration_service.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -60,12 +64,33 @@ class _PosScreenState extends State<PosScreen> {
   List<IntegrationProviderModel> _configuredGateways = [];
   bool _gatewaysChecked = false;
 
+  // Mutable delivery info state (populated from TempOrderScreen or editingInvoice)
+  String? _tempCustomerName;
+  String? _tempPhone;
+  String? _tempAddress;
+  String? _tempDeliveryDate;
+  String? _tempDeliveryTime;
+  String? _tempNotes;
+  bool _deliveryCleared = false;
+
   // Catalog Products Caching Fields for Performance Optimization
   bool _isLoadingProducts = false;
   String? _productsError;
   List<Map<String, dynamic>> _allProducts = [];
   Map<String, List<Map<String, dynamic>>> _groupedProducts = {};
   List<String> _categories = [];
+
+  static String? _pickNonEmpty(dynamic a, [dynamic b, dynamic c]) {
+    for (final raw in [a, b, c]) {
+      if (raw != null) {
+        final s = raw.toString().trim();
+        if (s.isNotEmpty && s.toLowerCase() != 'null') {
+          return s;
+        }
+      }
+    }
+    return null;
+  }
 
   @override
   void initState() {
@@ -92,14 +117,55 @@ class _PosScreenState extends State<PosScreen> {
           ? rawAccId.toInt()
           : int.tryParse(rawAccId?.toString() ?? '');
 
+      _tempCustomerName = _pickNonEmpty(
+        widget.tempCustomerName,
+        inv['TempCustomerName'],
+        inv['temp_customer_name'],
+      );
+      _tempPhone = _pickNonEmpty(
+        widget.tempPhone,
+        inv['TempPhone'],
+        inv['temp_phone'],
+      );
+      _tempAddress = _pickNonEmpty(
+        widget.tempAddress,
+        inv['TempAddress'],
+        inv['temp_address'],
+      );
+      final rawDate = _pickNonEmpty(
+        widget.tempDeliveryDate,
+        inv['TempDeliveryDate'],
+        inv['temp_delivery_date'],
+      );
+      _tempDeliveryDate = rawDate?.split('T').first.trim();
+      _tempDeliveryTime = _pickNonEmpty(
+        widget.tempDeliveryTime,
+        inv['TempDeliveryTime'],
+        inv['temp_delivery_time'],
+      );
+      _tempNotes = _pickNonEmpty(
+        widget.tempNotes,
+        inv['Notes'],
+        inv['notes'],
+      );
+
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final posProv = Provider.of<PosProvider>(context, listen: false);
         posProv.loadInvoiceIntoCart(inv);
       });
+    } else {
+      _tempCustomerName = _pickNonEmpty(widget.tempCustomerName);
+      _tempPhone = _pickNonEmpty(widget.tempPhone);
+      _tempAddress = _pickNonEmpty(widget.tempAddress);
+      _tempDeliveryDate =
+          _pickNonEmpty(widget.tempDeliveryDate)?.split('T').first.trim();
+      _tempDeliveryTime = _pickNonEmpty(widget.tempDeliveryTime);
+      _tempNotes = _pickNonEmpty(widget.tempNotes);
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _focusNode.requestFocus();
       _fetchAndProcessProducts(); // Initial pre-fetch of catalog in background
+      Provider.of<SettingsProvider>(context, listen: false).fetchSettings();
     });
     _loadPaymentAccounts();
     if (widget.type == 'Sales') {
@@ -107,6 +173,150 @@ class _PosScreenState extends State<PosScreen> {
     } else {
       _gatewaysChecked = true;
     }
+  }
+
+  bool get _hasAnyDeliveryData =>
+      (_tempCustomerName != null && _tempCustomerName!.trim().isNotEmpty) ||
+      (_tempPhone != null && _tempPhone!.trim().isNotEmpty) ||
+      (_tempAddress != null && _tempAddress!.trim().isNotEmpty) ||
+      (_tempDeliveryDate != null && _tempDeliveryDate!.trim().isNotEmpty) ||
+      (_tempDeliveryTime != null && _tempDeliveryTime!.trim().isNotEmpty);
+
+  Future<void> _openDeliveryEditor() async {
+    final result = await showDeliveryInfoEditDialog(
+      context: context,
+      initialCustomerName: _tempCustomerName,
+      initialPhone: _tempPhone,
+      initialAddress: _tempAddress,
+      initialDeliveryDate: _tempDeliveryDate,
+      initialDeliveryTime: _tempDeliveryTime,
+      initialNotes: _tempNotes,
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      _tempCustomerName = result.customerName;
+      _tempPhone = result.phone;
+      _tempAddress = result.address;
+      _tempDeliveryDate = result.deliveryDate;
+      _tempDeliveryTime = result.deliveryTime;
+      _tempNotes = result.notes;
+      _deliveryCleared = result.cleared;
+    });
+    if (result.cleared) {
+      SnapMessageService.showWarning(
+        context,
+        context.tr('pos_delivery_cleared_msg'),
+      );
+    }
+  }
+
+  Widget _buildDeliverySummaryCard() {
+    final bool hasData = _hasAnyDeliveryData;
+    final List<String> summaryParts = [];
+    if (_tempCustomerName != null && _tempCustomerName!.isNotEmpty) {
+      summaryParts.add(_tempCustomerName!);
+    }
+    if (_tempPhone != null && _tempPhone!.isNotEmpty) {
+      summaryParts.add(_tempPhone!);
+    }
+    if (_tempAddress != null && _tempAddress!.isNotEmpty) {
+      summaryParts.add(_tempAddress!);
+    }
+    final String schedule = [
+      if (_tempDeliveryDate != null && _tempDeliveryDate!.isNotEmpty)
+        _tempDeliveryDate!,
+      if (_tempDeliveryTime != null && _tempDeliveryTime!.isNotEmpty)
+        _tempDeliveryTime!,
+    ].join('  ');
+    if (schedule.isNotEmpty) {
+      summaryParts.add('${context.tr('pos_delivery_schedule_label')}: $schedule');
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: _openDeliveryEditor,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: hasData ? const Color(0xFFF0FDFA) : Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: hasData
+                  ? const Color(0xFF5EEAD4)
+                  : const Color(0xFFE2E8F0),
+            ),
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0F766E),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      hasData
+                          ? Icons.edit_location_alt_rounded
+                          : Icons.add_location_alt_rounded,
+                      color: Colors.white,
+                      size: 16,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      hasData
+                          ? context.tr('pos_delivery_edit_btn')
+                          : context.tr('pos_delivery_add_btn'),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      context.tr('pos_delivery_card_title'),
+                      style: const TextStyle(
+                        color: Color(0xFF0F766E),
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      hasData
+                          ? summaryParts.join(' • ')
+                          : context.tr('pos_delivery_empty_hint'),
+                      textAlign: TextAlign.right,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: hasData
+                            ? const Color(0xFF0F172A)
+                            : const Color(0xFF64748B),
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _loadConfiguredGateways() async {
@@ -192,7 +402,11 @@ class _PosScreenState extends State<PosScreen> {
       final nameEn = g.providerNameEn.toLowerCase();
       final linkedName = g.linkedAccountName.toLowerCase().trim();
       if ((code.isNotEmpty && lower.contains(code)) ||
+          (code == 'tap_knet' && lower.contains('tapknet')) ||
+          (code == 'myfatoorah_knet' && lower.contains('myfatoorahknet')) ||
           (code == 'myfatoorah' && lower.contains('my fatoorah')) ||
+          (code == 'upayments' &&
+              (lower.contains('u payments') || lower.contains('upay'))) ||
           (nameAr.isNotEmpty && lower.contains(nameAr)) ||
           (nameEn.isNotEmpty && lower.contains(nameEn)) ||
           (linkedName.isNotEmpty && lower == linkedName)) {
@@ -257,11 +471,11 @@ class _PosScreenState extends State<PosScreen> {
           padding: const EdgeInsets.only(top: 8.0),
           child: OutlinedButton.icon(
             onPressed: () {
-              final initName = (widget.tempCustomerName ??
+              final initName = (_tempCustomerName ??
                       _selectedPartner?['PartnerName']?.toString() ??
                       '')
                   .trim();
-              final initPhone = (widget.tempPhone ??
+              final initPhone = (_tempPhone ??
                       _selectedPartner?['Phone']?.toString() ??
                       _selectedPartner?['Mobile']?.toString() ??
                       '')
@@ -428,13 +642,9 @@ class _PosScreenState extends State<PosScreen> {
             },
             onProductSelected: (prod) {
               posProvider.addProductToCart(prod, invoiceType: widget.type);
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content:
-                      Text('تمت إضافة: ${prod['ProductName'] ?? prod['name']}'),
-                  backgroundColor: Colors.teal,
-                  duration: const Duration(seconds: 1),
-                ),
+              SnapMessageService.showSuccess(
+                context,
+                'تمت إضافة: ${prod['ProductName'] ?? prod['name']}',
               );
             },
           ),
@@ -528,12 +738,9 @@ class _PosScreenState extends State<PosScreen> {
       VoidCallback onSuccess) async {
     final double? price = double.tryParse(priceText);
     if (price == null || price <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(context.tr('pos_invalid_price_error'),
-              textAlign: TextAlign.right),
-          backgroundColor: Colors.red,
-        ),
+      SnapMessageService.showWarning(
+        context,
+        context.tr('pos_invalid_price_error'),
       );
       return;
     }
@@ -546,13 +753,10 @@ class _PosScreenState extends State<PosScreen> {
       onSuccess();
     } else {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-                posProvider.errorMessage ?? context.tr('pos_quick_add_error'),
-                textAlign: TextAlign.right),
-            backgroundColor: Colors.red,
-          ),
+        SnapMessageService.showErrorMessage(
+          context,
+          posProvider.errorMessage ?? context.tr('pos_quick_add_error'),
+          source: 'PosScreen.QuickAddProduct',
         );
       }
     }
@@ -670,16 +874,11 @@ class _PosScreenState extends State<PosScreen> {
                           child: InkWell(
                             onTap: () {
                               posProvider.addProductToCart(prod);
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                      context
-                                          .tr('pos_added_to_cart')
-                                          .replaceAll('{name}', name),
-                                      textAlign: TextAlign.right),
-                                  duration: const Duration(milliseconds: 700),
-                                  backgroundColor: Colors.teal[800],
-                                ),
+                              SnapMessageService.showSuccess(
+                                context,
+                                context
+                                    .tr('pos_added_to_cart')
+                                    .replaceAll('{name}', name),
                               );
                             },
                             borderRadius: BorderRadius.circular(16),
@@ -868,12 +1067,9 @@ class _PosScreenState extends State<PosScreen> {
       PosProvider posProvider, BuildContext dialogContext) async {
     final double? price = double.tryParse(priceText);
     if (price == null || price <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('الرجاء إدخال سعر صحيح أكبر من الصفر',
-              textAlign: TextAlign.right),
-          backgroundColor: Colors.red,
-        ),
+      SnapMessageService.showWarning(
+        context,
+        'الرجاء إدخال سعر صحيح أكبر من الصفر',
       );
       return;
     }
@@ -884,24 +1080,18 @@ class _PosScreenState extends State<PosScreen> {
         .quickAddUnrecognizedProduct(barcode, price, isPurchase: isPurchase);
     if (product != null) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('تم تسجيل الصنف وإضافته بنجاح',
-                textAlign: TextAlign.right),
-            backgroundColor: Colors.green,
-            duration: Duration(milliseconds: 1500),
-          ),
+        SnapMessageService.showSuccess(
+          context,
+          'تم تسجيل الصنف وإضافته بنجاح',
         );
         _focusNode.requestFocus();
       }
     } else {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(posProvider.errorMessage ?? 'حدث خطأ في التسجيل',
-                textAlign: TextAlign.right),
-            backgroundColor: Colors.red,
-          ),
+        SnapMessageService.showErrorMessage(
+          context,
+          posProvider.errorMessage ?? 'حدث خطأ في التسجيل',
+          source: 'PosScreen.QuickAddProduct',
         );
         _focusNode.requestFocus();
       }
@@ -982,30 +1172,27 @@ class _PosScreenState extends State<PosScreen> {
                   tooltip: 'طباعة أحدث إضافة بالنظام',
                   onPressed: () async {
                     if (printerService.lastAddedDocument == null) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                              'لا يوجد مستند سابق مضاف حالياً لطباعته',
-                              textAlign: TextAlign.right),
-                          backgroundColor: Colors.orange,
-                        ),
+                      SnapMessageService.showWarning(
+                        context,
+                        'لا يوجد مستند سابق مضاف حالياً لطباعته',
                       );
                       return;
                     }
                     final success =
                         await printerService.printLastAddedDocument();
                     if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            success
-                                ? 'تمت طباعة أحدث إضافة بنجاح'
-                                : 'فشلت عملية طباعة أحدث إضافة',
-                            textAlign: TextAlign.right,
-                          ),
-                          backgroundColor: success ? Colors.green : Colors.red,
-                        ),
-                      );
+                      if (success) {
+                        SnapMessageService.showSuccess(
+                          context,
+                          'تمت طباعة أحدث إضافة بنجاح',
+                        );
+                      } else {
+                        SnapMessageService.showErrorMessage(
+                          context,
+                          'فشلت عملية طباعة أحدث إضافة',
+                          source: 'PosScreen.PrintLastDocument',
+                        );
+                      }
                     }
                   },
                 );
@@ -1165,6 +1352,9 @@ class _PosScreenState extends State<PosScreen> {
                       ),
                     ),
                   ),
+                  if (widget.type == 'Sales' &&
+                      context.watch<SettingsProvider>().enableDailyOrders)
+                    _buildDeliverySummaryCard(),
                   if (posProvider.isLoading)
                     LinearProgressIndicator(
                         color: widget.type == 'Sales'
@@ -1450,13 +1640,11 @@ class _PosScreenState extends State<PosScreen> {
   Future<void> _handlePaymentAndPrint(PosProvider posProvider, double total,
       {List<Map<String, dynamic>>? paymentSplits}) async {
     // Capture ALL UI context objects and translation strings BEFORE any async gaps
-    final messenger = ScaffoldMessenger.of(context);
     final printerService = Provider.of<PrinterService>(context, listen: false);
+    final bool enableDailyOrders =
+        Provider.of<SettingsProvider>(context, listen: false).enableDailyOrders;
     final warnMsgTpl = context.tr('pos_save_success_warn');
     final okMsgTpl = context.tr('pos_save_success_ok');
-    final printedLabel = context.tr('pos_print_status_printed');
-    final errorLabel = context.tr('pos_print_status_failed');
-    final virtualLabel = context.tr('pos_print_status_virtual');
     final failedMsg = posProvider.errorMessage ?? context.tr('pos_save_failed');
 
     double paid = _isCash ? total : 0.0;
@@ -1581,6 +1769,11 @@ class _PosScreenState extends State<PosScreen> {
       }
     }
 
+    final bool canUseDelivery =
+        enableDailyOrders && widget.type == 'Sales';
+    final bool isEditWithDelivery =
+        editId != null && editId > 0 && canUseDelivery;
+
     // 1. Capture invoice elements BEFORE clearing provider state upon save
     final invoiceToPrint = {
       'type': widget.type,
@@ -1602,40 +1795,55 @@ class _PosScreenState extends State<PosScreen> {
         'PaymentSplits': savePaymentSplits,
       if (paymentAccountName != null && paymentAccountName.isNotEmpty)
         'PaymentAccountName': paymentAccountName,
-      'temp_customer_name':
-          widget.tempCustomerName ?? widget.editingInvoice?['TempCustomerName'],
-      'temp_phone': widget.tempPhone ?? widget.editingInvoice?['TempPhone'],
-      'temp_address':
-          widget.tempAddress ?? widget.editingInvoice?['TempAddress'],
-      'temp_delivery_date':
-          widget.tempDeliveryDate ?? widget.editingInvoice?['TempDeliveryDate'],
-      'temp_delivery_time':
-          widget.tempDeliveryTime ?? widget.editingInvoice?['TempDeliveryTime'],
-      'temp_notes': widget.tempNotes ?? widget.editingInvoice?['Notes'],
+      'temp_customer_name': canUseDelivery ? _tempCustomerName : null,
+      'temp_phone': canUseDelivery ? _tempPhone : null,
+      'temp_address': canUseDelivery ? _tempAddress : null,
+      'temp_delivery_date': canUseDelivery ? _tempDeliveryDate : null,
+      'temp_delivery_time': canUseDelivery ? _tempDeliveryTime : null,
+      'temp_notes': _tempNotes,
     };
 
-    // 2. Perform save (either online or offline local persistence fallback)
-    final newInvId = await posProvider.saveInvoice(
-      widget.type,
-      paymentAccountId: savePaymentAccountId,
-      partnerId: _selectedPartner?['PartnerID'],
-      isCash: _isCash,
-      paymentSplits: savePaymentSplits,
-      overridePaidAmount: isPaidViaGateway ? savePaid : null,
-      overrideRemainder: isPaidViaGateway ? saveRemainder : null,
-      tempCustomerName:
-          widget.tempCustomerName ?? widget.editingInvoice?['TempCustomerName'],
-      tempPhone: widget.tempPhone ?? widget.editingInvoice?['TempPhone'],
-      tempAddress: widget.tempAddress ?? widget.editingInvoice?['TempAddress'],
-      tempDeliveryDate:
-          widget.tempDeliveryDate ?? widget.editingInvoice?['TempDeliveryDate'],
-      tempDeliveryTime:
-          widget.tempDeliveryTime ?? widget.editingInvoice?['TempDeliveryTime'],
-      tempNotes: widget.tempNotes ?? widget.editingInvoice?['Notes'],
-      existingInvId: editId,
-      invDate: origInvDate,
-      shiftId: origShiftId,
-    );
+    // 2. Perform save:
+    //    - If editing a Sales invoice AND EnableDailyOrders is enabled -> separate API (PUT /invoices/{id}/with-delivery)
+    //    - Otherwise (creating or normal edit when EnableDailyOrders is disabled) -> normal API (POST /sales/invoice)
+    final int? newInvId = isEditWithDelivery
+        ? await posProvider.updateInvoiceWithDelivery(
+            editId,
+            widget.type,
+            paymentAccountId: savePaymentAccountId,
+            partnerId: _selectedPartner?['PartnerID'],
+            isCash: _isCash,
+            paymentSplits: savePaymentSplits,
+            overridePaidAmount: isPaidViaGateway ? savePaid : null,
+            overrideRemainder: isPaidViaGateway ? saveRemainder : null,
+            tempCustomerName: _tempCustomerName,
+            tempPhone: _tempPhone,
+            tempAddress: _tempAddress,
+            tempDeliveryDate: _tempDeliveryDate,
+            tempDeliveryTime: _tempDeliveryTime,
+            tempNotes: _tempNotes,
+            clearDeliveryInfo: _deliveryCleared || !_hasAnyDeliveryData,
+            invDate: origInvDate,
+            shiftId: origShiftId,
+          )
+        : await posProvider.saveInvoice(
+            widget.type,
+            paymentAccountId: savePaymentAccountId,
+            partnerId: _selectedPartner?['PartnerID'],
+            isCash: _isCash,
+            paymentSplits: savePaymentSplits,
+            overridePaidAmount: isPaidViaGateway ? savePaid : null,
+            overrideRemainder: isPaidViaGateway ? saveRemainder : null,
+            tempCustomerName: canUseDelivery ? _tempCustomerName : null,
+            tempPhone: canUseDelivery ? _tempPhone : null,
+            tempAddress: canUseDelivery ? _tempAddress : null,
+            tempDeliveryDate: canUseDelivery ? _tempDeliveryDate : null,
+            tempDeliveryTime: canUseDelivery ? _tempDeliveryTime : null,
+            tempNotes: _tempNotes,
+            existingInvId: editId,
+            invDate: origInvDate,
+            shiftId: origShiftId,
+          );
 
     if (newInvId != null) {
       // اعتماد رقم الفاتورة الفعلي (InvID) الراجع من الخادم بعد إتمام الحفظ قبل الطباعة
@@ -1647,47 +1855,119 @@ class _PosScreenState extends State<PosScreen> {
         invoiceToPrint['is_offline_unapproved'] = true;
       }
 
-      // 2.5 فتح نافذة رابط الدفع حصراً عند اختيار إحدى بوابات الدفع المضافة والمفعلة
+      // 2.5 الدفع المباشر KNET أو نافذة رابط الدفع حسب نوع البوابة المحددة
       if (widget.type == 'Sales' &&
           newInvId > 0 &&
           mounted &&
           isPaidViaGateway) {
         final double linkAmount = gatewayAmount > 0 ? gatewayAmount : total;
-        final String initCustName = (widget.tempCustomerName ??
+        final String initCustName = (_tempCustomerName ??
                 _selectedPartner?['PartnerName']?.toString() ??
                 '')
             .trim();
-        final String initCustPhone = (widget.tempPhone ??
+        final String initCustPhone = (_tempPhone ??
                 _selectedPartner?['Phone']?.toString() ??
                 _selectedPartner?['Mobile']?.toString() ??
                 '')
             .trim();
 
-        final createdLink = await _showSendPaymentLinkDialog(
-          invId: newInvId,
-          amount: linkAmount,
-          isPaidViaGateway: true,
-          preferredAccountId: matchedGatewayAccId ?? _selectedAccountId,
-          preferredProvider: matchedGateway,
-          initialCustomerName: initCustName,
-          initialCustomerPhone: initCustPhone,
-        );
-        if (createdLink != null && createdLink.paymentUrl.isNotEmpty) {
-          IntegrationProviderModel? linkProvider = matchedGateway;
-          for (final g in _configuredGateways) {
-            if (g.providerId == createdLink.providerId) {
-              linkProvider = g;
-              break;
+        if (matchedGateway != null && matchedGateway.isDirectKnet) {
+          final isAr = Localizations.localeOf(context).languageCode == 'ar';
+          final knetRes =
+              await IntegrationPosService().createPaymentLinkWithFeedback(
+            invId: newInvId,
+            partnerId: _selectedPartner?['PartnerID'] is int
+                ? _selectedPartner!['PartnerID'] as int
+                : int.tryParse(
+                    _selectedPartner?['PartnerID']?.toString() ?? ''),
+            providerId: matchedGateway.providerId,
+            providerCode: matchedGateway.providerCode,
+            providerConfig: matchedGateway,
+            amount: linkAmount,
+            currencyCode: 'KWD',
+            customerName:
+                initCustName.isEmpty ? (isAr ? 'عميل نقدي' : 'Cash Customer') : initCustName,
+            customerPhone: initCustPhone,
+            sendViaWhatsApp: false,
+            sendViaSms: false,
+            printQrMode: printerService.paperSize == 58 ? '58mm' : '80mm',
+            isAr: isAr,
+          );
+
+          if (!mounted) return;
+          final createdKnetLink = knetRes.data;
+          if (knetRes.success &&
+              createdKnetLink != null &&
+              createdKnetLink.paymentUrl.isNotEmpty) {
+            final paidConfirmed = await showKnetDirectPaymentDialog(
+              context: context,
+              provider: matchedGateway,
+              linkRecord: createdKnetLink,
+              isAr: isAr,
+            );
+            if (!mounted) return;
+            if (paidConfirmed) {
+              invoiceToPrint['PaymentUrl'] = createdKnetLink.paymentUrl;
+              invoiceToPrint['payment_url'] = createdKnetLink.paymentUrl;
+              invoiceToPrint['AllowPrintQr'] = printerService.paperSize == 58
+                  ? matchedGateway.printQrOnPos58mm
+                  : matchedGateway.printQrOnPos80mm;
+            } else {
+              IntegrationErrorHandler.showError(
+                context,
+                isAr
+                    ? 'لم يتم تأكيد سداد KNET للفاتورة #$newInvId؛ بقيت الفاتورة مسجلة كغير مسددة في سجل بوابات الدفع لحين التحصيل.'
+                    : 'KNET payment for invoice #$newInvId was not confirmed; invoice remains unpaid in Payment Gateway Logs.',
+                providerName: matchedGateway.providerNameAr,
+                operationAr: 'الدفع المباشر KNET',
+                isArabic: isAr,
+              );
+              if (widget.editingInvoice != null && mounted) {
+                Navigator.pop(context, true);
+              }
+              return;
             }
+          } else {
+            IntegrationErrorHandler.showError(
+              context,
+              knetRes.localizedMessage(isAr),
+              providerName: matchedGateway.providerNameAr,
+              endpoint: matchedGateway.baseUrl,
+              operationAr: 'إصدار جلسة KNET المباشرة',
+              isArabic: isAr,
+            );
+            if (widget.editingInvoice != null && mounted) {
+              Navigator.pop(context, true);
+            }
+            return;
           }
-          final bool allowQr = linkProvider == null
-              ? true
-              : (printerService.paperSize == 58
-                  ? linkProvider.printQrOnPos58mm
-                  : linkProvider.printQrOnPos80mm);
-          invoiceToPrint['PaymentUrl'] = createdLink.paymentUrl;
-          invoiceToPrint['payment_url'] = createdLink.paymentUrl;
-          invoiceToPrint['AllowPrintQr'] = allowQr;
+        } else {
+          final createdLink = await _showSendPaymentLinkDialog(
+            invId: newInvId,
+            amount: linkAmount,
+            isPaidViaGateway: true,
+            preferredAccountId: matchedGatewayAccId ?? _selectedAccountId,
+            preferredProvider: matchedGateway,
+            initialCustomerName: initCustName,
+            initialCustomerPhone: initCustPhone,
+          );
+          if (createdLink != null && createdLink.paymentUrl.isNotEmpty) {
+            IntegrationProviderModel? linkProvider = matchedGateway;
+            for (final g in _configuredGateways) {
+              if (g.providerId == createdLink.providerId) {
+                linkProvider = g;
+                break;
+              }
+            }
+            final bool allowQr = linkProvider == null
+                ? true
+                : (printerService.paperSize == 58
+                    ? linkProvider.printQrOnPos58mm
+                    : linkProvider.printQrOnPos80mm);
+            invoiceToPrint['PaymentUrl'] = createdLink.paymentUrl;
+            invoiceToPrint['payment_url'] = createdLink.paymentUrl;
+            invoiceToPrint['AllowPrintQr'] = allowQr;
+          }
         }
       }
 
@@ -1699,35 +1979,21 @@ class _PosScreenState extends State<PosScreen> {
       final isVirtual = printerService.connectionType == 'None';
       final showWarning = !printSuccess && !isVirtual;
 
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            showWarning ? warnMsg : okMsg,
-            textAlign: TextAlign.right,
-          ),
-          backgroundColor: showWarning ? Colors.orange : Colors.green,
-          action: SnackBarAction(
-            label: printSuccess
-                ? printedLabel
-                : (isVirtual ? virtualLabel : errorLabel),
-            textColor: Colors.white,
-            onPressed: () {},
-          ),
-        ),
-      );
+      final BuildContext? msgCtx = mounted ? context : null;
+      if (showWarning) {
+        SnapMessageService.showWarning(msgCtx, warnMsg);
+      } else {
+        SnapMessageService.showSuccess(msgCtx, okMsg);
+      }
 
       if (widget.editingInvoice != null && mounted) {
         Navigator.pop(context, true);
       }
     } else {
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            failedMsg,
-            textAlign: TextAlign.right,
-          ),
-          backgroundColor: Colors.red,
-        ),
+      SnapMessageService.showErrorMessage(
+        mounted ? context : null,
+        failedMsg,
+        source: 'PosScreen.SaveInvoice',
       );
     }
   }
@@ -2280,12 +2546,9 @@ class _PosScreenState extends State<PosScreen> {
                         .toList();
 
                     if (validSplits.isEmpty) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                            content: Text(
-                                context.tr('split_valid_amounts_warn'),
-                                textAlign: TextAlign.right),
-                            backgroundColor: Colors.orange),
+                      SnapMessageService.showWarning(
+                        context,
+                        context.tr('split_valid_amounts_warn'),
                       );
                       return;
                     }
@@ -3033,10 +3296,9 @@ class _PosScreenState extends State<PosScreen> {
                                   onPressed: () {
                                     Clipboard.setData(ClipboardData(
                                         text: createdLink!.paymentUrl));
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                          content: Text(
-                                              context.tr('pos_gw_copied'))),
+                                    SnapMessageService.showSuccess(
+                                      context,
+                                      context.tr('pos_gw_copied'),
                                     );
                                   },
                                   icon: const Icon(Icons.copy, size: 16),

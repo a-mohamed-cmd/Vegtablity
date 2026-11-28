@@ -317,10 +317,10 @@ Namespace ViewModels
                 ' 3. منع التوليد إذا كان المسير معتمداً ومقفلاً
                 If existingBatch IsNot Nothing AndAlso existingBatch.IsApproved Then
                     SelectedBatch = existingBatch
-                    RaiseEvent RequestSnackbar($"⚠️ مسير رواتب شهر {SelectedMonth:D2} / {SelectedYear} معتمد ومقفل! يجب إلغاء الاعتماد أولاً.")
-                    MessageBox.Show($"لا يمكن توليد مسير رواتب جديد لشهر {SelectedMonth:D2} / {SelectedYear} قد تم اعتماد مسير الرواتب له!" & vbCrLf & vbCrLf &
-                                    "الاول لازم إلغاء الاعتماد قبل توليد مسير رواتب جديد لنفس الشهر.", 
-                                    "مسير رواتب معتمد ومقفل", MessageBoxButton.OK, MessageBoxImage.Warning)
+                    Errors.SnapMessageService.ShowWarning(
+                        Errors.SystemMessages.HR.PayrollGenerateLocked(SelectedMonth, SelectedYear),
+                        Errors.SystemMessages.HR.PayrollLockedTitle,
+                        "HRPayrollViewModel")
                     Return
                 End If
 
@@ -331,19 +331,20 @@ Namespace ViewModels
                 If SelectedBatch Is Nothing Then
                     SelectedBatch = _hrService.GetPayrollBatchDetails(batchID)
                 End If
-                RaiseEvent RequestSnackbar($"⚡ تم توليد واحتساب مسير رواتب شهر {SelectedMonth:D2} / {SelectedYear} بمراعاة سجل الحضور والغياب والإجازات ومباشرة العمل بنجاح!")
+                RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.PayrollGeneratedSuccess(SelectedMonth, SelectedYear))
             Catch ex As Exception
                 Dim msg = ex.Message
                 If msg.Contains("لا يمكن توليد مسير رواتب جديد") OrElse msg.Contains("إلغاء الاعتماد") Then
-                    RaiseEvent RequestSnackbar($"⚠️ مسير رواتب شهر {SelectedMonth:D2} / {SelectedYear} معتمد ومقفل! يجب إلغاء الاعتماد أولاً.")
+                    Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.PayrollLockedShort(SelectedMonth, SelectedYear), Errors.SystemMessages.HR.PayrollLockedTitle, msg)
+                Else
+                    Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.HR.PayrollGenerateError, "HRPayrollViewModel")
                 End If
-                MessageBox.Show(ex.Message, "مسيرات الرواتب", MessageBoxButton.OK, MessageBoxImage.Warning)
             End Try
         End Sub
 
         Public Sub SaveDetail(parameter As Object)
             If IsBatchApproved Then
-                RaiseEvent RequestSnackbar("⚠️ مسير الرواتب معتمد ومقفل. يرجى إلغاء الاعتماد أولاً لإجراء أي تعديل.")
+                RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.PayrollDetailLocked)
                 Return
             End If
 
@@ -355,35 +356,35 @@ Namespace ViewModels
                 If SelectedBatch IsNot Nothing Then
                     SelectedBatch.RecalculateTotals()
                 End If
-                RaiseEvent RequestSnackbar($"💾 تم حفظ تعديلات راتب ({d.EmployeeName}) والصافي: {d.NetSalary:N3} 👌")
+                RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.PayrollDetailSaved(d.EmployeeName, d.NetSalary))
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "تعذر حفظ التعديل")
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.HR.PayrollDetailSaveError)
             End Try
         End Sub
 
         Private Sub ApproveBatch(parameter As Object)
             If SelectedBatch Is Nothing Then
-                RaiseEvent RequestSnackbar("⚠️ يرجى اختيار مسير أولاً")
+                RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.PayrollSelectBatchFirst)
                 Return
             End If
 
             If SelectedBatch.IsApproved Then
                 ' Re-open / Unapprove batch
-                If MessageBox.Show($"هل أنت متأكد من إلغاء اعتماد مسير رواتب شهر {SelectedBatch.Month:D2} / {SelectedBatch.Year} وفتحه للتعديل مجدداً؟", "تأكيد إلغاء الاعتماد", MessageBoxButton.YesNo, MessageBoxImage.Warning) = MessageBoxResult.Yes Then
+                If Errors.SnapMessageService.Confirm(Errors.SystemMessages.HR.ConfirmUnapprovePayroll(SelectedBatch.Month, SelectedBatch.Year), Errors.SystemMessages.HR.PayrollUnapproveTitle, Errors.SnapConfirmIntent.WarningAction, Errors.SystemMessages.HR.PayrollUnapproveBtn, Errors.SystemMessages.Common.BtnBack) Then
                     Try
                         _hrService.UnapprovePayrollBatch(SelectedBatch.BatchID)
                         SelectedBatch.Status = "Draft"
                         SelectedBatch.ApprovedBy = Nothing
                         SelectedBatch.ApprovedAt = Nothing
                         NotifyBatchStatusChanged()
-                        RaiseEvent RequestSnackbar("🔓 تم إلغاء اعتماد مسير الرواتب وفتحه للتعديل بنجاح!")
+                        RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.PayrollUnapprovedSuccess)
                     Catch ex As Exception
-                        Helpers.SnackbarService.ShowError(ex, "تعذر إلغاء اعتماد المسير")
+                        Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.HR.PayrollUnapproveError)
                     End Try
                 End If
             Else
                 ' Final approve batch
-                If MessageBox.Show($"هل أنت متأكد من اعتماد مسير رواتب شهر {SelectedBatch.Month:D2} / {SelectedBatch.Year} نهائياً وترحيل القيد المحاسبي؟", "تأكيد الاعتماد النهائي", MessageBoxButton.YesNo, MessageBoxImage.Question) = MessageBoxResult.Yes Then
+                If Errors.SnapMessageService.Confirm(Errors.SystemMessages.HR.ConfirmApprovePayroll(SelectedBatch.Month, SelectedBatch.Year), Errors.SystemMessages.HR.PayrollApproveTitle, Errors.SnapConfirmIntent.Question, Errors.SystemMessages.HR.PayrollApproveBtn, Errors.SystemMessages.Common.BtnCancel) Then
                     Try
                         Dim user = If(Session.CurrentUser?.Username, "Admin")
                         _hrService.ApprovePayrollBatch(SelectedBatch.BatchID, user)
@@ -391,9 +392,9 @@ Namespace ViewModels
                         SelectedBatch.ApprovedBy = user
                         SelectedBatch.ApprovedAt = DateTime.Now
                         NotifyBatchStatusChanged()
-                        RaiseEvent RequestSnackbar("✔ تم اعتماد مسير الرواتب وترحيل القيد المحاسبي بنجاح!")
+                        RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.PayrollApprovedSuccess)
                     Catch ex As Exception
-                        Helpers.SnackbarService.ShowError(ex, "تعذر اعتماد المسير")
+                        Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.HR.PayrollApproveError)
                     End Try
                 End If
             End If
@@ -410,7 +411,7 @@ Namespace ViewModels
         Private Sub PrintPayslip(parameter As Object)
             Dim detail = TryCast(parameter, PayrollDetail)
             If detail Is Nothing Then
-                RaiseEvent RequestSnackbar("⚠️ يرجى اختيار موظف لطباعة قسيمة راتبه")
+                RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.PayrollSelectEmpSlip)
                 Return
             End If
 
@@ -420,7 +421,7 @@ Namespace ViewModels
 
         Private Sub PrintFullBatch(parameter As Object)
             If SelectedBatch Is Nothing OrElse Not PayrollDetailsList.Any() Then
-                RaiseEvent RequestSnackbar("⚠️ لا يوجد بيانات مسير حالية للطباعة")
+                RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.PayrollNoDataToPrint)
                 Return
             End If
 

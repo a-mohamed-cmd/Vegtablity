@@ -27,15 +27,7 @@ Namespace Views
         End Sub
 
         Private Sub ShowSnackbar(message As String)
-            SnackbarText.Text = message
-            SnackbarBorder.Visibility = System.Windows.Visibility.Visible
-            Dim timer As New System.Windows.Threading.DispatcherTimer()
-            timer.Interval = TimeSpan.FromSeconds(3)
-            AddHandler timer.Tick, Sub(s, e)
-                                       SnackbarBorder.Visibility = System.Windows.Visibility.Collapsed
-                                       DirectCast(s, System.Windows.Threading.DispatcherTimer).Stop()
-                                   End Sub
-            timer.Start()
+            Errors.SnapMessageService.ShowFromLegacyMessage(message, Nothing, "RecipePage")
         End Sub
 
         ''' <summary>Sync SearchableDropdown text when a recipe is loaded from sidebar</summary>
@@ -53,7 +45,7 @@ Namespace Views
         Private Sub BtnExportPdf_Click(sender As Object, e As RoutedEventArgs)
             Dim vm = TryCast(Me.DataContext, RecipeViewModel)
             If vm Is Nothing OrElse vm.SelectedTargetProduct Is Nothing Then
-                MessageBox.Show("يرجى اختيار صنف لعرض وصفته قبل التصدير", "تنبيه", MessageBoxButton.OK, MessageBoxImage.Warning)
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.Recipe.SelectProductBeforeExport, Errors.SystemMessages.Common.DefaultWarningTitle, "RecipePage")
                 Return
             End If
 
@@ -99,7 +91,7 @@ Namespace Views
         Private Sub BtnExportExcel_Click(sender As Object, e As RoutedEventArgs)
             Dim vm = TryCast(Me.DataContext, RecipeViewModel)
             If vm Is Nothing OrElse vm.SelectedTargetProduct Is Nothing Then
-                MessageBox.Show("يرجى اختيار صنف لعرض وصفته قبل التصدير", "تنبيه", MessageBoxButton.OK, MessageBoxImage.Warning)
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.Recipe.SelectProductBeforeExport, Errors.SystemMessages.Common.DefaultWarningTitle, "RecipePage")
                 Return
             End If
 

@@ -314,7 +314,7 @@ Namespace ViewModels
                     SyncDateText()
                     RaiseEvent InvoiceLoaded(CurrentInvoice.PartnerID, CurrentInvoice.PartnerName)
                 Else
-                    System.Windows.MessageBox.Show($"عذراً، تعذر العثور على فاتورة المشتريات رقم {invID} أو بياناتها ناقصة.", "خطأ في التحميل", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning)
+                    Errors.SnapMessageService.ShowWarning($"عذراً، تعذر العثور على فاتورة المشتريات رقم {invID} أو بياناتها ناقصة.", "خطأ في التحميل")
                 End If
             Catch ex As Exception
                 Helpers.SnackbarService.ShowError(ex, "تعذر تحميل فاتورة المشتريات")
@@ -399,7 +399,7 @@ Namespace ViewModels
 
                 Dim validDetails = _allInvoiceDetails.Where(Function(d) d.ProductID > 0).ToList()
                 If validDetails.Count = 0 Then
-                    System.Windows.MessageBox.Show("يجب إضافة صنف واحد على الأقل لحفظ الفاتورة.", "تحذير", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning)
+                    Errors.SnapMessageService.ShowWarning("يجب إضافة صنف واحد على الأقل لحفظ الفاتورة.", "تحذير")
                     Return
                 End If
 
@@ -436,8 +436,7 @@ Namespace ViewModels
         End Function
 
         Private Sub ExecutePost(parameter As Object)
-            Dim result = System.Windows.MessageBox.Show("هل أنت متأكد من ترحيل الفاتورة؟ لن يمكنك التعديل عليها أو حذفها بعد الترحيل، وسيتم تحديث المخزون وتوليد القيود المحاسبية الآلية.", "تأكيد الترحيل", System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Warning)
-            If result = System.Windows.MessageBoxResult.Yes Then
+            If Errors.SnapMessageService.Confirm("هل أنت متأكد من ترحيل الفاتورة؟ لن يمكنك التعديل عليها أو حذفها بعد الترحيل، وسيتم تحديث المخزون وتوليد القيود المحاسبية الآلية.", "تأكيد الترحيل", Errors.SnapConfirmIntent.WarningAction, "نعم، ترحيل الآن", "إلغاء") Then
                 Try
                     Dim userID = If(Services.Session.CurrentUser IsNot Nothing, Services.Session.CurrentUser.UserID, 0)
                     _invoiceService.PostInvoice(CurrentInvoice.InvID, userID)
@@ -458,12 +457,11 @@ Namespace ViewModels
         End Function
 
         Private Sub ExecuteUnpostInvoice(parameter As Object)
-            Dim warn = System.Windows.MessageBox.Show(
+            If Not Errors.SnapMessageService.Confirm(
                 "تحذير: إلغاء الترحيل سيعكس المخزون ويحذف القيود." & vbCrLf &
                 "ستعود الفاتورة لوضع مسودة حيث يمكنك تعديلها ثم إعادة الترحيل." & vbCrLf & vbCrLf &
                 "هل أنت متأكد؟",
-                "إلغاء الترحيل", System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Warning)
-            If warn <> System.Windows.MessageBoxResult.Yes Then Return
+                "إلغاء الترحيل", Errors.SnapConfirmIntent.WarningAction, "نعم، إلغاء الترحيل", "تراجع") Then Return
 
             Try
                 Dim userID = If(Services.Session.CurrentUser IsNot Nothing, Services.Session.CurrentUser.UserID, 0)
@@ -483,12 +481,10 @@ Namespace ViewModels
         Private Sub ExecuteDeleteInvoice(parameter As Object)
             If Not CanShowDeleteButton Then Return
 
-            Dim confirm = System.Windows.MessageBox.Show(
+            If Not Errors.SnapMessageService.Confirm(
                 $"هل أنت متأكد من حذف فاتورة المشتريات رقم #{CurrentInvoice.InvID} نهائياً؟",
                 "تأكيد حذف الفاتورة",
-                System.Windows.MessageBoxButton.YesNo,
-                System.Windows.MessageBoxImage.Warning)
-            If confirm <> System.Windows.MessageBoxResult.Yes Then Return
+                Errors.SnapConfirmIntent.DangerDelete, "نعم، حذف الفاتورة", "إلغاء") Then Return
 
             Try
                 Dim userID = If(Services.Session.CurrentUser IsNot Nothing, Services.Session.CurrentUser.UserID, 0)
@@ -537,8 +533,7 @@ Namespace ViewModels
                 Dim warningMsg As String = String.Join(vbCrLf & vbCrLf & "──────────────────────────────────" & vbCrLf & vbCrLf, msgParts) & _
                                            vbCrLf & vbCrLf & "هل تريد الاستمرار والحفظ على أي حال؟"
 
-                Dim answer = System.Windows.MessageBox.Show(warningMsg, "تنبيه قبل حفظ الفاتورة", System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Warning)
-                If answer = System.Windows.MessageBoxResult.No Then
+                If Not Errors.SnapMessageService.Confirm(warningMsg, "تنبيه قبل حفظ الفاتورة", Errors.SnapConfirmIntent.WarningAction, "نعم، استمرار وحفظ", "مراجعة") Then
                     Return False
                 End If
             End If
@@ -785,7 +780,7 @@ Namespace ViewModels
                 RecalculateTotals()
 
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "خطأ أثناء الاستيراد")
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.Invoices.ImportError)
             End Try
         End Sub
 
@@ -797,12 +792,12 @@ Namespace ViewModels
             Try
                 Dim reportData = _invoiceService.GetInvoiceForReport(CurrentInvoice.InvID)
                 If reportData Is Nothing OrElse reportData.Header Is Nothing Then
-                    RaiseEvent RequestSnackbar("⚠️ لا يمكن تحميل بيانات التصدير، تأكد من حفظ الفاتورة أولاً")
+                    RaiseEvent RequestSnackbar(Errors.SystemMessages.Invoices.SaveBeforeExport)
                     Return
                 End If
                 Helpers.ReportExporter.ExportInvoiceToPdf(reportData, isPurchase:=True)
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "خطأ أثناء تحضير التصدير")
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.Invoices.ExportPrepError)
             End Try
         End Sub
 

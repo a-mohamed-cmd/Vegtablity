@@ -212,6 +212,7 @@ Namespace ViewModels
             End Get
             Set(value As String)
                 SetProperty(_userStatusMessage, value)
+                Errors.SnapMessageService.ShowFromStatusMessage(value, "UserManagementViewModel")
             End Set
         End Property
 #End Region
@@ -569,7 +570,7 @@ Namespace ViewModels
                     If Not String.IsNullOrWhiteSpace(EditPassword) Then
                         _userService.ResetPassword(SelectedUser.UserID, EditPassword)
                     End If
-                    UserStatusMessage = "تم تحديث المستخدم بنجاح. ✅"
+                    UserStatusMessage = Errors.SystemMessages.UsersAndRoles.UserUpdatedSuccess
                 Else
                     ' Add
                     Dim newUser As New User With {
@@ -579,26 +580,28 @@ Namespace ViewModels
                         .RoleID = EditRoleID
                     }
                     _userService.AddUser(newUser, EditPassword)
-                    UserStatusMessage = "تم إضافة المستخدم بنجاح. ✅"
+                    UserStatusMessage = Errors.SystemMessages.UsersAndRoles.UserAddedSuccess
                 End If
 
                 LoadData()
                 ExecuteNewUser(Nothing)
             Catch ex As Exception
                 UserStatusMessage = "خطأ: " & ex.Message
+                Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.UsersAndRoles.SaveUserError, "UserManagementViewModel")
             End Try
         End Sub
 
         Private Sub ExecuteDeleteUser(obj As Object)
             If SelectedUser Is Nothing Then Return
-            If MessageBox.Show("هل أنت متأكد من حذف هذا المستخدم؟", "تأكيد الحذف", MessageBoxButton.YesNo, MessageBoxImage.Warning) = MessageBoxResult.Yes Then
+            If Errors.SnapMessageService.Confirm(Errors.SystemMessages.UsersAndRoles.ConfirmDeleteUser, Errors.SystemMessages.UsersAndRoles.ConfirmDeleteTitle, Errors.SnapConfirmIntent.DangerDelete) Then
                 Try
                     _userService.DeleteUser(SelectedUser.UserID)
-                    UserStatusMessage = "تم حذف المستخدم. ✅"
+                    UserStatusMessage = Errors.SystemMessages.UsersAndRoles.UserDeletedSuccess
                     LoadData()
                     ExecuteNewUser(Nothing)
                 Catch ex As Exception
                     UserStatusMessage = "خطأ في الحذف: " & ex.Message
+                    Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.UsersAndRoles.DeleteUserError, "UserManagementViewModel")
                 End Try
             End If
         End Sub
@@ -620,34 +623,36 @@ Namespace ViewModels
                     SelectedRole.RoleName = EditRoleName
                     SelectedRole.Description = EditRoleDescription
                     _roleService.UpdateRole(SelectedRole)
-                    UserStatusMessage = "تم تحديث الدور. ✅"
+                    UserStatusMessage = Errors.SystemMessages.UsersAndRoles.RoleUpdatedSuccess
                 Else
                     Dim newRole As New Role With {.RoleName = EditRoleName, .Description = EditRoleDescription}
                     _roleService.AddRole(newRole)
-                    UserStatusMessage = "تم إضافة الدور. ✅"
+                    UserStatusMessage = Errors.SystemMessages.UsersAndRoles.RoleAddedSuccess
                 End If
 
                 LoadData()
                 ExecuteNewRole(Nothing)
             Catch ex As Exception
                 UserStatusMessage = "خطأ: " & ex.Message
+                Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.UsersAndRoles.SaveRoleError, "UserManagementViewModel")
             End Try
         End Sub
 
         Private Sub ExecuteDeleteRole(obj As Object)
             If SelectedRole Is Nothing Then Return
             If SelectedRole.RoleName = "Admin" Then
-                UserStatusMessage = "لا يمكن حذف دور المسؤول."
+                UserStatusMessage = Errors.SystemMessages.UsersAndRoles.CannotDeleteAdminRole
                 Return
             End If
-            If MessageBox.Show("هل أنت متأكد من حذف هذا الدور وجميع صلاحياته؟", "تأكيد الحذف", MessageBoxButton.YesNo, MessageBoxImage.Warning) = MessageBoxResult.Yes Then
+            If Errors.SnapMessageService.Confirm(Errors.SystemMessages.UsersAndRoles.ConfirmDeleteRole, Errors.SystemMessages.UsersAndRoles.ConfirmDeleteTitle, Errors.SnapConfirmIntent.DangerDelete) Then
                 Try
                     _roleService.DeleteRole(SelectedRole.RoleID)
-                    UserStatusMessage = "تم حذف الدور. ✅"
+                    UserStatusMessage = Errors.SystemMessages.UsersAndRoles.RoleDeletedSuccess
                     LoadData()
                     ExecuteNewRole(Nothing)
                 Catch ex As Exception
                     UserStatusMessage = "خطأ في الحذف: " & ex.Message
+                    Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.UsersAndRoles.DeleteRoleError, "UserManagementViewModel")
                 End Try
             End If
         End Sub
@@ -662,13 +667,13 @@ Namespace ViewModels
                     perm.CanDelete = True
                     perm.CanPrint = True
                 Next
-                UserStatusMessage = "تم تحديد جميع الصلاحيات. يرجى الحفظ."
+                UserStatusMessage = Errors.SystemMessages.UsersAndRoles.AllPermissionsSelected
             End If
         End Sub
 
         Private Sub ExecuteSavePermissions(obj As Object)
             If SelectedPermissionRole Is Nothing OrElse Permissions Is Nothing Then
-                UserStatusMessage = "يرجى اختيار الدور أولاً."
+                UserStatusMessage = Errors.SystemMessages.UsersAndRoles.SelectRoleFirst
                 Return
             End If
             Try
@@ -680,10 +685,11 @@ Namespace ViewModels
                     Dim pgwPerm = Permissions.FirstOrDefault(Function(p) p.FormName = "PaymentGatewayInvoices")
                     Services.Session.CurrentUser.CanRefundPaymentGateway = (pgwPerm IsNot Nothing AndAlso pgwPerm.CanDelete)
                 End If
-                UserStatusMessage = "تم حفظ الصلاحيات بنجاح. ✅"
+                UserStatusMessage = Errors.SystemMessages.UsersAndRoles.PermissionsSavedSuccess
                 LoadPermissionsForRole(SelectedPermissionRole.RoleID)
             Catch ex As Exception
                 UserStatusMessage = "خطأ في حفظ الصلاحيات: " & ex.Message
+                Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.UsersAndRoles.SavePermissionsError, "UserManagementViewModel")
             End Try
         End Sub
 #End Region

@@ -12,6 +12,7 @@ import '../viewmodels/sync_viewmodel.dart';
 import '../services/printer_service.dart';
 import '../widgets/product_entry_scanner.dart';
 import '../core/localization/app_localizations.dart';
+import '../errors/snap_message_service.dart';
 
 class PartnerBillingScreen extends StatefulWidget {
   final Map<String, dynamic> partner;
@@ -232,14 +233,9 @@ class _PartnerBillingScreenState extends State<PartnerBillingScreen> {
 
     if (allowedItem.isNotEmpty) {
       _addOrIncrementProduct(allowedItem);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-              '${context.tr('pb_item_added')}${allowedItem['ProductName']}',
-              textAlign: TextAlign.right),
-          backgroundColor: Colors.green,
-          duration: const Duration(seconds: 1),
-        ),
+      SnapMessageService.showSuccess(
+        context,
+        '${context.tr('pb_item_added')}${allowedItem['ProductName']}',
       );
     } else {
       HapticFeedback.heavyImpact();
@@ -296,13 +292,9 @@ class _PartnerBillingScreenState extends State<PartnerBillingScreen> {
             },
             onProductSelected: (prod) {
               _addOrIncrementProduct(prod);
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content:
-                      Text('تمت إضافة: ${prod['ProductName'] ?? prod['name']}'),
-                  backgroundColor: Colors.teal,
-                  duration: const Duration(seconds: 1),
-                ),
+              SnapMessageService.showSuccess(
+                context,
+                'تمت إضافة: ${prod['ProductName'] ?? prod['name']}',
               );
             },
           ),
@@ -684,12 +676,9 @@ class _PartnerBillingScreenState extends State<PartnerBillingScreen> {
                         .toList();
 
                     if (validSplits.isEmpty) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                            content: Text(
-                                context.tr('split_valid_amounts_warn'),
-                                textAlign: TextAlign.right),
-                            backgroundColor: Colors.orange),
+                      SnapMessageService.showWarning(
+                        context,
+                        context.tr('split_valid_amounts_warn'),
                       );
                       return;
                     }
@@ -729,12 +718,9 @@ class _PartnerBillingScreenState extends State<PartnerBillingScreen> {
       {int? paymentAccountId,
       List<Map<String, dynamic>>? paymentSplits}) async {
     if (_cartItems.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(context.tr('pb_cart_empty_error'),
-              textAlign: TextAlign.right),
-          backgroundColor: Colors.red,
-        ),
+      SnapMessageService.showWarning(
+        context,
+        context.tr('pb_cart_empty_error'),
       );
       return;
     }
@@ -799,7 +785,6 @@ class _PartnerBillingScreenState extends State<PartnerBillingScreen> {
       'TempDeliveryTime': widget.tempDeliveryTime,
     };
 
-    final messenger = ScaffoldMessenger.of(context);
     final nav = Navigator.of(context);
     final pbSaveSuccessTpl = context.tr('pb_save_success');
     final pbSaveErrorTpl = context.tr('pb_save_error');
@@ -881,40 +866,24 @@ class _PartnerBillingScreenState extends State<PartnerBillingScreen> {
         await printerService.printReceipt(printInvoiceData);
 
         if (mounted) {
-          messenger.showSnackBar(
-            SnackBar(
-              content: Text(
-                successMsg,
-                textAlign: TextAlign.right,
-              ),
-              backgroundColor: Colors.green,
-            ),
-          );
+          SnapMessageService.showSuccess(context, successMsg);
           nav.pop(); // Return to offers screen
         }
       } else {
         if (mounted) {
-          messenger.showSnackBar(
-            SnackBar(
-              content: Text(
-                pbSaveErrorTpl,
-                textAlign: TextAlign.right,
-              ),
-              backgroundColor: Colors.red,
-            ),
+          SnapMessageService.showErrorMessage(
+            context,
+            pbSaveErrorTpl,
+            source: 'PartnerBillingScreen.Save',
           );
         }
       }
     } catch (e) {
       if (mounted) {
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text(
-              'تم حفظ الفاتورة محلياً بنجاح (وضع عدم الاتصال) وسيتم مزامنتها عند توفر الإنترنت',
-              textAlign: TextAlign.right,
-            ),
-            backgroundColor: Colors.orange,
-          ),
+        SnapMessageService.showWarning(
+          context,
+          'تم حفظ الفاتورة محلياً بنجاح (وضع عدم الاتصال) وسيتم مزامنتها عند توفر الإنترنت',
+          details: e.toString(),
         );
         await OfflineSyncService.EnqueueOfflineInvoiceStatic({
           ...payload,
@@ -925,16 +894,6 @@ class _PartnerBillingScreenState extends State<PartnerBillingScreen> {
               .loadAllQueues();
           nav.pop();
         }
-        if (false)
-          messenger.showSnackBar(
-            const SnackBar(
-              content: Text(
-                '',
-                textAlign: TextAlign.right,
-              ),
-              backgroundColor: Colors.red,
-            ),
-          );
       }
     } finally {
       if (mounted) {
@@ -1005,30 +964,27 @@ class _PartnerBillingScreenState extends State<PartnerBillingScreen> {
                   tooltip: 'طباعة أحدث إضافة بالنظام',
                   onPressed: () async {
                     if (printerService.lastAddedDocument == null) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                              'لا يوجد مستند سابق مضاف حالياً لطباعته',
-                              textAlign: TextAlign.right),
-                          backgroundColor: Colors.orange,
-                        ),
+                      SnapMessageService.showWarning(
+                        context,
+                        'لا يوجد مستند سابق مضاف حالياً لطباعته',
                       );
                       return;
                     }
                     final success =
                         await printerService.printLastAddedDocument();
                     if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            success
-                                ? 'تمت طباعة أحدث إضافة بنجاح'
-                                : 'فشلت عملية طباعة أحدث إضافة',
-                            textAlign: TextAlign.right,
-                          ),
-                          backgroundColor: success ? Colors.green : Colors.red,
-                        ),
-                      );
+                      if (success) {
+                        SnapMessageService.showSuccess(
+                          context,
+                          'تمت طباعة أحدث إضافة بنجاح',
+                        );
+                      } else {
+                        SnapMessageService.showErrorMessage(
+                          context,
+                          'فشلت عملية طباعة أحدث إضافة',
+                          source: 'PartnerBillingScreen.PrintLastDocument',
+                        );
+                      }
                     }
                   },
                 );

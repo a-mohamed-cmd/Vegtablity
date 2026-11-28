@@ -447,7 +447,7 @@ Namespace ViewModels
         Private Sub ExecuteSaveEdit(obj As Object)
             Try
                 If String.IsNullOrWhiteSpace(EditName) Then
-                    MessageBox.Show("الرجاء إدخال اسم الصنف", "تنبيه", MessageBoxButton.OK, MessageBoxImage.Warning)
+                    Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.Inventory.QuickEditNameRequired, Errors.SystemMessages.Common.DefaultWarningTitle, "ProductCardViewModel")
                     Return
                 End If
 

@@ -6,6 +6,7 @@ import '../services/api_service.dart';
 import '../providers/settings_provider.dart';
 import '../core/localization/app_localizations.dart';
 import '../core/utils/app_snackbar.dart';
+import '../errors/snap_message_service.dart';
 import 'partner_billing_screen.dart';
 import 'temp_order_screen.dart';
 
@@ -166,12 +167,9 @@ class _PartnerOffersScreenState extends State<PartnerOffersScreen> {
 
       if (activeQuoteId == null || quoteDetails.isEmpty) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(context.tr('po_no_active_quote'),
-                  textAlign: TextAlign.right),
-              backgroundColor: Colors.orange,
-            ),
+          SnapMessageService.showWarning(
+            context,
+            context.tr('po_no_active_quote'),
           );
         }
         return;

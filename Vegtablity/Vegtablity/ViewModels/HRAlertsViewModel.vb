@@ -185,7 +185,7 @@ Namespace ViewModels
             If item Is Nothing Then Return
 
             If item.IsTerminated Then
-                MessageBox.Show($"الموظف '{item.EmployeeName}' تم إنهاء خدماته؛ ولا يتطلب إرسال إشعار تجديد وثائق له.", "موظف منتهي الخدمة", MessageBoxButton.OK, MessageBoxImage.Information)
+                Errors.SnapMessageService.ShowInfo(Errors.SystemMessages.HR.AlertEmployeeTerminated(item.EmployeeName), Errors.SystemMessages.HR.AlertTerminatedTitle)
                 Return
             End If
 
@@ -240,11 +240,11 @@ Namespace ViewModels
                     Try
                         Process.Start(New ProcessStartInfo(webUrl) With {.UseShellExecute = True})
                     Catch exWeb As Exception
-                        MessageBox.Show($"تم نسخ رسالة التذكير للموظف '{item.EmployeeName}' إلى الحافظة بنجاح.", "إشعار وتذكير", MessageBoxButton.OK, MessageBoxImage.Information)
+                        Errors.SnapMessageService.ShowSuccess(Errors.SystemMessages.HR.AlertCopiedSuccess(item.EmployeeName), Errors.SystemMessages.HR.AlertCopiedTitle)
                     End Try
                 End If
             Catch ex As Exception
-                MessageBox.Show("خطأ أثناء تجهيز إشعار واتساب: " & ex.Message, "خطأ", MessageBoxButton.OK, MessageBoxImage.Warning)
+                Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.HR.AlertWhatsappError, "HRAlertsViewModel")
             End Try
         End Sub
     End Class

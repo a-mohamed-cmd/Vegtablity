@@ -1,6 +1,6 @@
 import xml.etree.ElementTree as ET
 from app.core.database import get_db_connection
-from app.schemas.invoices import InvoiceCreate
+from app.schemas.invoices import InvoiceCreate, InvoiceUpdateWithDelivery
 from app.core.db_procedures import StoredProcedures as SP
 from app.services.shift_service import ShiftService as _ShiftService
 
@@ -265,10 +265,28 @@ class InvoiceService:
         finally:
             conn.close()
 
-    def save_invoice(self, invoice: InvoiceCreate, user_id: int):
-        # Build XML for details
+    @staticmethod
+    def _clean_opt_str(val):
+        if val is None:
+            return None
+        text = str(val).strip()
+        if not text or text.lower() == "null":
+            return None
+        return text
+
+    @staticmethod
+    def _clean_opt_date(val):
+        text = InvoiceService._clean_opt_str(val)
+        if not text:
+            return None
+        if len(text) >= 10 and text[4] == "-" and text[7] == "-":
+            return text[:10]
+        return text
+
+    @staticmethod
+    def _build_details_xml(details) -> str:
         root = ET.Element("Details")
-        for detail in invoice.Details:
+        for detail in details:
             ET.SubElement(root, "Item", {
                 "ProductID": str(detail.ProductID),
                 "UnitPrice": f"{detail.UnitPrice:.2f}",
@@ -276,7 +294,29 @@ class InvoiceService:
                 "TotalPrice": f"{detail.TotalPrice:.2f}",
                 "CostPrice": f"{detail.CostPrice:.2f}"
             })
-        details_xml = ET.tostring(root, encoding='unicode')
+        return ET.tostring(root, encoding='unicode')
+
+    @staticmethod
+    def _extract_inv_id(cursor) -> int:
+        inv_id = None
+        while True:
+            if cursor.description is not None:
+                row = cursor.fetchone()
+                if row and row[0] is not None:
+                    try:
+                        candidate_id = int(row[0])
+                        if candidate_id > 0:
+                            inv_id = candidate_id
+                    except (ValueError, TypeError):
+                        pass
+            if not cursor.nextset():
+                break
+        if not inv_id or inv_id <= 0:
+            raise Exception("Failed to save invoice — no valid InvID returned from database")
+        return int(inv_id)
+
+    def save_invoice(self, invoice: InvoiceCreate, user_id: int):
+        details_xml = self._build_details_xml(invoice.Details)
 
         conn = get_db_connection()
         cursor = conn.cursor()
@@ -351,22 +391,7 @@ class InvoiceService:
                 invoice.TempDeliveryTime,
             ))
 
-            inv_id = None
-            while True:
-                if cursor.description is not None:
-                    row = cursor.fetchone()
-                    if row and row[0] is not None:
-                        try:
-                            candidate_id = int(row[0])
-                            if candidate_id > 0:
-                                inv_id = candidate_id
-                        except (ValueError, TypeError):
-                            pass
-                if not cursor.nextset():
-                    break
-
-            if not inv_id or inv_id <= 0:
-                raise Exception("Failed to save invoice — no valid InvID returned from database")
+            inv_id = self._extract_inv_id(cursor)
 
             # ✅ حفظ تقسيم طرق الدفع (PaymentSplits) إذا وُجدت
             if invoice.PaymentSplits is not None:
@@ -376,7 +401,65 @@ class InvoiceService:
                     cursor.execute(SP.INVOICE_SPLITS_SAVE, (inv_id, split.PaymentAccountID, split.Amount))
 
             conn.commit()
-            return int(inv_id)
+            return inv_id
+        except Exception as e:
+            conn.rollback()
+            raise e
+        finally:
+            conn.close()
+
+    def update_invoice_with_delivery(self, inv_id: int, invoice: InvoiceUpdateWithDelivery, user_id: int) -> int:
+        """
+        نقطة خدمة منفصلة لتعديل الفاتورة مع بيانات التوصيل عند تفعيل EnableDailyOrders.
+        تعتمد كلياً على الإجراءات المخزنة (Stored Procedures) فقط وضمن Transaction ذري واحد.
+        """
+        if not inv_id or inv_id <= 0:
+            raise ValueError("رقم الفاتورة غير صالح للتعديل.")
+
+        details_xml = self._build_details_xml(invoice.Details)
+        resolved_payment_account_id = invoice.PaymentAccountID
+        if invoice.PaymentSplits and len(invoice.PaymentSplits) > 0 and resolved_payment_account_id is None:
+            resolved_payment_account_id = invoice.PaymentSplits[0].PaymentAccountID
+
+        active_shift_id = invoice.ShiftID or _shift_service.get_active_shift_id(user_id)
+
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        try:
+            cursor.execute(SP.INVOICE_UPDATE_WITH_DELIVERY_XML, (
+                inv_id,
+                invoice.InvType,
+                invoice.InvDate,
+                invoice.PartnerID,
+                invoice.WarehouseID,
+                invoice.TotalAmount,
+                invoice.Discount,
+                invoice.NetAmount,
+                invoice.PaidAmount,
+                invoice.Remainder,
+                user_id,
+                invoice.Notes,
+                invoice.IsPosted,
+                invoice.ReferenceNo,
+                resolved_payment_account_id,
+                active_shift_id,
+                details_xml,
+                self._clean_opt_str(invoice.TempCustomerName),
+                self._clean_opt_str(invoice.TempPhone),
+                self._clean_opt_str(invoice.TempAddress),
+                self._clean_opt_date(invoice.TempDeliveryDate),
+                self._clean_opt_str(invoice.TempDeliveryTime),
+                1 if getattr(invoice, "ClearDeliveryInfo", False) else 0,
+            ))
+
+            updated_id = self._extract_inv_id(cursor)
+
+            if invoice.PaymentSplits is not None:
+                for split in invoice.PaymentSplits:
+                    cursor.execute(SP.INVOICE_SPLITS_SAVE, (updated_id, split.PaymentAccountID, split.Amount))
+
+            conn.commit()
+            return updated_id
         except Exception as e:
             conn.rollback()
             raise e

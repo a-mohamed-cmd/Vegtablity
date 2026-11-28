@@ -506,7 +506,7 @@ Namespace ViewModels
 
         Private Sub SaveRecipe(parameter As Object)
             If SelectedTargetProduct Is Nothing Then
-                MessageBox.Show("يرجى اختيار المنتج المصنع المراد حفظ وصفته", "تنبيه", MessageBoxButton.OK, MessageBoxImage.Warning)
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.Recipe.SelectProductForSave, Errors.SystemMessages.Common.DefaultWarningTitle)
                 Return
             End If
 
@@ -523,35 +523,35 @@ Namespace ViewModels
             CalculateTotalCost()
 
             If CurrentRecipeDetails.Count = 0 Then
-                MessageBox.Show("يرجى إضافة مادة خام واحدة على الأقل في الوصفة", "تنبيه", MessageBoxButton.OK, MessageBoxImage.Warning)
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.Recipe.SelectRawMaterial, Errors.SystemMessages.Common.DefaultWarningTitle)
                 Return
             End If
 
             Try
                 Dim recipeID = _recipeService.SaveRecipe(SelectedTargetProduct.ProductID, Notes, CurrentRecipeDetails.ToList(), SelectedWarehouseID)
-                RaiseEvent RequestSnackbar("✅ تم حفظ الوصفة وتحديث أسعار تكلفة المخزون بنجاح 👌")
+                Errors.SnapMessageService.ShowSuccess(Errors.SystemMessages.Recipe.SavedSuccess, Errors.SystemMessages.Recipe.SaveTitle)
 
                 LoadAllRecipes()
                 SelectedRecipe = Recipes.FirstOrDefault(Function(r) r.RecipeID = recipeID)
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "تعذر حفظ الوصفة")
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.Recipe.SaveError)
             End Try
         End Sub
 
         Private Sub DeleteRecipe(parameter As Object)
             If SelectedRecipe Is Nothing Then
-                MessageBox.Show("يرجى اختيار وصفة لحذفها", "تنبيه", MessageBoxButton.OK, MessageBoxImage.Warning)
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.Recipe.SelectToDelete, Errors.SystemMessages.Common.DefaultWarningTitle)
                 Return
             End If
 
-            If MessageBox.Show("هل أنت تأكد من حذف هذه الوصفة؟", "تأكيد الحذف", MessageBoxButton.YesNo, MessageBoxImage.Question) = MessageBoxResult.Yes Then
+            If Errors.SnapMessageService.Confirm(Errors.SystemMessages.Recipe.ConfirmDeleteMessage, Errors.SystemMessages.Recipe.ConfirmDeleteTitle, Errors.SnapConfirmIntent.DangerDelete) Then
                 Try
                     _recipeService.DeleteRecipe(SelectedRecipe.RecipeID)
-                    MessageBox.Show("تم حذف الوصفة بنجاح", "تم", MessageBoxButton.OK, MessageBoxImage.Information)
+                    Errors.SnapMessageService.ShowSuccess(Errors.SystemMessages.Recipe.DeletedSuccess, Errors.SystemMessages.Common.DefaultSuccessTitle)
                     ResetForm(Nothing)
                     LoadAllRecipes()
                 Catch ex As Exception
-                    Helpers.SnackbarService.ShowError(ex, "تعذر حذف الوصفة")
+                    Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.Recipe.DeleteError)
                 End Try
             End If
         End Sub

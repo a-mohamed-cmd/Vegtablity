@@ -492,9 +492,9 @@ Namespace ViewModels
                 Else
                     UpdateDetailsPagination()
                 End If
-                RaiseEvent RequestSnackbar($"✅ تمت إضافة: {found.ProductName}")
+                RaiseEvent RequestSnackbar(Errors.SystemMessages.Quotes.PurchaseBarcodeAdded(found.ProductName))
             Else
-                RaiseEvent RequestSnackbar($"❌ لم يتم العثور على الصنف: {BarcodeSearch}")
+                RaiseEvent RequestSnackbar(Errors.SystemMessages.Quotes.PurchaseBarcodeNotFound(BarcodeSearch))
             End If
             BarcodeSearch = ""
         End Sub
@@ -527,16 +527,16 @@ Namespace ViewModels
             Try
                 Dim finalDetails = _allDetails.Where(Function(d) d.ProductID > 0).ToList()
                 If finalDetails.Count = 0 Then
-                    RaiseEvent RequestSnackbar("⚠️ يجب إضافة صنف واحد على الأقل")
+                    Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.Quotes.AtLeastOnePurchaseItem, Errors.SystemMessages.Common.DefaultWarningTitle)
                     Return
                 End If
 
                 CurrentQuote.Details = New ObservableCollection(Of PurchaseQuoteDetail)(finalDetails)
                 Dim id = _quoteService.SaveQuote(CurrentQuote)
-                RaiseEvent RequestSnackbar("✅ تم حفظ عرض المشتريات بنجاح واعتماده!")
+                Errors.SnapMessageService.ShowSuccess(Errors.SystemMessages.Quotes.PurchaseQuoteSaved, Errors.SystemMessages.Quotes.PurchaseQuoteSaveTitle)
                 ExecuteNew(Nothing)
             Catch ex As Exception
-                System.Windows.MessageBox.Show(ex.Message, "خطأ في الحفظ")
+                Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.Quotes.PurchaseQuoteSaveError, "PurchaseQuoteViewModel.ExecuteSave")
             End Try
         End Sub
 

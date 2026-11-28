@@ -4,6 +4,8 @@ class IntegrationProviderModel {
   final String providerNameAr;
   final String providerNameEn;
   final String providerCategory;
+  final String providerFlowType;
+  final bool enableNfcMode;
   final bool isEnabledInCompany;
   final bool isConfigured;
   final String connectionStatus;
@@ -30,6 +32,10 @@ class IntegrationProviderModel {
   final bool printQrOnWpfInvoice;
 
   bool get isPaymentGateway => providerCategory.toUpperCase() == 'PAYMENT_GATEWAY';
+  bool get isDirectKnet =>
+      providerFlowType.toUpperCase() == 'DIRECT_KNET' ||
+      providerCode.toUpperCase() == 'TAP_KNET' ||
+      providerCode.toUpperCase() == 'MYFATOORAH_KNET';
   bool get isConnectionVerified =>
       connectionStatus == 'SandboxVerified' || connectionStatus == 'LiveVerified';
 
@@ -39,6 +45,8 @@ class IntegrationProviderModel {
     required this.providerNameAr,
     this.providerNameEn = '',
     required this.providerCategory,
+    this.providerFlowType = 'PAYMENT_LINK',
+    this.enableNfcMode = false,
     required this.isEnabledInCompany,
     required this.isConfigured,
     required this.connectionStatus,
@@ -80,6 +88,8 @@ class IntegrationProviderModel {
       providerNameAr: json['ProviderNameAr']?.toString() ?? '',
       providerNameEn: json['ProviderNameEn']?.toString() ?? '',
       providerCategory: json['ProviderCategory']?.toString() ?? 'PAYMENT_GATEWAY',
+      providerFlowType: json['ProviderFlowType']?.toString() ?? 'PAYMENT_LINK',
+      enableNfcMode: parseBool(json['EnableNfcMode'], false),
       isEnabledInCompany: parseBool(json['IsEnabledInCompany']),
       isConfigured: parseBool(json['IsConfigured']),
       connectionStatus: json['ConnectionStatus']?.toString() ?? 'Disconnected',

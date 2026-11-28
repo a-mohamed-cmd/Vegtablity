@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../services/printer_service.dart';
 import '../providers/auth_provider.dart';
 import '../core/localization/app_localizations.dart';
+import '../errors/snap_message_service.dart';
 
 class PrinterSettingsScreen extends StatefulWidget {
   const PrinterSettingsScreen({super.key});
@@ -94,50 +95,34 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
 
     if (mounted) {
       setState(() => _isSaving = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            success ? context.tr('ps_save_success') : context.tr('ps_save_failed'),
-            textAlign: TextAlign.right,
-          ),
-          backgroundColor: success ? Colors.green : Colors.red,
-        ),
-      );
+      if (success) {
+        SnapMessageService.showSuccess(context, context.tr('ps_save_success'));
+      } else {
+        SnapMessageService.showErrorMessage(
+          context,
+          context.tr('ps_save_failed'),
+          source: 'PrinterSettingsScreen.Save',
+        );
+      }
     }
   }
 
   void _testPrint() async {
     final success = await _printerService.printTestReceipt();
     if (mounted) {
-      String message;
-      Color bgColor;
-      
       if (success) {
         if (_selectedConnectionType == 'None') {
-          message = context.tr('ps_test_simulated');
-          bgColor = Colors.blueGrey;
+          SnapMessageService.showInfo(context, context.tr('ps_test_simulated'));
         } else {
-          message = context.tr('ps_test_success');
-          bgColor = Colors.green;
+          SnapMessageService.showSuccess(context, context.tr('ps_test_success'));
         }
       } else {
-        message = context.tr('ps_test_failed');
-        bgColor = Colors.redAccent;
+        SnapMessageService.showErrorMessage(
+          context,
+          context.tr('ps_test_failed'),
+          source: 'PrinterSettingsScreen.TestPrint',
+        );
       }
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            message,
-            textAlign: TextAlign.right,
-            style: const TextStyle(fontWeight: FontWeight.bold),
-          ),
-          backgroundColor: bgColor,
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-          margin: const EdgeInsets.all(12),
-        ),
-      );
     }
   }
 

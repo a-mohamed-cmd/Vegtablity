@@ -225,6 +225,7 @@ Namespace ViewModels
             End Get
             Set(value As String)
                 SetProperty(_statusMessage, value)
+                Errors.SnapMessageService.ShowFromStatusMessage(value, "SettingsViewModel")
             End Set
         End Property
 #End Region
@@ -297,6 +298,7 @@ Namespace ViewModels
                 Warehouses = New ObservableCollection(Of Warehouse)(_settingsService.GetAllWarehouses())
             Catch ex As Exception
                 StatusMessage = "خطأ في تحميل البيانات: " & ex.Message
+                Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.Settings.LoadError, "SettingsViewModel")
             End Try
         End Sub
 
@@ -318,24 +320,26 @@ Namespace ViewModels
                     .UnitName = EditUnitName
                 }
                 _settingsService.SaveUnit(u)
-                StatusMessage = If(u.UnitID = 0, "تم إضافة الوحدة. ✅", "تم تحديث الوحدة. ✅")
+                StatusMessage = If(u.UnitID = 0, Errors.SystemMessages.Settings.UnitAddedSuccess, Errors.SystemMessages.Settings.UnitUpdatedSuccess)
                 LoadData()
                 ExecuteNewUnit(Nothing)
             Catch ex As Exception
                 StatusMessage = "خطأ: " & ex.Message
+                Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.Settings.SaveUnitError, "SettingsViewModel")
             End Try
         End Sub
 
         Private Sub ExecuteDeleteUnit(obj As Object)
             If SelectedUnit Is Nothing Then Return
-            If MessageBox.Show("هل أنت متأكد من تعطيل هذه الوحدة؟", "تأكيد التعطيل", MessageBoxButton.YesNo, MessageBoxImage.Warning) = MessageBoxResult.Yes Then
+            If Errors.SnapMessageService.Confirm(Errors.SystemMessages.Settings.ConfirmDeactivateUnit, Errors.SystemMessages.Settings.ConfirmDeactivateTitle, Errors.SnapConfirmIntent.DangerDelete) Then
                 Try
                     _settingsService.DeleteUnit(SelectedUnit.UnitID)
-                    StatusMessage = "تم تعطيل الوحدة. ✅"
+                    StatusMessage = Errors.SystemMessages.Settings.UnitDeactivatedSuccess
                     LoadData()
                     ExecuteNewUnit(Nothing)
                 Catch ex As Exception
                     StatusMessage = "خطأ: " & ex.Message
+                    Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.Settings.DeactivateUnitError, "SettingsViewModel")
                 End Try
             End If
         End Sub
@@ -358,24 +362,26 @@ Namespace ViewModels
                     .CatName = EditCatName
                 }
                 _settingsService.SaveCategory(c)
-                StatusMessage = If(c.CatID = 0, "تم إضافة التصنيف. ✅", "تم تحديث التصنيف. ✅")
+                StatusMessage = If(c.CatID = 0, Errors.SystemMessages.Settings.CategoryAddedSuccess, Errors.SystemMessages.Settings.CategoryUpdatedSuccess)
                 LoadData()
                 ExecuteNewCategory(Nothing)
             Catch ex As Exception
                 StatusMessage = "خطأ: " & ex.Message
+                Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.Settings.SaveCategoryError, "SettingsViewModel")
             End Try
         End Sub
 
         Private Sub ExecuteDeleteCategory(obj As Object)
             If SelectedCategory Is Nothing Then Return
-            If MessageBox.Show("هل أنت متأكد من تعطيل هذا التصنيف؟", "تأكيد التعطيل", MessageBoxButton.YesNo, MessageBoxImage.Warning) = MessageBoxResult.Yes Then
+            If Errors.SnapMessageService.Confirm(Errors.SystemMessages.Settings.ConfirmDeactivateCategory, Errors.SystemMessages.Settings.ConfirmDeactivateTitle, Errors.SnapConfirmIntent.DangerDelete) Then
                 Try
                     _settingsService.DeleteCategory(SelectedCategory.CatID)
-                    StatusMessage = "تم تعطيل التصنيف. ✅"
+                    StatusMessage = Errors.SystemMessages.Settings.CategoryDeactivatedSuccess
                     LoadData()
                     ExecuteNewCategory(Nothing)
                 Catch ex As Exception
                     StatusMessage = "خطأ: " & ex.Message
+                    Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.Settings.DeactivateCategoryError, "SettingsViewModel")
                 End Try
             End If
         End Sub
@@ -402,24 +408,26 @@ Namespace ViewModels
                     .KeeperName = EditWarehouseKeeper
                 }
                 _settingsService.SaveWarehouse(w)
-                StatusMessage = If(w.WarehouseID = 0, "تم إضافة المخزن. ✅", "تم تحديث المخزن. ✅")
+                StatusMessage = If(w.WarehouseID = 0, Errors.SystemMessages.Settings.WarehouseAddedSuccess, Errors.SystemMessages.Settings.WarehouseUpdatedSuccess)
                 LoadData()
                 ExecuteNewWarehouse(Nothing)
             Catch ex As Exception
                 StatusMessage = "خطأ: " & ex.Message
+                Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.Settings.SaveWarehouseError, "SettingsViewModel")
             End Try
         End Sub
 
         Private Sub ExecuteDeleteWarehouse(obj As Object)
             If SelectedWarehouse Is Nothing Then Return
-            If MessageBox.Show("هل أنت متأكد من تعطيل هذا المخزن؟", "تأكيد التعطيل", MessageBoxButton.YesNo, MessageBoxImage.Warning) = MessageBoxResult.Yes Then
+            If Errors.SnapMessageService.Confirm(Errors.SystemMessages.Settings.ConfirmDeactivateWarehouse, Errors.SystemMessages.Settings.ConfirmDeactivateTitle, Errors.SnapConfirmIntent.DangerDelete) Then
                 Try
                     _settingsService.DeleteWarehouse(SelectedWarehouse.WarehouseID)
-                    StatusMessage = "تم تعطيل المخزن. ✅"
+                    StatusMessage = Errors.SystemMessages.Settings.WarehouseDeactivatedSuccess
                     LoadData()
                     ExecuteNewWarehouse(Nothing)
                 Catch ex As Exception
                     StatusMessage = "خطأ: " & ex.Message
+                    Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.Settings.DeactivateWarehouseError, "SettingsViewModel")
                 End Try
             End If
         End Sub

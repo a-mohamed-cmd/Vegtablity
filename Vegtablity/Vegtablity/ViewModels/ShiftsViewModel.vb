@@ -55,7 +55,7 @@ Namespace ViewModels
             If targetShift Is Nothing Then Return
 
             If Not CanEditShiftStatus Then
-                System.Windows.MessageBox.Show("ليس لديك صلاحية تعديل حالة الوردية.", "تنبيه الصلاحيات", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning)
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.DiscountsAndShifts.ShiftNoEditPerm, Errors.SystemMessages.DiscountsAndShifts.ShiftPermissionTitle, "ShiftsViewModel")
                 Return
             End If
 
@@ -63,10 +63,9 @@ Namespace ViewModels
             Dim newStatus As String = If(String.Equals(currentStatus, "Open", StringComparison.OrdinalIgnoreCase), "Closed", "Open")
             Dim actionAr As String = If(newStatus = "Closed", "إغلاق (Closed)", "فتح (Open)")
 
-            If System.Windows.MessageBox.Show($"هل أنت متأكد من تغيير حالة الوردية رقم ({targetShift.ShiftID}) من [{currentStatus}] إلى [{actionAr}]؟",
-                                              "تأكيد تغيير حالة الوردية",
-                                              System.Windows.MessageBoxButton.YesNo,
-                                              System.Windows.MessageBoxImage.Question) <> System.Windows.MessageBoxResult.Yes Then
+            If Not Errors.SnapMessageService.Confirm(Errors.SystemMessages.DiscountsAndShifts.ConfirmToggleShift(targetShift.ShiftID, currentStatus, actionAr),
+                                                    Errors.SystemMessages.DiscountsAndShifts.ShiftConfirmTitle,
+                                                    Errors.SnapConfirmIntent.Question) Then
                 Return
             End If
 
@@ -77,7 +76,7 @@ Namespace ViewModels
                     LoadShiftDetails(targetShift.ShiftID)
                 End If
             Else
-                Helpers.SnackbarService.ShowErrorMessage("تعذر تحديث حالة الوردية في قاعدة البيانات.")
+                Helpers.SnackbarService.ShowErrorMessage(Errors.SystemMessages.DiscountsAndShifts.ShiftUpdateFailed)
             End If
         End Sub
 

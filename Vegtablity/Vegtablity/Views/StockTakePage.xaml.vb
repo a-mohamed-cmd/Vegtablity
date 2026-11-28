@@ -173,10 +173,7 @@ Namespace Views
         End Sub
 
         Private Sub ShowSnackbar(message As String)
-            SnackbarText.Text = message
-            Snackbar.Visibility = Visibility.Visible
-            _snackbarTimer.Stop()
-            _snackbarTimer.Start()
+            Errors.SnapMessageService.ShowFromLegacyMessage(message, Nothing, "StockTakePage")
         End Sub
 
         Private Sub OnSnackbarTimerTick(sender As Object, e As EventArgs)

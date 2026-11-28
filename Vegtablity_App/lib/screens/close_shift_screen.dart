@@ -10,6 +10,7 @@ import '../services/printer_service.dart';
 import 'shift_screen.dart';
 import '../core/localization/app_localizations.dart';
 import '../core/utils/app_snackbar.dart';
+import '../errors/snap_message_service.dart';
 
 double _parseD(dynamic v) {
   if (v == null) return 0.0;
@@ -127,10 +128,9 @@ class _CloseShiftScreenState extends State<CloseShiftScreen> {
     final shiftId = shiftProvider.shiftId;
 
     if (shiftId == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-            content: Text(context.tr('cs_no_open_shift')),
-            backgroundColor: Colors.red),
+      SnapMessageService.showWarning(
+        context,
+        context.tr('cs_no_open_shift'),
       );
       return;
     }
@@ -146,34 +146,53 @@ class _CloseShiftScreenState extends State<CloseShiftScreen> {
       final syncConfirmed = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          backgroundColor: const Color(0xFF1E2A38),
+          backgroundColor: Colors.white,
           shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Text(
-            context.tr('cs_unsynced_data_title'),
-            style: const TextStyle(
-                color: Colors.orangeAccent, fontWeight: FontWeight.bold),
-            textAlign: TextAlign.right,
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          title: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFF7ED),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(Icons.cloud_off_rounded,
+                    color: Color(0xFFD97706)),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  context.tr('cs_unsynced_data_title'),
+                  style: const TextStyle(
+                      color: Color(0xFF0F172A), fontWeight: FontWeight.bold),
+                  textAlign: TextAlign.right,
+                ),
+              ),
+            ],
           ),
           content: Text(
             context
                 .tr('cs_unsynced_data_msg')
                 .replaceAll('{invoices}', offlineInvoices.toString())
                 .replaceAll('{vouchers}', offlineVouchers.toString()),
-            style: const TextStyle(color: Colors.white70),
+            style: const TextStyle(color: Color(0xFF475569)),
             textAlign: TextAlign.right,
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
               child: Text(context.tr('cs_cancel'),
-                  style: const TextStyle(color: Colors.grey)),
+                  style: const TextStyle(color: Color(0xFF64748B))),
             ),
             ElevatedButton(
               onPressed: () => Navigator.pop(ctx, true),
               style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.teal,
+                backgroundColor: const Color(0xFF0F766E),
                 foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10)),
               ),
               child: Text(context.tr('cs_sync_now')),
             ),
@@ -200,21 +219,16 @@ class _CloseShiftScreenState extends State<CloseShiftScreen> {
             !successVouchers ||
             posProvider.offlineInvoicesCount > 0 ||
             voucherProvider.offlineVouchersCount > 0) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(context.tr('cs_sync_failed'),
-                  textAlign: TextAlign.right),
-              backgroundColor: Colors.redAccent,
-            ),
+          SnapMessageService.showErrorMessage(
+            context,
+            context.tr('cs_sync_failed'),
+            source: 'CloseShiftScreen.Sync',
           );
           return; // Abort closure
         } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(context.tr('cs_sync_success'),
-                  textAlign: TextAlign.right),
-              backgroundColor: Colors.green,
-            ),
+          SnapMessageService.showSuccess(
+            context,
+            context.tr('cs_sync_success'),
           );
         }
       } else {
@@ -226,48 +240,82 @@ class _CloseShiftScreenState extends State<CloseShiftScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF1E2A38),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text(
-          context.tr('cs_confirm_close_title'),
-          style:
-              const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-          textAlign: TextAlign.right,
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFEF2F2),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(Icons.lock_outline_rounded,
+                  color: Color(0xFFDC2626)),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                context.tr('cs_confirm_close_title'),
+                style: const TextStyle(
+                    color: Color(0xFF0F172A), fontWeight: FontWeight.bold),
+                textAlign: TextAlign.right,
+              ),
+            ),
+          ],
         ),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Text(
-                context
-                    .tr('cs_entered_cash')
-                    .replaceAll('{amount}', endingCash.toStringAsFixed(3)),
-                style: const TextStyle(color: Colors.white70),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                context
-                    .tr('cs_expected_cash_msg')
-                    .replaceAll('{amount}', _expectedCash.toStringAsFixed(3)),
-                style: const TextStyle(color: Colors.white70),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                context
-                    .tr('cs_difference_msg')
-                    .replaceAll('{amount}', _difference.toStringAsFixed(3)),
-                style: TextStyle(
-                  color: _difference.abs() < 0.001
-                      ? Colors.greenAccent
-                      : Colors.orangeAccent,
-                  fontWeight: FontWeight.bold,
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      context
+                          .tr('cs_entered_cash')
+                          .replaceAll('{amount}', endingCash.toStringAsFixed(3)),
+                      style: const TextStyle(
+                          color: Color(0xFF0F172A),
+                          fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      context
+                          .tr('cs_expected_cash_msg')
+                          .replaceAll(
+                              '{amount}', _expectedCash.toStringAsFixed(3)),
+                      style: const TextStyle(color: Color(0xFF475569)),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      context
+                          .tr('cs_difference_msg')
+                          .replaceAll(
+                              '{amount}', _difference.toStringAsFixed(3)),
+                      style: TextStyle(
+                        color: _difference.abs() < 0.001
+                            ? const Color(0xFF059669)
+                            : const Color(0xFFD97706),
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
               Text(
                 context.tr('cs_confirm_close_with_print_msg'),
-                style: const TextStyle(color: Colors.white60, fontSize: 13),
+                style: const TextStyle(color: Color(0xFF64748B), fontSize: 13),
                 textAlign: TextAlign.right,
               ),
             ],
@@ -277,15 +325,19 @@ class _CloseShiftScreenState extends State<CloseShiftScreen> {
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
             child: Text(context.tr('cs_cancel'),
-                style: const TextStyle(color: Colors.grey)),
+                style: const TextStyle(color: Color(0xFF64748B))),
           ),
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx, true),
             style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.redAccent,
+              backgroundColor: const Color(0xFFDC2626),
               foregroundColor: Colors.white,
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10)),
             ),
-            child: Text(context.tr('cs_yes_close_shift')),
+            child: Text(context.tr('cs_yes_close_shift'),
+                style: const TextStyle(fontWeight: FontWeight.bold)),
           ),
         ],
       ),
@@ -345,7 +397,7 @@ class _CloseShiftScreenState extends State<CloseShiftScreen> {
 
   Widget _buildInfoRow(String label, String value, {Color? valueColor}) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(vertical: 7),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
@@ -354,8 +406,8 @@ class _CloseShiftScreenState extends State<CloseShiftScreen> {
             child: Text(value,
                 style: TextStyle(
                   fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                  color: valueColor ?? Colors.white,
+                  fontWeight: FontWeight.bold,
+                  color: valueColor ?? const Color(0xFF0F172A),
                 )),
           ),
           const SizedBox(width: 8),
@@ -363,7 +415,8 @@ class _CloseShiftScreenState extends State<CloseShiftScreen> {
             flex: 3,
             child: Text(label,
                 textAlign: TextAlign.right,
-                style: const TextStyle(fontSize: 14, color: Colors.white60)),
+                style: const TextStyle(
+                    fontSize: 13.5, color: Color(0xFF64748B))),
           ),
         ],
       ),
@@ -372,31 +425,58 @@ class _CloseShiftScreenState extends State<CloseShiftScreen> {
 
   Widget _buildCard(
       {required String title, required Widget child, Color? titleColor}) {
+    final accent = titleColor ?? const Color(0xFF0F766E);
     return Container(
-      margin: const EdgeInsets.symmetric(vertical: 8),
+      margin: const EdgeInsets.symmetric(vertical: 7),
       decoration: BoxDecoration(
-        color: const Color(0xFF1E2A38),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.white10),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF0F172A).withValues(alpha: 0.04),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
             decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.05),
+              color: accent.withValues(alpha: 0.07),
               borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(14)),
-            ),
-            child: Text(
-              title,
-              textAlign: TextAlign.right,
-              style: TextStyle(
-                color: titleColor ?? Colors.teal,
-                fontWeight: FontWeight.bold,
-                fontSize: 15,
+                  const BorderRadius.vertical(top: Radius.circular(17)),
+              border: Border(
+                bottom: BorderSide(color: accent.withValues(alpha: 0.16)),
               ),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: Text(
+                    title,
+                    textAlign: TextAlign.right,
+                    style: TextStyle(
+                      color: accent,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 15,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: accent,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ],
             ),
           ),
           Padding(
@@ -413,345 +493,457 @@ class _CloseShiftScreenState extends State<CloseShiftScreen> {
     final bool isBusy = _isClosing || _isPrinting;
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0F1923),
+      backgroundColor: const Color(0xFFF4F7FA),
       appBar: AppBar(
-        title: Text(context.tr('cs_screen_title')),
-        centerTitle: true,
-        backgroundColor: const Color(0xFF1E2A38),
+        elevation: 0,
+        backgroundColor: Colors.transparent,
         foregroundColor: Colors.white,
-      ),
-      body: _isLoadingSummary
-          ? Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const CircularProgressIndicator(color: Colors.teal),
-                  const SizedBox(height: 16),
-                  Text(context.tr('cs_loading_summary'),
-                      style: const TextStyle(color: Colors.white60)),
-                ],
+        centerTitle: true,
+        flexibleSpace: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xFF0F766E), Color(0xFF0D9488)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+        ),
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.18),
+                borderRadius: BorderRadius.circular(10),
               ),
-            )
-          : _errorMessage.isNotEmpty
+              child: const Icon(Icons.lock_clock_rounded,
+                  color: Colors.white, size: 20),
+            ),
+            const SizedBox(width: 10),
+            Text(
+              context.tr('cs_screen_title'),
+              style: const TextStyle(
+                  fontWeight: FontWeight.bold, fontSize: 18),
+            ),
+          ],
+        ),
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 800),
+          child: _isLoadingSummary
               ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Icon(Icons.error_outline,
-                            size: 64, color: Colors.redAccent),
-                        const SizedBox(height: 16),
-                        Text(_errorMessage,
-                            style: const TextStyle(
-                                color: Colors.white70, fontSize: 16),
-                            textAlign: TextAlign.center),
-                        const SizedBox(height: 20),
-                        ElevatedButton.icon(
-                          onPressed: _loadSummary,
-                          icon: const Icon(Icons.refresh),
-                          label: Text(context.tr('cs_retry')),
-                          style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.teal,
-                              foregroundColor: Colors.white),
-                        ),
-                      ],
-                    ),
-                  ),
-                )
-              : SingleChildScrollView(
-                  padding: const EdgeInsets.all(16),
                   child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      // بطاقة معلومات الوردية
-                      _buildCard(
-                        title: context.tr('cs_shift_info'),
-                        child: Column(
-                          children: [
-                            _buildInfoRow(context.tr('cs_cashier'),
-                                _summary?['UserName'] ?? '-'),
-                            _buildInfoRow(context.tr('cs_open_time'),
-                                _formatDateTime(_summary?['StartTime'])),
-                            _buildInfoRow(context.tr('cs_status'),
-                                _summary?['Status'] ?? '-',
-                                valueColor: Colors.greenAccent),
-                          ],
-                        ),
-                      ),
-
-                      // بطاقة المبيعات
-                      _buildCard(
-                        title: context.tr('cs_sales_summary'),
-                        titleColor: Colors.blue[300],
-                        child: Column(
-                          children: [
-                            _buildInfoRow(
-                                context.tr('cs_invoices_count'),
-                                context.tr('cs_invoice_count').replaceAll(
-                                    '{count}',
-                                    (_summary?['SalesCount'] ?? 0).toString())),
-                            _buildInfoRow(context.tr('cs_total_sales_label'),
-                                '${_totalSales.toStringAsFixed(3)} KWD',
-                                valueColor: Colors.blue[300]),
-                            _buildInfoRow(context.tr('cs_cash_sales_label'),
-                                '${_totalCashSales.toStringAsFixed(3)} KWD',
-                                valueColor: Colors.greenAccent),
-                            _buildInfoRow(context.tr('cs_knet_sales_label'),
-                                '${_totalKnetSales.toStringAsFixed(3)} KWD',
-                                valueColor: Colors.cyanAccent),
-                            _buildInfoRow(context.tr('cs_credit_sales_label'),
-                                '${_totalRemainder.toStringAsFixed(3)} KWD',
-                                valueColor: Colors.orangeAccent),
-                          ],
-                        ),
-                      ),
-
-                      // بطاقة المشتريات
-                      _buildCard(
-                        title: context.tr('cs_purchases_summary'),
-                        titleColor: Colors.orange[300],
-                        child: Column(
-                          children: [
-                            _buildInfoRow(
-                                context.tr('cs_invoices_count'),
-                                context.tr('cs_invoice_count').replaceAll(
-                                    '{count}',
-                                    (_summary?['PurchasesCount'] ?? 0)
-                                        .toString())),
-                            _buildInfoRow(
-                                context.tr('cs_total_purchases_label'),
-                                '${_totalPurchases.toStringAsFixed(3)} KWD',
-                                valueColor: Colors.orange[300]),
-                            _buildInfoRow(context.tr('cs_cash_purchases_label'),
-                                '${_totalCashPurchases.toStringAsFixed(3)} KWD',
-                                valueColor: Colors.redAccent[100]),
-                            if (_totalNonCashPurchases > 0)
-                              _buildInfoRow(
-                                  context.tr('cs_non_cash_purchases_label'),
-                                  '${_totalNonCashPurchases.toStringAsFixed(3)} KWD',
-                                  valueColor: Colors.orangeAccent),
-                            _buildInfoRow(
-                                context.tr('cs_credit_purchases_label'),
-                                '${_totalPurchasesRemainder.toStringAsFixed(3)} KWD',
-                                valueColor: Colors.orangeAccent),
-                          ],
-                        ),
-                      ),
-
-                      // بطاقة السندات
-                      _buildCard(
-                        title: context.tr('cs_vouchers_summary'),
-                        titleColor: Colors.purple[300],
-                        child: Column(
-                          children: [
-                            _buildInfoRow(context.tr('cs_total_receipts'),
-                                '${_totalReceiptVouchers.toStringAsFixed(3)} KWD',
-                                valueColor: Colors.greenAccent[200]),
-                            _buildInfoRow(context.tr('cs_total_payments'),
-                                '${_totalPaymentVouchers.toStringAsFixed(3)} KWD',
-                                valueColor: Colors.orangeAccent),
-                          ],
-                        ),
-                      ),
-
-                      // بطاقة تفاصيل طرق الدفع
-                      if (_summary?['PaymentTotals'] != null &&
-                          (_summary!['PaymentTotals'] as List).isNotEmpty)
-                        _buildCard(
-                          title: 'تفاصيل طرق الدفع في الوردية',
-                          titleColor: Colors.tealAccent,
-                          child: Column(
-                            children: (_summary!['PaymentTotals'] as List)
-                                .map<Widget>((pt) {
-                              final name =
-                                  pt['PaymentMethodName'] ?? 'طريقة دفع';
-                              final amt = _parseD(pt['TotalAmount']);
-                              final isIncome = pt['InvType'] == 'Sales' ||
-                                  pt['InvType'] == 'Receipt';
-                              final labelType = isIncome
-                                  ? 'تحصيل / مبيعات'
-                                  : 'سداد / مشتريات';
-                              final color = isIncome
-                                  ? Colors.greenAccent
-                                  : Colors.orangeAccent;
-                              return _buildInfoRow('$name ($labelType)',
-                                  '${amt.toStringAsFixed(3)} KWD',
-                                  valueColor: color);
-                            }).toList(),
-                          ),
-                        ),
-
-                      // بطاقة تسوية وجرد الكاش بالدرج
-                      _buildCard(
-                        title: context.tr('cs_cash_drawer_calc'),
-                        titleColor: Colors.greenAccent,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            _buildInfoRow(context.tr('cs_starting_cash'),
-                                '${_startingCash.toStringAsFixed(3)} KWD'),
-                            _buildInfoRow(context.tr('cs_add_cash_sales'),
-                                '${_totalCashSales.toStringAsFixed(3)} KWD',
-                                valueColor: Colors.greenAccent),
-                            _buildInfoRow(context.tr('cs_sub_cash_purchases'),
-                                '${_totalCashPurchases.toStringAsFixed(3)} KWD',
-                                valueColor: Colors.redAccent[100]),
-                            if (_totalReceiptVouchers > 0)
-                              _buildInfoRow(context.tr('cs_add_receipts'),
-                                  '${_totalReceiptVouchers.toStringAsFixed(3)} KWD',
-                                  valueColor: Colors.greenAccent[200]),
-                            if (_totalPaymentVouchers > 0)
-                              _buildInfoRow(context.tr('cs_subtract_payments'),
-                                  '${_totalPaymentVouchers.toStringAsFixed(3)} KWD',
-                                  valueColor: Colors.orangeAccent),
-                            Container(
-                              margin: const EdgeInsets.symmetric(vertical: 4),
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 12, vertical: 8),
-                              decoration: BoxDecoration(
-                                color: Colors.teal.withOpacity(0.12),
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(
-                                    color: Colors.teal.withOpacity(0.3)),
-                              ),
-                              child: Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text(
-                                    '${_expectedCash.toStringAsFixed(3)} KWD',
-                                    style: const TextStyle(
-                                      color: Colors.tealAccent,
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 16,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                        '= ${context.tr('cs_expected_cash')}',
-                                        textAlign: TextAlign.right,
-                                        style: const TextStyle(
-                                            color: Colors.white60,
-                                            fontSize: 14)),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Text(
-                              context.tr('cs_enter_actual_cash_hint'),
-                              textAlign: TextAlign.right,
-                              style: const TextStyle(
-                                  color: Colors.white60, fontSize: 13),
-                            ),
-                            const SizedBox(height: 8),
-                            TextField(
-                              controller: _cashController,
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                      decimal: true),
-                              textAlign: TextAlign.right,
-                              style: const TextStyle(
-                                  color: Colors.white, fontSize: 18),
-                              decoration: InputDecoration(
-                                hintText: '0.000',
-                                hintStyle:
-                                    const TextStyle(color: Colors.white30),
-                                prefixText: 'KWD  ',
-                                prefixStyle:
-                                    const TextStyle(color: Colors.white38),
-                                filled: true,
-                                fillColor: Colors.white.withOpacity(0.08),
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(10),
-                                  borderSide: BorderSide.none,
-                                ),
-                                focusedBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(10),
-                                  borderSide: const BorderSide(
-                                      color: Colors.teal, width: 1.5),
-                                ),
-                              ),
-                              onChanged: (_) => setState(() {}),
-                            ),
-                            const SizedBox(height: 12),
-                            // الفرق
-                            AnimatedContainer(
-                              duration: const Duration(milliseconds: 300),
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 12, vertical: 8),
-                              decoration: BoxDecoration(
-                                color: _difference.abs() < 0.001
-                                    ? Colors.green.withOpacity(0.15)
-                                    : Colors.orange.withOpacity(0.15),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text(
-                                    '${_difference >= 0 ? '+' : ''}${_difference.toStringAsFixed(3)} KWD',
-                                    style: TextStyle(
-                                      color: _difference.abs() < 0.001
-                                          ? Colors.greenAccent
-                                          : Colors.orangeAccent,
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 16,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(context.tr('cs_difference'),
-                                        textAlign: TextAlign.right,
-                                        style: const TextStyle(
-                                            color: Colors.white60,
-                                            fontSize: 14)),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-
-                      const SizedBox(height: 12),
-
-                      // زر الإغلاق
-                      SizedBox(
-                        width: double.infinity,
-                        height: 56,
-                        child: ElevatedButton.icon(
-                          onPressed: isBusy ? null : _confirmAndClose,
-                          icon: isBusy
-                              ? const SizedBox(
-                                  width: 20,
-                                  height: 20,
-                                  child: CircularProgressIndicator(
-                                      strokeWidth: 2, color: Colors.white),
-                                )
-                              : const Icon(Icons.lock_outline),
-                          label: Text(
-                            _isPrinting
-                                ? context.tr('cs_printing')
-                                : _isClosing
-                                    ? context.tr('cs_closing')
-                                    : context.tr('cs_close_print_btn'),
-                            style: const TextStyle(
-                                fontSize: 17, fontWeight: FontWeight.bold),
-                          ),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.redAccent,
-                            foregroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12)),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 24),
+                      const CircularProgressIndicator(
+                          color: Color(0xFF0D9488)),
+                      const SizedBox(height: 16),
+                      Text(context.tr('cs_loading_summary'),
+                          style: const TextStyle(color: Color(0xFF64748B))),
                     ],
                   ),
-                ),
+                )
+              : _errorMessage.isNotEmpty
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(18),
+                              decoration: const BoxDecoration(
+                                color: Color(0xFFFEF2F2),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(Icons.error_outline_rounded,
+                                  size: 54, color: Color(0xFFDC2626)),
+                            ),
+                            const SizedBox(height: 16),
+                            Text(_errorMessage,
+                                style: const TextStyle(
+                                    color: Color(0xFF334155), fontSize: 15),
+                                textAlign: TextAlign.center),
+                            const SizedBox(height: 20),
+                            ElevatedButton.icon(
+                              onPressed: _loadSummary,
+                              icon: const Icon(Icons.refresh_rounded),
+                              label: Text(context.tr('cs_retry')),
+                              style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF0F766E),
+                                  foregroundColor: Colors.white,
+                                  elevation: 0,
+                                  shape: RoundedRectangleBorder(
+                                      borderRadius:
+                                          BorderRadius.circular(12))),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  : SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+                      child: Column(
+                        children: [
+                          // بطاقة معلومات الوردية
+                          _buildCard(
+                            title: context.tr('cs_shift_info'),
+                            titleColor: const Color(0xFF0F766E),
+                            child: Column(
+                              children: [
+                                _buildInfoRow(context.tr('cs_cashier'),
+                                    _summary?['UserName'] ?? '-'),
+                                const Divider(
+                                    height: 1, color: Color(0xFFF1F5F9)),
+                                _buildInfoRow(context.tr('cs_open_time'),
+                                    _formatDateTime(_summary?['StartTime'])),
+                                const Divider(
+                                    height: 1, color: Color(0xFFF1F5F9)),
+                                _buildInfoRow(context.tr('cs_status'),
+                                    _summary?['Status'] ?? '-',
+                                    valueColor: const Color(0xFF059669)),
+                              ],
+                            ),
+                          ),
+
+                          // بطاقة المبيعات
+                          _buildCard(
+                            title: context.tr('cs_sales_summary'),
+                            titleColor: const Color(0xFF0284C7),
+                            child: Column(
+                              children: [
+                                _buildInfoRow(
+                                    context.tr('cs_invoices_count'),
+                                    context.tr('cs_invoice_count').replaceAll(
+                                        '{count}',
+                                        (_summary?['SalesCount'] ?? 0)
+                                            .toString())),
+                                const Divider(
+                                    height: 1, color: Color(0xFFF1F5F9)),
+                                _buildInfoRow(
+                                    context.tr('cs_total_sales_label'),
+                                    '${_totalSales.toStringAsFixed(3)} KWD',
+                                    valueColor: const Color(0xFF0284C7)),
+                                const Divider(
+                                    height: 1, color: Color(0xFFF1F5F9)),
+                                _buildInfoRow(
+                                    context.tr('cs_cash_sales_label'),
+                                    '${_totalCashSales.toStringAsFixed(3)} KWD',
+                                    valueColor: const Color(0xFF059669)),
+                                const Divider(
+                                    height: 1, color: Color(0xFFF1F5F9)),
+                                _buildInfoRow(
+                                    context.tr('cs_knet_sales_label'),
+                                    '${_totalKnetSales.toStringAsFixed(3)} KWD',
+                                    valueColor: const Color(0xFF0D9488)),
+                                const Divider(
+                                    height: 1, color: Color(0xFFF1F5F9)),
+                                _buildInfoRow(
+                                    context.tr('cs_credit_sales_label'),
+                                    '${_totalRemainder.toStringAsFixed(3)} KWD',
+                                    valueColor: const Color(0xFFD97706)),
+                              ],
+                            ),
+                          ),
+
+                          // بطاقة المشتريات
+                          _buildCard(
+                            title: context.tr('cs_purchases_summary'),
+                            titleColor: const Color(0xFFD97706),
+                            child: Column(
+                              children: [
+                                _buildInfoRow(
+                                    context.tr('cs_invoices_count'),
+                                    context.tr('cs_invoice_count').replaceAll(
+                                        '{count}',
+                                        (_summary?['PurchasesCount'] ?? 0)
+                                            .toString())),
+                                const Divider(
+                                    height: 1, color: Color(0xFFF1F5F9)),
+                                _buildInfoRow(
+                                    context.tr('cs_total_purchases_label'),
+                                    '${_totalPurchases.toStringAsFixed(3)} KWD',
+                                    valueColor: const Color(0xFFD97706)),
+                                const Divider(
+                                    height: 1, color: Color(0xFFF1F5F9)),
+                                _buildInfoRow(
+                                    context.tr('cs_cash_purchases_label'),
+                                    '${_totalCashPurchases.toStringAsFixed(3)} KWD',
+                                    valueColor: const Color(0xFFDC2626)),
+                                if (_totalNonCashPurchases > 0) ...[
+                                  const Divider(
+                                      height: 1, color: Color(0xFFF1F5F9)),
+                                  _buildInfoRow(
+                                      context.tr('cs_non_cash_purchases_label'),
+                                      '${_totalNonCashPurchases.toStringAsFixed(3)} KWD',
+                                      valueColor: const Color(0xFFB45309)),
+                                ],
+                                const Divider(
+                                    height: 1, color: Color(0xFFF1F5F9)),
+                                _buildInfoRow(
+                                    context.tr('cs_credit_purchases_label'),
+                                    '${_totalPurchasesRemainder.toStringAsFixed(3)} KWD',
+                                    valueColor: const Color(0xFFD97706)),
+                              ],
+                            ),
+                          ),
+
+                          // بطاقة السندات
+                          _buildCard(
+                            title: context.tr('cs_vouchers_summary'),
+                            titleColor: const Color(0xFF7C3AED),
+                            child: Column(
+                              children: [
+                                _buildInfoRow(
+                                    context.tr('cs_total_receipts'),
+                                    '${_totalReceiptVouchers.toStringAsFixed(3)} KWD',
+                                    valueColor: const Color(0xFF059669)),
+                                const Divider(
+                                    height: 1, color: Color(0xFFF1F5F9)),
+                                _buildInfoRow(
+                                    context.tr('cs_total_payments'),
+                                    '${_totalPaymentVouchers.toStringAsFixed(3)} KWD',
+                                    valueColor: const Color(0xFFD97706)),
+                              ],
+                            ),
+                          ),
+
+                          // بطاقة تفاصيل طرق الدفع
+                          if (_summary?['PaymentTotals'] != null &&
+                              (_summary!['PaymentTotals'] as List).isNotEmpty)
+                            _buildCard(
+                              title: 'تفاصيل طرق الدفع في الوردية',
+                              titleColor: const Color(0xFF0F766E),
+                              child: Column(
+                                children: (_summary!['PaymentTotals'] as List)
+                                    .map<Widget>((pt) {
+                                  final name =
+                                      pt['PaymentMethodName'] ?? 'طريقة دفع';
+                                  final amt = _parseD(pt['TotalAmount']);
+                                  final isIncome = pt['InvType'] == 'Sales' ||
+                                      pt['InvType'] == 'Receipt';
+                                  final labelType = isIncome
+                                      ? 'تحصيل / مبيعات'
+                                      : 'سداد / مشتريات';
+                                  final color = isIncome
+                                      ? const Color(0xFF059669)
+                                      : const Color(0xFFD97706);
+                                  return _buildInfoRow('$name ($labelType)',
+                                      '${amt.toStringAsFixed(3)} KWD',
+                                      valueColor: color);
+                                }).toList(),
+                              ),
+                            ),
+
+                          // بطاقة تسوية وجرد الكاش بالدرج
+                          _buildCard(
+                            title: context.tr('cs_cash_drawer_calc'),
+                            titleColor: const Color(0xFF059669),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                _buildInfoRow(context.tr('cs_starting_cash'),
+                                    '${_startingCash.toStringAsFixed(3)} KWD'),
+                                const Divider(
+                                    height: 1, color: Color(0xFFF1F5F9)),
+                                _buildInfoRow(context.tr('cs_add_cash_sales'),
+                                    '${_totalCashSales.toStringAsFixed(3)} KWD',
+                                    valueColor: const Color(0xFF059669)),
+                                const Divider(
+                                    height: 1, color: Color(0xFFF1F5F9)),
+                                _buildInfoRow(
+                                    context.tr('cs_sub_cash_purchases'),
+                                    '${_totalCashPurchases.toStringAsFixed(3)} KWD',
+                                    valueColor: const Color(0xFFDC2626)),
+                                if (_totalReceiptVouchers > 0) ...[
+                                  const Divider(
+                                      height: 1, color: Color(0xFFF1F5F9)),
+                                  _buildInfoRow(context.tr('cs_add_receipts'),
+                                      '${_totalReceiptVouchers.toStringAsFixed(3)} KWD',
+                                      valueColor: const Color(0xFF059669)),
+                                ],
+                                if (_totalPaymentVouchers > 0) ...[
+                                  const Divider(
+                                      height: 1, color: Color(0xFFF1F5F9)),
+                                  _buildInfoRow(
+                                      context.tr('cs_subtract_payments'),
+                                      '${_totalPaymentVouchers.toStringAsFixed(3)} KWD',
+                                      valueColor: const Color(0xFFD97706)),
+                                ],
+                                Container(
+                                  margin:
+                                      const EdgeInsets.symmetric(vertical: 10),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 14, vertical: 11),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFF0FDFA),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                        color: const Color(0xFF99F6E4)),
+                                  ),
+                                  child: Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Text(
+                                        '${_expectedCash.toStringAsFixed(3)} KWD',
+                                        style: const TextStyle(
+                                          color: Color(0xFF0F766E),
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 16,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                            '= ${context.tr('cs_expected_cash')}',
+                                            textAlign: TextAlign.right,
+                                            style: const TextStyle(
+                                                color: Color(0xFF0F766E),
+                                                fontWeight: FontWeight.w600,
+                                                fontSize: 14)),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Text(
+                                  context.tr('cs_enter_actual_cash_hint'),
+                                  textAlign: TextAlign.right,
+                                  style: const TextStyle(
+                                      color: Color(0xFF475569),
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600),
+                                ),
+                                const SizedBox(height: 8),
+                                TextField(
+                                  controller: _cashController,
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                          decimal: true),
+                                  textAlign: TextAlign.right,
+                                  style: const TextStyle(
+                                      color: Color(0xFF0F172A),
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.bold),
+                                  decoration: InputDecoration(
+                                    hintText: '0.000',
+                                    hintStyle: const TextStyle(
+                                        color: Color(0xFF94A3B8)),
+                                    prefixText: 'KWD  ',
+                                    prefixStyle: const TextStyle(
+                                        color: Color(0xFF64748B),
+                                        fontWeight: FontWeight.w600),
+                                    filled: true,
+                                    fillColor: const Color(0xFFF8FAFC),
+                                    border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                      borderSide: const BorderSide(
+                                          color: Color(0xFFE2E8F0)),
+                                    ),
+                                    enabledBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                      borderSide: const BorderSide(
+                                          color: Color(0xFFE2E8F0)),
+                                    ),
+                                    focusedBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                      borderSide: const BorderSide(
+                                          color: Color(0xFF0D9488), width: 1.5),
+                                    ),
+                                  ),
+                                  onChanged: (_) => setState(() {}),
+                                ),
+                                const SizedBox(height: 12),
+                                // الفرق
+                                AnimatedContainer(
+                                  duration: const Duration(milliseconds: 300),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 14, vertical: 11),
+                                  decoration: BoxDecoration(
+                                    color: _difference.abs() < 0.001
+                                        ? const Color(0xFFECFDF5)
+                                        : const Color(0xFFFFF7ED),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: _difference.abs() < 0.001
+                                          ? const Color(0xFFA7F3D0)
+                                          : const Color(0xFFFED7AA),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Text(
+                                        '${_difference >= 0 ? '+' : ''}${_difference.toStringAsFixed(3)} KWD',
+                                        style: TextStyle(
+                                          color: _difference.abs() < 0.001
+                                              ? const Color(0xFF059669)
+                                              : const Color(0xFFD97706),
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 16,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                            context.tr('cs_difference'),
+                                            textAlign: TextAlign.right,
+                                            style: const TextStyle(
+                                                color: Color(0xFF475569),
+                                                fontWeight: FontWeight.w600,
+                                                fontSize: 14)),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+
+                          const SizedBox(height: 14),
+
+                          // زر الإغلاق
+                          SizedBox(
+                            width: double.infinity,
+                            height: 54,
+                            child: ElevatedButton.icon(
+                              onPressed: isBusy ? null : _confirmAndClose,
+                              icon: isBusy
+                                  ? const SizedBox(
+                                      width: 20,
+                                      height: 20,
+                                      child: CircularProgressIndicator(
+                                          strokeWidth: 2, color: Colors.white),
+                                    )
+                                  : const Icon(Icons.lock_outline_rounded),
+                              label: Text(
+                                _isPrinting
+                                    ? context.tr('cs_printing')
+                                    : _isClosing
+                                        ? context.tr('cs_closing')
+                                        : context.tr('cs_close_print_btn'),
+                                style: const TextStyle(
+                                    fontSize: 16.5,
+                                    fontWeight: FontWeight.bold),
+                              ),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFFDC2626),
+                                foregroundColor: Colors.white,
+                                elevation: 0,
+                                shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14)),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 20),
+                        ],
+                      ),
+                    ),
+        ),
+      ),
     );
   }
 }

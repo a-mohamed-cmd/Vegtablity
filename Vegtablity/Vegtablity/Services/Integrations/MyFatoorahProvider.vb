@@ -188,21 +188,19 @@ Namespace Services.Integrations
                         res.IsSuccess = False
                         res.VerifiedStatus = "Error"
                         Dim errDetail = ExtractMyFatoorahErrorDetails(res.RawResponse)
-                        If CInt(resp.StatusCode) = 401 OrElse CInt(resp.StatusCode) = 403 Then
-                            res.MessageAr = $"❌ رمز التوثيق (API Token) مرفوض من MyFatoorah ({CInt(resp.StatusCode)}): {errDetail}"
-                        Else
-                            res.MessageAr = $"❌ فشل التحقق من MyFatoorah ({CInt(resp.StatusCode)}): {errDetail}"
-                        End If
-                        res.NextStepGuidanceAr = "تأكد من صحة الـ API Token وتوافق عنوان BaseUrl (apitest.myfatoorah.com للبيئة التجريبية و api.myfatoorah.com للكويت الفعلي)."
+                        Dim errInfo = Helpers.IntegrationErrorClassifier.ClassifyGatewayResponse("MyFatoorah", CInt(resp.StatusCode), res.RawResponse, "/v2/InitiatePayment", "اختبار الاتصال", errDetail)
+                        res.MessageAr = errInfo.FormatCompact()
+                        res.NextStepGuidanceAr = errInfo.ActionHintAr
                     End If
                 End Using
             Catch ex As Exception
                 sw.Stop()
+                Dim errInfo = Helpers.IntegrationErrorClassifier.ClassifyException(ex, "MyFatoorah", ResolveBaseUrl(config) & "/v2/InitiatePayment", "اختبار الاتصال")
                 res.IsSuccess = False
                 res.VerifiedStatus = "Error"
                 res.LatencyMs = sw.ElapsedMilliseconds
-                res.MessageAr = "❌ خطأ أثناء الاتصال ببوابة MyFatoorah: " & ex.Message
-                res.NextStepGuidanceAr = "تحقق من اتصال الإنترنت وصحة رابط BaseUrl الخاص بالبوابة."
+                res.MessageAr = errInfo.FormatCompact()
+                res.NextStepGuidanceAr = errInfo.ActionHintAr
             End Try
 
             Return res
@@ -228,7 +226,7 @@ Namespace Services.Integrations
                 Dim custName As String = If(String.IsNullOrWhiteSpace(request.CustomerName), "عميل نقدي", request.CustomerName.Trim())
                 Dim phoneDigits As String = CleanPhoneDigits(request.CustomerPhone)
                 Dim currencyCode As String = If(String.IsNullOrWhiteSpace(request.CurrencyCode), If(String.IsNullOrWhiteSpace(config.DefaultCurrency), "KWD", config.DefaultCurrency), request.CurrencyCode)
-                Dim callbackUrl As String = If(String.IsNullOrWhiteSpace(config.CallbackUrl), "https://vegtablity.local/api/integrations/webhooks/myfatoorah", config.CallbackUrl.Trim())
+                Dim callbackUrl As String = IntegrationManagerService.NormalizeWebhookUrl(config.CallbackUrl, If(String.IsNullOrWhiteSpace(config.ProviderCode), "MYFATOORAH", config.ProviderCode))
                 Dim amountVal As Decimal = Math.Round(request.Amount, 3, MidpointRounding.AwayFromZero)
                 Dim descText As String = If(String.IsNullOrWhiteSpace(request.Description), $"INV_{request.InvID}", request.Description.Trim())
                 If descText.Length > 200 Then descText = descText.Substring(0, 200)
@@ -289,11 +287,11 @@ Namespace Services.Integrations
 
                     Dim errDetail = ExtractMyFatoorahErrorDetails(result.RawJson)
                     result.IsSuccess = False
-                    result.ErrorMessageAr = $"خطأ من MyFatoorah ({CInt(resp.StatusCode)}): {If(String.IsNullOrWhiteSpace(errDetail), "لم يتم إرجاع رابط الدفع من البوابة.", errDetail)}"
+                    result.ErrorMessageAr = Helpers.IntegrationErrorClassifier.ClassifyGatewayResponse("MyFatoorah", CInt(resp.StatusCode), result.RawJson, endpoint, "إنشاء رابط الدفع", errDetail).FormatCompact()
                 End Using
             Catch ex As Exception
                 result.IsSuccess = False
-                result.ErrorMessageAr = "استثناء أثناء إنشاء رابط MyFatoorah: " & ex.Message
+                result.ErrorMessageAr = Helpers.IntegrationErrorClassifier.ClassifyException(ex, "MyFatoorah", ResolveBaseUrl(config), "إنشاء رابط الدفع").FormatCompact()
             End Try
 
             Return result

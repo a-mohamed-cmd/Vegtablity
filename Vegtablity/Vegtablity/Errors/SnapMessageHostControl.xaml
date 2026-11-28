@@ -1,0 +1,23 @@
+<UserControl x:Class="Errors.SnapMessageHostControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             FlowDirection="LeftToRight"
+             FontFamily="Segoe UI">
+
+    <Grid Background="{x:Null}">
+        <!-- Dimmed Full-Screen Lock Overlay shown only during blocking modals/confirmations -->
+        <Border x:Name="ModalBackdrop"
+                Background="#7A0F172A"
+                Visibility="Collapsed"
+                Opacity="0"
+                IsHitTestVisible="True"/>
+
+        <!-- Sequential Bottom-to-Top Floating Snap Cards on the Left Side (next to Sidebar) -->
+        <StackPanel x:Name="ToastStackPanel"
+                    FlowDirection="RightToLeft"
+                    Orientation="Vertical"
+                    HorizontalAlignment="Left"
+                    VerticalAlignment="Bottom"
+                    Margin="12,0,12,14"/>
+    </Grid>
+</UserControl>

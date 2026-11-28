@@ -323,8 +323,8 @@ class PosProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<int?> saveInvoice(
-    String invoiceType, {
+  Future<Map<String, dynamic>> _buildInvoicePayload({
+    required String invoiceType,
     int? paymentAccountId,
     int? partnerId,
     bool isCash = true,
@@ -337,21 +337,11 @@ class PosProvider extends ChangeNotifier {
     String? tempDeliveryDate,
     String? tempDeliveryTime,
     String? tempNotes,
+    bool clearDeliveryInfo = false,
     int? existingInvId,
     String? invDate,
     int? shiftId,
   }) async {
-    if (_invoiceItems.isEmpty) {
-      _errorMessage = 'السلة فارغة، يرجى إضافة منتجات أولاً';
-      notifyListeners();
-      return null;
-    }
-
-    _isLoading = true;
-    _errorMessage = null;
-    _successMessage = null;
-    notifyListeners();
-
     final prefs = await SharedPreferences.getInstance();
     final warehouseId = prefs.getInt('selected_warehouse_id') ?? 1;
     final finalPartnerId = partnerId ?? prefs.getInt('general_partner_id') ?? 1;
@@ -404,7 +394,8 @@ class PosProvider extends ChangeNotifier {
     double remainder = isCash ? 0.0 : totalAmount;
 
     if (paymentSplits != null && paymentSplits.isNotEmpty) {
-      paid = paymentSplits.fold<double>(0.0, (sum, s) => sum + ((s['Amount'] as num?)?.toDouble() ?? 0.0));
+      paid = paymentSplits.fold<double>(
+          0.0, (sum, s) => sum + ((s['Amount'] as num?)?.toDouble() ?? 0.0));
       remainder = totalAmount > paid ? (totalAmount - paid) : 0.0;
     }
 
@@ -419,7 +410,7 @@ class PosProvider extends ChangeNotifier {
     final double discountVal = totalDiscountAmount;
     final double netTotal = totalAmount;
 
-    final invoiceData = {
+    return {
       if (existingInvId != null && existingInvId > 0) 'InvID': existingInvId,
       'InvType': invoiceType == 'Sales' ? 'Sales' : 'Purchase',
       'InvDate': invDate ?? DateTime.now().toIso8601String(),
@@ -430,18 +421,101 @@ class PosProvider extends ChangeNotifier {
       'NetAmount': netTotal,
       'PaidAmount': paid,
       'Remainder': remainder,
-      'Notes': tempNotes ?? (invoiceType == 'Sales' ? 'مبيعات نقطة البيع المحمولة' : 'مشتريات نقطة البيع المحمولة'),
+      'Notes': tempNotes ??
+          (invoiceType == 'Sales'
+              ? 'مبيعات نقطة البيع المحمولة'
+              : 'مشتريات نقطة البيع المحمولة'),
       'IsPosted': false,
       'TempCustomerName': tempCustomerName,
       'TempPhone': tempPhone,
       'TempAddress': tempAddress,
       'TempDeliveryDate': tempDeliveryDate,
       'TempDeliveryTime': tempDeliveryTime,
+      if (clearDeliveryInfo) 'ClearDeliveryInfo': true,
       'Details': details,
-      if (shiftId != null || activeShiftId != null) 'ShiftID': shiftId ?? activeShiftId,
-      if (resolvedPaymentAccountId != null) 'PaymentAccountID': resolvedPaymentAccountId,
-      if (paymentSplits != null && paymentSplits.isNotEmpty) 'PaymentSplits': paymentSplits,
+      if (shiftId != null || activeShiftId != null)
+        'ShiftID': shiftId ?? activeShiftId,
+      if (resolvedPaymentAccountId != null)
+        'PaymentAccountID': resolvedPaymentAccountId,
+      if (paymentSplits != null && paymentSplits.isNotEmpty)
+        'PaymentSplits': paymentSplits,
     };
+  }
+
+  int? _extractSavedInvId(dynamic respData, int? fallbackInvId) {
+    Map<String, dynamic>? respMap;
+    if (respData is Map) {
+      respMap = Map<String, dynamic>.from(respData);
+    } else if (respData is String && respData.trim().isNotEmpty) {
+      try {
+        final decoded = json.decode(respData);
+        if (decoded is Map) {
+          respMap = Map<String, dynamic>.from(decoded);
+        }
+      } catch (_) {}
+    }
+    final dynamic rawSavedId = respMap != null
+        ? (respMap['InvID'] ??
+            respMap['id'] ??
+            respMap['InvoiceID'] ??
+            respMap['inv_id'])
+        : null;
+    return (rawSavedId is int
+            ? rawSavedId
+            : (rawSavedId is num
+                ? rawSavedId.toInt()
+                : int.tryParse(rawSavedId?.toString() ?? ''))) ??
+        fallbackInvId ??
+        0;
+  }
+
+  Future<int?> saveInvoice(
+    String invoiceType, {
+    int? paymentAccountId,
+    int? partnerId,
+    bool isCash = true,
+    List<Map<String, dynamic>>? paymentSplits,
+    double? overridePaidAmount,
+    double? overrideRemainder,
+    String? tempCustomerName,
+    String? tempPhone,
+    String? tempAddress,
+    String? tempDeliveryDate,
+    String? tempDeliveryTime,
+    String? tempNotes,
+    int? existingInvId,
+    String? invDate,
+    int? shiftId,
+  }) async {
+    if (_invoiceItems.isEmpty) {
+      _errorMessage = 'السلة فارغة، يرجى إضافة منتجات أولاً';
+      notifyListeners();
+      return null;
+    }
+
+    _isLoading = true;
+    _errorMessage = null;
+    _successMessage = null;
+    notifyListeners();
+
+    final invoiceData = await _buildInvoicePayload(
+      invoiceType: invoiceType,
+      paymentAccountId: paymentAccountId,
+      partnerId: partnerId,
+      isCash: isCash,
+      paymentSplits: paymentSplits,
+      overridePaidAmount: overridePaidAmount,
+      overrideRemainder: overrideRemainder,
+      tempCustomerName: tempCustomerName,
+      tempPhone: tempPhone,
+      tempAddress: tempAddress,
+      tempDeliveryDate: tempDeliveryDate,
+      tempDeliveryTime: tempDeliveryTime,
+      tempNotes: tempNotes,
+      existingInvId: existingInvId,
+      invDate: invDate,
+      shiftId: shiftId,
+    );
 
     try {
       final response = await _apiService.saveInvoice(invoiceData);
@@ -449,28 +523,8 @@ class PosProvider extends ChangeNotifier {
         _successMessage = existingInvId != null && existingInvId > 0
             ? 'تم تعديل الفاتورة بنجاح!'
             : 'تم حفظ الفاتورة بنجاح!';
-        final dynamic respData = response.data;
-        Map<String, dynamic>? respMap;
-        if (respData is Map) {
-          respMap = Map<String, dynamic>.from(respData);
-        } else if (respData is String && respData.trim().isNotEmpty) {
-          try {
-            final decoded = json.decode(respData);
-            if (decoded is Map) {
-              respMap = Map<String, dynamic>.from(decoded);
-            }
-          } catch (_) {}
-        }
-        final dynamic rawSavedId = respMap != null
-            ? (respMap['InvID'] ?? respMap['id'] ?? respMap['InvoiceID'] ?? respMap['inv_id'])
-            : null;
-        final int newInvId = (rawSavedId is int
-                ? rawSavedId
-                : (rawSavedId is num
-                    ? rawSavedId.toInt()
-                    : int.tryParse(rawSavedId?.toString() ?? ''))) ??
-            existingInvId ??
-            0;
+        final int newInvId =
+            _extractSavedInvId(response.data, existingInvId) ?? 0;
         _invoiceItems.clear();
         _extraDiscountAmount = 0.0;
         _isLoading = false;
@@ -479,7 +533,8 @@ class PosProvider extends ChangeNotifier {
       } else {
         _offlineInvoices.add(invoiceData);
         await _saveOfflineInvoices();
-        _successMessage = 'تم الحفظ محلياً (حدث خطأ في استجابة الخادم: ${response.statusCode})';
+        _successMessage =
+            'تم الحفظ محلياً (حدث خطأ في استجابة الخادم: ${response.statusCode})';
         _invoiceItems.clear();
         _extraDiscountAmount = 0.0;
         _isLoading = false;
@@ -495,6 +550,101 @@ class PosProvider extends ChangeNotifier {
       _isLoading = false;
       notifyListeners();
       return existingInvId ?? 0;
+    }
+  }
+
+  /// نقطة اتصال منفصلة لتعديل الفاتورة مع بيانات التوصيل عند تفعيل EnableDailyOrders.
+  Future<int?> updateInvoiceWithDelivery(
+    int existingInvId,
+    String invoiceType, {
+    int? paymentAccountId,
+    int? partnerId,
+    bool isCash = true,
+    List<Map<String, dynamic>>? paymentSplits,
+    double? overridePaidAmount,
+    double? overrideRemainder,
+    String? tempCustomerName,
+    String? tempPhone,
+    String? tempAddress,
+    String? tempDeliveryDate,
+    String? tempDeliveryTime,
+    String? tempNotes,
+    bool clearDeliveryInfo = false,
+    String? invDate,
+    int? shiftId,
+  }) async {
+    if (_invoiceItems.isEmpty) {
+      _errorMessage = 'السلة فارغة، يرجى إضافة منتجات أولاً';
+      notifyListeners();
+      return null;
+    }
+    if (existingInvId <= 0) {
+      _errorMessage = 'رقم الفاتورة غير صالح للتعديل';
+      notifyListeners();
+      return null;
+    }
+
+    _isLoading = true;
+    _errorMessage = null;
+    _successMessage = null;
+    notifyListeners();
+
+    final invoiceData = await _buildInvoicePayload(
+      invoiceType: invoiceType,
+      paymentAccountId: paymentAccountId,
+      partnerId: partnerId,
+      isCash: isCash,
+      paymentSplits: paymentSplits,
+      overridePaidAmount: overridePaidAmount,
+      overrideRemainder: overrideRemainder,
+      tempCustomerName: tempCustomerName,
+      tempPhone: tempPhone,
+      tempAddress: tempAddress,
+      tempDeliveryDate: tempDeliveryDate,
+      tempDeliveryTime: tempDeliveryTime,
+      tempNotes: tempNotes,
+      clearDeliveryInfo: clearDeliveryInfo,
+      existingInvId: existingInvId,
+      invDate: invDate,
+      shiftId: shiftId,
+    );
+
+    try {
+      final response =
+          await _apiService.updateInvoiceWithDelivery(existingInvId, invoiceData);
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        _successMessage = 'تم تعديل الفاتورة وبيانات التوصيل بنجاح!';
+        final int updatedId =
+            _extractSavedInvId(response.data, existingInvId) ?? existingInvId;
+        _invoiceItems.clear();
+        _extraDiscountAmount = 0.0;
+        _isLoading = false;
+        notifyListeners();
+        return updatedId;
+      } else {
+        final offlineRecord = Map<String, dynamic>.from(invoiceData);
+        offlineRecord['__api_action'] = 'update_with_delivery';
+        _offlineInvoices.add(offlineRecord);
+        await _saveOfflineInvoices();
+        _successMessage =
+            'تم الحفظ محلياً (حدث خطأ في استجابة الخادم: ${response.statusCode})';
+        _invoiceItems.clear();
+        _extraDiscountAmount = 0.0;
+        _isLoading = false;
+        notifyListeners();
+        return existingInvId;
+      }
+    } catch (e) {
+      final offlineRecord = Map<String, dynamic>.from(invoiceData);
+      offlineRecord['__api_action'] = 'update_with_delivery';
+      _offlineInvoices.add(offlineRecord);
+      await _saveOfflineInvoices();
+      _successMessage = 'تم الحفظ محلياً بنجاح (وضع العمل دون اتصال)';
+      _invoiceItems.clear();
+      _extraDiscountAmount = 0.0;
+      _isLoading = false;
+      notifyListeners();
+      return existingInvId;
     }
   }
 
@@ -551,7 +701,19 @@ class PosProvider extends ChangeNotifier {
 
     for (final invoice in _offlineInvoices) {
       try {
-        final response = await _apiService.saveInvoice(invoice);
+        final action = invoice['__api_action']?.toString();
+        final payload = Map<String, dynamic>.from(invoice)
+          ..remove('__api_action');
+        final rawInvId = payload['InvID'];
+        final int invId = rawInvId is int
+            ? rawInvId
+            : (rawInvId is num
+                ? rawInvId.toInt()
+                : int.tryParse(rawInvId?.toString() ?? '') ?? 0);
+
+        final response = (action == 'update_with_delivery' && invId > 0)
+            ? await _apiService.updateInvoiceWithDelivery(invId, payload)
+            : await _apiService.saveInvoice(payload);
         if (response.statusCode == 200 || response.statusCode == 201) {
           successfullySynced.add(invoice);
         }

@@ -195,15 +195,7 @@ Namespace Views
 
         ' ── Snackbar ──
         Private Sub ShowSnackbar(message As String)
-            SnackbarText.Text = message
-            SnackbarBorder.Visibility = Visibility.Visible
-            Dim timer = New System.Windows.Threading.DispatcherTimer()
-            timer.Interval = TimeSpan.FromSeconds(3)
-            AddHandler timer.Tick, Sub(s, ev)
-                SnackbarBorder.Visibility = Visibility.Collapsed
-                DirectCast(s, System.Windows.Threading.DispatcherTimer).Stop()
-            End Sub
-            timer.Start()
+            Errors.SnapMessageService.ShowFromLegacyMessage(message, Nothing, "InvoiceDashboardPage")
         End Sub
 
         ' ── Payment Amount: allow decimal numbers only ──

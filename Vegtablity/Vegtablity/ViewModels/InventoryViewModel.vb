@@ -327,6 +327,7 @@ Namespace ViewModels
             End Get
             Set(value As String)
                 SetProperty(_statusMessage, value)
+                Errors.SnapMessageService.ShowFromStatusMessage(value, "InventoryViewModel")
             End Set
         End Property
 #End Region
@@ -370,6 +371,7 @@ Namespace ViewModels
                 Units = New ObservableCollection(Of Unit)(_settingsService.GetAllUnits())
             Catch ex As Exception
                 StatusMessage = "خطأ في تحميل البيانات المرجعية: " & ex.Message
+                Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.Inventory.LoadLookupsError, "InventoryViewModel")
             End Try
         End Sub
 
@@ -380,6 +382,7 @@ Namespace ViewModels
                 UpdatePagination()
             Catch ex As Exception
                 StatusMessage = "خطأ في تحميل الأصناف: " & ex.Message
+                Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.Inventory.LoadProductsError, "InventoryViewModel")
             End Try
         End Sub
 
@@ -390,6 +393,7 @@ Namespace ViewModels
                 UpdatePagination()
             Catch ex As Exception
                 StatusMessage = "خطأ في البحث: " & ex.Message
+                Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.Inventory.SearchProductsError, "InventoryViewModel")
             End Try
         End Sub
 
@@ -406,6 +410,7 @@ Namespace ViewModels
                 OnPropertyChanged(NameOf(CanGoPrev))
             Catch ex As Exception
                 StatusMessage = "خطأ في جلب البيانات: " & ex.Message
+                Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.Inventory.FetchProductsError, "InventoryViewModel")
             End Try
         End Sub
 
@@ -453,11 +458,11 @@ Namespace ViewModels
         Private Sub ExecuteSaveProduct(obj As Object)
             ' Permission Check
             If Not IsEditingProduct AndAlso Not CurrentPermissions.CanAdd Then
-                StatusMessage = "ليس لديك صلاحية لإضافة صنف جديد."
+                StatusMessage = Errors.SystemMessages.Inventory.NoAddPermission
                 Return
             End If
             If IsEditingProduct AndAlso Not CurrentPermissions.CanEdit Then
-                StatusMessage = "ليس لديك صلاحية لتعديل هذا الصنف."
+                StatusMessage = Errors.SystemMessages.Inventory.NoEditPermission
                 Return
             End If
 
@@ -477,24 +482,26 @@ Namespace ViewModels
                     .ProductType = If(IsProductionMode, EditProductType, 1)
                 }
                 _inventoryService.SaveProduct(p)
-                StatusMessage = If(p.ProductID = 0, "تم إضافة الصنف بنجاح. ✅", "تم تحديث الصنف بنجاح. ✅")
+                StatusMessage = If(p.ProductID = 0, Errors.SystemMessages.Inventory.ProductAddedSuccess, Errors.SystemMessages.Inventory.ProductUpdatedSuccess)
                 LoadProducts()
                 ExecuteNewProduct(Nothing)
             Catch ex As Exception
                 StatusMessage = "خطأ: " & ex.Message
+                Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.Inventory.SaveProductError, "InventoryViewModel")
             End Try
         End Sub
 
         Private Sub ExecuteDeleteProduct(obj As Object)
             If SelectedProduct Is Nothing Then Return
-            If MessageBox.Show("هل أنت متأكد من تعطيل هذا الصنف؟", "تأكيد التعطيل", MessageBoxButton.YesNo, MessageBoxImage.Warning) = MessageBoxResult.Yes Then
+            If Errors.SnapMessageService.Confirm(Errors.SystemMessages.Inventory.ConfirmDeactivateProduct, Errors.SystemMessages.Inventory.ConfirmDeactivateTitle, Errors.SnapConfirmIntent.DangerDelete) Then
                 Try
                     _inventoryService.DeleteProduct(SelectedProduct.ProductID)
-                    StatusMessage = "تم تعطيل الصنف. ✅"
+                    StatusMessage = Errors.SystemMessages.Inventory.ProductDeactivatedSuccess
                     LoadProducts()
                     ExecuteNewProduct(Nothing)
                 Catch ex As Exception
                     StatusMessage = "خطأ: " & ex.Message
+                    Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.Inventory.DeactivateProductError, "InventoryViewModel")
                 End Try
             End If
         End Sub

@@ -38,6 +38,10 @@ class InvoiceCreate(BaseModel):
     PaymentSplits: Optional[List[PaymentSplitItem]] = None
 
 
+class InvoiceUpdateWithDelivery(InvoiceCreate):
+    ClearDeliveryInfo: Optional[bool] = False
+
+
 class InvoiceResponse(BaseModel):
     InvID: int
     id: Optional[int] = None

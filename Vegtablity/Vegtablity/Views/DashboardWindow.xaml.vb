@@ -23,11 +23,14 @@ Namespace Views
             End If
             RemoveHandler SnackbarService.SnackbarRequested, AddressOf ShowGlobalSnackbar
             AddHandler SnackbarService.SnackbarRequested, AddressOf ShowGlobalSnackbar
+            RemoveHandler Errors.SnapMessageService.SnapRequested, AddressOf OnSnapMessageRequested
+            AddHandler Errors.SnapMessageService.SnapRequested, AddressOf OnSnapMessageRequested
             CheckUpdatesAsync()
         End Sub
 
         Private Sub OnWindowClosed(sender As Object, e As EventArgs)
             RemoveHandler SnackbarService.SnackbarRequested, AddressOf ShowGlobalSnackbar
+            RemoveHandler Errors.SnapMessageService.SnapRequested, AddressOf OnSnapMessageRequested
         End Sub
 
         Private Async Sub CheckUpdatesAsync()
@@ -152,50 +155,13 @@ Namespace Views
         '  Global SnapMessage / Snackbar Overlay
         ' ══════════════════════════════════════════════════
 
+        Public Sub OnSnapMessageRequested(payload As Errors.UnifiedErrorPayload)
+            If GlobalSnapHost Is Nothing OrElse payload Is Nothing Then Return
+            GlobalSnapHost.ShowPayload(payload)
+        End Sub
+
         Public Sub ShowGlobalSnackbar(message As String, severity As SnackbarSeverity)
-            Dispatcher.BeginInvoke(New Action(Sub()
-                If GlobalSnackbarBorder Is Nothing OrElse GlobalSnackbarText Is Nothing Then Return
-
-                GlobalSnackbarText.Text = message
-                Dim bc As New BrushConverter()
-                Select Case severity
-                    Case SnackbarSeverity.[Error]
-                        GlobalSnackbarBorder.Background = DirectCast(bc.ConvertFromString("#991B1B"), Brush)
-                        GlobalSnackbarBorder.BorderBrush = DirectCast(bc.ConvertFromString("#F87171"), Brush)
-                        If GlobalSnackbarIcon IsNot Nothing Then GlobalSnackbarIcon.Text = "⛔"
-                    Case SnackbarSeverity.Warning
-                        GlobalSnackbarBorder.Background = DirectCast(bc.ConvertFromString("#92400E"), Brush)
-                        GlobalSnackbarBorder.BorderBrush = DirectCast(bc.ConvertFromString("#FBBF24"), Brush)
-                        If GlobalSnackbarIcon IsNot Nothing Then GlobalSnackbarIcon.Text = "⚠️"
-                    Case Else
-                        GlobalSnackbarBorder.Background = DirectCast(bc.ConvertFromString("#065F46"), Brush)
-                        GlobalSnackbarBorder.BorderBrush = DirectCast(bc.ConvertFromString("#34D399"), Brush)
-                        If GlobalSnackbarIcon IsNot Nothing Then GlobalSnackbarIcon.Text = "✅"
-                End Select
-
-                GlobalSnackbarBorder.Visibility = Visibility.Visible
-
-                Dim dur As New Duration(TimeSpan.FromMilliseconds(220))
-                Dim ease As New CubicEase() With {.EasingMode = EasingMode.EaseOut}
-                Dim fadeIn As New DoubleAnimation(0, 1, dur) With {.EasingFunction = ease}
-                GlobalSnackbarBorder.BeginAnimation(UIElement.OpacityProperty, fadeIn)
-
-                If GlobalSnackbarTranslate IsNot Nothing Then
-                    Dim slideUp As New DoubleAnimation(24, 0, dur) With {.EasingFunction = ease}
-                    GlobalSnackbarTranslate.BeginAnimation(TranslateTransform.YProperty, slideUp)
-                End If
-
-                If _globalSnackbarTimer Is Nothing Then
-                    _globalSnackbarTimer = New System.Windows.Threading.DispatcherTimer()
-                    AddHandler _globalSnackbarTimer.Tick, Sub(s, args)
-                                                              _globalSnackbarTimer.Stop()
-                                                              HideGlobalSnackbar()
-                                                          End Sub
-                End If
-                _globalSnackbarTimer.Stop()
-                _globalSnackbarTimer.Interval = TimeSpan.FromSeconds(If(severity = SnackbarSeverity.[Error], 7.0, If(severity = SnackbarSeverity.Warning, 5.0, 3.5)))
-                _globalSnackbarTimer.Start()
-            End Sub))
+            Errors.SnapMessageService.ShowFromLegacyMessage(message, severity = SnackbarSeverity.[Error], "DashboardWindow")
         End Sub
 
         Private Sub HideGlobalSnackbar()

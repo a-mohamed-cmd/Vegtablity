@@ -10,6 +10,7 @@ import '../viewmodels/sync_viewmodel.dart';
 import '../providers/shift_provider.dart';
 import '../services/printer_service.dart';
 import '../core/localization/app_localizations.dart';
+import '../errors/snap_message_service.dart';
 
 class GeneralPaymentVoucherScreen extends StatefulWidget {
   const GeneralPaymentVoucherScreen({Key? key}) : super(key: key);
@@ -92,8 +93,9 @@ class _GeneralPaymentVoucherScreenState
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (ctx) {
         return StatefulBuilder(
@@ -115,48 +117,99 @@ class _GeneralPaymentVoucherScreenState
                 bottom: MediaQuery.of(ctx).viewInsets.bottom,
                 left: 16,
                 right: 16,
-                top: 16,
+                top: 14,
               ),
               child: SizedBox(
-                height: MediaQuery.of(ctx).size.height * 0.7,
+                height: MediaQuery.of(ctx).size.height * 0.72,
                 child: Column(
                   children: [
+                    Center(
+                      child: Container(
+                        width: 44,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFCBD5E1),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
                     Text(
                       context.tr('gpv_choose_expense_account'),
                       style: const TextStyle(
-                          fontSize: 18, fontWeight: FontWeight.bold),
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF0F172A)),
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 12),
                     TextField(
                       controller: _searchCtrl,
                       decoration: InputDecoration(
                         hintText: context.tr('gpv_search_account_hint'),
-                        prefixIcon: const Icon(Icons.search),
+                        hintStyle: const TextStyle(color: Color(0xFF94A3B8)),
+                        prefixIcon: const Icon(Icons.search_rounded,
+                            color: Color(0xFFD97706)),
+                        filled: true,
+                        fillColor: const Color(0xFFF8FAFC),
                         border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10)),
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide:
+                                const BorderSide(color: Color(0xFFE2E8F0))),
+                        enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide:
+                                const BorderSide(color: Color(0xFFE2E8F0))),
+                        focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: const BorderSide(
+                                color: Color(0xFFD97706), width: 1.5)),
                         contentPadding: const EdgeInsets.symmetric(
-                            vertical: 0, horizontal: 10),
+                            vertical: 0, horizontal: 12),
                       ),
                       onChanged: (val) => setModalState(() {}),
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 12),
                     Expanded(
                       child: accProv.isLoadingExpenses
-                          ? const Center(child: CircularProgressIndicator())
+                          ? const Center(
+                              child: CircularProgressIndicator(
+                                  color: Color(0xFFD97706)))
                           : ListView.builder(
                               itemCount: filteredAccounts.length,
                               itemBuilder: (context, index) {
                                 final acc = filteredAccounts[index];
-                                return Card(
+                                return Container(
                                   margin: const EdgeInsets.only(bottom: 8),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                        color: const Color(0xFFE2E8F0)),
+                                  ),
                                   child: ListTile(
+                                    shape: RoundedRectangleBorder(
+                                        borderRadius:
+                                            BorderRadius.circular(14)),
+                                    leading: CircleAvatar(
+                                      backgroundColor: const Color(0xFFFFFBEB),
+                                      child: const Icon(
+                                          Icons.account_balance_wallet_outlined,
+                                          color: Color(0xFFD97706),
+                                          size: 20),
+                                    ),
                                     title: Text(acc['AccountName'] ?? '',
                                         style: const TextStyle(
-                                            fontWeight: FontWeight.bold)),
-                                    subtitle: Text(context
-                                        .tr('gpv_account_code')
-                                        .replaceAll('{code}',
-                                            acc['AccountCode'].toString())),
+                                            fontWeight: FontWeight.bold,
+                                            color: Color(0xFF0F172A))),
+                                    subtitle: Text(
+                                      context
+                                          .tr('gpv_account_code')
+                                          .replaceAll('{code}',
+                                              acc['AccountCode'].toString()),
+                                      style: const TextStyle(
+                                          color: Color(0xFF64748B),
+                                          fontSize: 12),
+                                    ),
                                     onTap: () {
                                       setState(() {
                                         _selectedTargetAccount = acc;
@@ -182,24 +235,24 @@ class _GeneralPaymentVoucherScreenState
   void _saveVoucher() async {
     final amountText = _amountCtrl.text.trim();
     if (_selectedTargetAccount == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.tr('gpv_expense_account_required'))));
+      SnapMessageService.showWarning(
+          context, context.tr('gpv_expense_account_required'));
       return;
     }
     if (amountText.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.tr('gpv_amount_required'))));
+      SnapMessageService.showWarning(
+          context, context.tr('gpv_amount_required'));
       return;
     }
     final amount = double.tryParse(amountText);
     if (amount == null || amount <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.tr('gpv_invalid_amount'))));
+      SnapMessageService.showWarning(
+          context, context.tr('gpv_invalid_amount'));
       return;
     }
     if (_selectedCashAccountId == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.tr('gpv_cash_account_required'))));
+      SnapMessageService.showWarning(
+          context, context.tr('gpv_cash_account_required'));
       return;
     }
 
@@ -235,12 +288,11 @@ class _GeneralPaymentVoucherScreenState
         await printerProv.printGeneralVoucher(
             voucher, targetAccountName, cashAccountName);
 
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-              content: Text(context.tr('gpv_save_print_success').replaceAll(
-                  '{id}',
-                  (voucher['VoucherID'] ?? voucher['VoucherNo']).toString())),
-              backgroundColor: Colors.green),
+        SnapMessageService.showSuccess(
+          context,
+          context.tr('gpv_save_print_success').replaceAll(
+              '{id}',
+              (voucher['VoucherID'] ?? voucher['VoucherNo']).toString()),
         );
         setState(() {
           _selectedTargetAccount = null;
@@ -248,9 +300,12 @@ class _GeneralPaymentVoucherScreenState
           _descCtrl.clear();
         });
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text('${context.tr('gpv_save_error')}${resp.data}'),
-            backgroundColor: Colors.red));
+        SnapMessageService.showError(
+          context,
+          resp.data,
+          prefix: context.tr('gpv_save_error'),
+          operationSource: 'POST /vouchers/general (Payment)',
+        );
       }
     } catch (e) {
       await OfflineSyncService.EnqueueOfflineGeneralVoucherStatic({
@@ -265,9 +320,11 @@ class _GeneralPaymentVoucherScreenState
       });
       if (mounted) {
         await Provider.of<SyncViewModel>(context, listen: false).loadAllQueues();
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('تم حفظ السند محلياً بنجاح (وضع عدم الاتصال) وسيتم مزامنته عند توفر الإنترنت'),
-            backgroundColor: Colors.orange));
+        SnapMessageService.showWarning(
+          context,
+          'تم حفظ السند محلياً بنجاح (وضع عدم الاتصال) وسيتم مزامنته عند توفر الإنترنت',
+          details: e.toString(),
+        );
         setState(() {
           _selectedTargetAccount = null;
           _amountCtrl.clear();
@@ -282,76 +339,152 @@ class _GeneralPaymentVoucherScreenState
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: const Color(0xFFF4F7FA),
       appBar: AppBar(
-        title: Text(context.tr('gpv_screen_title')),
-        backgroundColor: Colors.orange.shade700,
+        elevation: 0,
+        backgroundColor: Colors.transparent,
         foregroundColor: Colors.white,
+        flexibleSpace: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xFFB45309), Color(0xFFD97706)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+        ),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.18),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(Icons.arrow_circle_up_rounded,
+                  color: Colors.white, size: 20),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                context.tr('gpv_screen_title'),
+                style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 18),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
       ),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 700),
           child: _isLoading
-              ? const Center(child: CircularProgressIndicator())
-              : Padding(
+              ? const Center(
+                  child: CircularProgressIndicator(color: Color(0xFFD97706)))
+              : SingleChildScrollView(
                   padding: const EdgeInsets.all(16.0),
-                  child: SingleChildScrollView(
-                    child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Target Account Selection
-                    Card(
-                      elevation: 4,
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12)),
-                      child: InkWell(
-                        onTap: _showAccountSelectionPopup,
-                        borderRadius: BorderRadius.circular(12),
-                        child: Padding(
-                          padding: const EdgeInsets.all(16.0),
-                          child: Row(
-                            children: [
-                              Icon(Icons.account_balance_wallet,
-                                  color: Colors.orange.shade700, size: 32),
-                              const SizedBox(width: 16),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(context.tr('gpv_target_account_label'),
-                                        style: const TextStyle(
-                                            color: Colors.grey, fontSize: 12)),
-                                    Text(
-                                      _selectedTargetAccount != null
-                                          ? _selectedTargetAccount![
-                                              'AccountName']
-                                          : context.tr('gpv_click_to_choose'),
-                                      style: TextStyle(
-                                        fontSize: 16,
-                                        fontWeight:
-                                            _selectedTargetAccount != null
-                                                ? FontWeight.bold
-                                                : FontWeight.normal,
-                                      ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // Target Account Selection
+                      Container(
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                          boxShadow: [
+                            BoxShadow(
+                              color: const Color(0xFF0F172A)
+                                  .withValues(alpha: 0.04),
+                              blurRadius: 12,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
+                        ),
+                        child: Material(
+                          color: Colors.transparent,
+                          borderRadius: BorderRadius.circular(18),
+                          child: InkWell(
+                            onTap: _showAccountSelectionPopup,
+                            borderRadius: BorderRadius.circular(18),
+                            child: Padding(
+                              padding: const EdgeInsets.all(16.0),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.all(11),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFFFFBEB),
+                                      borderRadius: BorderRadius.circular(14),
                                     ),
-                                  ],
-                                ),
+                                    child: const Icon(
+                                        Icons.account_balance_wallet_rounded,
+                                        color: Color(0xFFD97706),
+                                        size: 26),
+                                  ),
+                                  const SizedBox(width: 14),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                            context
+                                                .tr('gpv_target_account_label'),
+                                            style: const TextStyle(
+                                                color: Color(0xFF64748B),
+                                                fontSize: 12)),
+                                        const SizedBox(height: 3),
+                                        Text(
+                                          _selectedTargetAccount != null
+                                              ? _selectedTargetAccount![
+                                                  'AccountName']
+                                              : context
+                                                  .tr('gpv_click_to_choose'),
+                                          style: TextStyle(
+                                            fontSize: 16,
+                                            color:
+                                                _selectedTargetAccount != null
+                                                    ? const Color(0xFF0F172A)
+                                                    : const Color(0xFF94A3B8),
+                                            fontWeight:
+                                                _selectedTargetAccount != null
+                                                    ? FontWeight.bold
+                                                    : FontWeight.w500,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const Icon(Icons.keyboard_arrow_down_rounded,
+                                      color: Color(0xFF64748B)),
+                                ],
                               ),
-                              const Icon(Icons.arrow_drop_down,
-                                  color: Colors.grey),
-                            ],
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 16),
+                      const SizedBox(height: 14),
 
-                    // Amount Input
-                    Card(
-                      elevation: 4,
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12)),
-                      child: Padding(
+                      // Amount Input
+                      Container(
                         padding: const EdgeInsets.all(16.0),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                          boxShadow: [
+                            BoxShadow(
+                              color: const Color(0xFF0F172A)
+                                  .withValues(alpha: 0.04),
+                              blurRadius: 12,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
+                        ),
                         child: TextField(
                           controller: _amountCtrl,
                           keyboardType: const TextInputType.numberWithOptions(
@@ -363,49 +496,113 @@ class _GeneralPaymentVoucherScreenState
                           style: const TextStyle(
                               fontSize: 24,
                               fontWeight: FontWeight.bold,
-                              color: Colors.green),
+                              color: Color(0xFFB45309)),
                           textAlign: TextAlign.center,
                           decoration: InputDecoration(
                             labelText: context.tr('gpv_amount_label'),
-                            border: const OutlineInputBorder(),
-                            prefixIcon: const Icon(Icons.money),
+                            labelStyle:
+                                const TextStyle(color: Color(0xFF64748B)),
+                            filled: true,
+                            fillColor: const Color(0xFFF8FAFC),
+                            border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(14),
+                                borderSide: const BorderSide(
+                                    color: Color(0xFFE2E8F0))),
+                            enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(14),
+                                borderSide: const BorderSide(
+                                    color: Color(0xFFE2E8F0))),
+                            focusedBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(14),
+                                borderSide: const BorderSide(
+                                    color: Color(0xFFD97706), width: 1.5)),
+                            prefixIcon: const Icon(Icons.payments_outlined,
+                                color: Color(0xFFB45309)),
                           ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 16),
+                      const SizedBox(height: 14),
 
-                    // Description and Cash Account
-                    Card(
-                      elevation: 4,
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12)),
-                      child: Padding(
+                      // Description and Cash Account
+                      Container(
                         padding: const EdgeInsets.all(16.0),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                          boxShadow: [
+                            BoxShadow(
+                              color: const Color(0xFF0F172A)
+                                  .withValues(alpha: 0.04),
+                              blurRadius: 12,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
+                        ),
                         child: Column(
                           children: [
                             TextField(
                               controller: _descCtrl,
+                              style: const TextStyle(color: Color(0xFF0F172A)),
                               decoration: InputDecoration(
                                 labelText: context.tr('gpv_statement_label'),
-                                border: const OutlineInputBorder(),
-                                prefixIcon: const Icon(Icons.notes),
+                                labelStyle:
+                                    const TextStyle(color: Color(0xFF64748B)),
+                                filled: true,
+                                fillColor: const Color(0xFFF8FAFC),
+                                border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                    borderSide: const BorderSide(
+                                        color: Color(0xFFE2E8F0))),
+                                enabledBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                    borderSide: const BorderSide(
+                                        color: Color(0xFFE2E8F0))),
+                                focusedBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                    borderSide: const BorderSide(
+                                        color: Color(0xFFD97706), width: 1.5)),
+                                prefixIcon: const Icon(Icons.notes_rounded,
+                                    color: Color(0xFF64748B)),
                               ),
                               maxLines: 2,
                             ),
-                            const SizedBox(height: 16),
+                            const SizedBox(height: 14),
                             DropdownButtonFormField<int>(
                               isExpanded: true,
                               value: _selectedCashAccountId,
+                              dropdownColor: Colors.white,
+                              style: const TextStyle(
+                                  color: Color(0xFF0F172A),
+                                  fontWeight: FontWeight.w600),
                               decoration: InputDecoration(
                                 labelText: context.tr('gpv_pay_from_account'),
-                                border: const OutlineInputBorder(),
-                                prefixIcon: const Icon(Icons.account_balance),
+                                labelStyle:
+                                    const TextStyle(color: Color(0xFF64748B)),
+                                filled: true,
+                                fillColor: const Color(0xFFF8FAFC),
+                                border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                    borderSide: const BorderSide(
+                                        color: Color(0xFFE2E8F0))),
+                                enabledBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                    borderSide: const BorderSide(
+                                        color: Color(0xFFE2E8F0))),
+                                focusedBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                    borderSide: const BorderSide(
+                                        color: Color(0xFFD97706), width: 1.5)),
+                                prefixIcon: const Icon(
+                                    Icons.account_balance_rounded,
+                                    color: Color(0xFFD97706)),
                               ),
                               items: _cashAccounts.map((acc) {
                                 return DropdownMenuItem<int>(
                                   value: acc['AccountID'],
-                                  child: Text(acc['AccountName'] ?? ''),
+                                  child: Text(acc['AccountName'] ?? '',
+                                      style: const TextStyle(
+                                          color: Color(0xFF0F172A))),
                                 );
                               }).toList(),
                               onChanged: (val) {
@@ -417,30 +614,29 @@ class _GeneralPaymentVoucherScreenState
                           ],
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 24),
+                      const SizedBox(height: 22),
 
-                    // Save Button
-                    ElevatedButton.icon(
-                      icon: const Icon(Icons.save),
-                      label: Text(context.tr('gpv_save_button'),
-                          style: const TextStyle(
-                              fontSize: 18, fontWeight: FontWeight.bold)),
-                      style: ElevatedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                        backgroundColor: Colors.orange.shade700,
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12)),
+                      // Save Button
+                      ElevatedButton.icon(
+                        icon: const Icon(Icons.save_rounded),
+                        label: Text(context.tr('gpv_save_button'),
+                            style: const TextStyle(
+                                fontSize: 17, fontWeight: FontWeight.bold)),
+                        style: ElevatedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 16),
+                          backgroundColor: const Color(0xFFD97706),
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14)),
+                        ),
+                        onPressed: _saveVoucher,
                       ),
-                      onPressed: _saveVoucher,
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-            ),
-          ),
         ),
+      ),
     );
   }
 }

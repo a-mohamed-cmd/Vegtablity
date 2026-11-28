@@ -466,6 +466,8 @@
                 </li>
                 <li><a href="#sec-15">القسم 15: عزل MyFatoorah، شجرة الحسابات (11/65)، والربط مع سند القبض 🆕</a>
                 </li>
+                <li><a href="#sec-16">القسم 16: الدفع المباشر KNET وخيار NFC، عزل UPayments v1، توكنات Sandbox، تصنيف الأخطاء، وجرد APIs 🔗</a>
+                </li>
             </ul>
         </nav>
 
@@ -2127,9 +2129,10 @@ Vegtablity_App/lib/
                                 <tr>
                                     <td><strong>إرجاع المبلغ للعميل (Create Refund — كلي أو جزئي) ↩️</strong></td>
                                     <td><code>POST /api/v1/create-refund</code></td>
-                                    <td>يرسل <code>order_id</code>، <code>total_price</code> (المبلغ المراد إرجاعه بـ 3
-                                        خانات عشرية لـ KWD)، بيانات العميل، و<code>reference_id</code>، ويعيد
-                                        <code>refund_order_id</code> و <code>refund_arn</code>.
+                                    <td>يرسل الحقول بصيغة camelCase المعتمدة في v1: <code>orderId</code> (يُستخلص
+                                        عبر <code>get-payment-status</code> أولاً)، <code>totalPrice</code> (بـ 3
+                                        خانات عشرية لـ KWD)، <code>customerFirstName</code>، و<code>referenceId</code>،
+                                        ويعيد <code>refundOrderId</code> و<code>refundArn</code>.
                                     </td>
                                 </tr>
                                 <tr>
@@ -2272,9 +2275,10 @@ Vegtablity_App/lib/
   "paymentGateway": {
     "src": "create-invoice"
   },
-  "returnUrl": "https://your-server-domain/api/integrations/redirect/upayments/success",
-  "cancelUrl": "https://your-server-domain/api/integrations/redirect/upayments/cancel",
-  "notificationUrl": "https://your-server-domain/api/integrations/webhook/upayments"
+  "returnUrl": "https://your-server-domain/integrations/webhooks/upayments",
+  "cancelUrl": "https://your-server-domain/integrations/webhooks/upayments",
+  "notificationUrl": "https://your-server-domain/integrations/webhooks/upayments",
+  "notificationType": "link"
 }</pre>
                     </li>
                 </ul>
@@ -3647,6 +3651,203 @@ Vegtablity_App/lib/
                     <li><strong>الربط في شاشة سندات قبض العملاء (<code>lib/screens/receipt_voucher_screen.dart</code>):</strong> دمج حسابات بوابات الدفع المهيأة داخل قائمة حسابات التحصيل؛ وعند اختيار بوابة دفع يتم إصدار رابط دفع مجمع للفواتير المحددة وحفظه في صفحة اللينكات <strong>دون إنشاء سند قبض</strong> لتفادي ازدواجية القيود المحاسبية (مع إصلاح توازن الأقواس في قائمة الحسابات).</li>
                     <li><strong>توثيق القواعد الهندسية المعمارية (<code>Plans/rolles.md</code>) والترقية البصرية لـ Flutter:</strong> توثيق قواعد MVVM و<code>SQLVegtablity.sql</code> و<code>Transaction / Savepoint</code> و<code>Hybrid JSON</code>، وتطبيق المظهر الفاتح الحديث وتصميم جدول الفواتير ثنائي الأعمدة في <code>voucher_print_designer.dart</code>.</li>
                 </ul>
+            </section>
+
+            <!-- القسم 16 -->
+            <section id="sec-16" class="card">
+                <h2><span class="sec-num">القسم 16</span> الدفع المباشر KNET وخيار NFC، عزل UPayments v1، توكنات Sandbox الافتراضية، تصنيف الأخطاء، وجرد الـ APIs المعتمدة 🔗</h2>
+                <div class="alert success">
+                    <strong>✅ توثيق التحديثات الميدانية المنفذة (تحديث 25/11/2026):</strong> يغطي هذا القسم الإضافات الأخيرة التي نُفّذت وفُحصت على مستوى SQL وWPF وFastAPI وFlutter: تفعيل الدفع المباشر KNET عبر Tap وMyFatoorah مع خيار NFC الاختياري، عزل وتصحيح عقود UPayments API v1 والـ Webhook V2، التعبئة التلقائية لإعدادات وتوكنات Sandbox، فئة تصنيف الأخطاء الموحدة، والفهرس الكامل لنقاط النهاية الخارجية والداخلية.
+                </div>
+
+                <h3>أولاً: الدفع المباشر KNET (<code>TAP_KNET</code> &amp; <code>MYFATOORAH_KNET</code>) وخيار NFC الاختياري</h3>
+                <div class="grid-2">
+                    <div class="provider-box">
+                        <h4>🗄️ طبقة قاعدة البيانات (<code>SQLVegtablity.sql</code>)</h4>
+                        <ul>
+                            <li><strong>تصنيف تدفق البوابات (<code>ProviderFlowType</code>):</strong> دعم القيم <code>PAYMENT_LINK</code> و<code>DIRECT_KNET</code> و<code>DELIVERY</code> مع حقن البوابتين <code>TAP_KNET</code> و<code>MYFATOORAH_KNET</code>.</li>
+                            <li><strong>خيار NFC اختياري (<code>EnableNfcMode BIT</code>):</strong> يُحفظ لكل مزود عبر <code>[Settings].[sp_Integration_SaveProviderConfig]</code> (<code>@EnableNfcMode</code>).</li>
+                            <li><strong>المزامنة والاسترجاع:</strong> تحديث <code>[Settings].[trg_CompanySettings_SyncIntegrationProviders]</code> و<code>[Settings].[sp_Integration_GetProviders]</code> بحيث يُفعِّل علم Tap أو MyFatoorah في الشركة بطاقتين معاً (الروابط + الدفع المباشر KNET)، وتحديث <code>[Sales].[sp_InvoicePaymentLink_GetFiltered]</code> لإرجاع <code>ProviderFlowType</code>.</li>
+                            <li><strong>الحسابات والـ Triggers الموحدة:</strong> ينشئ <code>[Accounting].[sp_Integration_EnsureProviderEntityAndAccount]</code> حساباً بنكياً فرعياً مستقلاً باسم <code>TapKnet</code> أو <code>MyFatoorahKnet</code> تحت <code>11</code> مع مشاركة أو إنشاء حساب عمولة البوابة تحت <code>65</code>. كما تُسجَّل عمليات الدفع المباشر في <code>[Sales].[InvoicePaymentLinks]</code> نفسه لتخضع تلقائياً لـ <code>trg_InvoicePaymentLinks_OnInsert_Init</code> و<code>trg_InvoicePaymentLinks_OnStatusPaid</code> و<code>trg_InvoicePaymentLinks_OnStatusRefunded</code> وتظهر في سجل عمليات سداد البوابات.</li>
+                        </ul>
+                    </div>
+                    <div class="provider-box blue">
+                        <h4>🖥️ طبقة WPF &amp; FastAPI &amp; Flutter</h4>
+                        <ul>
+                            <li><strong>WPF Desktop:</strong> إضافة <code>TapKnetDirectProvider.vb</code> و<code>MyFatoorahKnetDirectProvider.vb</code> وتسجيلهما في <code>IntegrationManagerService.vb</code> و<code>Vegtablity.vbproj</code>، مع عرض شارة التدفق ومربع تفعيل <code>EnableNfcMode</code> في <code>IntegrationSettingsPage.xaml</code> / <code>IntegrationSettingsViewModel.vb</code>، وإظهار <code>ProviderCode</code> في <code>PaymentGatewayLinkRowControl.xaml</code>.</li>
+                            <li><strong>FastAPI Backend:</strong> إضافة <code>app/services/integrations/knet_direct_gateway.py</code> (كلاس <code>KnetDirectGateway</code>) وتمرير <code>EnableNfcMode</code> عبر <code>schemas/integrations.py</code> و<code>db_procedures.py</code> و<code>integration_service.py</code>، ومعالجة Webhooks لـ <code>TAP_KNET</code> و<code>MYFATOORAH_KNET</code> في <code>routes/integrations.py</code>.</li>
+                            <li><strong>Flutter POS:</strong> إضافة <code>lib/services/integrations/knet_direct_gateway_service.dart</code> ونافذة <code>lib/widgets/knet_direct_payment_dialog.dart</code> (<code>showKnetDirectPaymentDialog</code>) المرتبطة بشاشات <code>pos_screen.dart</code> و<code>receipt_voucher_screen.dart</code> و<code>payment_gateway_invoices_screen.dart</code>؛ وتتحقق النافذة اختيارياً من تفعيل NFC مع فتح صفحة KNET المباشرة عبر <code>url_launcher</code> وفحص الحالة عبر <code>/integrations/payment-links/{id}/refresh</code> دون اعتماد سداد الفاتورة إلا بعد عودة الحالة <code>Paid</code> / <code>CAPTURED</code>.</li>
+                        </ul>
+                    </div>
+                </div>
+
+                <h3>ثانياً: عزل UPayments API v1 وإصلاح العقود والـ Webhook والتحصيل</h3>
+                <ul>
+                    <li><strong>الكلاسات المعزولة المضافة والمحدّثة:</strong> <code>Services/Integrations/UPaymentsProvider.vb</code> (<code>JavaScriptSerializer</code>)، <code>VegtablityApi/app/services/integrations/upayments_gateway.py</code> (كلاس <code>UPaymentsGateway</code>)، و<code>Vegtablity_App/lib/services/integrations/upayments_gateway_service.dart</code> (كلاس <code>UPaymentsGatewayService</code>)، المربوطة في <code>integration_service.py</code> و<code>routes/integrations.py</code> و<code>integration_service.dart</code>.</li>
+                    <li><strong>ضوابط UPayments v1 الفعلية المطبقة:</strong>
+                        <ul>
+                            <li><strong>إنشاء الشحنة (<code>POST /api/v1/charge</code>):</strong> إرسال <code>products</code>، <code>order</code>، <code>language</code>، <code>paymentGateway.src = "create-invoice"</code>، الحقل الإلزامي <code>notificationType</code> (<code>"link"</code> / <code>"sms"</code>)، <code>customer.email</code>، و<code>notificationUrl</code>؛ مع استخلاص <code>trackId</code> / <code>invoice_id:</code> / <code>session_id:</code> من الاستجابة.</li>
+                            <li><strong>فحص الحالة (<code>GET /api/v1/get-payment-status/{track_id}</code> أو <code>?session_id=</code> أو <code>?invoice_id=</code>):</strong> مع الالتزام بحد المعدل (<code>30 req/min</code>).</li>
+                            <li><strong>الاسترداد وإلغاؤه:</strong> جلب <code>orderId</code> أولاً عبر <code>get-payment-status</code> ثم استدعاء <code>POST /api/v1/create-refund</code> بحقول camelCase (<code>orderId</code>، <code>totalPrice</code>، <code>referenceId</code>، <code>customerFirstName</code>)، ودعم <code>GET /api/v1/check-refund/{order_id}</code> و<code>POST /api/v1/delete-refund</code>.</li>
+                            <li><strong>أمان Webhook V2 والحالات النهائية:</strong> التحقق من التوقيع عبر ترويستَي <code>X-Timestamp</code> و<code>X-Signature</code> (HMAC-SHA256) ومنع تكرار التحصيل عند الحالات النهائية عبر <code>isTerminalStatus</code>.</li>
+                        </ul>
+                    </li>
+                </ul>
+
+                <h3>ثالثاً: التوكنات والإعدادات الافتراضية لبيئة الاختبار (Sandbox Auto-Defaults)</h3>
+                <p>تم ضبط التوكنات المرجعية وروابط <code>BaseUrl</code> و<code>DefaultCurrency = 'KWD'</code> و<code>WebhookSecret</code> تلقائياً في <code>SQLVegtablity.sql</code> و<code>IntegrationSettingsViewModel.vb</code> (<code>SandboxDefaultSecretTokens</code>، <code>SandboxDefaultBaseUrls</code>، <code>ApplySandboxDefaultTokens</code>، <code>ClearSandboxDefaultTokensForLive</code>، مع شريط التنبيه <code>ProviderCredentialsHintAr</code> في <code>IntegrationSettingsPage.xaml</code>) وتوثيق قسم <strong>Test Token</strong> في كتيبات Tap وMyFatoorah وUPayments:</p>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>البوابة / الكود</th>
+                            <th>Sandbox BaseUrl الافتراضي</th>
+                            <th>Sandbox Secret Token الافتراضي</th>
+                            <th>ملاحظات التهيئة التلقائية</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>Tap Payments &amp; Direct KNET</strong><br /><code>TAP</code> / <code>TAP_KNET</code></td>
+                            <td><code>https://api.tap.company/v2</code></td>
+                            <td><code>&lt;يُدخل من لوحة تحكم Tap (sk_test_...)&gt;</code></td>
+                            <td>توكن التجربة الخاص بحساب Tap v2 (يُستبدل بمفتاح <code>sk_live_...</code> في وضع Live).</td>
+                        </tr>
+                        <tr>
+                            <td><strong>MyFatoorah &amp; Direct KNET</strong><br /><code>MYFATOORAH</code> / <code>MYFATOORAH_KNET</code></td>
+                            <td><code>https://apitest.myfatoorah.com</code></td>
+                            <td><code>SK_KWT_vVZlnnAqu8jRByOWaRPNId4ShzEDNt256dvnjebuyzo52dXjAfRx2ixW5umjWSUx</code></td>
+                            <td>توكن الكويت التجريبي (Demo Kuwait v2)، ويتحول تلقائياً لبيئة الإنتاج عند اختيار Live.</td>
+                        </tr>
+                        <tr>
+                            <td><strong>UPayments v1</strong><br /><code>UPAYMENTS</code></td>
+                            <td><code>https://sandboxapi.upayments.com/api/v1</code></td>
+                            <td><code>NWty8gdjt79cf756hdtyu6u8jht5ns6gfhgy8hdjL</code></td>
+                            <td>مع إدخال <code>WebhookSecret</code> (HMAC Secret) من لوحة UPayments للتحقق من توقيع Webhook في Sandbox.</td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <h3>رابعاً: طبقة تصنيف وعرض أخطاء التكامل والدفع (DB Errors vs Endpoint API Errors)</h3>
+                <div class="grid-2">
+                    <div class="provider-box">
+                        <h4>🖥️ طبقة WPF (<code>IntegrationErrorPresenter.vb</code>)</h4>
+                        <ul>
+                            <li>الملف: <code>Vegtablity/Helpers/IntegrationErrorPresenter.vb</code> (التعداد <code>IntegrationErrorCategory</code>، النموذج <code>IntegrationErrorInfo</code>، والمصنّف <code>IntegrationErrorClassifier</code>).</li>
+                            <li>يفصل بين أخطاء <strong>قاعدة البيانات والـ Triggers</strong> (مثل قيود الصلاحيات أو الأرصدة في SQL) وأخطاء <strong>نقاط النهاية والبوابات</strong> (مثل 401 Token، ValidationErrors، Rate Limit، مهلة الشبكة).</li>
+                            <li>تم ربطه في <code>IPaymentGatewayProvider.vb</code> و<code>IntegrationManagerService.vb</code> و<code>IntegrationSettingsViewModel.vb</code> و<code>TapPaymentProvider.vb</code> و<code>MyFatoorahProvider.vb</code> و<code>UPaymentsProvider.vb</code>.</li>
+                        </ul>
+                    </div>
+                    <div class="provider-box blue">
+                        <h4>📱 طبقة Flutter (<code>integration_error_handler.dart</code>)</h4>
+                        <ul>
+                            <li>الملف: <code>lib/core/utils/integration_error_handler.dart</code> (التعداد <code>IntegrationErrorSource</code>، النموذج <code>IntegrationErrorResult</code>، والمعالج <code>IntegrationErrorHandler</code>).</li>
+                            <li>يعرض رسالة عربية مهنية تميّز مصدر الخطأ بوضوح للمستخدم (DB مقابل Gateway Endpoint مقابل الاتصال).</li>
+                            <li>تم ربطه في <code>lib/services/integrations/integration_service.dart</code> و<code>payment_gateway_invoices_screen.dart</code> و<code>receipt_voucher_screen.dart</code>.</li>
+                        </ul>
+                    </div>
+                </div>
+
+                <h3>خامساً: الفهرس الشامل لنقاط النهاية المستخدمة (External Gateway APIs &amp; Internal FastAPI Routes)</h3>
+                <h4>1. نقاط النهاية الخارجية المعتمدة لكل مزود (External Gateway Endpoints)</h4>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>المزود / الكود</th>
+                            <th>إنشاء الدفع / اختبار الاتصال</th>
+                            <th>فحص الحالة والاسترجاع والـ Webhook</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>Tap Links (<code>TAP</code>)</strong></td>
+                            <td><code>POST /v2/invoices</code> (روابط الفواتير)<br /><code>POST /v2/charges/list</code> (اختبار الاتصال)</td>
+                            <td><code>GET /v2/invoices/{id}</code> / <code>GET /v2/charges/{id}</code><br /><code>POST /v2/refunds</code><br />Webhook Header: <code>hashstring</code></td>
+                        </tr>
+                        <tr>
+                            <td><strong>Tap Direct KNET (<code>TAP_KNET</code>)</strong></td>
+                            <td><code>POST /v2/charges</code> مع <code>currency="KWD"</code> و<code>source={"id":"src_kw.knet"}</code></td>
+                            <td><code>GET /v2/charges/{id}</code><br /><code>POST /v2/refunds</code><br />Webhook Header: <code>hashstring</code></td>
+                        </tr>
+                        <tr>
+                            <td><strong>MyFatoorah Links (<code>MYFATOORAH</code>)</strong></td>
+                            <td><code>POST /v2/InitiatePayment</code><br /><code>POST /v2/SendPayment</code> (<code>NotificationOption="LNK"</code>)</td>
+                            <td><code>POST /v2/GetPaymentStatus</code><br /><code>POST /v2/MakeRefund</code> / <code>POST /v2/GetRefundStatus</code><br />Webhook Header: <code>MyFatoorah-Signature</code></td>
+                        </tr>
+                        <tr>
+                            <td><strong>MyFatoorah Direct KNET (<code>MYFATOORAH_KNET</code>)</strong></td>
+                            <td><code>POST /v2/InitiatePayment</code> (استخلاص <code>PaymentMethodId</code> الخاص بـ KNET / <code>"kn"</code>)<br /><code>POST /v2/ExecutePayment</code></td>
+                            <td><code>POST /v2/GetPaymentStatus</code><br /><code>POST /v2/MakeRefund</code> / <code>POST /v2/GetRefundStatus</code><br />Webhook Header: <code>MyFatoorah-Signature</code></td>
+                        </tr>
+                        <tr>
+                            <td><strong>UPayments (<code>UPAYMENTS</code>)</strong></td>
+                            <td><code>POST /api/v1/charge</code> (<code>paymentGateway.src="create-invoice"</code>، <code>notificationType</code>)</td>
+                            <td><code>GET /api/v1/get-payment-status/{track_id}</code> (أو <code>?session_id=</code> / <code>?invoice_id=</code>)<br /><code>POST /api/v1/create-refund</code>، <code>GET /api/v1/check-refund/{order_id}</code>، <code>POST /api/v1/delete-refund</code><br />Webhook Headers: <code>X-Timestamp</code> + <code>X-Signature</code></td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <h4>2. نقاط النهاية الداخلية في خادم FastAPI (<code>VegtablityApi/app/routes/integrations.py</code>)</h4>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>HTTP Method &amp; Path</th>
+                            <th>الوظيفة والمسؤولية</th>
+                            <th>الإجراء / الخدمة المرتبطة</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><code>GET /integrations/providers</code></td>
+                            <td>جلب مزودي الدفع والتوصيل وحالة تفعيل Talabat (<code>only_enabled</code>).</td>
+                            <td><code>IntegrationService.get_providers</code></td>
+                        </tr>
+                        <tr>
+                            <td><code>POST /integrations/providers/save</code></td>
+                            <td>حفظ إعدادات المزود بما فيها <code>EnableNfcMode</code> وإعدادات Sandbox/Live.</td>
+                            <td><code>[Settings].[sp_Integration_SaveProviderConfig]</code></td>
+                        </tr>
+                        <tr>
+                            <td><code>GET /integrations/payment-links</code><br /><code>GET /integrations/payment-links/paged</code></td>
+                            <td>استرجاع سجل عمليات الدفع واللينكات (المنفردة والمجمعة وDirect KNET) مع الترقيم والفلاتر.</td>
+                            <td><code>[Sales].[sp_InvoicePaymentLink_GetFiltered]</code></td>
+                        </tr>
+                        <tr>
+                            <td><code>GET /integrations/payment-links/invoice-quick-info/{inv_id}</code></td>
+                            <td>جلب ملخص الفاتورة السريع قبل إصدار الرابط أو الدفع المباشر.</td>
+                            <td><code>[Sales].[sp_InvoicePaymentLink_GetInvoiceQuickInfo]</code></td>
+                        </tr>
+                        <tr>
+                            <td><code>POST /integrations/payment-links</code></td>
+                            <td>إنشاء رابط دفع أو شحنة KNET مباشرة (منفردة أو مجمعة) وحفظها في السجل الموحد.</td>
+                            <td><code>IntegrationService.create_payment_link</code> + <code>sp_InvoicePaymentLink_Save</code></td>
+                        </tr>
+                        <tr>
+                            <td><code>POST /integrations/payment-links/{link_id}/status</code></td>
+                            <td>تحديث حالة العملية أو الرابط يدوياً/داخلياً وتشغيل Triggers التحصيل.</td>
+                            <td><code>[Sales].[sp_InvoicePaymentLink_UpdateStatus]</code></td>
+                        </tr>
+                        <tr>
+                            <td><code>POST /integrations/payment-links/{link_id}/refresh</code></td>
+                            <td>الاستعلام الفوري من API البوابة (Tap / TAP_KNET / MyFatoorah / MYFATOORAH_KNET / UPayments) وتحديث الحالة.</td>
+                            <td><code>IntegrationService.refresh_payment_link_status</code></td>
+                        </tr>
+                        <tr>
+                            <td><code>POST /integrations/payment-links/refund</code></td>
+                            <td>تنفيذ استرداد كلي أو جزئي محمي بالصلاحيات وتسجيل القيد العكسي.</td>
+                            <td><code>IntegrationService.refund_payment_link</code> + <code>sp_InvoicePaymentLink_RecordRefund</code></td>
+                        </tr>
+                        <tr>
+                            <td><code>POST /integrations/webhooks/{provider_code}</code></td>
+                            <td>نقطة استقبال Webhooks الموحدة لـ <code>TAP</code> و<code>TAP_KNET</code> و<code>MYFATOORAH</code> و<code>MYFATOORAH_KNET</code> و<code>UPAYMENTS</code> مع التحقق من التوقيع.</td>
+                            <td><code>payment_gateway_webhook</code> + <code>sp_InvoicePaymentLink_UpdateStatus</code></td>
+                        </tr>
+                        <tr>
+                            <td><code>GET /integrations/talabat/orders</code><br /><code>POST /integrations/talabat/order/{remote_id}</code><br /><code>PUT /integrations/talabat/remoteId/{remote_id}/remoteOrder/{remote_order_id}/posOrderStatus</code><br /><code>POST /integrations/talabat/orders/action</code></td>
+                            <td>إدارة واستقبال طلبات منصة Talabat وتحديث حالتها وتنفيذ القبول/التجهيز/الرفض.</td>
+                            <td><code>IntegrationService.save_or_update_talabat_order</code> / <code>get_talabat_orders</code></td>
+                        </tr>
+                    </tbody>
+                </table>
             </section>
         </main>
     </div>

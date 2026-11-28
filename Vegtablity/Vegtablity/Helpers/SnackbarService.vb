@@ -18,20 +18,19 @@ Namespace Helpers
         Public Shared Event SnackbarRequested As Action(Of String, SnackbarSeverity)
 
         Public Shared Sub ShowSuccess(message As String)
-            Dispatch(message, SnackbarSeverity.Success)
+            Errors.SnapMessageService.ShowSuccess(message)
         End Sub
 
         Public Shared Sub ShowWarning(message As String)
-            Dispatch(message, SnackbarSeverity.Warning)
+            Errors.SnapMessageService.ShowWarning(message)
         End Sub
 
         Public Shared Sub ShowErrorMessage(message As String)
-            Dispatch(message, SnackbarSeverity.[Error])
+            Errors.SnapMessageService.ShowErrorMessage(message)
         End Sub
 
         Public Shared Sub ShowError(ex As Exception, Optional prefix As String = Nothing)
-            Dim formatted = DatabaseErrorHelper.FormatError(ex, prefix)
-            Dispatch(formatted, SnackbarSeverity.[Error])
+            Errors.SnapMessageService.ShowError(ex, prefix)
         End Sub
 
         Private Shared Sub Dispatch(message As String, severity As SnackbarSeverity)

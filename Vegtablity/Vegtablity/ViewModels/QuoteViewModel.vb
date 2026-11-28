@@ -546,7 +546,7 @@ Namespace ViewModels
                 OnPropertyChanged(NameOf(CanGoPrevDetails))
                 OnPropertyChanged(NameOf(DetailsTotalCount))
             Catch ex As Exception
-                System.Windows.MessageBox.Show("خطأ في تحديث صفحات العرض: " & ex.Message, "خطأ")
+                Errors.SnapMessageService.ShowError(ex, "خطأ في تحديث صفحات العرض", "QuoteViewModel")
             End Try
         End Sub
 
@@ -595,7 +595,7 @@ Namespace ViewModels
                     ' أبلغ الواجهة بتحميل البيانات
                     RaiseEvent InvoiceLoaded(CurrentQuote.PartnerID, CurrentQuote.PartnerName)
                 Catch ex As Exception
-                    System.Windows.MessageBox.Show(ex.Message, "Error loading details")
+                    Errors.SnapMessageService.ShowError(ex, "تعذر تحميل تفاصيل العرض", "QuoteViewModel")
                 End Try
             End If
         End Sub
@@ -632,17 +632,17 @@ Namespace ViewModels
                 Next
 
                 If _allQuoteDetails.Count = 0 Then
-                    System.Windows.MessageBox.Show("يجب إضافة صنف واحد على الأقل لحفظ عرض السعر.", "تحذير", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning)
+                    Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.Quotes.AtLeastOneSalesItem, "تحذير")
                     Return
                 End If
 
                 CurrentQuote.Details = New ObservableCollection(Of QuoteDetail)(_allQuoteDetails)
                 _quoteService.SaveQuote(CurrentQuote)
-                RaiseEvent RequestSnackbar("✅ تم حفظ عرض السعر بنجاح واعتماده للعميل!")
+                RaiseEvent RequestSnackbar(Errors.SystemMessages.Quotes.SalesQuoteSaved)
                 ExecuteLoadHistory(Nothing)
                 ExecuteNew(Nothing)
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "تعذر حفظ عرض السعر")
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.Quotes.SalesQuoteSaveError)
             End Try
         End Sub
 
@@ -682,8 +682,7 @@ Namespace ViewModels
             If imported Is Nothing Then Return ' user cancelled
 
             If imported.Count = 0 Then
-                System.Windows.MessageBox.Show("لم يتم العثور على أي أصناف قابلة للاستيراد في الملف.", "تنبيه",
-                                               System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning)
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.Quotes.EmptyImportFile, Errors.SystemMessages.Common.DefaultWarningTitle, "QuoteViewModel")
                 Return
             End If
 

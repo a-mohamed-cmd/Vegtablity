@@ -165,7 +165,7 @@ Namespace ViewModels
 
         Private Sub ExecuteSaveNewPartner(obj As Object)
             If String.IsNullOrWhiteSpace(NewPartnerName) Then
-                MessageBox.Show("يرجى إدخال اسم المستلم / الشريك.", "تنبيه", MessageBoxButton.OK, MessageBoxImage.Warning)
+                Errors.SnapMessageService.ShowWarning("يرجى إدخال اسم المستلم / الشريك.", "تنبيه")
                 Return
             End If
 
@@ -421,6 +421,7 @@ Namespace ViewModels
             End Get
             Set(value As String)
                 SetProperty(_receiptStatusMessage, value)
+                Errors.SnapMessageService.ShowFromStatusMessage(value, "VouchersViewModel.Receipts")
             End Set
         End Property
 
@@ -695,6 +696,7 @@ Namespace ViewModels
             End Get
             Set(value As String)
                 SetProperty(_paymentStatusMessage, value)
+                Errors.SnapMessageService.ShowFromStatusMessage(value, "VouchersViewModel.Payments")
             End Set
         End Property
 
@@ -1038,11 +1040,11 @@ Namespace ViewModels
 
         Private Sub ExecuteSaveReceipt(obj As Object)
             If Not IsEditingReceipt AndAlso ReceiptPermissions IsNot Nothing AndAlso Not ReceiptPermissions.CanAdd Then
-                ReceiptStatusMessage = "ليس لديك صلاحية لإضافة سند قبض جديد."
+                ReceiptStatusMessage = Errors.SystemMessages.Vouchers.NoAddReceiptPerm
                 Return
             End If
             If IsEditingReceipt AndAlso ReceiptPermissions IsNot Nothing AndAlso Not ReceiptPermissions.CanEdit Then
-                ReceiptStatusMessage = "ليس لديك صلاحية لتعديل سند القبض."
+                ReceiptStatusMessage = Errors.SystemMessages.Vouchers.NoEditReceiptPerm
                 Return
             End If
 
@@ -1065,59 +1067,63 @@ Namespace ViewModels
                 }
                 Dim savedId = _voucherService.SaveVoucher(v)
                 Dim currentID = If(v.VoucherID = 0, savedId, v.VoucherID)
-                ReceiptStatusMessage = If(v.VoucherID = 0, "تم إضافة سند القبض بنجاح. ✅", "تم تحديث سند القبض بنجاح. ✅")
+                ReceiptStatusMessage = If(v.VoucherID = 0, Errors.SystemMessages.Vouchers.ReceiptAddedSuccess, Errors.SystemMessages.Vouchers.ReceiptUpdatedSuccess)
                 LoadReceipts()
                 SelectedReceipt = Receipts.FirstOrDefault(Function(r) r.VoucherID = currentID)
                 NotifyReceiptButtonStates()
             Catch ex As Exception
                 ReceiptStatusMessage = "خطأ: " & ex.Message
+                Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.Vouchers.SaveReceiptError, "VouchersViewModel")
             End Try
         End Sub
 
         Private Sub ExecuteDeleteReceipt(obj As Object)
             If SelectedReceipt Is Nothing Then Return
-            If MessageBox.Show("هل أنت متأكد من حذف هذا السند؟", "تأكيد الحذف", MessageBoxButton.YesNo, MessageBoxImage.Warning) = MessageBoxResult.Yes Then
+            If Errors.SnapMessageService.Confirm(Errors.SystemMessages.Vouchers.ConfirmDeleteMessage, Errors.SystemMessages.Vouchers.ConfirmDeleteTitle, Errors.SnapConfirmIntent.DangerDelete) Then
                 Try
                     _voucherService.DeleteVoucher(SelectedReceipt.VoucherID)
-                    ReceiptStatusMessage = "تم حذف السند. ✅"
+                    ReceiptStatusMessage = Errors.SystemMessages.Vouchers.DeletedSuccess
                     LoadReceipts()
                     ExecuteNewReceipt(Nothing)
                 Catch ex As Exception
                     ReceiptStatusMessage = "خطأ: " & ex.Message
+                    Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.Vouchers.DeleteReceiptError, "VouchersViewModel")
                 End Try
             End If
         End Sub
 
         Private Sub ExecutePostReceipt(obj As Object)
             If SelectedReceipt Is Nothing Then Return
-            If MessageBox.Show("هل أنت متأكد من ترحيل هذا السند؟" & vbCrLf & "سيتم إنشاء قيد محاسبي تلقائياً.",
-                               "تأكيد الترحيل", MessageBoxButton.YesNo, MessageBoxImage.Question) = MessageBoxResult.Yes Then
+            If Errors.SnapMessageService.Confirm(Errors.SystemMessages.Vouchers.ConfirmPostMessage,
+                                                 Errors.SystemMessages.Vouchers.ConfirmPostTitle, Errors.SnapConfirmIntent.Question, Errors.SystemMessages.Vouchers.ConfirmPostBtn, Errors.SystemMessages.Common.BtnCancel) Then
                 Try
                     Dim currentID = SelectedReceipt.VoucherID
                     _voucherService.PostVoucher(currentID)
-                    ReceiptStatusMessage = "تم ترحيل السند وإنشاء القيد بنجاح. ✅"
+                    ReceiptStatusMessage = Errors.SystemMessages.Vouchers.PostedSuccess
                     LoadReceipts()
                     ' Re-select the same voucher so user sees unpost button and updated status
                     SelectedReceipt = Receipts.FirstOrDefault(Function(v) v.VoucherID = currentID)
                     NotifyReceiptButtonStates()
                 Catch ex As Exception
                     ReceiptStatusMessage = "خطأ أثناء الترحيل: " & ex.Message
+                    Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.Vouchers.PostReceiptError, "VouchersViewModel")
                 End Try
             End If
         End Sub
 
         Private Sub ExecuteUnpostReceipt(obj As Object)
             If SelectedReceipt Is Nothing Then Return
-            If MessageBox.Show("هل أنت متأكد من إلغاء ترحيل سند القبض هذا؟ سيتم حذف القيود المحاسبية المرتبطة به من الدفتر العام وإرجاع السند كغير مرحّل.", "تأكيد إلغاء الترحيل", MessageBoxButton.YesNo, MessageBoxImage.Question) = MessageBoxResult.Yes Then
+            If Errors.SnapMessageService.Confirm(Errors.SystemMessages.Vouchers.ConfirmUnpostReceiptMessage, Errors.SystemMessages.Vouchers.ConfirmUnpostTitle, Errors.SnapConfirmIntent.WarningAction, Errors.SystemMessages.Vouchers.ConfirmUnpostBtn, Errors.SystemMessages.Common.BtnBack) Then
                 Try
                     Dim currentID = SelectedReceipt.VoucherID
                     _voucherService.UnpostVoucher(currentID)
-                    ReceiptStatusMessage = "تم إلغاء ترحيل سند القبض وحذف قيوده بنجاح. ✅"
+                    ReceiptStatusMessage = Errors.SystemMessages.Vouchers.ReceiptUnpostedSuccess
                     LoadReceipts()
                     SelectedReceipt = Receipts.FirstOrDefault(Function(v) v.VoucherID = currentID)
                     NotifyReceiptButtonStates()
                 Catch ex As Exception
                     ReceiptStatusMessage = "خطأ أثناء إلغاء الترحيل: " & ex.Message
+                    Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.Vouchers.UnpostReceiptError, "VouchersViewModel")
                 End Try
             End If
         End Sub
@@ -1131,6 +1137,7 @@ Namespace ViewModels
                 Helpers.ReportExporter.ExportReceiptVoucherToPdf(voucherToPrint)
             Catch ex As Exception
                 ReceiptStatusMessage = "خطأ في الطباعة: " & ex.Message
+                Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.Vouchers.PrintReceiptError, "VouchersViewModel")
             End Try
         End Sub
 #End Region
@@ -1173,11 +1180,11 @@ Namespace ViewModels
 
         Private Sub ExecuteSavePayment(obj As Object)
             If Not IsEditingPayment AndAlso PaymentPermissions IsNot Nothing AndAlso Not PaymentPermissions.CanAdd Then
-                PaymentStatusMessage = "ليس لديك صلاحية لإضافة سند صرف جديد."
+                PaymentStatusMessage = Errors.SystemMessages.Vouchers.NoAddPaymentPerm
                 Return
             End If
             If IsEditingPayment AndAlso PaymentPermissions IsNot Nothing AndAlso Not PaymentPermissions.CanEdit Then
-                PaymentStatusMessage = "ليس لديك صلاحية لتعديل سند الصرف."
+                PaymentStatusMessage = Errors.SystemMessages.Vouchers.NoEditPaymentPerm
                 Return
             End If
 
@@ -1200,59 +1207,63 @@ Namespace ViewModels
                 }
                 Dim savedId = _voucherService.SaveVoucher(v)
                 Dim currentID = If(v.VoucherID = 0, savedId, v.VoucherID)
-                PaymentStatusMessage = If(v.VoucherID = 0, "تم إضافة سند الصرف بنجاح. ✅", "تم تحديث سند الصرف بنجاح. ✅")
+                PaymentStatusMessage = If(v.VoucherID = 0, Errors.SystemMessages.Vouchers.PaymentAddedSuccess, Errors.SystemMessages.Vouchers.PaymentUpdatedSuccess)
                 LoadPayments()
                 SelectedPayment = Payments.FirstOrDefault(Function(p) p.VoucherID = currentID)
                 NotifyPaymentButtonStates()
             Catch ex As Exception
                 PaymentStatusMessage = "خطأ: " & ex.Message
+                Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.Vouchers.SavePaymentError, "VouchersViewModel")
             End Try
         End Sub
 
         Private Sub ExecuteDeletePayment(obj As Object)
             If SelectedPayment Is Nothing Then Return
-            If MessageBox.Show("هل أنت متأكد من حذف هذا السند؟", "تأكيد الحذف", MessageBoxButton.YesNo, MessageBoxImage.Warning) = MessageBoxResult.Yes Then
+            If Errors.SnapMessageService.Confirm(Errors.SystemMessages.Vouchers.ConfirmDeleteMessage, Errors.SystemMessages.Vouchers.ConfirmDeleteTitle, Errors.SnapConfirmIntent.DangerDelete) Then
                 Try
                     _voucherService.DeleteVoucher(SelectedPayment.VoucherID)
-                    PaymentStatusMessage = "تم حذف السند. ✅"
+                    PaymentStatusMessage = Errors.SystemMessages.Vouchers.DeletedSuccess
                     LoadPayments()
                     ExecuteNewPayment(Nothing)
                 Catch ex As Exception
                     PaymentStatusMessage = "خطأ: " & ex.Message
+                    Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.Vouchers.DeletePaymentError, "VouchersViewModel")
                 End Try
             End If
         End Sub
 
         Private Sub ExecutePostPayment(obj As Object)
             If SelectedPayment Is Nothing Then Return
-            If MessageBox.Show("هل أنت متأكد من ترحيل هذا السند؟" & vbCrLf & "سيتم إنشاء قيد محاسبي تلقائياً.",
-                               "تأكيد الترحيل", MessageBoxButton.YesNo, MessageBoxImage.Question) = MessageBoxResult.Yes Then
+            If Errors.SnapMessageService.Confirm(Errors.SystemMessages.Vouchers.ConfirmPostMessage,
+                                                 Errors.SystemMessages.Vouchers.ConfirmPostTitle, Errors.SnapConfirmIntent.Question, Errors.SystemMessages.Vouchers.ConfirmPostBtn, Errors.SystemMessages.Common.BtnCancel) Then
                 Try
                     Dim currentID = SelectedPayment.VoucherID
                     _voucherService.PostVoucher(currentID)
-                    PaymentStatusMessage = "تم ترحيل السند وإنشاء القيد بنجاح. ✅"
+                    PaymentStatusMessage = Errors.SystemMessages.Vouchers.PostedSuccess
                     LoadPayments()
                     ' Re-select the same voucher so user sees unpost button and updated status
                     SelectedPayment = Payments.FirstOrDefault(Function(v) v.VoucherID = currentID)
                     NotifyPaymentButtonStates()
                 Catch ex As Exception
                     PaymentStatusMessage = "خطأ أثناء الترحيل: " & ex.Message
+                    Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.Vouchers.PostPaymentError, "VouchersViewModel")
                 End Try
             End If
         End Sub
 
         Private Sub ExecuteUnpostPayment(obj As Object)
             If SelectedPayment Is Nothing Then Return
-            If MessageBox.Show("هل أنت متأكد من إلغاء ترحيل سند الصرف هذا؟ سيتم حذف القيود المحاسبية المرتبطة به من الدفتر العام وإرجاع السند كغير مرحّل.", "تأكيد إلغاء الترحيل", MessageBoxButton.YesNo, MessageBoxImage.Question) = MessageBoxResult.Yes Then
+            If Errors.SnapMessageService.Confirm(Errors.SystemMessages.Vouchers.ConfirmUnpostPaymentMessage, Errors.SystemMessages.Vouchers.ConfirmUnpostTitle, Errors.SnapConfirmIntent.WarningAction, Errors.SystemMessages.Vouchers.ConfirmUnpostBtn, Errors.SystemMessages.Common.BtnBack) Then
                 Try
                     Dim currentID = SelectedPayment.VoucherID
                     _voucherService.UnpostVoucher(currentID)
-                    PaymentStatusMessage = "تم إلغاء ترحيل سند الصرف وحذف قيوده بنجاح. ✅"
+                    PaymentStatusMessage = Errors.SystemMessages.Vouchers.PaymentUnpostedSuccess
                     LoadPayments()
                     SelectedPayment = Payments.FirstOrDefault(Function(v) v.VoucherID = currentID)
                     NotifyPaymentButtonStates()
                 Catch ex As Exception
                     PaymentStatusMessage = "خطأ أثناء إلغاء الترحيل: " & ex.Message
+                    Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.Vouchers.UnpostPaymentError, "VouchersViewModel")
                 End Try
             End If
         End Sub
@@ -1266,6 +1277,7 @@ Namespace ViewModels
                 Helpers.ReportExporter.ExportPaymentVoucherToPdf(voucherToPrint)
             Catch ex As Exception
                 PaymentStatusMessage = "خطأ في الطباعة: " & ex.Message
+                Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.Vouchers.PrintPaymentError, "VouchersViewModel")
             End Try
         End Sub
 #End Region

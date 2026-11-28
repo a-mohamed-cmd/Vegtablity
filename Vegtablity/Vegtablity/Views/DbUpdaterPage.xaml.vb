@@ -32,21 +32,20 @@ Namespace Views
 
         Private Async Sub BtnExecute_Click(sender As Object, e As RoutedEventArgs)
             If String.IsNullOrWhiteSpace(_selectedFilePath) OrElse Not File.Exists(_selectedFilePath) Then
-                ShowStatus("الرجاء اختيار ملف SQL صحيح أولاً", False)
+                ShowStatus(Errors.SystemMessages.SystemAndNavigation.DbSelectSqlFirst, False)
                 Return
             End If
 
             ' Confirm with user
-            Dim result = MessageBox.Show($"هل أنت متأكد من تنفيذ السكربت المسمى '{Path.GetFileName(_selectedFilePath)}'؟" & vbCrLf & "هذا الإجراء قد يؤثر على هيكل البيانات ولا يمكن التراجع عنه بسهولة.",
-                                         "تأكيد التنفيذ", MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Warning)
-            
-            If result = MessageBoxResult.No Then Return
+            If Not Errors.SnapMessageService.Confirm(
+                Errors.SystemMessages.SystemAndNavigation.ConfirmExecuteDbScript(Path.GetFileName(_selectedFilePath)),
+                Errors.SystemMessages.SystemAndNavigation.DbExecuteTitle, Errors.SnapConfirmIntent.WarningAction, Errors.SystemMessages.SystemAndNavigation.DbExecuteConfirmBtn, Errors.SystemMessages.Common.BtnCancel) Then Return
 
             ' Execute
             Try
                 btnExecute.IsEnabled = False
                 btnExecute.Content = "جاري التنفيذ... ⏳"
-                ShowStatus("جاري تطبيق التحديثات على قاعدة البيانات، يرجى الانتظار...", True, True)
+                ShowStatus(Errors.SystemMessages.SystemAndNavigation.DbExecutingStatus, True, True)
 
                 ' Ensure we don't freeze the UI 
                 Dim scriptContent As String = Await System.Threading.Tasks.Task.Run(Function() File.ReadAllText(_selectedFilePath))
@@ -55,7 +54,7 @@ Namespace Views
                                                           _dbHelper.ExecuteSqlScript(scriptContent)
                                                       End Sub)
                                                       
-                ShowStatus("تم تنفيذ السكربت وتحديث قاعدة البيانات بنجاح! 🎉", True)
+                ShowStatus(Errors.SystemMessages.SystemAndNavigation.DbExecuteSuccess, True)
                 btnExecute.Content = "تم التحديث"
                 
             Catch ex As Exception

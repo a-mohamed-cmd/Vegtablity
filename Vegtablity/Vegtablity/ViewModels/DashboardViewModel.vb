@@ -592,7 +592,7 @@ Namespace ViewModels
                 ' Check permissions right before navigation
                 If Services.Session.CurrentUser IsNot Nothing Then
                     If Not _permissionService.CanViewForm(Services.Session.CurrentUser.RoleID, item.FormName) Then
-                        MessageBox.Show("عفواً، ليس لديك صلاحية لعرض هذه الشاشة.", "رسالة نظام", MessageBoxButton.OK, MessageBoxImage.Warning)
+                        Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.SystemAndNavigation.NoViewFormPermission, Errors.SystemMessages.SystemAndNavigation.SystemMessageTitle, "DashboardViewModel")
                         Return
                     End If
                 End If
@@ -762,7 +762,7 @@ Namespace ViewModels
             Dim debt = TryCast(parameter, DashboardPartnerDebt)
             If debt IsNot Nothing Then
                 If Services.Session.CurrentUser IsNot Nothing AndAlso Not _permissionService.CanViewForm(Services.Session.CurrentUser.RoleID, "ReceiptVoucher") Then
-                    MessageBox.Show("عفواً، لا توجد لديك صلاحية لفتح سندات القبض.", "صلاحيات الوصول", MessageBoxButton.OK, MessageBoxImage.Warning)
+                    Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.SystemAndNavigation.NoReceiptVoucherPermission, Errors.SystemMessages.SystemAndNavigation.AccessPermissionTitle, "DashboardViewModel")
                     Return
                 End If
                 Dim page As New Views.ReceiptVoucherPage()
@@ -779,7 +779,7 @@ Namespace ViewModels
             Dim debt = TryCast(parameter, DashboardPartnerDebt)
             If debt IsNot Nothing Then
                 If Services.Session.CurrentUser IsNot Nothing AndAlso Not _permissionService.CanViewForm(Services.Session.CurrentUser.RoleID, "PaymentVoucher") Then
-                    MessageBox.Show("عفواً، لا توجد لديك صلاحية لفتح سندات الصرف.", "صلاحيات الوصول", MessageBoxButton.OK, MessageBoxImage.Warning)
+                    Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.SystemAndNavigation.NoPaymentVoucherPermission, Errors.SystemMessages.SystemAndNavigation.AccessPermissionTitle, "DashboardViewModel")
                     Return
                 End If
                 Dim page As New Views.PaymentVoucherPage()

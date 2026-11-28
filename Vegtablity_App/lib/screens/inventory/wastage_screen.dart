@@ -4,6 +4,7 @@ import '../../providers/wastage_provider.dart';
 import '../../services/printer_service.dart';
 import '../../widgets/product_entry_scanner.dart';
 import '../../core/localization/app_localizations.dart';
+import '../../errors/snap_message_service.dart';
 
 class WastageScreen extends StatefulWidget {
   const WastageScreen({super.key});
@@ -23,12 +24,9 @@ class _WastageScreenState extends State<WastageScreen> {
 
   Future<void> _handleSaveAndPrint(WastageProvider provider) async {
     if (provider.items.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(context.tr('wt_empty_cart_error'),
-              textAlign: TextAlign.right),
-          backgroundColor: Colors.orange,
-        ),
+      SnapMessageService.showWarning(
+        context,
+        context.tr('wt_empty_cart_error'),
       );
       return;
     }
@@ -72,33 +70,29 @@ class _WastageScreenState extends State<WastageScreen> {
         final isVirtual = printerService.connectionType == 'None';
         final showWarning = !printSuccess && !isVirtual;
 
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              showWarning
-                  ? context
-                      .tr('wt_save_success_print_failed')
-                      .replaceAll('{id}', id.toString())
-                  : context
-                      .tr('wt_save_success_printing')
-                      .replaceAll('{id}', id.toString()),
-              textAlign: TextAlign.right,
-            ),
-            backgroundColor: showWarning ? Colors.orange : Colors.green,
-          ),
-        );
+        if (showWarning) {
+          SnapMessageService.showWarning(
+            context,
+            context
+                .tr('wt_save_success_print_failed')
+                .replaceAll('{id}', id.toString()),
+          );
+        } else {
+          SnapMessageService.showSuccess(
+            context,
+            context
+                .tr('wt_save_success_printing')
+                .replaceAll('{id}', id.toString()),
+          );
+        }
         _notesController.clear();
       }
     } else {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              provider.errorMessage ?? context.tr('wt_save_failed'),
-              textAlign: TextAlign.right,
-            ),
-            backgroundColor: Colors.red,
-          ),
+        SnapMessageService.showErrorMessage(
+          context,
+          provider.errorMessage ?? context.tr('wt_save_failed'),
+          source: 'WastageScreen.Submit',
         );
       }
     }

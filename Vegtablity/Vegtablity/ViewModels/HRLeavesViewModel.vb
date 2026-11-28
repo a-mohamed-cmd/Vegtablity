@@ -472,22 +472,22 @@ Namespace ViewModels
 
         Private Sub SaveLeave(parameter As Object)
             If NewLeave Is Nothing OrElse NewLeave.EmployeeID <= 0 Then
-                MessageBox.Show("يرجى اختيار الموظف أولاً", "تنبيه", MessageBoxButton.OK, MessageBoxImage.Warning)
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.LeaveSelectEmployee, Errors.SystemMessages.Common.DefaultWarningTitle, "HRLeavesViewModel")
                 Return
             End If
 
             If NewLeave.EndDate < NewLeave.StartDate Then
-                MessageBox.Show("تاريخ انتهاء الإجازة يجب أن يكون بعد تاريخ البدء", "تنبيه", MessageBoxButton.OK, MessageBoxImage.Warning)
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.LeaveEndBeforeStart, Errors.SystemMessages.Common.DefaultWarningTitle, "HRLeavesViewModel")
                 Return
             End If
 
             Dim isUpdate = (NewLeave.LeaveID > 0)
             If isUpdate AndAlso Not CanEdit Then
-                MessageBox.Show("ليس لديك صلاحية لتعديل سجلات الإجازات", "صلاحيات غير كافية", MessageBoxButton.OK, MessageBoxImage.Warning)
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.LeaveNoEditPerm, Errors.SystemMessages.Common.InsufficientPermissionsTitle, "HRLeavesViewModel")
                 Return
             End If
             If Not isUpdate AndAlso Not CanAdd Then
-                MessageBox.Show("ليس لديك صلاحية لإضافة إجازات جديدة", "صلاحيات غير كافية", MessageBoxButton.OK, MessageBoxImage.Warning)
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.LeaveNoAddPerm, Errors.SystemMessages.Common.InsufficientPermissionsTitle, "HRLeavesViewModel")
                 Return
             End If
 
@@ -500,9 +500,9 @@ Namespace ViewModels
                 NewLeave.LeaveID = savedId
 
                 If isUpdate Then
-                    RaiseEvent RequestSnackbar("💾 تم تعديل وحفظ بيانات الإجازة بنجاح 👌")
+                    RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.LeaveUpdatedSuccess)
                 Else
-                    RaiseEvent RequestSnackbar("🏖️ تم تسجيل واعتماد طلب الإجازة بنجاح 👌")
+                    RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.LeaveCreatedSuccess)
                 End If
 
                 LoadLeaves()
@@ -516,7 +516,7 @@ Namespace ViewModels
                     ExecuteNewLeave(Nothing)
                 End If
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "تعذر حفظ الإجازة")
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.HR.LeaveSaveError)
             End Try
         End Sub
 
@@ -528,30 +528,30 @@ Namespace ViewModels
 
         Private Sub RecordResumption(parameter As Object)
             If SelectedLeave Is Nothing Then
-                MessageBox.Show("يرجى اختيار سجل الإجازة من القائمة أولاً", "تنبيه", MessageBoxButton.OK, MessageBoxImage.Warning)
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.LeaveSelectRecord, Errors.SystemMessages.Common.DefaultWarningTitle, "HRLeavesViewModel")
                 Return
             End If
 
             If Not CanEdit Then
-                MessageBox.Show("ليس لديك صلاحية لتسجيل أو تعديل مباشرة العمل", "صلاحيات غير كافية", MessageBoxButton.OK, MessageBoxImage.Warning)
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.LeaveNoResumptionPerm, Errors.SystemMessages.Common.InsufficientPermissionsTitle, "HRLeavesViewModel")
                 Return
             End If
 
             Try
                 _hrService.RecordResumption(SelectedLeave.LeaveID, ResumptionActualDate, ResumptionActualDate, ResumptionNotes)
-                RaiseEvent RequestSnackbar("🏢 تم اعتماد مباشرة العمل وتحديث حالة الموظف بنجاح 👌")
+                RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.LeaveResumptionSuccess)
                 Dim curId = SelectedLeave.LeaveID
                 LoadLeaves()
                 SelectedLeave = Leaves.FirstOrDefault(Function(l) l.LeaveID = curId)
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "تعذر تسجيل المباشرة")
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.HR.LeaveResumptionError)
             End Try
         End Sub
 
         Private Sub PrintLeave(parameter As Object)
             Dim l = If(TryCast(parameter, EmployeeLeave), SelectedLeave)
             If l Is Nothing Then
-                MessageBox.Show("يرجى اختيار إجازة لطباعتها", "تنبيه", MessageBoxButton.OK, MessageBoxImage.Warning)
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.LeaveSelectToPrint, Errors.SystemMessages.Common.DefaultWarningTitle, "HRLeavesViewModel")
                 Return
             End If
             Dim emp = _hrService.GetEmployeeById(l.EmployeeID)
@@ -561,7 +561,7 @@ Namespace ViewModels
         Private Sub PrintCommencement(parameter As Object)
             Dim l = If(TryCast(parameter, EmployeeLeave), SelectedLeave)
             If l Is Nothing Then
-                MessageBox.Show("يرجى اختيار إجازة لطباعة نموذج مباشرتها", "تنبيه", MessageBoxButton.OK, MessageBoxImage.Warning)
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.LeaveSelectForCommencement, Errors.SystemMessages.Common.DefaultWarningTitle, "HRLeavesViewModel")
                 Return
             End If
             Dim emp = _hrService.GetEmployeeById(l.EmployeeID)

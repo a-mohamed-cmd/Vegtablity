@@ -494,7 +494,7 @@ Namespace ViewModels
                     SyncDateText()
                     RaiseEvent InvoiceLoaded(CurrentInvoice.PartnerID, CurrentInvoice.PartnerName)
                 Else
-                    System.Windows.MessageBox.Show($"عذراً، تعذر العثور على الفاتورة رقم {invID} أو بياناتها ناقصة.", "خطأ في التحميل", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning)
+                    Errors.SnapMessageService.ShowWarning($"عذراً، تعذر العثور على الفاتورة رقم {invID} أو بياناتها ناقصة.", "خطأ في التحميل")
                 End If
             Catch ex As Exception
                 Helpers.SnackbarService.ShowError(ex, "خطأ أثناء تحميل الفاتورة")
@@ -524,7 +524,7 @@ Namespace ViewModels
                 Dim emptyRows = _allInvoiceDetails.Where(Function(d) d.ProductID = 0).ToList()
 
                 If validDetails.Count = 0 Then
-                    System.Windows.MessageBox.Show("يجب إضافة صنف واحد على الأقل (يحتوي على كود صنف) لحفظ الفاتورة.", "تحذير", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning)
+                    Errors.SnapMessageService.ShowWarning("يجب إضافة صنف واحد على الأقل (يحتوي على كود صنف) لحفظ الفاتورة.", "تحذير")
                     Return
                 End If
 
@@ -539,8 +539,7 @@ Namespace ViewModels
 
                 ' Validate Stock (soft warning)
                 If Not ValidateStockForAllItems() Then
-                    Dim answer = System.Windows.MessageBox.Show("بعض الأصناف تتجاوز المخزون المتاح، هل تريد الحفظ كمسودة؟", "تحذير المخزون", System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Warning)
-                    If answer = System.Windows.MessageBoxResult.No Then
+                    If Not Errors.SnapMessageService.Confirm(Errors.SystemMessages.Invoices.OverStockDraftConfirm, Errors.SystemMessages.Invoices.OverStockTitle, Errors.SnapConfirmIntent.WarningAction, Errors.SystemMessages.Invoices.OverStockDraftBtn, Errors.SystemMessages.Common.BtnCancel) Then
                         UpdateDetailsPagination()
                         Return
                     End If
@@ -592,12 +591,12 @@ Namespace ViewModels
                 OnPropertyChanged(NameOf(IsPaymentGatewaySelected))
                 OnPropertyChanged(NameOf(IsPaymentGatewayAvailable))
                 OnPropertyChanged(NameOf(CanShowDeleteButton))
-                RaiseEvent RequestSnackbar("✅ تم حفظ الفاتورة بنجاح")
+                RaiseEvent RequestSnackbar(Errors.SystemMessages.Invoices.SaveSuccess)
 
                 ' فحص تلقائي لبوابات الدفع الإلكتروني فقط عند اختيار المستخدم لإحدى بوابات الدفع المضافة
                 CheckAndPromptPaymentLinkAfterSave()
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "تعذر حفظ الفاتورة")
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.Invoices.SaveError)
             End Try
         End Sub
 
@@ -607,11 +606,11 @@ Namespace ViewModels
 
         Private Sub ExecuteSendPaymentLink(parameter As Object)
             If Not IsPaymentGatewaySelected Then
-                System.Windows.MessageBox.Show("يرجى اختيار إحدى بوابات الدفع الإلكتروني المضافة في طريقة الدفع أولاً.", "تنبيه", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Information)
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.Invoices.SelectGatewayFirst, Errors.SystemMessages.Common.DefaultWarningTitle)
                 Return
             End If
             If CurrentInvoice Is Nothing OrElse CurrentInvoice.InvID <= 0 Then
-                System.Windows.MessageBox.Show("يرجى حفظ الفاتورة أولاً قبل إصدار رابط الدفع الإلكتروني.", "تنبيه", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Information)
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.Invoices.SaveBeforePaymentLink, Errors.SystemMessages.Common.DefaultWarningTitle)
                 Return
             End If
             OpenPaymentLinkDialog(isPaidViaGateway:=True)
@@ -707,7 +706,7 @@ Namespace ViewModels
                 End Try
                 dlg.ShowDialog()
             Catch ex As Exception
-                System.Windows.MessageBox.Show("تعذر فتح نافذة رابط الدفع الإلكتروني: " & ex.Message, "تنبيه", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning)
+                Errors.SnapMessageService.ShowError(ex, "تعذر فتح نافذة رابط الدفع الإلكتروني", "SalesInvoiceViewModel.OpenPaymentLinkDialog")
             End Try
         End Sub
 
@@ -721,11 +720,10 @@ Namespace ViewModels
         Private Sub ExecutePost(parameter As Object)
             ' Stock Warning: Notify user but allow posting to continue
             If Not ValidateStockForAllItems() Then
-                RaiseEvent RequestSnackbar("⚠️ تنبيه: توجد أصناف تتجاوز المخزون المتاح، سيتم الترحيل مع الفارق")
+                RaiseEvent RequestSnackbar(Errors.SystemMessages.Invoices.PostOverStockNotice)
             End If
 
-            Dim result = System.Windows.MessageBox.Show("هل أنت متأكد من ترحيل فاتورة المبيعات؟ سيتم خصم المخزون وتوليد القيود بشكل نهائي.", "تأكيد الترحيل", System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Warning)
-            If result = System.Windows.MessageBoxResult.Yes Then
+            If Errors.SnapMessageService.Confirm(Errors.SystemMessages.Invoices.SalesPostConfirmMessage, Errors.SystemMessages.Invoices.PostConfirmTitle, Errors.SnapConfirmIntent.WarningAction, Errors.SystemMessages.Invoices.PostConfirmBtn, Errors.SystemMessages.Common.BtnCancel) Then
                 Try
                     Dim userID = If(Services.Session.CurrentUser IsNot Nothing, Services.Session.CurrentUser.UserID, 0)
                     _invoiceService.PostInvoice(CurrentInvoice.InvID, userID)
@@ -733,9 +731,9 @@ Namespace ViewModels
                     ' Reload To Refresh UI state (IsPosted, JournalEntries, etc.)
                     LoadInvoice(CurrentInvoice.InvID)
 
-                    RaiseEvent RequestSnackbar("✅ تم ترحيل الفاتورة بنجاح")
+                    RaiseEvent RequestSnackbar(Errors.SystemMessages.Invoices.PostSuccess)
                 Catch ex As Exception
-                    Helpers.SnackbarService.ShowError(ex, "تعذر ترحيل الفاتورة")
+                    Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.Invoices.PostError)
                 End Try
             End If
         End Sub
@@ -746,12 +744,9 @@ Namespace ViewModels
         End Function
 
         Private Sub ExecuteUnpostInvoice(parameter As Object)
-            Dim warn = System.Windows.MessageBox.Show(
-                "تحذير: إلغاء الترحيل سيعكس جميع حركات المخزون ويحذف جميع القيود المحاسبية." & vbCrLf &
-                "ستعود الفاتورة لوضع مسودة حيث يمكنك تعديلها ثم إعادة الترحيل من جديد." & vbCrLf & vbCrLf &
-                "هل أنت متأكد؟",
-                "إلغاء الترحيل", System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Warning)
-            If warn <> System.Windows.MessageBoxResult.Yes Then Return
+            If Not Errors.SnapMessageService.Confirm(
+                Errors.SystemMessages.Invoices.SalesUnpostConfirmMessage,
+                Errors.SystemMessages.Invoices.UnpostConfirmTitle, Errors.SnapConfirmIntent.WarningAction, Errors.SystemMessages.Invoices.UnpostConfirmBtn, Errors.SystemMessages.Common.BtnBack) Then Return
 
             Try
                 Dim userID = If(Services.Session.CurrentUser IsNot Nothing, Services.Session.CurrentUser.UserID, 0)
@@ -759,9 +754,9 @@ Namespace ViewModels
                 ' أعد تحميل الفاتورة كمسودة قابلة للتعديل
                 LoadInvoice(CurrentInvoice.InvID)
                 OnPropertyChanged(NameOf(CanShowDeleteButton))
-                RaiseEvent RequestSnackbar("✅ تم إلغاء الترحيل — الفاتورة مفتوحة للتعديل")
+                RaiseEvent RequestSnackbar(Errors.SystemMessages.Invoices.UnpostSuccess)
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "تعذر إلغاء الترحيل")
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.Invoices.UnpostError)
             End Try
         End Sub
 
@@ -772,20 +767,18 @@ Namespace ViewModels
         Private Sub ExecuteDeleteInvoice(parameter As Object)
             If Not CanShowDeleteButton Then Return
 
-            Dim confirm = System.Windows.MessageBox.Show(
-                $"هل أنت متأكد من حذف فاتورة المبيعات رقم #{CurrentInvoice.InvID} نهائياً؟",
-                "تأكيد حذف الفاتورة",
-                System.Windows.MessageBoxButton.YesNo,
-                System.Windows.MessageBoxImage.Warning)
-            If confirm <> System.Windows.MessageBoxResult.Yes Then Return
+            If Not Errors.SnapMessageService.Confirm(
+                Errors.SystemMessages.Invoices.ConfirmDeleteSalesInvoice(CurrentInvoice.InvID),
+                Errors.SystemMessages.Invoices.DeleteConfirmTitle,
+                Errors.SnapConfirmIntent.DangerDelete, Errors.SystemMessages.Invoices.DeleteConfirmBtn, Errors.SystemMessages.Common.BtnCancel) Then Return
 
             Try
                 Dim userID = If(Services.Session.CurrentUser IsNot Nothing, Services.Session.CurrentUser.UserID, 0)
                 _invoiceService.DeleteInvoice(CurrentInvoice.InvID, userID)
                 ExecuteNew(Nothing)
-                RaiseEvent RequestSnackbar("✅ تم حذف الفاتورة بنجاح")
+                RaiseEvent RequestSnackbar(Errors.SystemMessages.Invoices.DeleteSuccess)
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "تعذر حذف الفاتورة")
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.Invoices.DeleteError)
             End Try
         End Sub
 
@@ -943,7 +936,7 @@ Namespace ViewModels
                 RecalculateTotals()
 
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "خطأ أثناء الاستيراد")
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.Invoices.ImportError)
             End Try
         End Sub
 
@@ -952,7 +945,7 @@ Namespace ViewModels
                 ' قراءة بيانات الطباعة مباشرة من الـ SP لضمان صحة اسم المورد والاسم الإنجليزي وكل البيانات
                 Dim reportData = _invoiceService.GetInvoiceForReport(CurrentInvoice.InvID)
                 If reportData Is Nothing OrElse reportData.Header Is Nothing Then
-                    RaiseEvent RequestSnackbar("⚠️ لا يمكن تحميل بيانات الطباعة، تأكد من حفظ الفاتورة أولاً")
+                    RaiseEvent RequestSnackbar(Errors.SystemMessages.Invoices.SaveBeforePrint)
                     Return
                 End If
 
@@ -975,7 +968,7 @@ Namespace ViewModels
                     printer.PrintSalesInvoice(reportData)
                 End If
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "خطأ أثناء تحضير الطباعة")
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.Invoices.PrintPrepError)
             End Try
         End Sub
 
@@ -1032,8 +1025,7 @@ Namespace ViewModels
                 Dim warningMsg As String = String.Join(vbCrLf & vbCrLf & "──────────────────────────────────" & vbCrLf & vbCrLf, msgParts) & _
                                            vbCrLf & vbCrLf & "هل تريد الاستمرار والحفظ على أي حال؟"
 
-                Dim answer = System.Windows.MessageBox.Show(warningMsg, "تنبيه قبل حفظ الفاتورة", System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Warning)
-                If answer = System.Windows.MessageBoxResult.No Then
+                If Not Errors.SnapMessageService.Confirm(warningMsg, "تنبيه قبل حفظ الفاتورة", Errors.SnapConfirmIntent.WarningAction, "نعم، استمرار وحفظ", "مراجعة") Then
                     Return False
                 End If
             End If
@@ -1110,12 +1102,12 @@ Namespace ViewModels
 
                     If quotedPrice.HasValue Then
                         detail.UnitPrice = quotedPrice.Value
-                        RaiseEvent RequestSnackbar($"تم تطبيق سعر عرض خاص ({quotedPrice.Value:N3}) للصنف: {prod.ProductName}")
+                        RaiseEvent RequestSnackbar(Errors.SystemMessages.Invoices.QuotePriceApplied(quotedPrice.Value, prod.ProductName))
                     Else
                         detail.UnitPrice = prod.SalePrice
                         ' Only warn if a customer is selected and no quote was found
                         If CurrentInvoice.PartnerID.HasValue Then
-                            RaiseEvent RequestSnackbar($"تنبيه: لا يوجد سعر مخصص في عروض الأسعار للصنف {prod.ProductName}. تم إدراج السعر الافتراضي.")
+                            RaiseEvent RequestSnackbar(Errors.SystemMessages.Invoices.QuotePriceMissingFallback(prod.ProductName))
                         End If
                     End If
 
@@ -1148,7 +1140,7 @@ Namespace ViewModels
                             Dim available = _inventoryService.GetStockByProduct(pId, whId)
                             If requestedQty > available Then
                                 System.Windows.Application.Current?.Dispatcher?.BeginInvoke(New Action(Sub()
-                                    RaiseEvent RequestSnackbar($"⚠️ تنبيه: الكمية المطلوبة للصنف [{pName}] ({requestedQty:0.###}) تتجاوز الرصيد المتاح بالمخزن ({available:0.###}).")
+                                    RaiseEvent RequestSnackbar(Errors.SystemMessages.Invoices.StockExceededNotice(pName, requestedQty, available))
                                 End Sub))
                             End If
                         Catch

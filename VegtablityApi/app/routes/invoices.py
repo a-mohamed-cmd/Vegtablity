@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, status
-from app.schemas.invoices import InvoiceCreate, InvoiceResponse
+from app.schemas.invoices import InvoiceCreate, InvoiceUpdateWithDelivery, InvoiceResponse
 from app.services.invoice_service import InvoiceService
 from app.core.security import get_current_user_id
 from typing import List
@@ -104,6 +104,31 @@ async def create_invoice(
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.put("/{inv_id}/with-delivery", response_model=InvoiceResponse)
+async def update_invoice_with_delivery(
+    inv_id: int,
+    invoice: InvoiceUpdateWithDelivery,
+    user_id: int = Depends(get_current_user_id)
+):
+    """
+    Separate atomic endpoint for updating an invoice, its details, payment splits,
+    and delivery info (TempOrderInfo) when EnableDailyOrders is enabled.
+    """
+    service = InvoiceService()
+    try:
+        updated_id = int(service.update_invoice_with_delivery(inv_id, invoice, user_id))
+        return {
+            "InvID": updated_id,
+            "id": updated_id,
+            "InvoiceID": updated_id,
+            "message": "Invoice and delivery details updated successfully"
+        }
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+    except Exception as e:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
 
 
 @router.delete("/{inv_id}", response_model=dict)

@@ -90,7 +90,7 @@ Namespace ViewModels
                     EmployeesOnLeaveSummary = String.Empty
                 End If
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "تعذر جلب سجل الحضور")
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.HR.AttendanceLoadError)
             End Try
         End Sub
 
@@ -100,9 +100,9 @@ Namespace ViewModels
             Try
                 rec.AttendanceDate = AttendanceDate.Date
                 _hrService.SaveAttendanceRecord(rec)
-                RaiseEvent RequestSnackbar($"💾 تم حفظ وتعديل حضور الموظف {rec.EmployeeName} بنجاح!")
+                RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.AttendanceSavedOneSuccess(rec.EmployeeName))
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "تعذر حفظ الحضور")
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.HR.AttendanceSaveError)
             End Try
         End Sub
 
@@ -112,9 +112,9 @@ Namespace ViewModels
                     rec.AttendanceDate = AttendanceDate.Date
                     _hrService.SaveAttendanceRecord(rec)
                 Next
-                RaiseEvent RequestSnackbar("💾 تم حفظ وتحديث سجل الحضور والغياب وساعات الإضافي بنجاح 👌")
+                RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.AttendanceSaveAllSuccess)
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "تعذر حفظ الحضور")
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.HR.AttendanceSaveError)
             End Try
         End Sub
 
@@ -125,7 +125,7 @@ Namespace ViewModels
                 rec.DelayMinutes = 0
                 rec.AbsenceDeductionDays = 0.0D
             Next
-            RaiseEvent RequestSnackbar("⚡ تم تعيين جميع الموظفين حاضرين (8 ساعات عمل) بنجاح")
+            RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.AttendanceMarkAllPresentSuccess)
         End Sub
     End Class
 End Namespace

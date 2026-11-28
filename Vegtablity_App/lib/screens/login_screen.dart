@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
 import '../core/localization/app_localizations.dart';
+import '../errors/snap_message_service.dart';
 import 'shift_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -27,11 +28,9 @@ class _LoginScreenState extends State<LoginScreen> {
     final password = _passwordController.text.trim();
 
     if (username.isEmpty || password.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(context.tr('login_empty_error'), textAlign: TextAlign.right),
-          backgroundColor: Colors.red,
-        ),
+      SnapMessageService.showWarning(
+        context,
+        context.tr('login_empty_error'),
       );
       return;
     }
@@ -46,11 +45,10 @@ class _LoginScreenState extends State<LoginScreen> {
           MaterialPageRoute(builder: (context) => const ShiftScreen()),
         );
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(authProvider.errorMessage ?? context.tr('login_failed_fallback'), textAlign: TextAlign.right),
-            backgroundColor: Colors.red,
-          ),
+        SnapMessageService.showErrorMessage(
+          context,
+          authProvider.errorMessage ?? context.tr('login_failed_fallback'),
+          source: 'POST /auth/login',
         );
       }
     }

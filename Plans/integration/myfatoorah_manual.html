@@ -148,7 +148,7 @@ Accept: application/json</pre>
                 </tr>
                 <tr>
                     <td>7. استقبال الإشعارات الفورية (Webhook V2)</td>
-                    <td><code>POST /api/integrations/webhooks/myfatoorah</code></td>
+                    <td><code>POST /integrations/webhooks/myfatoorah</code><br /><small>(أو <code>/integrations/webhooks/myfatoorah_knet</code>)</small></td>
                     <td>التحقق من ترويسة التوقيع <code>MyFatoorah-Signature</code> (HMAC-SHA256 Base64) ومعالجة أحداث <code>PAYMENT_STATUS_CHANGED</code> و<code>REFUND_STATUS_CHANGED</code>.</td>
                 </tr>
             </tbody>
@@ -177,8 +177,8 @@ Accept: application/json</pre>
   "CustomerReference": "INV_10452",
   "UserDefinedField": "INV_10452",
   "ExpiryDate": "2026-11-21T23:59:59",
-  "CallBackUrl": "https://your-domain/api/integrations/webhooks/myfatoorah",
-  "ErrorUrl": "https://your-domain/api/integrations/webhooks/myfatoorah",
+  "CallBackUrl": "https://your-domain/integrations/webhooks/myfatoorah",
+  "ErrorUrl": "https://your-domain/integrations/webhooks/myfatoorah",
   "CustomerCivilId": ""
 }</pre>
         <p>تُعيد MyFatoorah الحقلين <code>Data.InvoiceId</code> (يُحفظ في <code>ExternalChargeID</code> و<code>ExternalInvoiceID</code>) و<code>Data.InvoiceURL</code> (يُحفظ في <code>PaymentUrl</code>). وعند استخدام <code>ExecutePayment</code> يُمرر نفس الحقول إضافةً إلى <code>PaymentMethodId</code> ليُرجع <code>Data.PaymentURL</code>.</p>
@@ -240,7 +240,7 @@ Accept: application/json</pre>
 
     <div class="card">
         <h2>4. Webhook V2 والتحقق من التوقيع الأمني (<code>MyFatoorah-Signature</code>)</h2>
-        <p>تستقبل نقطة النهاية <code>POST /api/integrations/webhooks/myfatoorah</code> أحداث MyFatoorah V2 (<code>PAYMENT_STATUS_CHANGED</code> / EventType <code>1</code>، و<code>REFUND_STATUS_CHANGED</code> / EventType <code>2</code>) مع دعم الحمولات المسطحة (Flat Payloads) أو المتداخلة:</p>
+        <p>تستقبل نقطة النهاية <code>POST /integrations/webhooks/myfatoorah</code> (وكذلك <code>POST /integrations/webhooks/myfatoorah_knet</code> للدفع المباشر) أحداث MyFatoorah V2 (<code>PAYMENT_STATUS_CHANGED</code> / EventType <code>1</code>، و<code>REFUND_STATUS_CHANGED</code> / EventType <code>2</code>) مع دعم الحمولات المسطحة (Flat Payloads) أو المتداخلة:</p>
         <ol>
             <li>قراءة الترويسة <code>myfatoorah-signature</code> ومقارنتها بتوقيع <code>HMAC-SHA256</code> (Base64 Binary) باستخدام <code>WebhookSecret</code> عند ضبطه في الإعدادات.</li>
             <li>بناء سلسلة التوقيع بترتيب الحقول القياسي (<code>key=value,key2=value2</code> مع استبدال <code>null</code> بسلسلة فارغة <code>""</code>):
@@ -293,6 +293,72 @@ Accept: application/json</pre>
                         <code>[Sales].[trg_InvoicePaymentLinks_OnStatusPaid]</code><br />
                         <code>[Sales].[trg_InvoicePaymentLinks_OnStatusRefunded]</code>
                     </td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <div class="card">
+        <h2>6. بيانات الاختبار والتوكن التجريبي لـ MyFatoorah (Test Token &amp; Test Cards)</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>البند</th>
+                    <th>القيمة المرجعية الرسمية (<code>docs.myfatoorah.com</code>)</th>
+                    <th>مكان إدخاله في شاشة إعدادات البوابات (WPF)</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>Base URL (Sandbox — موحد لكل الدول)</strong></td>
+                    <td><code>https://apitest.myfatoorah.com</code></td>
+                    <td>يُملأ تلقائياً عند الضغط على زر <strong>🟡 بيئة تجريبية (Sandbox)</strong>.</td>
+                </tr>
+                <tr>
+                    <td><strong>Test API Token Key (Kuwait — Demo)</strong></td>
+                    <td><code>SK_KWT_vVZlnnAqu8jRByOWaRPNId4ShzEDNt256dvnjebuyzo52dXjAfRx2ixW5umjWSUx</code></td>
+                    <td>يُوضع في حقل <strong>المفتاح السري / التوكن (Secret Key / Bearer Token)</strong> ثم اضغط <strong>🔌 اختبار الاتصال الفوري</strong> (يُستبدل بمفتاح حسابك الفعلي من Demo/Live Portal عند الحاجة لـ Webhook مخصص).</td>
+                </tr>
+                <tr>
+                    <td><strong>KNET Test Card (Captured)</strong></td>
+                    <td>الرقم: <code>8888880000000001</code> | الانتهاء: <code>09/30</code> | PIN: أي 4 أرقام</td>
+                    <td>يُستخدم في صفحة الدفع التجريبية لمحاكاة سداد KNET ناجح (<code>InvoiceStatus = Paid</code>).</td>
+                </tr>
+                <tr>
+                    <td><strong>Visa / MasterCard Test Cards</strong></td>
+                    <td>Visa: <code>4508750015741019</code> | MC: <code>5123450000000008</code> أو <code>2223000000000007</code> (الانتهاء <code>01/39</code>، CVV: <code>100</code>)</td>
+                    <td>تُستخدم لاختبار البطاقات الائتمانية و3D Secure في بيئة Sandbox قبل التحويل إلى <code>https://api.myfatoorah.com</code>.</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <div class="card">
+        <h2>7. تفعيل الدفع المباشر KNET عبر MyFatoorah (<code>MYFATOORAH_KNET</code> — <code>ExecutePayment</code>)</h2>
+        <p>عند تفعيل <code>EnableMyFatoorahIntegration</code> تظهر بطاقتان مستقلتان في شاشة إعدادات البوابات: <strong><code>MYFATOORAH</code></strong> للروابط، و<strong><code>MYFATOORAH_KNET</code></strong> للدفع المباشر KNET عبر <code>MyFatoorahKnetDirectProvider</code> / <code>KnetDirectGatewayService</code>:</p>
+        <table>
+            <thead>
+                <tr>
+                    <th>العنصر</th>
+                    <th>التنفيذ والضوابط الحقيقية من Endpoint MyFatoorah</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>اكتشاف المعرف والتوجيه المباشر</strong></td>
+                    <td>يستدعي النظام أولاً <code>POST /v2/InitiatePayment</code> (<code>CurrencyIso: "KWD"</code>) لاكتشاف <code>PaymentMethodId</code> الخاص بـ KNET (<code>PaymentMethodCode = "kn"</code>) ثم يرسل <code>POST /v2/ExecutePayment</code> بهذا المعرف (بدون <code>SessionId</code>) ليستلم رابط KPay المباشر في <code>Data.PaymentURL</code>.</td>
+                </tr>
+                <tr>
+                    <td><strong>الربط المحاسبي التلقائي</strong></td>
+                    <td>عند الحفظ بعد نجاح اختبار الاتصال (الذي يتحقق فعلياً من توفر وسيلة <code>kn</code> في حساب التاجر) يُنشأ حساب بنكي فرعي مستقل باسم <strong><code>MyFatoorahKnet</code></strong> تحت <code>11</code> ويُرث/يُنشأ حساب العمولة تحت <code>65</code> تلقائياً.</td>
+                </tr>
+                <tr>
+                    <td><strong>التحصيل الموحّد وخيار NFC</strong></td>
+                    <td>تُسجل كافة العمليات في <code>[Sales].[InvoicePaymentLinks]</code> لتخضع لنفس Triggers المحاسبية وتظهر في صفحة سجل عمليات البوابات، مع دعم خيار <code>EnableNfcMode</code> الاختياري وانتظار تأكيد <code>Paid</code> فعلياً في Flutter POS قبل اعتماد السداد.</td>
+                </tr>
+                <tr>
+                    <td><strong>عوارض Sandbox / Live</strong></td>
+                    <td>يجب تفعيل وسيلة KNET داخل حساب التاجر لدى MyFatoorah وتمرير العملة <code>KWD</code> حصراً، مع مطابقة عنوان <code>BaseUrl</code> (<code>apitest.myfatoorah.com</code> للتجربة و<code>api.myfatoorah.com</code> للإنتاج).</td>
                 </tr>
             </tbody>
         </table>

@@ -586,7 +586,7 @@ Namespace ViewModels.Integrations
 
         Private Sub ExecuteAddConsolidatedItem(obj As Object)
             If SubInvIdInput <= 0 OrElse SubInvAmountInput <= 0D Then
-                RaiseEvent RequestSnackbar("⚠️ يرجى إدخال رقم الفاتورة الفرعية ومبلغها لإضافتها للرابط المجمّع.", True)
+                RaiseEvent RequestSnackbar(Errors.SystemMessages.Integrations.GatewayAddSubInvoiceRequired, True)
                 Return
             End If
 
@@ -700,7 +700,7 @@ Namespace ViewModels.Integrations
 
         Private Async Sub ExecuteCreatePaymentLink(obj As Object)
             If SelectedGatewayForNewLink Is Nothing Then
-                RaiseEvent RequestSnackbar("⚠️ يرجى إعداد وتفعيل بوابة دفع واحدة على الأقل (واختبار اتصالها) من شاشة إعدادات الربط أولاً.", True)
+                RaiseEvent RequestSnackbar(Errors.SystemMessages.Integrations.GatewayNoActiveGateway, True)
                 Return
             End If
 
@@ -709,7 +709,7 @@ Namespace ViewModels.Integrations
             End If
 
             If NewInvId <= 0 OrElse NewAmount <= 0D Then
-                RaiseEvent RequestSnackbar("⚠️ يرجى إدخال رقم الفاتورة والمبلغ المطلوب تحصيله قبل إصدار الرابط.", True)
+                RaiseEvent RequestSnackbar(Errors.SystemMessages.Integrations.GatewayInvoiceAndAmountRequired, True)
                 Return
             End If
 
@@ -800,7 +800,7 @@ Namespace ViewModels.Integrations
 
         Private Sub ExecuteOpenRefundDialog(obj As Object)
             If Not CanCurrentUserRefund Then
-                RaiseEvent RequestSnackbar("⚠️ عذراً، لا تملك صلاحية استرداد مبالغ بوابات الدفع الإلكتروني.", True)
+                RaiseEvent RequestSnackbar(Errors.SystemMessages.Integrations.GatewayNoRefundPermission, True)
                 Return
             End If
 
@@ -809,7 +809,7 @@ Namespace ViewModels.Integrations
             If SelectedLink Is Nothing Then Return
 
             If Not SelectedLink.CanRefund Then
-                RaiseEvent RequestSnackbar("⚠️ لا يمكن استرداد هذا الرابط (إما أن صلاحية الإرجاع معطلة في إعدادات البوابة أو أن الرابط غير مدفوع).", True)
+                RaiseEvent RequestSnackbar(Errors.SystemMessages.Integrations.GatewayLinkNotRefundable, True)
                 Return
             End If
 
@@ -820,17 +820,17 @@ Namespace ViewModels.Integrations
 
         Private Async Sub ExecuteConfirmRefund(obj As Object)
             If Not CanCurrentUserRefund Then
-                RaiseEvent RequestSnackbar("⚠️ عذراً، لا تملك صلاحية استرداد مبالغ بوابات الدفع الإلكتروني.", True)
+                RaiseEvent RequestSnackbar(Errors.SystemMessages.Integrations.GatewayNoRefundPermission, True)
                 Return
             End If
             If SelectedLink Is Nothing Then Return
             If RefundAmountInput <= 0D OrElse RefundAmountInput > SelectedLink.RemainingRefundableAmount Then
-                RaiseEvent RequestSnackbar($"⚠️ يرجى إدخال مبلغ استرداد صحيح لا يتجاوز المبلغ القابل للاسترداد ({SelectedLink.RemainingRefundableAmount:N3}).", True)
+                RaiseEvent RequestSnackbar(Errors.SystemMessages.Integrations.GatewayRefundExceedsRemaining(SelectedLink.RemainingRefundableAmount), True)
                 Return
             End If
 
             If Not SelectedLink.AllowPartialRefunds AndAlso RefundAmountInput < SelectedLink.RemainingRefundableAmount Then
-                RaiseEvent RequestSnackbar("⚠️ الاسترداد الجزئي غير مفعل لهذه البوابة؛ يجب استرداد كامل المبلغ المتبقي.", True)
+                RaiseEvent RequestSnackbar(Errors.SystemMessages.Integrations.GatewayPartialRefundDisabled, True)
                 Return
             End If
 

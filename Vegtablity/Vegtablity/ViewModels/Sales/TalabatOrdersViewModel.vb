@@ -167,9 +167,9 @@ Namespace ViewModels.Sales
             LoadOrders()
             If res.Success Then
                 PrintThermalTicket(target)
-                MessageBox.Show(res.MessageAr, "تم قبول الطلب وإصدار الفاتورة", MessageBoxButton.OK, MessageBoxImage.Information)
+                Errors.SnapMessageService.ShowSuccess(res.MessageAr, "تم قبول الطلب وإصدار الفاتورة")
             Else
-                Helpers.SnackbarService.ShowErrorMessage(res.MessageAr)
+                Errors.SnapMessageService.ShowErrorMessage(res.MessageAr, res.MessageAr, Errors.UnifiedErrorCategory.ApiEndpoint, "", "TalabatOrdersViewModel")
             End If
         End Sub
 
@@ -177,13 +177,17 @@ Namespace ViewModels.Sales
             Dim target As TalabatOrderRecord = If(TryCast(obj, TalabatOrderRecord), SelectedOrder)
             If target Is Nothing Then Return
 
-            If MessageBox.Show($"هل أنت متأكد من رفض طلب Talabat رقم #{target.OrderCode}؟", "تأكيد رفض الطلب", MessageBoxButton.YesNo, MessageBoxImage.Warning) <> MessageBoxResult.Yes Then
+            If Not Errors.SnapMessageService.Confirm($"هل أنت متأكد من رفض طلب Talabat رقم #{target.OrderCode}؟", "تأكيد رفض الطلب", Errors.SnapConfirmIntent.DangerDelete, "نعم، رفض الطلب", "إلغاء") Then
                 Return
             End If
 
             Dim res = Await _integrationService.RejectTalabatOrderAsync(target, RejectionReason)
             LoadOrders()
-            MessageBox.Show(res.MessageAr, "رفض الطلب", MessageBoxButton.OK, MessageBoxImage.Information)
+            If res.Success Then
+                Errors.SnapMessageService.ShowSuccess(res.MessageAr, "رفض الطلب")
+            Else
+                Errors.SnapMessageService.ShowErrorMessage(res.MessageAr, res.MessageAr, Errors.UnifiedErrorCategory.ApiEndpoint, "", "TalabatOrdersViewModel")
+            End If
         End Sub
 
         Private Async Sub ExecuteMarkPrepared(obj As Object)
@@ -192,7 +196,11 @@ Namespace ViewModels.Sales
 
             Dim res = Await _integrationService.MarkTalabatOrderPreparedAsync(target)
             LoadOrders()
-            MessageBox.Show(res.MessageAr, "جاهزية الطلب", MessageBoxButton.OK, MessageBoxImage.Information)
+            If res.Success Then
+                Errors.SnapMessageService.ShowSuccess(res.MessageAr, "جاهزية الطلب")
+            Else
+                Errors.SnapMessageService.ShowErrorMessage(res.MessageAr, res.MessageAr, Errors.UnifiedErrorCategory.ApiEndpoint, "", "TalabatOrdersViewModel")
+            End If
         End Sub
 
         Private Sub ExecutePrintOrderTicket(obj As Object)
@@ -204,7 +212,7 @@ Namespace ViewModels.Sales
         Private Async Sub ExecuteToggleBranchAvailability(obj As Object)
             IsBranchOpenOnTalabat = Not IsBranchOpenOnTalabat
             Await _integrationService.SetTalabatBranchAvailabilityAsync(IsBranchOpenOnTalabat)
-            MessageBox.Show(BranchStatusText, "حالة الفرع على Talabat", MessageBoxButton.OK, MessageBoxImage.Information)
+            Errors.SnapMessageService.ShowInfo(BranchStatusText, "حالة الفرع على Talabat")
         End Sub
 
         Private Sub ExecuteSimulateIncomingOrder(obj As Object)

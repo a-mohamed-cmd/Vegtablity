@@ -1,4 +1,5 @@
 Imports System
+Imports System.Collections.Generic
 Imports System.Collections.ObjectModel
 Imports System.Linq
 Imports System.Windows
@@ -32,15 +33,18 @@ Namespace ViewModels.Integrations
             End Get
             Set(value As IntegrationProviderConfig)
                 _selectedProvider = value
+                ApplySandboxDefaultTokens(value, overwriteIfEmptyOnly:=True)
                 OnPropertyChanged()
                 OnPropertyChanged(NameOf(HasSelectedProvider))
                 OnPropertyChanged(NameOf(IsPaymentGatewaySelected))
+                OnPropertyChanged(NameOf(IsDirectKnetSelected))
                 OnPropertyChanged(NameOf(IsDeliveryPlatformSelected))
                 OnPropertyChanged(NameOf(CanSaveConfig))
                 OnPropertyChanged(NameOf(CanDisconnectProvider))
                 OnPropertyChanged(NameOf(ConnectionStatusBadge))
                 OnPropertyChanged(NameOf(GuidanceMessageAr))
                 OnPropertyChanged(NameOf(LinkedEntitySummary))
+                OnPropertyChanged(NameOf(ProviderCredentialsHintAr))
                 NotifyAccountSelectionsChanged()
             End Set
         End Property
@@ -197,6 +201,12 @@ Namespace ViewModels.Integrations
             End Get
         End Property
 
+        Public ReadOnly Property IsDirectKnetSelected As Boolean
+            Get
+                Return SelectedProvider IsNot Nothing AndAlso SelectedProvider.IsDirectKnetFlow
+            End Get
+        End Property
+
         Public ReadOnly Property IsDeliveryPlatformSelected As Boolean
             Get
                 Return SelectedProvider IsNot Nothing AndAlso SelectedProvider.IsDeliveryPlatform
@@ -227,6 +237,28 @@ Namespace ViewModels.Integrations
             Get
                 If SelectedProvider Is Nothing Then Return "⚪ لم يتم اختيار بوابة"
                 Return SelectedProvider.StatusBadgeText
+            End Get
+        End Property
+
+        Public ReadOnly Property ProviderCredentialsHintAr As String
+            Get
+                If SelectedProvider Is Nothing Then Return ""
+                Select Case If(SelectedProvider.ProviderCode, "").ToUpperInvariant()
+                    Case "TAP"
+                        Return "🔑 دليل تعبئة Tap Payments (روابط الدفع): ضع Secret Key (مفتاح التجربة sk_test_... أو الإنتاج sk_live_... من لوحة Tap) في حقل (المفتاح السري)، و Public Key (pk_...) في (المفتاح العام)، ورابط العودة (http://185.216.203.50:8000/integrations/webhooks/tap)."
+                    Case "TAP_KNET"
+                        Return "💳 دليل تعبئة Tap KNET Direct (دفع مباشر): يتوجه تلقائياً إلى صفحة KNET عبر (source: src_kw.knet) وعملة KWD حصراً ورابط الـ Webhook (http://185.216.203.50:8000/integrations/webhooks/tap_kent). ينشئ عند الحفظ حساباً بنكياً مستقلاً (TapKnet) تحت 11 ويربط حساب العمولة تحت 65."
+                    Case "MYFATOORAH"
+                        Return "🔑 دليل تعبئة MyFatoorah (روابط الدفع): ضع API Token Key في حقل (المفتاح السري)، ومفتاح التوقيع MyFatoorah-Signature في (مفتاح الـ Webhook)، ورابط الـ Webhook (http://185.216.203.50:8000/integrations/webhooks/myfatoorah). للتجربة: Base URL = https://apitest.myfatoorah.com والتوكن الرسمي SK_KWT_... — للإنتاج: https://api.myfatoorah.com."
+                    Case "MYFATOORAH_KNET"
+                        Return "💳 دليل تعبئة MyFatoorah KNET Direct (دفع مباشر): يستدعي InitiatePayment لاكتشاف معرف KNET ثم ExecutePayment لتوجيه العميل مباشرة لصفحة KNET بعملة KWD، وينشئ عند الحفظ حساباً بنكياً مستقلاً (MyFatoorahKnet) تحت 11."
+                    Case "UPAYMENTS"
+                        Return "🔑 دليل تعبئة UPayments (API v1): ضع Bearer API Token في حقل (المفتاح السري)، ومفتاح HMAC Secret الخاص بحسابك في (مفتاح الـ Webhook)، والرابط في (Base URL): https://sandboxapi.upayments.com/api/v1 للتجربة (توكن Non-Whitelabel: NWty8gdjt79cf756hdtyu6u8jht5ns6gfhgy8hdjL) أو https://uapi.upayments.com/api/v1 للإنتاج."
+                    Case "TALABAT"
+                        Return "🛵 دليل تعبئة Talabat: أدخل Client Secret في (المفتاح السري)، و Chain Code في (معرف التاجر)، و Client Username في (المفتاح العام)، و Vendor ID في (مفتاح الـ Webhook)."
+                    Case Else
+                        Return "🔑 أدخل مفاتيح الربط الرسمية للبوابة ثم اضغط (🔌 اختبار الاتصال الفوري) قبل الحفظ."
+                End Select
             End Get
         End Property
 
@@ -295,6 +327,68 @@ Namespace ViewModels.Integrations
             End Try
         End Sub
 
+        Private Shared ReadOnly SandboxDefaultSecretTokens As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase) From {
+            {"MYFATOORAH", "SK_KWT_vVZlnnAqu8jRByOWaRPNId4ShzEDNt256dvnjebuyzo52dXjAfRx2ixW5umjWSUx"},
+            {"MYFATOORAH_KNET", "SK_KWT_vVZlnnAqu8jRByOWaRPNId4ShzEDNt256dvnjebuyzo52dXjAfRx2ixW5umjWSUx"},
+            {"UPAYMENTS", "NWty8gdjt79cf756hdtyu6u8jht5ns6gfhgy8hdjL"}
+        }
+
+        Private Shared ReadOnly SandboxDefaultBaseUrls As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase) From {
+            {"TAP", "https://api.tap.company/v2"},
+            {"TAP_KNET", "https://api.tap.company/v2"},
+            {"MYFATOORAH", "https://apitest.myfatoorah.com"},
+            {"MYFATOORAH_KNET", "https://apitest.myfatoorah.com"},
+            {"UPAYMENTS", "https://sandboxapi.upayments.com/api/v1"},
+            {"TALABAT", "https://integration-middleware.stg.restaurant-partners.com"}
+        }
+
+        Private Sub ApplySandboxDefaultTokens(provider As IntegrationProviderConfig, Optional overwriteIfEmptyOnly As Boolean = True)
+            If provider Is Nothing Then Return
+            If Not String.Equals(provider.EnvironmentMode, "Sandbox", StringComparison.OrdinalIgnoreCase) Then Return
+
+            Dim code = If(provider.ProviderCode, "").Trim().ToUpperInvariant()
+            If SandboxDefaultBaseUrls.ContainsKey(code) AndAlso String.IsNullOrWhiteSpace(provider.BaseUrl) Then
+                provider.BaseUrl = SandboxDefaultBaseUrls(code)
+            End If
+
+            If SandboxDefaultSecretTokens.ContainsKey(code) Then
+                Dim curSecret = If(provider.SecretKeyEncrypted, "").Trim()
+                If String.IsNullOrWhiteSpace(curSecret) OrElse Not overwriteIfEmptyOnly Then
+                    provider.SecretKeyEncrypted = SandboxDefaultSecretTokens(code)
+                End If
+            End If
+
+            If String.IsNullOrWhiteSpace(provider.DefaultCurrency) Then
+                provider.DefaultCurrency = "KWD"
+            End If
+
+            If provider.IsPaymentGateway AndAlso Not String.IsNullOrWhiteSpace(code) Then
+                provider.CallbackUrl = Services.Integrations.IntegrationManagerService.NormalizeWebhookUrl(provider.CallbackUrl, code)
+            End If
+        End Sub
+
+        Private Sub ClearSandboxDefaultTokensForLive(provider As IntegrationProviderConfig)
+            If provider Is Nothing Then Return
+            Dim code = If(provider.ProviderCode, "").Trim().ToUpperInvariant()
+            If SandboxDefaultSecretTokens.ContainsKey(code) AndAlso
+               String.Equals(If(provider.SecretKeyEncrypted, "").Trim(), SandboxDefaultSecretTokens(code), StringComparison.Ordinal) Then
+                provider.SecretKeyEncrypted = ""
+            End If
+        End Sub
+
+        Private Sub RefreshSelectedProviderBindings()
+            Dim current = _selectedProvider
+            If current Is Nothing Then
+                NotifyProviderStateChanged()
+                Return
+            End If
+            _selectedProvider = Nothing
+            OnPropertyChanged(NameOf(SelectedProvider))
+            _selectedProvider = current
+            NotifyProviderStateChanged()
+            NotifyAccountSelectionsChanged()
+        End Sub
+
         Public Sub LoadEnabledProviders()
             Try
                 Dim currentCode As String = SelectedProvider?.ProviderCode
@@ -302,6 +396,10 @@ Namespace ViewModels.Integrations
 
                 Dim list = _integrationService.GetProviders(onlyEnabled:=True)
                 For Each item In list
+                    If item.IsPaymentGateway Then
+                        item.CallbackUrl = Services.Integrations.IntegrationManagerService.NormalizeWebhookUrl(item.CallbackUrl, item.ProviderCode)
+                    End If
+                    ApplySandboxDefaultTokens(item, overwriteIfEmptyOnly:=True)
                     EnabledProviders.Add(item)
                 Next
 
@@ -334,17 +432,18 @@ Namespace ViewModels.Integrations
             SelectedProvider.EnvironmentMode = "Sandbox"
             SelectedProvider.ConnectionStatus = "Disconnected"
             Select Case SelectedProvider.ProviderCode.ToUpperInvariant()
-                Case "TAP"
+                Case "TAP", "TAP_KNET"
                     SelectedProvider.BaseUrl = "https://api.tap.company/v2"
-                Case "MYFATOORAH"
+                Case "MYFATOORAH", "MYFATOORAH_KNET"
                     SelectedProvider.BaseUrl = "https://apitest.myfatoorah.com"
                 Case "UPAYMENTS"
                     SelectedProvider.BaseUrl = "https://sandboxapi.upayments.com/api/v1"
                 Case "TALABAT"
                     SelectedProvider.BaseUrl = "https://integration-middleware.stg.restaurant-partners.com"
             End Select
-            GuidanceMessageAr = "🟡 تم التبديل إلى بيئة الاختبار (Sandbox). يرجى الضغط على (🔌 اختبار الاتصال) للتحقق قبل الحفظ."
-            NotifyProviderStateChanged()
+            ApplySandboxDefaultTokens(SelectedProvider, overwriteIfEmptyOnly:=True)
+            GuidanceMessageAr = "🟡 تم التبديل إلى بيئة الاختبار (Sandbox) وتعبئة جميع إعدادات التجربة الافتراضية تلقائياً. يرجى الضغط على (🔌 اختبار الاتصال) للتحقق قبل الحفظ."
+            RefreshSelectedProviderBindings()
         End Sub
 
         Private Sub ExecuteSetLiveMode(obj As Object)
@@ -352,17 +451,18 @@ Namespace ViewModels.Integrations
             SelectedProvider.EnvironmentMode = "Live"
             SelectedProvider.ConnectionStatus = "Disconnected"
             Select Case SelectedProvider.ProviderCode.ToUpperInvariant()
-                Case "TAP"
+                Case "TAP", "TAP_KNET"
                     SelectedProvider.BaseUrl = "https://api.tap.company/v2"
-                Case "MYFATOORAH"
+                Case "MYFATOORAH", "MYFATOORAH_KNET"
                     SelectedProvider.BaseUrl = "https://api.myfatoorah.com"
                 Case "UPAYMENTS"
                     SelectedProvider.BaseUrl = "https://uapi.upayments.com/api/v1"
                 Case "TALABAT"
                     SelectedProvider.BaseUrl = "https://integration-middleware.restaurant-partners.com"
             End Select
-            GuidanceMessageAr = "🟢 تم التبديل إلى البيئة الفعلية (Live). يرجى الضغط على (🔌 اختبار الاتصال) للتحقق قبل الحفظ."
-            NotifyProviderStateChanged()
+            ClearSandboxDefaultTokensForLive(SelectedProvider)
+            GuidanceMessageAr = "🟢 تم التبديل إلى البيئة الفعلية (Live). يرجى إدخال مفاتيح الإنتاج والضغط على (🔌 اختبار الاتصال) للتحقق قبل الحفظ."
+            RefreshSelectedProviderBindings()
         End Sub
 
         Private Async Sub ExecuteTestConnection(obj As Object)
@@ -380,9 +480,16 @@ Namespace ViewModels.Integrations
 
                 GuidanceMessageAr = result.MessageAr & Environment.NewLine & "💡 الخطوة التالية: " & result.NextStepGuidanceAr
             Catch ex As Exception
+                Dim errInfo = IntegrationErrorClassifier.ClassifyException(
+                    ex,
+                    SelectedProvider?.ProviderNameAr,
+                    SelectedProvider?.BaseUrl,
+                    "اختبار الاتصال"
+                )
                 SelectedProvider.ConnectionStatus = "Error"
-                SelectedProvider.StatusMessageAr = "❌ خطأ أثناء الاختبار: " & ex.Message
-                GuidanceMessageAr = SelectedProvider.StatusMessageAr
+                SelectedProvider.StatusMessageAr = errInfo.FormatCompact()
+                GuidanceMessageAr = errInfo.FormatForBanner()
+                Errors.SnapMessageService.ShowIntegrationError(errInfo, ex)
             Finally
                 IsBusy = False
                 NotifyProviderStateChanged()
@@ -393,11 +500,9 @@ Namespace ViewModels.Integrations
             If SelectedProvider Is Nothing Then Return
 
             If Not SelectedProvider.IsConnectionVerified Then
-                MessageBox.Show(
+                Errors.SnapMessageService.ShowWarning(
                     "لا يمكن حفظ الإعدادات وتنفيذ ما يترتب عليها إلا بعد نجاح اختبار الاتصال (🔌 اختبار الاتصال الفوري) أولاً!",
-                    "اختبار الاتصال إلزامي قبل الحفظ",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning
+                    "اختبار الاتصال إلزامي قبل الحفظ"
                 )
                 Return
             End If
@@ -413,9 +518,11 @@ Namespace ViewModels.Integrations
                     "تم إنشاء وربط الحساب الفرعي للبوابة تحت حساب 11 وحساب مصروف العمولات تحت حساب 65 وتفعيل إصدار روابط الدفع ورموز QR.")
 
                 GuidanceMessageAr = $"✅ تم حفظ إعدادات ({saved.ProviderNameAr}) بنجاح! {extraMsg}"
-                MessageBox.Show(GuidanceMessageAr, "تم الحفظ والتفعيل بنجاح", MessageBoxButton.OK, MessageBoxImage.Information)
+                Errors.SnapMessageService.ShowSuccess(GuidanceMessageAr, "تم الحفظ والتفعيل بنجاح")
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "تعذر حفظ إعدادات البوابة")
+                Dim errInfo = IntegrationErrorClassifier.ClassifyException(ex, SelectedProvider?.ProviderNameAr, SelectedProvider?.BaseUrl, "حفظ إعدادات البوابة")
+                GuidanceMessageAr = errInfo.FormatForBanner()
+                Errors.SnapMessageService.ShowIntegrationError(errInfo, ex)
             Finally
                 IsBusy = False
                 NotifyProviderStateChanged()
@@ -425,24 +532,24 @@ Namespace ViewModels.Integrations
         Private Sub ExecuteDisconnectProvider(obj As Object)
             If SelectedProvider Is Nothing OrElse IsBusy Then Return
 
-            Dim confirm = MessageBox.Show(
-                $"هل أنت متأكد من فصل الاتصال ببوابة ({SelectedProvider.ProviderNameAr}) وإيقاف تفعيلها حالياً؟" & Environment.NewLine &
-                "لن يتمكن النظام من إصدار روابط دفع أو استقبال طلبات عبر هذه البوابة حتى يتم اختبار الاتصال وحفظ الإعدادات مجدداً.",
-                "تأكيد فصل الاتصال بالبوابة",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Question
-            )
-            If confirm <> MessageBoxResult.Yes Then Return
+            If Not Errors.SnapMessageService.Confirm(
+                Errors.SystemMessages.Integrations.ConfirmDisconnectProvider(SelectedProvider.ProviderNameAr),
+                Errors.SystemMessages.Integrations.DisconnectTitle,
+                Errors.SnapConfirmIntent.DangerDelete,
+                Errors.SystemMessages.Integrations.DisconnectBtn,
+                Errors.SystemMessages.Common.BtnCancel) Then Return
 
             Try
                 IsBusy = True
                 Dim provName As String = SelectedProvider.ProviderNameAr
                 _integrationService.DisconnectProvider(SelectedProvider.ProviderID)
                 LoadEnabledProviders()
-                GuidanceMessageAr = $"⚪ تم فصل الاتصال ببوابة ({provName}) وإيقاف تفعيلها بنجاح."
-                MessageBox.Show(GuidanceMessageAr, "تم فصل الاتصال", MessageBoxButton.OK, MessageBoxImage.Information)
+                GuidanceMessageAr = Errors.SystemMessages.Integrations.ProviderDisconnected(provName)
+                Errors.SnapMessageService.ShowSuccess(GuidanceMessageAr, Errors.SystemMessages.Integrations.DisconnectDoneTitle)
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "تعذر فصل الاتصال بالبوابة")
+                Dim errInfo = IntegrationErrorClassifier.ClassifyException(ex, SelectedProvider?.ProviderNameAr, Nothing, "فصل الاتصال بالبوابة")
+                GuidanceMessageAr = errInfo.FormatForBanner()
+                Errors.SnapMessageService.ShowIntegrationError(errInfo, ex)
             Finally
                 IsBusy = False
                 NotifyProviderStateChanged()
@@ -451,10 +558,12 @@ Namespace ViewModels.Integrations
 
         Private Sub NotifyProviderStateChanged()
             OnPropertyChanged(NameOf(SelectedProvider))
+            OnPropertyChanged(NameOf(IsDirectKnetSelected))
             OnPropertyChanged(NameOf(CanSaveConfig))
             OnPropertyChanged(NameOf(CanDisconnectProvider))
             OnPropertyChanged(NameOf(ConnectionStatusBadge))
             OnPropertyChanged(NameOf(LinkedEntitySummary))
+            OnPropertyChanged(NameOf(ProviderCredentialsHintAr))
         End Sub
 
     End Class

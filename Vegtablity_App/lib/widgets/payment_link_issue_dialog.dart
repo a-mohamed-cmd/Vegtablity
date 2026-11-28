@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../core/localization/app_localizations.dart';
+import '../errors/snap_message_service.dart';
 import '../models/integration_models.dart';
 import '../services/integrations/integration_service.dart';
 import '../services/printer_service.dart';
@@ -415,10 +416,9 @@ Future<PaymentLinkRecordModel?> showConsolidatedPaymentLinkDialog({
                                   onPressed: () {
                                     Clipboard.setData(ClipboardData(
                                         text: createdLink!.paymentUrl));
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                          content: Text(
-                                              context.tr('pos_gw_copied'))),
+                                    SnapMessageService.showSuccess(
+                                      context,
+                                      context.tr('pos_gw_copied'),
                                     );
                                   },
                                   icon: const Icon(Icons.copy, size: 16),

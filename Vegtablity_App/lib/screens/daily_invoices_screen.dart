@@ -10,6 +10,7 @@ import '../providers/pos_provider.dart';
 import '../providers/voucher_provider.dart';
 import '../core/localization/app_localizations.dart';
 import '../core/utils/app_snackbar.dart';
+import '../errors/snap_message_service.dart';
 import 'pos_screen.dart';
 
 double _parseDouble(dynamic value) {
@@ -201,15 +202,44 @@ class _DailyInvoicesScreenState extends State<DailyInvoicesScreen> {
         '${now.year}/${now.month.toString().padLeft(2, '0')}/${now.day.toString().padLeft(2, '0')}';
 
     return Scaffold(
-      backgroundColor: Colors.grey[900],
+      backgroundColor: const Color(0xFFF4F7FA),
       appBar: AppBar(
-        title: Text(context.tr('di_screen_title')),
-        backgroundColor: Colors.grey[850],
+        elevation: 0,
+        backgroundColor: Colors.transparent,
         foregroundColor: Colors.white,
         centerTitle: true,
+        flexibleSpace: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xFF0F766E), Color(0xFF0D9488)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+        ),
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.18),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(Icons.assessment_rounded,
+                  color: Colors.white, size: 20),
+            ),
+            const SizedBox(width: 10),
+            Text(
+              context.tr('di_screen_title'),
+              style: const TextStyle(
+                  fontWeight: FontWeight.bold, fontSize: 18),
+            ),
+          ],
+        ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.refresh),
+            icon: const Icon(Icons.refresh_rounded),
             onPressed: _fetchDailyData,
           ),
         ],
@@ -218,7 +248,8 @@ class _DailyInvoicesScreenState extends State<DailyInvoicesScreen> {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 850),
           child: _isLoading
-              ? const Center(child: CircularProgressIndicator(color: Colors.teal))
+              ? const Center(
+                  child: CircularProgressIndicator(color: Color(0xFF0D9488)))
               : _errorMessage.isNotEmpty
                   ? Center(
                       child: Padding(
@@ -226,23 +257,34 @@ class _DailyInvoicesScreenState extends State<DailyInvoicesScreen> {
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        const Icon(Icons.error_outline,
-                            size: 64, color: Colors.redAccent),
+                        Container(
+                          padding: const EdgeInsets.all(18),
+                          decoration: const BoxDecoration(
+                            color: Color(0xFFFEF2F2),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(Icons.error_outline_rounded,
+                              size: 54, color: Color(0xFFDC2626)),
+                        ),
                         const SizedBox(height: 16),
                         Text(
                           _errorMessage,
                           style: const TextStyle(
-                              color: Colors.white70, fontSize: 16),
+                              color: Color(0xFF334155), fontSize: 15),
                           textAlign: TextAlign.center,
                         ),
                         const SizedBox(height: 20),
                         ElevatedButton.icon(
                           onPressed: _fetchDailyData,
-                          icon: const Icon(Icons.refresh),
+                          icon: const Icon(Icons.refresh_rounded),
                           label: Text(context.tr('di_print_button')),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.teal,
+                            backgroundColor: const Color(0xFF0F766E),
                             foregroundColor: Colors.white,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
                           ),
                         )
                       ],
@@ -258,17 +300,19 @@ class _DailyInvoicesScreenState extends State<DailyInvoicesScreen> {
                             // Cashier Info Header Banner
                             Container(
                               width: double.infinity,
-                              margin: const EdgeInsets.all(16),
+                              margin: const EdgeInsets.fromLTRB(16, 16, 16, 10),
                               padding: const EdgeInsets.all(16),
                               decoration: BoxDecoration(
-                                color: Colors.grey[850],
-                                borderRadius: BorderRadius.circular(16),
-                                border: Border.all(color: Colors.white10),
-                                boxShadow: const [
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(18),
+                                border:
+                                    Border.all(color: const Color(0xFFE2E8F0)),
+                                boxShadow: [
                                   BoxShadow(
-                                    color: Colors.black26,
-                                    blurRadius: 10,
-                                    offset: Offset(0, 4),
+                                    color: const Color(0xFF0F172A)
+                                        .withValues(alpha: 0.04),
+                                    blurRadius: 12,
+                                    offset: const Offset(0, 4),
                                   )
                                 ],
                               ),
@@ -279,14 +323,14 @@ class _DailyInvoicesScreenState extends State<DailyInvoicesScreen> {
                                   Row(
                                     children: [
                                       Container(
-                                        padding: const EdgeInsets.all(8),
+                                        padding: const EdgeInsets.all(10),
                                         decoration: BoxDecoration(
-                                          color: Colors.teal
-                                              .withValues(alpha: 0.2),
-                                          shape: BoxShape.circle,
+                                          color: const Color(0xFFF0FDFA),
+                                          borderRadius:
+                                              BorderRadius.circular(12),
                                         ),
-                                        child: const Icon(Icons.person,
-                                            color: Colors.tealAccent, size: 24),
+                                        child: const Icon(Icons.person_rounded,
+                                            color: Color(0xFF0F766E), size: 22),
                                       ),
                                       const SizedBox(width: 12),
                                       Column(
@@ -296,14 +340,14 @@ class _DailyInvoicesScreenState extends State<DailyInvoicesScreen> {
                                           const Text(
                                             'المستخدم الحالي',
                                             style: TextStyle(
-                                                color: Colors.white54,
+                                                color: Color(0xFF64748B),
                                                 fontSize: 12),
                                           ),
                                           Text(
                                             authProvider.username ??
                                                 'غير معروف',
                                             style: const TextStyle(
-                                              color: Colors.white,
+                                              color: Color(0xFF0F172A),
                                               fontSize: 16,
                                               fontWeight: FontWeight.bold,
                                             ),
@@ -312,25 +356,36 @@ class _DailyInvoicesScreenState extends State<DailyInvoicesScreen> {
                                       ),
                                     ],
                                   ),
-                                  Column(
-                                    crossAxisAlignment: CrossAxisAlignment.end,
-                                    children: [
-                                      const Text(
-                                        'تاريخ التقرير',
-                                        style: TextStyle(
-                                            color: Colors.white54,
-                                            fontSize: 12),
-                                      ),
-                                      Text(
-                                        todayFormatted,
-                                        style: const TextStyle(
-                                          color: Colors.tealAccent,
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.bold,
-                                          letterSpacing: 1.2,
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 12, vertical: 8),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFF0FDFA),
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(
+                                          color: const Color(0xFFCCFBF1)),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.end,
+                                      children: [
+                                        const Text(
+                                          'تاريخ التقرير',
+                                          style: TextStyle(
+                                              color: Color(0xFF64748B),
+                                              fontSize: 11),
                                         ),
-                                      ),
-                                    ],
+                                        Text(
+                                          todayFormatted,
+                                          style: const TextStyle(
+                                            color: Color(0xFF0F766E),
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.bold,
+                                            letterSpacing: 1.0,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   )
                                 ],
                               ),
@@ -344,49 +399,48 @@ class _DailyInvoicesScreenState extends State<DailyInvoicesScreen> {
                             _buildCategorySection(
                               title: context.tr('di_purchase_invoices'),
                               icon: Icons.shopping_basket_rounded,
-                              accentColor: Colors.orange[700]!,
+                              accentColor: const Color(0xFFD97706),
                               invoices: _purchaseInvoices,
                               totalAmount: _totalPurchasesAmount,
                             ),
 
                             // Decorative Split Divider with Label
-                            Container(
+                            Padding(
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 16, vertical: 8),
-                              color: Colors.black26,
                               child: Row(
                                 children: [
-                                  Expanded(
+                                  const Expanded(
                                       child: Divider(
-                                          color: Colors.grey[800],
+                                          color: Color(0xFFCBD5E1),
                                           thickness: 1)),
                                   Padding(
                                     padding: const EdgeInsets.symmetric(
-                                        horizontal: 16.0),
+                                        horizontal: 12.0),
                                     child: Container(
                                       padding: const EdgeInsets.symmetric(
-                                          horizontal: 12, vertical: 4),
+                                          horizontal: 14, vertical: 5),
                                       decoration: BoxDecoration(
-                                        color: Colors.grey[800],
-                                        borderRadius: BorderRadius.circular(12),
-                                        border:
-                                            Border.all(color: Colors.white10),
+                                        color: Colors.white,
+                                        borderRadius: BorderRadius.circular(20),
+                                        border: Border.all(
+                                            color: const Color(0xFFE2E8F0)),
                                       ),
                                       child: FittedBox(
                                         fit: BoxFit.scaleDown,
                                         child: Text(
                                           context.tr('di_daily_financial_split'),
                                           style: const TextStyle(
-                                              color: Colors.white60,
+                                              color: Color(0xFF475569),
                                               fontSize: 11,
                                               fontWeight: FontWeight.bold),
                                         ),
                                       ),
                                     ),
                                   ),
-                                  Expanded(
+                                  const Expanded(
                                       child: Divider(
-                                          color: Colors.grey[800],
+                                          color: Color(0xFFCBD5E1),
                                           thickness: 1)),
                                 ],
                               ),
@@ -396,49 +450,48 @@ class _DailyInvoicesScreenState extends State<DailyInvoicesScreen> {
                             _buildCategorySection(
                               title: context.tr('di_sales_invoices'),
                               icon: Icons.point_of_sale_rounded,
-                              accentColor: Colors.blue[600]!,
+                              accentColor: const Color(0xFF0284C7),
                               invoices: _salesInvoices,
                               totalAmount: _totalSalesAmount,
                             ),
 
                             // Decorative Split Divider with Label
-                            Container(
+                            Padding(
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 16, vertical: 8),
-                              color: Colors.black26,
                               child: Row(
                                 children: [
-                                  Expanded(
+                                  const Expanded(
                                       child: Divider(
-                                          color: Colors.grey[800],
+                                          color: Color(0xFFCBD5E1),
                                           thickness: 1)),
                                   Padding(
                                     padding: const EdgeInsets.symmetric(
-                                        horizontal: 16.0),
+                                        horizontal: 12.0),
                                     child: Container(
                                       padding: const EdgeInsets.symmetric(
-                                          horizontal: 12, vertical: 4),
+                                          horizontal: 14, vertical: 5),
                                       decoration: BoxDecoration(
-                                        color: Colors.grey[800],
-                                        borderRadius: BorderRadius.circular(12),
-                                        border:
-                                            Border.all(color: Colors.white10),
+                                        color: Colors.white,
+                                        borderRadius: BorderRadius.circular(20),
+                                        border: Border.all(
+                                            color: const Color(0xFFE2E8F0)),
                                       ),
                                       child: FittedBox(
                                         fit: BoxFit.scaleDown,
                                         child: Text(
                                           context.tr('di_shift_financial_vouchers'),
                                           style: const TextStyle(
-                                              color: Colors.white60,
+                                              color: Color(0xFF475569),
                                               fontSize: 11,
                                               fontWeight: FontWeight.bold),
                                         ),
                                       ),
                                     ),
                                   ),
-                                  Expanded(
+                                  const Expanded(
                                       child: Divider(
-                                          color: Colors.grey[800],
+                                          color: Color(0xFFCBD5E1),
                                           thickness: 1)),
                                 ],
                               ),
@@ -448,7 +501,7 @@ class _DailyInvoicesScreenState extends State<DailyInvoicesScreen> {
                             _buildVoucherSection(
                               title: context.tr('di_receipt_vouchers'),
                               icon: Icons.download_rounded,
-                              accentColor: Colors.greenAccent[700]!,
+                              accentColor: const Color(0xFF059669),
                               vouchers: _receiptVouchers,
                               totalAmount: _totalReceiptAmount,
                             ),
@@ -457,10 +510,11 @@ class _DailyInvoicesScreenState extends State<DailyInvoicesScreen> {
                             _buildVoucherSection(
                               title: context.tr('di_payment_vouchers'),
                               icon: Icons.upload_rounded,
-                              accentColor: Colors.deepOrangeAccent[200]!,
+                              accentColor: const Color(0xFFBE123C),
                               vouchers: _paymentVouchers,
                               totalAmount: _totalPaymentAmount,
                             ),
+                            const SizedBox(height: 12),
                           ],
                         ),
                       ),
@@ -480,47 +534,58 @@ class _DailyInvoicesScreenState extends State<DailyInvoicesScreen> {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       decoration: BoxDecoration(
-        color: Colors.red[900]?.withOpacity(0.2),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.redAccent.withOpacity(0.5)),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFFCA5A5)),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFFDC2626).withValues(alpha: 0.06),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              color: Colors.redAccent.withOpacity(0.12),
-              borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(16),
-                topRight: Radius.circular(16),
+            decoration: const BoxDecoration(
+              color: Color(0xFFFEF2F2),
+              borderRadius: BorderRadius.only(
+                topLeft: Radius.circular(17),
+                topRight: Radius.circular(17),
               ),
-              border: const Border(bottom: BorderSide(color: Colors.redAccent)),
+              border: Border(bottom: BorderSide(color: Color(0xFFFECACA))),
             ),
             child: Row(
               children: [
-                const Icon(Icons.sync_problem,
-                    color: Colors.redAccent, size: 20),
+                const Icon(Icons.sync_problem_rounded,
+                    color: Color(0xFFDC2626), size: 20),
                 const SizedBox(width: 8),
                 const Text(
                   'بيانات معلقة (غير متزامنة)',
                   style: TextStyle(
-                    color: Colors.redAccent,
-                    fontSize: 15,
+                    color: Color(0xFFB91C1C),
+                    fontSize: 14.5,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
                 const Spacer(),
                 Container(
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
                   decoration: BoxDecoration(
-                    color: Colors.black26,
+                    color: Colors.white,
                     borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFFECACA)),
                   ),
                   child: Text(
                     '${invoices.length} فاتورة | ${vouchers.length} سند',
-                    style: const TextStyle(color: Colors.white70, fontSize: 12),
+                    style: const TextStyle(
+                        color: Color(0xFFB91C1C),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600),
                   ),
                 ),
               ],
@@ -528,33 +593,43 @@ class _DailyInvoicesScreenState extends State<DailyInvoicesScreen> {
           ),
           if (invoices.isNotEmpty)
             ...invoices.map((inv) => ListTile(
-                  leading: const Icon(Icons.receipt_long,
-                      color: Colors.orangeAccent),
+                  leading: const CircleAvatar(
+                    backgroundColor: Color(0xFFFFF7ED),
+                    child: Icon(Icons.receipt_long_rounded,
+                        color: Color(0xFFD97706), size: 20),
+                  ),
                   title: Text(
                       'فاتورة (${inv['type'] == 'Sales' ? 'مبيعات' : 'مشتريات'})',
-                      style:
-                          const TextStyle(color: Colors.white, fontSize: 13)),
+                      style: const TextStyle(
+                          color: Color(0xFF0F172A),
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600)),
                   subtitle: Text(
                       'الصافي: ${_parseDouble(inv['total_amount']).toStringAsFixed(3)}',
-                      style:
-                          const TextStyle(color: Colors.white54, fontSize: 12)),
-                  trailing: const Icon(Icons.cloud_off,
-                      color: Colors.redAccent, size: 16),
+                      style: const TextStyle(
+                          color: Color(0xFF64748B), fontSize: 12)),
+                  trailing: const Icon(Icons.cloud_off_rounded,
+                      color: Color(0xFFDC2626), size: 18),
                 )),
           if (vouchers.isNotEmpty)
             ...vouchers.map((v) => ListTile(
-                  leading:
-                      const Icon(Icons.receipt, color: Colors.purpleAccent),
+                  leading: const CircleAvatar(
+                    backgroundColor: Color(0xFFF3E8FF),
+                    child: Icon(Icons.receipt_rounded,
+                        color: Color(0xFF7C3AED), size: 20),
+                  ),
                   title: Text(
                       'سند (${v['VoucherType'] == 'Receipt' ? 'قبض' : 'صرف'})',
-                      style:
-                          const TextStyle(color: Colors.white, fontSize: 13)),
+                      style: const TextStyle(
+                          color: Color(0xFF0F172A),
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600)),
                   subtitle: Text(
                       'المبلغ: ${_parseDouble(v['TotalAmount']).toStringAsFixed(3)}',
-                      style:
-                          const TextStyle(color: Colors.white54, fontSize: 12)),
-                  trailing: const Icon(Icons.cloud_off,
-                      color: Colors.redAccent, size: 16),
+                      style: const TextStyle(
+                          color: Color(0xFF64748B), fontSize: 12)),
+                  trailing: const Icon(Icons.cloud_off_rounded,
+                      color: Color(0xFFDC2626), size: 18),
                 )),
         ],
       ),
@@ -571,25 +646,32 @@ class _DailyInvoicesScreenState extends State<DailyInvoicesScreen> {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       decoration: BoxDecoration(
-        color: Colors.grey[850],
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white10),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF0F172A).withValues(alpha: 0.04),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Section header banner
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
             decoration: BoxDecoration(
-              color: accentColor.withValues(alpha: 0.12),
+              color: accentColor.withValues(alpha: 0.08),
               borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(16),
-                topRight: Radius.circular(16),
+                topLeft: Radius.circular(17),
+                topRight: Radius.circular(17),
               ),
               border: Border(
                   bottom:
-                      BorderSide(color: accentColor.withValues(alpha: 0.3))),
+                      BorderSide(color: accentColor.withValues(alpha: 0.2))),
             ),
             child: Row(
               children: [
@@ -609,14 +691,19 @@ class _DailyInvoicesScreenState extends State<DailyInvoicesScreen> {
                 const SizedBox(width: 8),
                 Container(
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
                   decoration: BoxDecoration(
-                    color: Colors.black26,
+                    color: Colors.white,
                     borderRadius: BorderRadius.circular(10),
+                    border:
+                        Border.all(color: accentColor.withValues(alpha: 0.25)),
                   ),
                   child: Text(
                     '${invoices.length} فواتير',
-                    style: const TextStyle(color: Colors.white70, fontSize: 12),
+                    style: TextStyle(
+                        color: accentColor,
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold),
                   ),
                 ),
               ],
@@ -626,19 +713,19 @@ class _DailyInvoicesScreenState extends State<DailyInvoicesScreen> {
           // Invoices List - Expands dynamically down based on contents
           invoices.isEmpty
               ? Container(
-                  padding: const EdgeInsets.symmetric(vertical: 40),
+                  padding: const EdgeInsets.symmetric(vertical: 34),
                   width: double.infinity,
                   child: Center(
                       child: Text(context.tr('di_no_invoices'),
                           style: const TextStyle(
-                              color: Colors.grey, fontSize: 18))))
+                              color: Color(0xFF94A3B8), fontSize: 15))))
               : ListView.separated(
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
-                  padding: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.all(10),
                   itemCount: invoices.length,
                   separatorBuilder: (context, index) =>
-                      Divider(color: Colors.grey[800], height: 1),
+                      const Divider(color: Color(0xFFF1F5F9), height: 1),
                   itemBuilder: (context, index) {
                     final inv = invoices[index];
                     final int invId = inv['InvID'] ?? 0;
@@ -651,7 +738,7 @@ class _DailyInvoicesScreenState extends State<DailyInvoicesScreen> {
 
                     return InkWell(
                       onTap: () => _showInvoiceDetails(invId),
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(12),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
                             vertical: 10, horizontal: 8),
@@ -660,15 +747,17 @@ class _DailyInvoicesScreenState extends State<DailyInvoicesScreen> {
                             // Time indicator
                             Container(
                               padding: const EdgeInsets.symmetric(
-                                  horizontal: 8, vertical: 4),
+                                  horizontal: 8, vertical: 5),
                               decoration: BoxDecoration(
-                                color: Colors.black38,
-                                borderRadius: BorderRadius.circular(6),
+                                color: const Color(0xFFF1F5F9),
+                                borderRadius: BorderRadius.circular(8),
                               ),
                               child: Text(
                                 timeFormatted,
                                 style: const TextStyle(
-                                    color: Colors.white54, fontSize: 11),
+                                    color: Color(0xFF64748B),
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600),
                               ),
                             ),
                             const SizedBox(width: 12),
@@ -685,7 +774,7 @@ class _DailyInvoicesScreenState extends State<DailyInvoicesScreen> {
                                           context.tr('di_invoice_no').replaceAll(
                                               '{id}', invId.toString()),
                                           style: const TextStyle(
-                                            color: Colors.white,
+                                            color: Color(0xFF0F172A),
                                             fontWeight: FontWeight.bold,
                                             fontSize: 14,
                                           ),
@@ -696,22 +785,20 @@ class _DailyInvoicesScreenState extends State<DailyInvoicesScreen> {
                                         const SizedBox(width: 8),
                                         Container(
                                           padding: const EdgeInsets.symmetric(
-                                              horizontal: 6, vertical: 1),
+                                              horizontal: 7, vertical: 2),
                                           decoration: BoxDecoration(
-                                            color: Colors.red
-                                                .withValues(alpha: 0.1),
+                                            color: const Color(0xFFFEF2F2),
                                             borderRadius:
-                                                BorderRadius.circular(4),
+                                                BorderRadius.circular(6),
                                             border: Border.all(
-                                                color: Colors.red
-                                                    .withValues(alpha: 0.3),
-                                                width: 0.5),
+                                                color: const Color(0xFFFECACA),
+                                                width: 0.8),
                                           ),
                                           child: const Text(
                                             'آجل',
                                             style: TextStyle(
-                                                color: Colors.redAccent,
-                                                fontSize: 9,
+                                                color: Color(0xFFDC2626),
+                                                fontSize: 10,
                                                 fontWeight: FontWeight.bold),
                                           ),
                                         )
@@ -719,22 +806,20 @@ class _DailyInvoicesScreenState extends State<DailyInvoicesScreen> {
                                         const SizedBox(width: 8),
                                         Container(
                                           padding: const EdgeInsets.symmetric(
-                                              horizontal: 6, vertical: 1),
+                                              horizontal: 7, vertical: 2),
                                           decoration: BoxDecoration(
-                                            color: Colors.green
-                                                .withValues(alpha: 0.1),
+                                            color: const Color(0xFFECFDF5),
                                             borderRadius:
-                                                BorderRadius.circular(4),
+                                                BorderRadius.circular(6),
                                             border: Border.all(
-                                                color: Colors.green
-                                                    .withValues(alpha: 0.3),
-                                                width: 0.5),
+                                                color: const Color(0xFFA7F3D0),
+                                                width: 0.8),
                                           ),
                                           child: const Text(
                                             'نقدي / مدفوع',
                                             style: TextStyle(
-                                                color: Colors.greenAccent,
-                                                fontSize: 9,
+                                                color: Color(0xFF059669),
+                                                fontSize: 10,
                                                 fontWeight: FontWeight.bold),
                                           ),
                                         )
@@ -745,7 +830,7 @@ class _DailyInvoicesScreenState extends State<DailyInvoicesScreen> {
                                   Text(
                                     partnerName,
                                     style: const TextStyle(
-                                        color: Colors.white54, fontSize: 12),
+                                        color: Color(0xFF64748B), fontSize: 12),
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ],
@@ -760,24 +845,24 @@ class _DailyInvoicesScreenState extends State<DailyInvoicesScreen> {
                                   netAmount.toStringAsFixed(3),
                                   style: TextStyle(
                                     color: isCredit
-                                        ? Colors.orangeAccent
-                                        : Colors.greenAccent,
+                                        ? const Color(0xFFD97706)
+                                        : const Color(0xFF059669),
                                     fontWeight: FontWeight.bold,
-                                    fontSize: 14,
+                                    fontSize: 14.5,
                                   ),
                                 ),
-                                const SizedBox(height: 4),
+                                const SizedBox(height: 3),
                                 Text(
                                   paidAmount == netAmount
                                       ? 'مدفوع بالكامل'
                                       : 'متبقي آجل: ${(netAmount - paidAmount).toStringAsFixed(3)}',
                                   style: TextStyle(
                                     color: paidAmount == netAmount
-                                        ? Colors.green[300]
-                                        : Colors.red[300],
-                                    fontSize: 10,
+                                        ? const Color(0xFF059669)
+                                        : const Color(0xFFDC2626),
+                                    fontSize: 10.5,
                                     fontWeight: paidAmount == netAmount
-                                        ? FontWeight.normal
+                                        ? FontWeight.w500
                                         : FontWeight.bold,
                                   ),
                                 )
@@ -794,20 +879,23 @@ class _DailyInvoicesScreenState extends State<DailyInvoicesScreen> {
           Container(
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              color: Colors.black26,
-              borderRadius: const BorderRadius.only(
-                bottomLeft: Radius.circular(16),
-                bottomRight: Radius.circular(16),
+            decoration: const BoxDecoration(
+              color: Color(0xFFF8FAFC),
+              borderRadius: BorderRadius.only(
+                bottomLeft: Radius.circular(17),
+                bottomRight: Radius.circular(17),
               ),
-              border: Border(top: BorderSide(color: Colors.grey[800]!)),
+              border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
             ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 const Text(
                   'المجموع المالي للمعاملات',
-                  style: TextStyle(color: Colors.white54, fontSize: 12),
+                  style: TextStyle(
+                      color: Color(0xFF64748B),
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600),
                 ),
                 Text(
                   '${totalAmount.toStringAsFixed(3)} ${Provider.of<SettingsProvider>(context, listen: false).currencySymbol}',
@@ -835,24 +923,31 @@ class _DailyInvoicesScreenState extends State<DailyInvoicesScreen> {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       decoration: BoxDecoration(
-        color: Colors.grey[850],
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white10),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF0F172A).withValues(alpha: 0.04),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
             decoration: BoxDecoration(
-              color: accentColor.withValues(alpha: 0.12),
+              color: accentColor.withValues(alpha: 0.08),
               borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(16),
-                topRight: Radius.circular(16),
+                topLeft: Radius.circular(17),
+                topRight: Radius.circular(17),
               ),
               border: Border(
                   bottom:
-                      BorderSide(color: accentColor.withValues(alpha: 0.3))),
+                      BorderSide(color: accentColor.withValues(alpha: 0.2))),
             ),
             child: Row(
               children: [
@@ -871,31 +966,36 @@ class _DailyInvoicesScreenState extends State<DailyInvoicesScreen> {
                 const SizedBox(width: 8),
                 Container(
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
                   decoration: BoxDecoration(
-                      color: Colors.black26,
-                      borderRadius: BorderRadius.circular(10)),
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(10),
+                    border:
+                        Border.all(color: accentColor.withValues(alpha: 0.25)),
+                  ),
                   child: Text('${vouchers.length} سندات',
-                      style:
-                          const TextStyle(color: Colors.white70, fontSize: 12)),
+                      style: TextStyle(
+                          color: accentColor,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold)),
                 ),
               ],
             ),
           ),
           vouchers.isEmpty
               ? Container(
-                  padding: const EdgeInsets.symmetric(vertical: 20),
+                  padding: const EdgeInsets.symmetric(vertical: 24),
                   width: double.infinity,
                   child: Center(
                       child: Text(context.tr('di_no_invoices'),
                           style: const TextStyle(
-                              color: Colors.grey, fontSize: 18))))
+                              color: Color(0xFF94A3B8), fontSize: 15))))
               : ListView.separated(
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
                   itemCount: vouchers.length,
                   separatorBuilder: (ctx, idx) =>
-                      const Divider(color: Colors.white10, height: 1),
+                      const Divider(color: Color(0xFFF1F5F9), height: 1),
                   itemBuilder: (ctx, idx) {
                     final v = vouchers[idx];
                     final amount = _parseDouble(v['Amount']);
@@ -908,21 +1008,21 @@ class _DailyInvoicesScreenState extends State<DailyInvoicesScreen> {
                             .tr('di_voucher_no')
                             .replaceAll('{id}', v['VoucherID'].toString()),
                         style: const TextStyle(
-                            color: Colors.white,
+                            color: Color(0xFF0F172A),
                             fontWeight: FontWeight.bold,
                             fontSize: 14),
                       ),
                       subtitle: Text(
                         '${_formatTime(v['VoucherDate'])} | ${v['AccountName'] ?? '-'}',
                         style: const TextStyle(
-                            color: Colors.white54, fontSize: 12),
+                            color: Color(0xFF64748B), fontSize: 12),
                       ),
                       trailing: Text(
                         amount.toStringAsFixed(3),
                         style: TextStyle(
                             color: accentColor,
                             fontWeight: FontWeight.bold,
-                            fontSize: 14),
+                            fontSize: 14.5),
                       ),
                     );
                   },
@@ -930,17 +1030,21 @@ class _DailyInvoicesScreenState extends State<DailyInvoicesScreen> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             decoration: const BoxDecoration(
-              color: Colors.black12,
+              color: Color(0xFFF8FAFC),
               borderRadius: BorderRadius.only(
-                bottomLeft: Radius.circular(16),
-                bottomRight: Radius.circular(16),
+                bottomLeft: Radius.circular(17),
+                bottomRight: Radius.circular(17),
               ),
+              border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
             ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 const Text('إجمالي السندات:',
-                    style: TextStyle(color: Colors.white60, fontSize: 14)),
+                    style: TextStyle(
+                        color: Color(0xFF64748B),
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600)),
                 Text(
                   '${totalAmount.toStringAsFixed(3)} ${Provider.of<SettingsProvider>(context, listen: false).currencySymbol}',
                   style: TextStyle(
@@ -967,77 +1071,96 @@ class _DailyInvoicesScreenState extends State<DailyInvoicesScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.grey[900],
+      backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (ctx) => Padding(
         padding: EdgeInsets.only(
           bottom: MediaQuery.of(ctx).viewInsets.bottom + 24.0,
           left: 24.0,
           right: 24.0,
-          top: 24.0,
+          top: 16.0,
         ),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Center(
+                child: Container(
+                  width: 44,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFCBD5E1),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
                     'تفاصيل $vType #${voucher['VoucherID']}',
                     style: const TextStyle(
-                        color: Colors.white,
+                        color: Color(0xFF0F172A),
                         fontSize: 18,
                         fontWeight: FontWeight.bold),
                   ),
                   IconButton(
-                    icon: const Icon(Icons.close, color: Colors.white54),
+                    icon: const Icon(Icons.close_rounded,
+                        color: Color(0xFF64748B)),
                     onPressed: () => Navigator.pop(ctx),
                   ),
                 ],
               ),
-              const Divider(color: Colors.white24),
-              const SizedBox(height: 12),
+              const Divider(color: Color(0xFFE2E8F0)),
+              const SizedBox(height: 8),
               _buildDetailRow('تاريخ السند', date),
               _buildDetailRow('الاسم (الشريك)', partnerName),
               _buildDetailRow('طريقة السداد', accountName),
               _buildDetailRow('ملاحظات', desc.isEmpty ? 'لا يوجد' : desc),
               const SizedBox(height: 16),
               Container(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                    color: Colors.black26,
-                    borderRadius: BorderRadius.circular(8)),
+                  color: const Color(0xFFF0FDFA),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFF99F6E4)),
+                ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     const Text('المبلغ الإجمالي',
-                        style: TextStyle(color: Colors.white70, fontSize: 16)),
-                    Text('${amount.toStringAsFixed(3)} ${Provider.of<SettingsProvider>(context, listen: false).currencySymbol}',
+                        style: TextStyle(
+                            color: Color(0xFF0F766E),
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600)),
+                    Text(
+                        '${amount.toStringAsFixed(3)} ${Provider.of<SettingsProvider>(context, listen: false).currencySymbol}',
                         style: const TextStyle(
-                            color: Colors.greenAccent,
+                            color: Color(0xFF0F766E),
                             fontSize: 18,
                             fontWeight: FontWeight.bold)),
                   ],
                 ),
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 20),
               SizedBox(
                 width: double.infinity,
                 height: 50,
                 child: ElevatedButton.icon(
-                  icon: const Icon(Icons.print),
+                  icon: const Icon(Icons.print_rounded),
                   label: const Text('إعادة طباعة السند',
                       style:
                           TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.teal[700],
+                    backgroundColor: const Color(0xFF0F766E),
                     foregroundColor: Colors.white,
+                    elevation: 0,
                     shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
+                        borderRadius: BorderRadius.circular(14)),
                   ),
                   onPressed: () async {
                     try {
@@ -1078,10 +1201,10 @@ class _DailyInvoicesScreenState extends State<DailyInvoicesScreen> {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(label,
-              style: const TextStyle(color: Colors.white60, fontSize: 14)),
+              style: const TextStyle(color: Color(0xFF64748B), fontSize: 14)),
           Text(value,
               style: const TextStyle(
-                  color: Colors.white,
+                  color: Color(0xFF0F172A),
                   fontSize: 14,
                   fontWeight: FontWeight.bold)),
         ],
@@ -1092,19 +1215,19 @@ class _DailyInvoicesScreenState extends State<DailyInvoicesScreen> {
   Widget _buildSummaryFooter() {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       decoration: BoxDecoration(
-        color: Colors.grey[850],
+        color: Colors.white,
         borderRadius: const BorderRadius.only(
           topLeft: Radius.circular(24),
           topRight: Radius.circular(24),
         ),
-        border: const Border(top: BorderSide(color: Colors.white10)),
-        boxShadow: const [
+        border: const Border(top: BorderSide(color: Color(0xFFE2E8F0))),
+        boxShadow: [
           BoxShadow(
-            color: Colors.black38,
-            blurRadius: 15,
-            offset: Offset(0, -4),
+            color: const Color(0xFF0F172A).withValues(alpha: 0.06),
+            blurRadius: 16,
+            offset: const Offset(0, -4),
           )
         ],
       ),
@@ -1116,25 +1239,31 @@ class _DailyInvoicesScreenState extends State<DailyInvoicesScreen> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 _buildSummaryCard(context.tr('di_total_sales'),
-                    _totalSalesAmount, Colors.blue),
+                    _totalSalesAmount, const Color(0xFF0284C7)),
+                const SizedBox(width: 8),
                 _buildSummaryCard(context.tr('di_total_purchases'),
-                    _totalPurchasesAmount, Colors.orange),
-                _buildSummaryCard(context.tr('di_net_income'),
-                    _totalSalesAmount - _totalPurchasesAmount, Colors.green),
+                    _totalPurchasesAmount, const Color(0xFFD97706)),
+                const SizedBox(width: 8),
+                _buildSummaryCard(
+                    context.tr('di_net_income'),
+                    _totalSalesAmount - _totalPurchasesAmount,
+                    const Color(0xFF059669)),
               ],
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             Row(
               children: [
                 _buildSummaryCard(context.tr('di_total_receipts'),
-                    _totalReceiptAmount, Colors.teal),
+                    _totalReceiptAmount, const Color(0xFF0D9488)),
+                const SizedBox(width: 8),
                 _buildSummaryCard(context.tr('di_total_payments'),
-                    _totalPaymentAmount, Colors.red),
+                    _totalPaymentAmount, const Color(0xFFDC2626)),
+                const SizedBox(width: 8),
                 _buildSummaryCard(
                     context.tr('di_net_cash'),
                     (_totalSalesAmount + _totalReceiptAmount) -
                         (_totalPurchasesAmount + _totalPaymentAmount),
-                    Colors.purple),
+                    const Color(0xFF7C3AED)),
               ],
             ),
           ],
@@ -1145,23 +1274,34 @@ class _DailyInvoicesScreenState extends State<DailyInvoicesScreen> {
 
   Widget _buildSummaryCard(String title, double value, Color color) {
     return Expanded(
-      child: Column(
-        children: [
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(title,
-                style: const TextStyle(color: Colors.white54, fontSize: 10)),
-          ),
-          const SizedBox(height: 4),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              value.toStringAsFixed(3),
-              style: TextStyle(
-                  color: color, fontWeight: FontWeight.bold, fontSize: 14),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.07),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: color.withValues(alpha: 0.16)),
+        ),
+        child: Column(
+          children: [
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(title,
+                  style: const TextStyle(
+                      color: Color(0xFF64748B),
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600)),
             ),
-          ),
-        ],
+            const SizedBox(height: 3),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                value.toStringAsFixed(3),
+                style: TextStyle(
+                    color: color, fontWeight: FontWeight.bold, fontSize: 14),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1262,7 +1402,6 @@ class _InvoiceDetailsBottomSheetState
           .toList(),
     };
 
-    final messenger = ScaffoldMessenger.of(context);
     final printSuccessText = context.tr('di_print_success');
     final printErrorText = context.tr('di_print_error');
     final printerService = Provider.of<PrinterService>(context, listen: false);
@@ -1270,21 +1409,19 @@ class _InvoiceDetailsBottomSheetState
     try {
       final success = await printerService.printReceipt(printData);
       if (mounted) {
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text(printSuccessText),
-            backgroundColor: success ? Colors.green : Colors.red,
-          ),
-        );
+        if (success) {
+          SnapMessageService.showSuccess(context, printSuccessText);
+        } else {
+          SnapMessageService.showErrorMessage(
+            context,
+            printErrorText,
+            source: 'DailyInvoicesScreen.Reprint',
+          );
+        }
       }
     } catch (e) {
       if (mounted) {
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text(printErrorText),
-            backgroundColor: Colors.red,
-          ),
-        );
+        SnapMessageService.showError(context, e, prefix: printErrorText);
       }
     }
   }
@@ -1332,8 +1469,8 @@ class _InvoiceDetailsBottomSheetState
             final double totalSplitPaid = splits.fold(0.0, (sum, s) => sum + ((s['Amount'] as num?)?.toDouble() ?? 0.0));
 
             return AlertDialog(
-              backgroundColor: Colors.grey[850],
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              backgroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
               title: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1345,11 +1482,11 @@ class _InvoiceDetailsBottomSheetState
                         child: Text(
                           context.tr('di_payment_dialog_title'),
                           textAlign: TextAlign.right,
-                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
+                          style: const TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.bold, fontSize: 16),
                         ),
                       ),
                       IconButton(
-                        icon: const Icon(Icons.close, color: Colors.white54, size: 20),
+                        icon: const Icon(Icons.close_rounded, color: Color(0xFF64748B), size: 20),
                         onPressed: () => Navigator.pop(ctx),
                       ),
                     ],
@@ -1367,10 +1504,10 @@ class _InvoiceDetailsBottomSheetState
                           }
                         });
                       },
-                      icon: Icon(isSplitMode ? Icons.payment : Icons.call_split, color: Colors.tealAccent, size: 18),
+                      icon: Icon(isSplitMode ? Icons.payment_rounded : Icons.call_split_rounded, color: const Color(0xFF0F766E), size: 18),
                       label: Text(
                         isSplitMode ? context.tr('di_single_payment_mode') : context.tr('pos_split_payment'),
-                        style: const TextStyle(color: Colors.tealAccent, fontSize: 12, fontWeight: FontWeight.bold),
+                        style: const TextStyle(color: Color(0xFF0F766E), fontSize: 12, fontWeight: FontWeight.bold),
                       ),
                     ),
                   ),
@@ -1385,27 +1522,29 @@ class _InvoiceDetailsBottomSheetState
                     children: [
                       Text(
                         context.tr('di_payment_remaining').replaceAll('{amount}', remainder.toStringAsFixed(3)),
-                        style: const TextStyle(color: Colors.white70, fontSize: 14),
+                        style: const TextStyle(color: Color(0xFF475569), fontSize: 14, fontWeight: FontWeight.w600),
                         textAlign: TextAlign.right,
                       ),
                       const SizedBox(height: 16),
                       if (isLoadingAccounts)
-                        const Center(child: Padding(padding: EdgeInsets.all(8), child: CircularProgressIndicator()))
+                        const Center(child: Padding(padding: EdgeInsets.all(8), child: CircularProgressIndicator(color: Color(0xFF0D9488))))
                       else if (!isSplitMode) ...[
                         if (paymentAccounts.isNotEmpty) ...[
                           DropdownButtonFormField<int>(
                             isExpanded: true,
                             value: selectedAccountId,
-                            dropdownColor: Colors.grey[800],
-                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                            dropdownColor: Colors.white,
+                            style: const TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.bold),
                             decoration: InputDecoration(
                               labelText: context.tr('di_payment_account_label'),
-                              labelStyle: const TextStyle(color: Colors.white54),
+                              labelStyle: const TextStyle(color: Color(0xFF64748B)),
+                              filled: true,
+                              fillColor: const Color(0xFFF8FAFC),
                               enabledBorder: OutlineInputBorder(
-                                  borderSide: const BorderSide(color: Colors.white30),
+                                  borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
                                   borderRadius: BorderRadius.circular(12)),
                               focusedBorder: OutlineInputBorder(
-                                  borderSide: const BorderSide(color: Colors.teal),
+                                  borderSide: const BorderSide(color: Color(0xFF0D9488), width: 1.5),
                                   borderRadius: BorderRadius.circular(12)),
                             ),
                             items: paymentAccounts.map((acc) {
@@ -1425,17 +1564,19 @@ class _InvoiceDetailsBottomSheetState
                           keyboardType: const TextInputType.numberWithOptions(decimal: true),
                           textAlign: TextAlign.center,
                           style: const TextStyle(
-                              color: Colors.tealAccent,
+                              color: Color(0xFF0F766E),
                               fontSize: 20,
                               fontWeight: FontWeight.bold),
                           decoration: InputDecoration(
                             labelText: context.tr('di_payment_amount_label'),
-                            labelStyle: const TextStyle(color: Colors.white54),
+                            labelStyle: const TextStyle(color: Color(0xFF64748B)),
+                            filled: true,
+                            fillColor: const Color(0xFFF8FAFC),
                             enabledBorder: OutlineInputBorder(
-                                borderSide: const BorderSide(color: Colors.white30),
+                                borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
                                 borderRadius: BorderRadius.circular(12)),
                             focusedBorder: OutlineInputBorder(
-                                borderSide: const BorderSide(color: Colors.teal),
+                                borderSide: const BorderSide(color: Color(0xFF0D9488), width: 1.5),
                                 borderRadius: BorderRadius.circular(12)),
                           ),
                         ),
@@ -1444,18 +1585,19 @@ class _InvoiceDetailsBottomSheetState
                         Container(
                           padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(
-                            color: Colors.teal.withValues(alpha: 0.15),
+                            color: const Color(0xFFF0FDFA),
                             borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: const Color(0xFF99F6E4)),
                           ),
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               Text('${totalSplitPaid.toStringAsFixed(3)} / ${remainder.toStringAsFixed(3)} KWD',
                                   style: TextStyle(
-                                      color: (totalSplitPaid > remainder) ? Colors.orangeAccent : Colors.tealAccent,
+                                      color: (totalSplitPaid > remainder) ? const Color(0xFFD97706) : const Color(0xFF0F766E),
                                       fontWeight: FontWeight.bold,
                                       fontSize: 14)),
-                              Text(context.tr('di_split_total_paid'), style: const TextStyle(color: Colors.white70, fontSize: 13)),
+                              Text(context.tr('di_split_total_paid'), style: const TextStyle(color: Color(0xFF475569), fontSize: 13)),
                             ],
                           ),
                         ),
@@ -1471,11 +1613,11 @@ class _InvoiceDetailsBottomSheetState
 
                           return Container(
                             margin: const EdgeInsets.only(bottom: 10),
-                            padding: const EdgeInsets.all(8),
+                            padding: const EdgeInsets.all(10),
                             decoration: BoxDecoration(
-                              color: Colors.grey[800],
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: Colors.white24),
+                              color: const Color(0xFFF8FAFC),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: const Color(0xFFE2E8F0)),
                             ),
                             child: Column(
                               children: [
@@ -1483,7 +1625,7 @@ class _InvoiceDetailsBottomSheetState
                                   children: [
                                     if (splits.length > 1)
                                       IconButton(
-                                        icon: const Icon(Icons.remove_circle, color: Colors.redAccent, size: 20),
+                                        icon: const Icon(Icons.remove_circle_outline_rounded, color: Color(0xFFDC2626), size: 20),
                                         onPressed: () {
                                           setDialogState(() {
                                             final removed = splits.removeAt(idx);
@@ -1495,11 +1637,11 @@ class _InvoiceDetailsBottomSheetState
                                       child: DropdownButtonFormField<int>(
                                         isExpanded: true,
                                         value: s['PaymentAccountID'],
-                                        dropdownColor: Colors.grey[850],
-                                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                                        dropdownColor: Colors.white,
+                                        style: const TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.bold),
                                         decoration: InputDecoration(
                                           labelText: context.tr('di_payment_method_label'),
-                                          labelStyle: const TextStyle(color: Colors.white54, fontSize: 12),
+                                          labelStyle: const TextStyle(color: Color(0xFF64748B), fontSize: 12),
                                           contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                                         ),
                                         items: paymentAccounts.map((acc) {
@@ -1521,10 +1663,10 @@ class _InvoiceDetailsBottomSheetState
                                 TextField(
                                   controller: sController,
                                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                  style: const TextStyle(color: Colors.tealAccent, fontWeight: FontWeight.bold),
+                                  style: const TextStyle(color: Color(0xFF0F766E), fontWeight: FontWeight.bold),
                                   decoration: InputDecoration(
                                     labelText: context.tr('di_payment_amount_single'),
-                                    labelStyle: const TextStyle(color: Colors.white54, fontSize: 12),
+                                    labelStyle: const TextStyle(color: Color(0xFF64748B), fontSize: 12),
                                     contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                                   ),
                                   onChanged: (val) {
@@ -1549,8 +1691,9 @@ class _InvoiceDetailsBottomSheetState
                           icon: const Icon(Icons.add, size: 18),
                           label: Text(context.tr('di_add_payment_method_btn'), style: const TextStyle(fontSize: 12)),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.teal[800],
+                            backgroundColor: const Color(0xFF0F766E),
                             foregroundColor: Colors.white,
+                            elevation: 0,
                           ),
                         ),
                       ],
@@ -1566,7 +1709,7 @@ class _InvoiceDetailsBottomSheetState
                     }
                     Navigator.pop(ctx);
                   },
-                  child: Text(context.tr('di_cancel'), style: const TextStyle(color: Colors.white54)),
+                  child: Text(context.tr('di_cancel'), style: const TextStyle(color: Color(0xFF64748B))),
                 ),
                 ElevatedButton(
                   onPressed: () async {
@@ -1575,11 +1718,9 @@ class _InvoiceDetailsBottomSheetState
                     if (!isSplitMode) {
                       final double? payAmount = double.tryParse(controller.text);
                       if (payAmount == null || payAmount <= 0 || payAmount > remainder) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(context.tr('di_invalid_payment'), textAlign: TextAlign.right),
-                            backgroundColor: Colors.orange,
-                          ),
+                        SnapMessageService.showWarning(
+                          context,
+                          context.tr('di_invalid_payment'),
                         );
                         return;
                       }
@@ -1595,11 +1736,9 @@ class _InvoiceDetailsBottomSheetState
                         if (response.statusCode == 200) {
                           await _fetchDetails();
                           if (mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(context.tr('di_payment_success'), textAlign: TextAlign.right),
-                                backgroundColor: Colors.green,
-                              ),
+                            SnapMessageService.showSuccess(
+                              context,
+                              context.tr('di_payment_success'),
                             );
                           }
                         } else {
@@ -1615,8 +1754,9 @@ class _InvoiceDetailsBottomSheetState
                       // SPLIT MODE SUBMISSION
                       final validSplits = splits.where((s) => ((s['Amount'] as num?)?.toDouble() ?? 0.0) > 0).toList();
                       if (validSplits.isEmpty) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(context.tr('di_invalid_split_amounts'), textAlign: TextAlign.right), backgroundColor: Colors.orange),
+                        SnapMessageService.showWarning(
+                          context,
+                          context.tr('di_invalid_split_amounts'),
                         );
                         return;
                       }
@@ -1640,12 +1780,17 @@ class _InvoiceDetailsBottomSheetState
 
                         await _fetchDetails();
                         if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(allSuccess ? context.tr('di_payment_success') : 'تم تسجيل الدفعات الجزئية', textAlign: TextAlign.right),
-                              backgroundColor: allSuccess ? Colors.green : Colors.orange,
-                            ),
-                          );
+                          if (allSuccess) {
+                            SnapMessageService.showSuccess(
+                              context,
+                              context.tr('di_payment_success'),
+                            );
+                          } else {
+                            SnapMessageService.showWarning(
+                              context,
+                              'تم تسجيل الدفعات الجزئية',
+                            );
+                          }
                         }
                       } catch (e) {
                         setState(() => _isLoading = false);
@@ -1674,16 +1819,16 @@ class _InvoiceDetailsBottomSheetState
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: BoxDecoration(
-        color: Colors.grey[850],
-        borderRadius: const BorderRadius.only(
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.only(
           topLeft: Radius.circular(24),
           topRight: Radius.circular(24),
         ),
-        border: Border.all(color: Colors.white10),
+        border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
       ),
       padding: EdgeInsets.only(
-        top: 16,
+        top: 14,
         left: 20,
         right: 20,
         bottom: MediaQuery.of(context).viewInsets.bottom + 24,
@@ -1695,10 +1840,10 @@ class _InvoiceDetailsBottomSheetState
           // ── Drag handle ─────────────────────────────────────────────────
           Center(
             child: Container(
-              width: 50,
-              height: 5,
+              width: 46,
+              height: 4,
               decoration: BoxDecoration(
-                color: Colors.grey[600],
+                color: const Color(0xFFCBD5E1),
                 borderRadius: BorderRadius.circular(10),
               ),
             ),
@@ -1710,9 +1855,11 @@ class _InvoiceDetailsBottomSheetState
             context.tr('di_invoice_details'),
             textAlign: TextAlign.center,
             style: const TextStyle(
-                color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
+                color: Color(0xFF0F172A),
+                fontWeight: FontWeight.bold,
+                fontSize: 17),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
 
           // ── Scrollable content ───────────────────────────────────────────
           Flexible(
@@ -1725,18 +1872,18 @@ class _InvoiceDetailsBottomSheetState
                     const SizedBox(
                         height: 100,
                         child: Center(
-                            child:
-                                CircularProgressIndicator(color: Colors.teal))),
+                            child: CircularProgressIndicator(
+                                color: Color(0xFF0D9488)))),
                   ] else if (_error.isNotEmpty) ...[
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 40.0),
                       child: Column(
                         children: [
-                          const Icon(Icons.error_outline,
-                              size: 48, color: Colors.redAccent),
-                          const SizedBox(height: 16),
+                          const Icon(Icons.error_outline_rounded,
+                              size: 48, color: Color(0xFFDC2626)),
+                          const SizedBox(height: 14),
                           Text(_error,
-                              style: const TextStyle(color: Colors.white70),
+                              style: const TextStyle(color: Color(0xFF475569)),
                               textAlign: TextAlign.center),
                         ],
                       ),
@@ -1745,49 +1892,53 @@ class _InvoiceDetailsBottomSheetState
                     // Invoice header
                     _buildHeaderWidget(),
                     const SizedBox(height: 12),
-                    const Divider(color: Colors.white10),
+                    const Divider(color: Color(0xFFE2E8F0)),
 
                     // Products table header
-                    Padding(
+                    Container(
                       padding: const EdgeInsets.symmetric(
-                          vertical: 8.0, horizontal: 4),
+                          vertical: 8.0, horizontal: 8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
                       child: Row(
                         children: [
                           Expanded(
                               flex: 3,
                               child: Text(context.tr('di_item_col'),
                                   style: const TextStyle(
-                                      color: Colors.white54,
-                                      fontSize: 13,
+                                      color: Color(0xFF64748B),
+                                      fontSize: 12.5,
                                       fontWeight: FontWeight.bold))),
                           Expanded(
                               flex: 1,
                               child: Text(context.tr('di_price_col'),
                                   textAlign: TextAlign.center,
                                   style: const TextStyle(
-                                      color: Colors.white54,
-                                      fontSize: 13,
+                                      color: Color(0xFF64748B),
+                                      fontSize: 12.5,
                                       fontWeight: FontWeight.bold))),
                           Expanded(
                               flex: 1,
                               child: Text(context.tr('di_qty_col'),
                                   textAlign: TextAlign.center,
                                   style: const TextStyle(
-                                      color: Colors.white54,
-                                      fontSize: 13,
+                                      color: Color(0xFF64748B),
+                                      fontSize: 12.5,
                                       fontWeight: FontWeight.bold))),
                           Expanded(
                               flex: 2,
                               child: Text(context.tr('di_total_col'),
                                   textAlign: TextAlign.end,
                                   style: const TextStyle(
-                                      color: Colors.white54,
-                                      fontSize: 13,
+                                      color: Color(0xFF64748B),
+                                      fontSize: 12.5,
                                       fontWeight: FontWeight.bold))),
                         ],
                       ),
                     ),
-                    const Divider(color: Colors.white10),
+                    const SizedBox(height: 4),
 
                     // Products rows (spread inline to avoid nested scroll)
                     ...(_invoiceData!['Details'] as List? ?? []).map((item) {
@@ -1801,7 +1952,7 @@ class _InvoiceDetailsBottomSheetState
 
                       return Padding(
                         padding: const EdgeInsets.symmetric(
-                            vertical: 6.0, horizontal: 4),
+                            vertical: 7.0, horizontal: 8),
                         child: Row(
                           children: [
                             Expanded(
@@ -1809,25 +1960,27 @@ class _InvoiceDetailsBottomSheetState
                                 child: Text(
                                     (item['ProductName'] ?? '').toString(),
                                     style: const TextStyle(
-                                        color: Colors.white, fontSize: 13))),
+                                        color: Color(0xFF0F172A),
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 13))),
                             Expanded(
                                 flex: 1,
                                 child: Text(price.toStringAsFixed(3),
                                     textAlign: TextAlign.center,
                                     style: const TextStyle(
-                                        color: Colors.white70, fontSize: 13))),
+                                        color: Color(0xFF475569), fontSize: 13))),
                             Expanded(
                                 flex: 1,
                                 child: Text(qtyStr,
                                     textAlign: TextAlign.center,
                                     style: const TextStyle(
-                                        color: Colors.white70, fontSize: 13))),
+                                        color: Color(0xFF475569), fontSize: 13))),
                             Expanded(
                                 flex: 2,
                                 child: Text(total.toStringAsFixed(3),
                                     textAlign: TextAlign.end,
                                     style: const TextStyle(
-                                        color: Colors.tealAccent,
+                                        color: Color(0xFF0F766E),
                                         fontWeight: FontWeight.bold,
                                         fontSize: 13))),
                           ],
@@ -1835,7 +1988,7 @@ class _InvoiceDetailsBottomSheetState
                       );
                     }),
 
-                    const Divider(color: Colors.white10),
+                    const Divider(color: Color(0xFFE2E8F0)),
                     _buildFinancialSummaryWidget(),
                     const SizedBox(height: 16),
                   ],
@@ -1859,16 +2012,17 @@ class _InvoiceDetailsBottomSheetState
                     width: double.infinity,
                     child: ElevatedButton.icon(
                       onPressed: () => _showPaymentDialog(_invoiceData!),
-                      icon: const Icon(Icons.payment),
+                      icon: const Icon(Icons.payment_rounded),
                       label: Text(context.tr('di_register_payment'),
                           style: const TextStyle(
                               fontWeight: FontWeight.bold, fontSize: 15)),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.green[700],
+                        backgroundColor: const Color(0xFF059669),
                         foregroundColor: Colors.white,
+                        elevation: 0,
                         padding: const EdgeInsets.symmetric(vertical: 14),
                         shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12)),
+                            borderRadius: BorderRadius.circular(14)),
                       ),
                     ),
                   ),
@@ -1892,15 +2046,16 @@ class _InvoiceDetailsBottomSheetState
                   ),
                 );
               },
-              icon: const Icon(Icons.edit_note),
+              icon: const Icon(Icons.edit_note_rounded),
               label: Text(context.tr('di_edit_invoice_btn'),
                   style: const TextStyle(fontWeight: FontWeight.bold)),
               style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.orange[800],
+                backgroundColor: const Color(0xFFD97706),
                 foregroundColor: Colors.white,
+                elevation: 0,
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12)),
+                    borderRadius: BorderRadius.circular(14)),
               ),
             ),
             const SizedBox(height: 10),
@@ -1914,29 +2069,31 @@ class _InvoiceDetailsBottomSheetState
                   onPressed: _invoiceData == null
                       ? null
                       : () => _reprintInvoice(_invoiceData!),
-                  icon: const Icon(Icons.print),
+                  icon: const Icon(Icons.print_rounded),
                   label: Text(context.tr('di_reprint'),
                       style:
                           const TextStyle(fontWeight: FontWeight.bold)),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.teal[700],
+                    backgroundColor: const Color(0xFF0F766E),
                     foregroundColor: Colors.white,
+                    elevation: 0,
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
+                        borderRadius: BorderRadius.circular(14)),
                   ),
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: ElevatedButton(
+                child: OutlinedButton(
                   onPressed: () => Navigator.pop(context),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.grey[800],
-                    foregroundColor: Colors.white,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFF475569),
+                    backgroundColor: const Color(0xFFF8FAFC),
+                    side: const BorderSide(color: Color(0xFFE2E8F0)),
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
+                        borderRadius: BorderRadius.circular(14)),
                   ),
                   child: Text(context.tr('di_close_popup'),
                       style:
@@ -1953,24 +2110,37 @@ class _InvoiceDetailsBottomSheetState
   Widget _buildHeaderWidget() {
     final invoiceData = _invoiceData!;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-            context
-                .tr('di_invoice_no')
-                .replaceAll('{id}', invoiceData['InvID'].toString()),
-            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-        Text(
-            '${context.tr('di_date').replaceAll('{date}', (invoiceData['InvDate'] ?? '').split('T').first)} | ${context.tr('di_time').replaceAll('{time}', _formatTime(invoiceData['InvDate']))}',
-            style: const TextStyle(color: Colors.grey)),
-        const SizedBox(height: 8),
-        Text(
-            context
-                .tr('di_partner_name')
-                .replaceAll('{name}', invoiceData['PartnerName'] ?? ''),
-            style: const TextStyle(color: Colors.white70)),
-      ],
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+              context
+                  .tr('di_invoice_no')
+                  .replaceAll('{id}', invoiceData['InvID'].toString()),
+              style: const TextStyle(
+                  color: Color(0xFF0F172A),
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16)),
+          const SizedBox(height: 4),
+          Text(
+              '${context.tr('di_date').replaceAll('{date}', (invoiceData['InvDate'] ?? '').split('T').first)} | ${context.tr('di_time').replaceAll('{time}', _formatTime(invoiceData['InvDate']))}',
+              style: const TextStyle(color: Color(0xFF64748B), fontSize: 12.5)),
+          const SizedBox(height: 6),
+          Text(
+              context
+                  .tr('di_partner_name')
+                  .replaceAll('{name}', invoiceData['PartnerName'] ?? ''),
+              style: const TextStyle(
+                  color: Color(0xFF334155), fontWeight: FontWeight.w600)),
+        ],
+      ),
     );
   }
 
@@ -1995,35 +2165,35 @@ class _InvoiceDetailsBottomSheetState
             padding: const EdgeInsets.symmetric(vertical: 4.0),
             child: _buildSummaryRow(context.tr('di_discount').split(':').first,
                 '-${discount.toStringAsFixed(3)} ${Provider.of<SettingsProvider>(context, listen: false).currencySymbol}', false,
-                textColor: Colors.redAccent),
+                textColor: const Color(0xFFDC2626)),
           ),
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 4.0),
           child: _buildSummaryRow(
               'الصافي الكلي', '${netAmount.toStringAsFixed(3)} ${Provider.of<SettingsProvider>(context, listen: false).currencySymbol}', true),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
         Row(
           children: [
             Expanded(
               child: Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: Colors.green.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(10),
+                  color: const Color(0xFFECFDF5),
+                  borderRadius: BorderRadius.circular(12),
                   border:
-                      Border.all(color: Colors.green.withValues(alpha: 0.2)),
+                      Border.all(color: const Color(0xFFA7F3D0)),
                 ),
                 child: Column(
                   children: [
                     Text(context.tr('di_paid').split(':').first,
                         style: const TextStyle(
-                            color: Colors.white54, fontSize: 11)),
+                            color: Color(0xFF475569), fontSize: 11)),
                     const SizedBox(height: 4),
                     Text(
                       '${paidAmount.toStringAsFixed(3)} ${Provider.of<SettingsProvider>(context, listen: false).currencySymbol}',
                       style: const TextStyle(
-                          color: Colors.greenAccent,
+                          color: Color(0xFF059669),
                           fontSize: 15,
                           fontWeight: FontWeight.bold),
                     ),
@@ -2036,20 +2206,20 @@ class _InvoiceDetailsBottomSheetState
               child: Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: Colors.red.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: Colors.red.withValues(alpha: 0.2)),
+                  color: const Color(0xFFFEF2F2),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFFECACA)),
                 ),
                 child: Column(
                   children: [
                     Text(context.tr('di_remainder').split(':').first,
                         style: const TextStyle(
-                            color: Colors.white54, fontSize: 11)),
+                            color: Color(0xFF475569), fontSize: 11)),
                     const SizedBox(height: 4),
                     Text(
                       '${remainder.toStringAsFixed(3)} ${Provider.of<SettingsProvider>(context, listen: false).currencySymbol}',
                       style: const TextStyle(
-                          color: Colors.redAccent,
+                          color: Color(0xFFDC2626),
                           fontSize: 15,
                           fontWeight: FontWeight.bold),
                     ),
@@ -2063,7 +2233,7 @@ class _InvoiceDetailsBottomSheetState
             (invoiceData['PaymentSplits'] as List).isNotEmpty) ...[
           const SizedBox(height: 10),
           const Text('تفاصيل طرق الدفع:',
-              style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.bold)),
+              style: TextStyle(color: Color(0xFF334155), fontSize: 12, fontWeight: FontWeight.bold)),
           const SizedBox(height: 4),
           Wrap(
             spacing: 6,
@@ -2073,15 +2243,15 @@ class _InvoiceDetailsBottomSheetState
               final amt = _parseDouble(s['Amount']);
               final symbol = Provider.of<SettingsProvider>(context, listen: false).currencySymbol;
               return Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                 decoration: BoxDecoration(
-                  color: Colors.teal.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: Colors.teal.withValues(alpha: 0.4)),
+                  color: const Color(0xFFF0FDFA),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0xFF99F6E4)),
                 ),
                 child: Text(
                   '$name: ${amt.toStringAsFixed(3)} $symbol',
-                  style: const TextStyle(color: Colors.tealAccent, fontSize: 11, fontWeight: FontWeight.bold),
+                  style: const TextStyle(color: Color(0xFF0F766E), fontSize: 11.5, fontWeight: FontWeight.bold),
                 ),
               );
             }).toList(),
@@ -2099,7 +2269,7 @@ class _InvoiceDetailsBottomSheetState
         Text(
           label,
           style: TextStyle(
-            color: Colors.white54,
+            color: const Color(0xFF64748B),
             fontSize: isBold ? 14 : 13,
             fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
           ),
@@ -2107,9 +2277,9 @@ class _InvoiceDetailsBottomSheetState
         Text(
           value,
           style: TextStyle(
-            color: textColor ?? (isBold ? Colors.tealAccent : Colors.white70),
+            color: textColor ?? (isBold ? const Color(0xFF0F766E) : const Color(0xFF0F172A)),
             fontSize: isBold ? 16 : 13,
-            fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
+            fontWeight: isBold ? FontWeight.bold : FontWeight.w600,
           ),
         ),
       ],

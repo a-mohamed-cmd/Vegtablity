@@ -5,6 +5,7 @@ import '../services/api_service.dart';
 import '../services/printer_service.dart';
 import '../core/localization/app_localizations.dart';
 import '../core/utils/app_snackbar.dart';
+import '../errors/snap_message_service.dart';
 
 double _parseDouble(dynamic value) {
   if (value == null) return 0.0;
@@ -164,17 +165,15 @@ class _DailyOrdersScreenState extends State<DailyOrdersScreen> {
     try {
       final success = await printerService.printReceipt(printData);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              success
-                  ? 'تمت عملية الطباعة بنجاح'
-                  : 'خطأ أثناء الطباعة الحرارية',
-              textDirection: TextDirection.rtl,
-            ),
-            backgroundColor: success ? Colors.green : Colors.red,
-          ),
-        );
+        if (success) {
+          SnapMessageService.showSuccess(context, 'تمت عملية الطباعة بنجاح');
+        } else {
+          SnapMessageService.showErrorMessage(
+            context,
+            'خطأ أثناء الطباعة الحرارية',
+            source: 'DailyOrdersScreen.Print',
+          );
+        }
       }
     } catch (e) {
       if (mounted) {

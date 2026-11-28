@@ -76,43 +76,7 @@ Namespace Views
         ' ══════════════════════════════════════════════════════
 
         Public Sub ShowSnackbar(message As String, isError As Boolean)
-            Dispatcher.BeginInvoke(New Action(Sub()
-                If SnackbarBorder Is Nothing OrElse SnackbarText Is Nothing Then Return
-
-                SnackbarText.Text = message
-                Dim bc As New BrushConverter()
-                If isError Then
-                    SnackbarBorder.Background = DirectCast(bc.ConvertFromString("#991B1B"), Brush)
-                    SnackbarBorder.BorderBrush = DirectCast(bc.ConvertFromString("#F87171"), Brush)
-                Else
-                    SnackbarBorder.Background = DirectCast(bc.ConvertFromString("#065F46"), Brush)
-                    SnackbarBorder.BorderBrush = DirectCast(bc.ConvertFromString("#34D399"), Brush)
-                End If
-
-                SnackbarBorder.Visibility = Visibility.Visible
-
-                Dim dur As New Duration(TimeSpan.FromMilliseconds(220))
-                Dim ease As New CubicEase() With {.EasingMode = EasingMode.EaseOut}
-
-                Dim fadeIn As New DoubleAnimation(0, 1, dur) With {.EasingFunction = ease}
-                SnackbarBorder.BeginAnimation(UIElement.OpacityProperty, fadeIn)
-
-                If SnackbarTranslate IsNot Nothing Then
-                    Dim slideUp As New DoubleAnimation(20, 0, dur) With {.EasingFunction = ease}
-                    SnackbarTranslate.BeginAnimation(TranslateTransform.YProperty, slideUp)
-                End If
-
-                If _snackbarTimer Is Nothing Then
-                    _snackbarTimer = New System.Windows.Threading.DispatcherTimer()
-                    AddHandler _snackbarTimer.Tick, Sub(s, args)
-                                                        _snackbarTimer.Stop()
-                                                        HideSnackbar()
-                                                    End Sub
-                End If
-                _snackbarTimer.Stop()
-                _snackbarTimer.Interval = TimeSpan.FromSeconds(If(isError, 7.0, 4.0))
-                _snackbarTimer.Start()
-            End Sub))
+            Errors.SnapMessageService.ShowFromLegacyMessage(message, isError, "PaymentGatewayInvoicesPage")
         End Sub
 
         Private Sub HideSnackbar()

@@ -9,6 +9,7 @@ import '../providers/account_provider.dart';
 import '../providers/settings_provider.dart';
 import '../providers/shift_provider.dart';
 import '../core/localization/app_localizations.dart';
+import '../errors/snap_message_service.dart';
 import 'login_screen.dart';
 import 'printer_settings_screen.dart';
 import 'settings_screen.dart';
@@ -112,12 +113,9 @@ class _HomeScreenState extends State<HomeScreen> {
           builder: (ctx) => UpdateDialog(updateInfo: info),
         );
       } else if (!info.hasUpdate && showNoUpdateToast) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(context.tr('update_already_latest')),
-            backgroundColor: Colors.teal,
-            duration: const Duration(seconds: 3),
-          ),
+        SnapMessageService.showInfo(
+          context,
+          context.tr('update_already_latest'),
         );
       }
     } catch (_) {
@@ -289,25 +287,26 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   onPressed: () async {
                     if (!hasLastDoc) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('لا يوجد مستند سابق مضاف حالياً لطباعته', textAlign: TextAlign.right),
-                          backgroundColor: Colors.orange,
-                        ),
+                      SnapMessageService.showWarning(
+                        context,
+                        'لا يوجد مستند سابق مضاف حالياً لطباعته',
                       );
                       return;
                     }
                     final success = await printerService.printLastAddedDocument();
                     if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            success ? 'تمت طباعة أحدث إضافة بنجاح' : 'فشلت عملية طباعة أحدث إضافة',
-                            textAlign: TextAlign.right,
-                          ),
-                          backgroundColor: success ? Colors.green : Colors.red,
-                        ),
-                      );
+                      if (success) {
+                        SnapMessageService.showSuccess(
+                          context,
+                          'تمت طباعة أحدث إضافة بنجاح',
+                        );
+                      } else {
+                        SnapMessageService.showErrorMessage(
+                          context,
+                          'فشلت عملية طباعة أحدث إضافة',
+                          source: 'HomeScreen.PrintLastDocument',
+                        );
+                      }
                     }
                   },
                 ),
@@ -498,16 +497,18 @@ class _HomeScreenState extends State<HomeScreen> {
                           Provider.of<PrinterService>(context, listen: false);
                       final success = await printerService.openCashDrawer();
                       if (mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              success
-                                  ? context.tr('cd_open_success')
-                                  : context.tr('cd_open_failed'),
-                            ),
-                            backgroundColor: success ? Colors.green : Colors.red,
-                          ),
-                        );
+                        if (success) {
+                          SnapMessageService.showSuccess(
+                            context,
+                            context.tr('cd_open_success'),
+                          );
+                        } else {
+                          SnapMessageService.showErrorMessage(
+                            context,
+                            context.tr('cd_open_failed'),
+                            source: 'HomeScreen.OpenCashDrawer',
+                          );
+                        }
                       }
                     },
                   ),

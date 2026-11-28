@@ -344,6 +344,7 @@ Namespace ViewModels
             End Get
             Set(value As String)
                 SetProperty(_statusMessage, value)
+                Errors.SnapMessageService.ShowFromStatusMessage(value, "AccountingViewModel")
             End Set
         End Property
 #End Region
@@ -621,19 +622,19 @@ Namespace ViewModels
 
         Private Sub ExecuteSave(obj As Object)
             If Not IsEditing AndAlso Not CurrentPermissions.CanAdd Then
-                StatusMessage = "ليس لديك صلاحية لإضافة حساب جديد."
+                StatusMessage = Errors.SystemMessages.Accounting.NoAddPermission
                 Return
             End If
             If IsEditing AndAlso Not CurrentPermissions.CanEdit Then
-                StatusMessage = "ليس لديك صلاحية لتعديل هذا الحساب."
+                StatusMessage = Errors.SystemMessages.Accounting.NoEditPermission
                 Return
             End If
 
             If Not ValidateAccount() Then Return
 
             If IsEditing AndAlso SelectedAccount IsNot Nothing Then
-                If MessageBox.Show("هل أنت متأكد من حفظ التعديلات على حساب: " & SelectedAccount.AccountName & "؟",
-                                   "تأكيد التعديل", MessageBoxButton.YesNo, MessageBoxImage.Question) = MessageBoxResult.No Then
+                If Not Errors.SnapMessageService.Confirm(Errors.SystemMessages.Accounting.ConfirmSaveAccount(SelectedAccount.AccountName),
+                                                         Errors.SystemMessages.Accounting.ConfirmSaveTitle, Errors.SnapConfirmIntent.Question) Then
                     Return
                 End If
             End If
@@ -650,7 +651,7 @@ Namespace ViewModels
                     .IsTransactional = EditIsTransactional
                 }
                 _accountingService.SaveAccount(a)
-                StatusMessage = If(a.AccountID = 0, "تم إضافة الحساب بنجاح. ✅", "تم تحديث الحساب بنجاح. ✅")
+                StatusMessage = If(a.AccountID = 0, Errors.SystemMessages.Accounting.AccountAddedSuccess, Errors.SystemMessages.Accounting.AccountUpdatedSuccess)
                 
                 LoadAccounts()
                 LoadParentAccounts()
@@ -665,6 +666,7 @@ Namespace ViewModels
                 End If
             Catch ex As Exception
                 StatusMessage = "خطأ في حفظ الحساب: " & ex.Message
+                Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.Accounting.SaveAccountError, "AccountingViewModel")
             End Try
         End Sub
 
@@ -673,20 +675,21 @@ Namespace ViewModels
             
             Dim hasChildren = If(Accounts IsNot Nothing, Accounts.Any(Function(a) a.ParentAccountID.HasValue AndAlso a.ParentAccountID.Value = SelectedAccount.AccountID), False)
             If hasChildren Then
-                MessageBox.Show("لا يمكن حذف حساب رئيسي يحتوي على حسابات فرعية تابعة له. يرجى حذف الحسابات الفرعية أولاً.", "تنبيه", MessageBoxButton.OK, MessageBoxImage.Warning)
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.Accounting.CannotDeleteParentAccount, Errors.SystemMessages.Common.DefaultWarningTitle, "AccountingViewModel")
                 Return
             End If
 
-            If MessageBox.Show("هل أنت متأكد من حذف الحساب: " & SelectedAccount.AccountName & "؟" & vbCrLf & "ملاحظة: لا يمكن حذف حساب عليه قيود محاسبية مسجلة.",
-                               "تأكيد الحذف", MessageBoxButton.YesNo, MessageBoxImage.Warning) = MessageBoxResult.Yes Then
+            If Errors.SnapMessageService.Confirm(Errors.SystemMessages.Accounting.ConfirmDeleteAccount(SelectedAccount.AccountName),
+                                                 Errors.SystemMessages.Accounting.ConfirmDeleteTitle, Errors.SnapConfirmIntent.DangerDelete) Then
                 Try
                     _accountingService.DeleteAccount(SelectedAccount.AccountID)
-                    StatusMessage = "تم حذف الحساب بنجاح. ✅"
+                    StatusMessage = Errors.SystemMessages.Accounting.AccountDeletedSuccess
                     LoadAccounts()
                     LoadParentAccounts()
                     ExecuteNew(Nothing)
                 Catch ex As Exception
                     StatusMessage = "خطأ في حذف الحساب: " & ex.Message
+                    Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.Accounting.DeleteAccountError, "AccountingViewModel")
                 End Try
             End If
         End Sub

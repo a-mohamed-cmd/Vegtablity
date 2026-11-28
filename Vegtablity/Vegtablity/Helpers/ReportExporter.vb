@@ -19,6 +19,69 @@ Namespace Helpers
         Private Shared ReadOnly headerFont As New XFont("Arial", 11, XFontStyle.Bold)
         Private Shared ReadOnly fontTable As New XFont("Arial", 9, XFontStyle.Regular)
 
+        ''' <summary>
+        ''' تقسيم النص الطويل على عدة أسطر منطقية متوافقة مع عرض العمود قبل تمريره لمشكّل الحروف العربية (ArabicTextHelper).
+        ''' </summary>
+        Private Shared Function WrapTextLinesForPdf(gfx As XGraphics, text As String, font As XFont, maxWidth As Double) As List(Of String)
+            Dim lines As New List(Of String)()
+            If String.IsNullOrWhiteSpace(text) Then
+                lines.Add("")
+                Return lines
+            End If
+
+            Dim safeMaxW As Double = Math.Max(24.0, maxWidth)
+            Dim paragraphs = text.Replace(vbCrLf, vbLf).Replace(vbCr, vbLf).Split(CChar(vbLf))
+
+            For Each para In paragraphs
+                Dim trimmedPara = If(para, "").Trim()
+                If trimmedPara.Length = 0 Then
+                    lines.Add("")
+                    Continue For
+                End If
+
+                Dim words = trimmedPara.Split(New Char() {" "c}, StringSplitOptions.RemoveEmptyEntries)
+                Dim currentLine As String = ""
+
+                For Each word In words
+                    Dim candidate As String = If(currentLine.Length = 0, word, currentLine & " " & word)
+                    Dim candidateWidth As Double = gfx.MeasureString(ArabicTextHelper.Fix(candidate), font).Width
+
+                    If candidateWidth <= safeMaxW Then
+                        currentLine = candidate
+                    Else
+                        If currentLine.Length > 0 Then
+                            lines.Add(currentLine)
+                            currentLine = ""
+                        End If
+
+                        ' في حال وجود كلمة أو رقم طويل جداً بدون مسافات يتجاوز عرض العمود، يتم تقسيمه بالحرف
+                        If gfx.MeasureString(ArabicTextHelper.Fix(word), font).Width > safeMaxW Then
+                            Dim chunk As String = ""
+                            For Each ch In word
+                                Dim nextChunk = chunk & ch
+                                If gfx.MeasureString(ArabicTextHelper.Fix(nextChunk), font).Width <= safeMaxW OrElse chunk.Length = 0 Then
+                                    chunk = nextChunk
+                                Else
+                                    lines.Add(chunk)
+                                    chunk = ch.ToString()
+                                End If
+                            Next
+                            currentLine = chunk
+                        Else
+                            currentLine = word
+                        End If
+                    End If
+                Next
+
+                If currentLine.Length > 0 Then
+                    lines.Add(currentLine)
+                End If
+            Next
+
+            If lines.Count = 0 Then lines.Add("")
+            Return lines
+        End Function
+
         ''' <summary>Helper to resolve nested property paths (e.g. "Customer.Name")</summary>
         Private Shared Function GetValueFromProperty(obj As Object, path As String) As Object
             Try
@@ -419,7 +482,21 @@ Namespace Helpers
                     For Each row In rows
                         If row Is Nothing OrElse row.Cells Is Nothing Then Continue For
 
-                        If currentY > page.Height.Point - 55 Then
+                        Dim count As Integer = Math.Min(headers.Count, row.Cells.Count)
+                        Dim wrappedCells As New List(Of List(Of String))(count)
+                        Dim maxCellLines As Integer = 1
+                        For i As Integer = 0 To count - 1
+                            Dim rawText As String = If(row.Cells(i)?.Text, "")
+                            Dim cw = colWidths(i)
+                            Dim cellLines = WrapTextLinesForPdf(gfx, rawText, fontReg, cw - 8)
+                            wrappedCells.Add(cellLines)
+                            If cellLines.Count > maxCellLines Then maxCellLines = cellLines.Count
+                        Next
+
+                        Dim rowLineHeight As Double = 13.0
+                        Dim dynamicRowHeight As Double = Math.Max(20.0, (maxCellLines * rowLineHeight) + 6.0)
+
+                        If currentY + dynamicRowHeight > page.Height.Point - 55 Then
                             gfx = createPageWithHeader()
                             page = document.Pages(pageIndex - 1)
                             currentY = 110
@@ -427,23 +504,31 @@ Namespace Helpers
                         End If
 
                         Dim cx As Double = page.Width.Point - margin
-                        Dim seqRect As New XRect(cx - seqColWidth, currentY, seqColWidth, 20)
+                        Dim seqRect As New XRect(cx - seqColWidth, currentY, seqColWidth, dynamicRowHeight)
                         gfx.DrawRectangle(XPens.LightGray, seqRect)
                         gfx.DrawString(row.RowNumber.ToString(), fontReg, XBrushes.DimGray, seqRect, XStringFormats.Center)
                         cx -= seqColWidth
 
-                        Dim count As Integer = Math.Min(headers.Count, row.Cells.Count)
                         For i As Integer = 0 To count - 1
                             Dim cw = colWidths(i)
-                            Dim cellText As String = If(row.Cells(i)?.Text, "")
-                            cellText = ArabicTextHelper.Fix(cellText)
-
-                            Dim rect As New XRect(cx - cw, currentY, cw, 20)
+                            Dim cellLines = wrappedCells(i)
+                            Dim rect As New XRect(cx - cw, currentY, cw, dynamicRowHeight)
                             gfx.DrawRectangle(XPens.LightGray, rect)
-                            gfx.DrawString(cellText, fontReg, XBrushes.Black, rect, XStringFormats.Center)
+
+                            If cellLines.Count <= 1 Then
+                                Dim singleTxt = ArabicTextHelper.Fix(If(cellLines.Count = 1, cellLines(0), ""))
+                                gfx.DrawString(singleTxt, fontReg, XBrushes.Black, rect, XStringFormats.Center)
+                            Else
+                                Dim totalTextH = cellLines.Count * rowLineHeight
+                                Dim startY = currentY + Math.Max(3.0, (dynamicRowHeight - totalTextH) / 2.0)
+                                For lineIdx As Integer = 0 To cellLines.Count - 1
+                                    Dim lineRect As New XRect(cx - cw + 4, startY + (lineIdx * rowLineHeight), cw - 8, rowLineHeight)
+                                    gfx.DrawString(ArabicTextHelper.Fix(cellLines(lineIdx)), fontReg, XBrushes.Black, lineRect, XStringFormats.TopCenter)
+                                Next
+                            End If
                             cx -= cw
                         Next
-                        currentY += 20
+                        currentY += dynamicRowHeight
                     Next
 
                     document.Save(dlg.FileName)
@@ -595,74 +680,95 @@ Namespace Helpers
                                fontBold, XBrushes.Black, margin, y)
                 y += 20
 
-                ' Table header
-                Dim cols() As Double = {40, 85, 90, 240, 85, 85, 95}
+                ' Table header (توسيع عمود البيان ليملأ عرض الصفحة مع تفعيل التفاف الأسطر التلقائي داخله)
+                Dim fixedColsWidth As Double = 45 + 78 + 90 + 85 + 85 + 95
+                Dim descColWidth As Double = Math.Max(240.0, pageWidth - fixedColsWidth)
+                Dim cols() As Double = {45, 78, 90, descColWidth, 85, 85, 95}
                 Dim headers() As String = {"No.", "Date", "Ref. Type", "Description", "Debit", "Credit", "Balance"}
                 Dim headerBrush As New XSolidBrush(XColor.FromArgb(41, 128, 185))
 
-                Dim x = margin
-                For i = 0 To headers.Length - 1
-                    gfx.DrawRectangle(headerBrush, x, y, cols(i), 18)
-                    gfx.DrawString(ArabicTextHelper.Fix(headers(i)), fontBold, XBrushes.White, New XRect(x + 2, y + 2, cols(i) - 4, 16), XStringFormats.TopLeft)
-                    x += cols(i)
-                Next
-                y += 18
+                Dim drawAccHeader = Sub()
+                                        Dim hx As Double = margin
+                                        For hi = 0 To headers.Length - 1
+                                            gfx.DrawRectangle(headerBrush, hx, y, cols(hi), 18)
+                                            gfx.DrawString(ArabicTextHelper.Fix(headers(hi)), fontBold, XBrushes.White, New XRect(hx + 2, y + 2, cols(hi) - 4, 16), XStringFormats.TopLeft)
+                                            hx += cols(hi)
+                                        Next
+                                        y += 18
+                                    End Sub
+                drawAccHeader()
 
                 ' Table rows
                 Dim altBrush As New XSolidBrush(XColor.FromArgb(248, 249, 250))
+                Dim debitBrush As New XSolidBrush(XColor.FromArgb(192, 57, 43))
+                Dim creditBrush As New XSolidBrush(XColor.FromArgb(39, 174, 96))
+                Dim balanceBrush As New XSolidBrush(XColor.FromArgb(41, 128, 185))
+                Dim fontBalanceBold As New XFont("Arial", 9, XFontStyle.Bold)
+                Dim descLineHeight As Double = 12.0
                 Dim rowIndex = 0
+                Dim x As Double
+
                 For Each item In report.Transactions
-                    ' Check if we need a new page
-                    If y > doc.Pages(0).Height.Point - margin - 60 Then
+                    Dim rawDesc = If(item.Description, "").Trim()
+                    Dim descLines = WrapTextLinesForPdf(gfx, rawDesc, fontSmall, cols(3) - 8)
+                    Dim rowHeight As Double = Math.Max(18.0, (descLines.Count * descLineHeight) + 6.0)
+
+                    ' Check if we need a new page before drawing row so tall multi-line rows never clip
+                    If y + rowHeight > doc.Pages(pageCount - 1).Height.Point - margin - 45 Then
                         Dim newPage = doc.AddPage()
                         newPage.Size = PdfSharp.PageSize.A4
                         newPage.Orientation = PdfSharp.PageOrientation.Landscape
                         gfx = drawHeaderFunc(newPage)
                         y = margin + 80
-
-                        ' Re-draw table header on new page
-                        x = margin
-                        For i = 0 To headers.Length - 1
-                            gfx.DrawRectangle(headerBrush, x, y, cols(i), 18)
-                            gfx.DrawString(ArabicTextHelper.Fix(headers(i)), fontBold, XBrushes.White, New XRect(x + 2, y + 2, cols(i) - 4, 16), XStringFormats.TopLeft)
-                            x += cols(i)
-                        Next
-                        y += 18
+                        drawAccHeader()
                     End If
 
                     If rowIndex Mod 2 = 0 Then
-                        gfx.DrawRectangle(altBrush, margin, y, pageWidth, 16)
+                        gfx.DrawRectangle(altBrush, margin, y, pageWidth, rowHeight)
                     End If
 
                     x = margin
-                    Dim desc = If(item.Description, "")
                     Dim rowData() As String = {
                         item.EntryNo.ToString(),
                         item.EntryDate.ToString("yyyy/MM/dd"),
                         If(item.ReferenceType, ""),
-                        If(desc.Length > 35, desc.Substring(0, 35) & "...", desc),
+                        rawDesc,
                         item.DebitAmountText,
                         item.CreditAmountText,
                         item.BalanceText
                     }
 
                     For i = 0 To rowData.Length - 1
-                        Dim brush = If(i = 4, New XSolidBrush(XColor.FromArgb(192, 57, 43)),
-                                       If(i = 5, New XSolidBrush(XColor.FromArgb(39, 174, 96)),
-                                       If(i = 6, New XSolidBrush(XColor.FromArgb(41, 128, 185)), XBrushes.Black)))
-                        Dim textFont = If(i = 6, New XFont("Arial", 9, XFontStyle.Bold), fontSmall)
-                        gfx.DrawString(ArabicTextHelper.Fix(rowData(i)), textFont, brush, New XRect(x + 2, y + 2, cols(i) - 4, 14), XStringFormats.TopLeft)
+                        Dim brush As XBrush = If(i = 4, debitBrush,
+                                                 If(i = 5, creditBrush,
+                                                 If(i = 6, balanceBrush, XBrushes.Black)))
+                        Dim textFont = If(i = 6, fontBalanceBold, fontSmall)
+
+                        If i = 3 Then
+                            Dim isArabicDesc As Boolean = Global.System.Text.RegularExpressions.Regex.IsMatch(rawDesc, "[\u0600-\u06FF]")
+                            Dim descFormat = If(isArabicDesc, XStringFormats.TopRight, XStringFormats.TopLeft)
+                            For lineIdx = 0 To descLines.Count - 1
+                                Dim lineRect As New XRect(x + 4, y + 3 + (lineIdx * descLineHeight), cols(i) - 8, descLineHeight)
+                                gfx.DrawString(ArabicTextHelper.Fix(descLines(lineIdx)), fontSmall, XBrushes.Black, lineRect, descFormat)
+                            Next
+                        Else
+                            gfx.DrawString(ArabicTextHelper.Fix(rowData(i)), textFont, brush, New XRect(x + 2, y + 3, cols(i) - 4, rowHeight - 4), XStringFormats.TopLeft)
+                        End If
+
+                        If i > 0 Then
+                            gfx.DrawLine(XPens.Gainsboro, x, y, x, y + rowHeight)
+                        End If
                         x += cols(i)
                     Next
 
-                    gfx.DrawRectangle(XPens.LightGray, margin, y, pageWidth, 16)
-                    y += 16
+                    gfx.DrawRectangle(XPens.LightGray, margin, y, pageWidth, rowHeight)
+                    y += rowHeight
                     rowIndex += 1
                 Next
 
                 ' Totals row
                 y += 5
-                If y > doc.Pages(0).Height.Point - margin - 30 Then
+                If y > doc.Pages(pageCount - 1).Height.Point - margin - 30 Then
                     Dim newPage = doc.AddPage()
                     newPage.Size = PdfSharp.PageSize.A4
                     newPage.Orientation = PdfSharp.PageOrientation.Landscape
@@ -684,11 +790,11 @@ Namespace Helpers
                 If Global.System.IO.File.Exists(dlg.FileName) Then
                     Process.Start(New Diagnostics.ProcessStartInfo(dlg.FileName) With {.UseShellExecute = True})
                 Else
-                    MessageBox.Show("عذراً، تعذر العثور على الملف بعد الحفظ.", "خطأ", MessageBoxButton.OK, MessageBoxImage.Warning)
+                    Errors.SnapMessageService.ShowWarning("عذراً، تعذر العثور على الملف بعد الحفظ.", Errors.SystemMessages.Common.DefaultWarningTitle, "ReportExporter")
                 End If
 
             Catch ex As Exception
-                MessageBox.Show("حدث خطأ أثناء تصدير ملف PDF: " & vbCrLf & ex.Message, "خطأ في التصدير", MessageBoxButton.OK, MessageBoxImage.Error)
+                Errors.SnapMessageService.ShowError(ex, "حدث خطأ أثناء تصدير ملف PDF", "ReportExporter.ExportToPdf")
             End Try
         End Sub
 

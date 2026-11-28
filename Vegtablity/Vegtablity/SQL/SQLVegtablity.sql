@@ -1,4 +1,4 @@
-﻿-- إنشاء قاعدة البيانات
+-- إنشاء قاعدة البيانات
 -- إنشاء قاعدة البيانات
 -- يمكنك تحديد مسار الملفات (MDF, LDF) بدقة كالتالي:
 --IF NOT EXISTS (SELECT * FROM sys.databases WHERE name = 'VegtablityDB')
@@ -7102,6 +7102,7 @@ BEGIN
     END CATCH
 END
 GO
+
 IF NOT EXISTS (SELECT * FROM sys.tables WHERE name = 'PrinterSettings' AND schema_id = SCHEMA_ID('Settings'))
 BEGIN
 CREATE TABLE [Settings].[PrinterSettings] (
@@ -18041,7 +18042,24 @@ BEGIN
             PublicKey = @PublicKey,
             SecretKeyEncrypted = @SecretKeyEncrypted,
             WebhookSecret = @WebhookSecret,
-            CallbackUrl = @CallbackUrl,
+            CallbackUrl = CASE
+                WHEN ProviderCode IN ('TAP', 'TAP_KNET', 'MYFATOORAH', 'MYFATOORAH_KNET', 'UPAYMENTS')
+                     AND (
+                         NULLIF(LTRIM(RTRIM(ISNULL(@CallbackUrl, ''))), '') IS NULL
+                         OR @CallbackUrl LIKE N'%vegtablity.local%'
+                         OR @CallbackUrl LIKE N'%/api/integrations/webhooks/%'
+                         OR (ProviderCode = 'TAP_KNET' AND LOWER(LTRIM(RTRIM(@CallbackUrl))) LIKE N'%/integrations/webhooks/tap_knet')
+                     )
+                THEN CASE ProviderCode
+                    WHEN 'TAP_KNET' THEN N'http://185.216.203.50:8000/integrations/webhooks/tap_kent'
+                    WHEN 'MYFATOORAH' THEN N'http://185.216.203.50:8000/integrations/webhooks/myfatoorah'
+                    WHEN 'MYFATOORAH_KNET' THEN N'http://185.216.203.50:8000/integrations/webhooks/myfatoorah_knet'
+                    WHEN 'TAP' THEN N'http://185.216.203.50:8000/integrations/webhooks/tap'
+                    WHEN 'UPAYMENTS' THEN N'http://185.216.203.50:8000/integrations/webhooks/upayments'
+                    ELSE @CallbackUrl
+                END
+                ELSE LTRIM(RTRIM(@CallbackUrl))
+            END,
             DefaultCurrency = ISNULL(@DefaultCurrency, 'KWD'),
             CommissionPercent = ISNULL(@CommissionPercent, 0),
             FixedFee = ISNULL(@FixedFee, 0),
@@ -18702,7 +18720,6 @@ BEGIN
     FETCH NEXT @PageSize ROWS ONLY;
 END
 GO
-
 -- 5.7.1 جلب بيانات الفاتورة السريعة (المبلغ المتبقي والعميل والهاتف) عند إدخال رقم الفاتورة في شريط إصدار رابط الدفع
 IF OBJECT_ID('[Sales].[sp_InvoicePaymentLink_GetInvoiceQuickInfo]', 'P') IS NOT NULL
     DROP PROCEDURE [Sales].[sp_InvoicePaymentLink_GetInvoiceQuickInfo];
@@ -20965,12 +20982,32 @@ BEGIN
 END
 GO
 
--- التأكد من اسم MyFatoorah وتطبيق هيكل الحسابات التلقائي (11 و 65) لأي بوابة مختبرة
+-- التأكد من اسم MyFatoorah و UPayments وتطبيق هيكل الحسابات التلقائي (11 و 65) لأي بوابة مختبرة
 UPDATE [Settings].[IntegrationProviders]
 SET ProviderNameAr = N'بوابة الدفع MyFatoorah',
     DefaultCurrency = ISNULL(NULLIF(DefaultCurrency, ''), 'KWD')
 WHERE ProviderCode = 'MYFATOORAH'
   AND (ProviderNameAr IS NULL OR ProviderNameAr = '' OR DefaultCurrency IS NULL OR DefaultCurrency = '');
+GO
+
+UPDATE [Settings].[IntegrationProviders]
+SET ProviderNameAr = N'بوابة الدفع UPayments',
+    DefaultCurrency = ISNULL(NULLIF(DefaultCurrency, ''), 'KWD'),
+    BaseUrl = ISNULL(NULLIF(BaseUrl, ''), 'https://sandboxapi.upayments.com/api/v1')
+WHERE ProviderCode = 'UPAYMENTS'
+  AND (ProviderNameAr IS NULL OR ProviderNameAr = '' OR DefaultCurrency IS NULL OR DefaultCurrency = '' OR BaseUrl IS NULL OR BaseUrl = '');
+GO
+
+-- تعبئة الإعدادات الافتراضية المعتمدة لبوابات الدفع في وضع التجربة إذا كان الحقل فارغاً (بدون تضمين مفاتيح سرية نصية في السكربت)
+UPDATE [Settings].[IntegrationProviders]
+SET SecretKeyEncrypted = CASE ProviderCode
+        WHEN 'MYFATOORAH' THEN 'SK_KWT_vVZlnnAqu8jRByOWaRPNId4ShzEDNt256dvnjebuyzo52dXjAfRx2ixW5umjWSUx'
+        WHEN 'UPAYMENTS' THEN 'NWty8gdjt79cf756hdtyu6u8jht5ns6gfhgy8hdjL'
+        ELSE SecretKeyEncrypted
+    END
+WHERE EnvironmentMode = 'Sandbox'
+  AND ProviderCode IN ('MYFATOORAH', 'UPAYMENTS')
+  AND NULLIF(LTRIM(RTRIM(ISNULL(SecretKeyEncrypted, ''))), '') IS NULL;
 GO
 
 DECLARE @MigProv2ID INT;
@@ -21141,3 +21178,903 @@ BEGIN
     END CATCH
 END
 GO
+
+-- =========================================================================================
+-- 7. تفعيل الدفع المباشر KNET (TAP_KNET & MYFATOORAH_KNET) وخيار NFC الاختياري
+--    - فصل كامل لإعدادات وحسابات الدفع المباشر عن إعدادات اللينكات لنفس البوابة الأم
+--    - عند التفعيل من CompanySettings (EnableTapIntegration / EnableMyFatoorahIntegration)
+--      يظهر عنصران للبوابة في إعدادات بوابات الدفع (روابط + دفع مباشر KNET)
+--    - تسجيل عمليات KNET في نفس جدول [Sales].[InvoicePaymentLinks] لتخضع لنفس Triggers
+-- =========================================================================================
+IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('[Settings].[IntegrationProviders]') AND name = 'ProviderFlowType')
+    ALTER TABLE [Settings].[IntegrationProviders] ADD ProviderFlowType NVARCHAR(30) NOT NULL DEFAULT 'PAYMENT_LINK';
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('[Settings].[IntegrationProviders]') AND name = 'EnableNfcMode')
+    ALTER TABLE [Settings].[IntegrationProviders] ADD EnableNfcMode BIT NOT NULL DEFAULT 0;
+GO
+
+UPDATE [Settings].[IntegrationProviders]
+SET ProviderFlowType = CASE
+    WHEN ProviderCode IN ('TALABAT', 'JAHEZ') THEN 'DELIVERY'
+    WHEN ProviderCode IN ('TAP_KNET', 'MYFATOORAH_KNET') THEN 'DIRECT_KNET'
+    ELSE 'PAYMENT_LINK'
+END;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM [Settings].[IntegrationProviders] WHERE ProviderCode = 'TAP_KNET')
+BEGIN
+    INSERT INTO [Settings].[IntegrationProviders] (
+        ProviderCode, ProviderNameAr, ProviderNameEn, ProviderCategory, ProviderFlowType,
+        BaseUrl, SecretKeyEncrypted, DefaultCurrency, EnableNfcMode, StatusMessageAr
+    )
+    VALUES (
+        'TAP_KNET',
+        N'بوابة الدفع Tap - دفع مباشر (KNET)',
+        'Tap KNET Direct',
+        'PAYMENT_GATEWAY',
+        'DIRECT_KNET',
+        'https://api.tap.company/v2',
+        NULL,
+        'KWD',
+        0,
+        N'يرجى اختبار الاتصال لتفعيل الدفع المباشر TapKnet وتوليد الحساب المحاسبي.'
+    );
+END
+GO
+
+IF NOT EXISTS (SELECT 1 FROM [Settings].[IntegrationProviders] WHERE ProviderCode = 'MYFATOORAH_KNET')
+BEGIN
+    INSERT INTO [Settings].[IntegrationProviders] (
+        ProviderCode, ProviderNameAr, ProviderNameEn, ProviderCategory, ProviderFlowType,
+        BaseUrl, SecretKeyEncrypted, DefaultCurrency, EnableNfcMode, StatusMessageAr
+    )
+    VALUES (
+        'MYFATOORAH_KNET',
+        N'بوابة الدفع MyFatoorah - دفع مباشر (KNET)',
+        'MyFatoorah KNET Direct',
+        'PAYMENT_GATEWAY',
+        'DIRECT_KNET',
+        'https://apitest.myfatoorah.com',
+        'SK_KWT_vVZlnnAqu8jRByOWaRPNId4ShzEDNt256dvnjebuyzo52dXjAfRx2ixW5umjWSUx',
+        'KWD',
+        0,
+        N'يرجى اختبار الاتصال لتفعيل الدفع المباشر MyFatoorahKnet وتوليد الحساب المحاسبي.'
+    );
+END
+GO
+
+-- مزامنة تفعيل البطاقتين (اللينك + الدفع المباشر KNET) مع أعمدة CompanySettings
+IF OBJECT_ID('[Settings].[trg_CompanySettings_SyncIntegrationProviders]', 'TR') IS NOT NULL
+    DROP TRIGGER [Settings].[trg_CompanySettings_SyncIntegrationProviders];
+GO
+CREATE TRIGGER [Settings].[trg_CompanySettings_SyncIntegrationProviders]
+ON [Settings].[CompanySettings]
+AFTER INSERT, UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF NOT (
+        UPDATE(EnableTapIntegration) OR
+        UPDATE(EnableMyFatoorahIntegration) OR
+        UPDATE(EnableUPaymentsIntegration) OR
+        UPDATE(EnableTalabatIntegration) OR
+        UPDATE(EnableJahezIntegration)
+    )
+    RETURN;
+
+    BEGIN TRY
+        IF @@TRANCOUNT > 0
+            SAVE TRANSACTION trg_SyncInt_SP;
+
+        DECLARE @Tap BIT, @MyFatoorah BIT, @UPayments BIT, @Talabat BIT, @Jahez BIT;
+
+        SELECT TOP 1
+            @Tap = ISNULL(EnableTapIntegration, 0),
+            @MyFatoorah = ISNULL(EnableMyFatoorahIntegration, 0),
+            @UPayments = ISNULL(EnableUPaymentsIntegration, 0),
+            @Talabat = ISNULL(EnableTalabatIntegration, 0),
+            @Jahez = ISNULL(EnableJahezIntegration, 0)
+        FROM inserted;
+
+        UPDATE [Settings].[IntegrationProviders]
+        SET IsEnabledInCompany = CASE ProviderCode
+                WHEN 'TAP' THEN @Tap
+                WHEN 'TAP_KNET' THEN @Tap
+                WHEN 'MYFATOORAH' THEN @MyFatoorah
+                WHEN 'MYFATOORAH_KNET' THEN @MyFatoorah
+                WHEN 'UPAYMENTS' THEN @UPayments
+                WHEN 'TALABAT' THEN @Talabat
+                WHEN 'JAHEZ' THEN @Jahez
+                ELSE IsEnabledInCompany
+            END,
+            UpdatedAt = GETDATE();
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 AND XACT_STATE() = 1
+            ROLLBACK TRANSACTION trg_SyncInt_SP;
+    END CATCH
+END
+GO
+
+-- تحديث إجراء جلب البوابات لمزامنة البطاقتين مع CompanySettings وإرجاع ProviderFlowType و EnableNfcMode
+IF OBJECT_ID('[Settings].[sp_Integration_GetProviders]', 'P') IS NOT NULL
+    DROP PROCEDURE [Settings].[sp_Integration_GetProviders];
+GO
+CREATE PROCEDURE [Settings].[sp_Integration_GetProviders]
+    @OnlyEnabled BIT = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @Tap BIT = 0, @MyFatoorah BIT = 0, @UPayments BIT = 0, @Talabat BIT = 0, @Jahez BIT = 0;
+    SELECT TOP 1
+        @Tap = ISNULL(EnableTapIntegration, 0),
+        @MyFatoorah = ISNULL(EnableMyFatoorahIntegration, 0),
+        @UPayments = ISNULL(EnableUPaymentsIntegration, 0),
+        @Talabat = ISNULL(EnableTalabatIntegration, 0),
+        @Jahez = ISNULL(EnableJahezIntegration, 0)
+    FROM [Settings].[CompanySettings];
+
+    UPDATE [Settings].[IntegrationProviders]
+    SET IsEnabledInCompany = CASE ProviderCode
+        WHEN 'TAP' THEN @Tap
+        WHEN 'TAP_KNET' THEN @Tap
+        WHEN 'MYFATOORAH' THEN @MyFatoorah
+        WHEN 'MYFATOORAH_KNET' THEN @MyFatoorah
+        WHEN 'UPAYMENTS' THEN @UPayments
+        WHEN 'TALABAT' THEN @Talabat
+        WHEN 'JAHEZ' THEN @Jahez
+        ELSE IsEnabledInCompany
+    END,
+    CallbackUrl = CASE
+        WHEN ProviderCode IN ('TAP', 'TAP_KNET', 'MYFATOORAH', 'MYFATOORAH_KNET', 'UPAYMENTS')
+             AND (
+                 NULLIF(LTRIM(RTRIM(ISNULL(CallbackUrl, ''))), '') IS NULL
+                 OR CallbackUrl LIKE N'%vegtablity.local%'
+                 OR CallbackUrl LIKE N'%/api/integrations/webhooks/%'
+                 OR (ProviderCode = 'TAP_KNET' AND LOWER(LTRIM(RTRIM(CallbackUrl))) LIKE N'%/integrations/webhooks/tap_knet')
+             )
+        THEN CASE ProviderCode
+            WHEN 'TAP_KNET' THEN N'http://185.216.203.50:8000/integrations/webhooks/tap_kent'
+            WHEN 'MYFATOORAH' THEN N'http://185.216.203.50:8000/integrations/webhooks/myfatoorah'
+            WHEN 'MYFATOORAH_KNET' THEN N'http://185.216.203.50:8000/integrations/webhooks/myfatoorah_knet'
+            WHEN 'TAP' THEN N'http://185.216.203.50:8000/integrations/webhooks/tap'
+            WHEN 'UPAYMENTS' THEN N'http://185.216.203.50:8000/integrations/webhooks/upayments'
+            ELSE CallbackUrl
+        END
+        ELSE CallbackUrl
+    END;
+
+    SELECT
+        p.*,
+        c.AccountCode AS LinkedAccountCode,
+        c.AccountName AS LinkedAccountName,
+        cc.AccountCode AS DefaultCreditAccountCode,
+        cc.AccountName AS DefaultCreditAccountName,
+        ce.AccountCode AS CommissionAccountCode,
+        ce.AccountName AS CommissionAccountName,
+        rd.AccountCode AS RefundDebitAccountCode,
+        rd.AccountName AS RefundDebitAccountName,
+        rc.AccountCode AS RefundCreditAccountCode,
+        rc.AccountName AS RefundCreditAccountName,
+        pr.PartnerName AS LinkedPartnerName
+    FROM [Settings].[IntegrationProviders] p
+    LEFT JOIN [Accounting].[ChartOfAccounts] c ON p.LinkedAccountID = c.AccountID
+    LEFT JOIN [Accounting].[ChartOfAccounts] cc ON p.DefaultCreditAccountID = cc.AccountID
+    LEFT JOIN [Accounting].[ChartOfAccounts] ce ON p.CommissionAccountID = ce.AccountID
+    LEFT JOIN [Accounting].[ChartOfAccounts] rd ON p.RefundDebitAccountID = rd.AccountID
+    LEFT JOIN [Accounting].[ChartOfAccounts] rc ON p.RefundCreditAccountID = rc.AccountID
+    LEFT JOIN [Sales].[Partners] pr ON p.PartnerID = pr.PartnerID
+    WHERE (@OnlyEnabled = 0 OR p.IsEnabledInCompany = 1)
+    ORDER BY
+        CASE p.ProviderCode
+            WHEN 'TAP' THEN 1
+            WHEN 'TAP_KNET' THEN 2
+            WHEN 'MYFATOORAH' THEN 3
+            WHEN 'MYFATOORAH_KNET' THEN 4
+            WHEN 'UPAYMENTS' THEN 5
+            WHEN 'TALABAT' THEN 6
+            WHEN 'JAHEZ' THEN 7
+            ELSE 99
+        END,
+        p.ProviderID;
+END
+GO
+
+-- تحديث إجراء التوليد التلقائي للحسابات:
+-- 1) لبوابات الدفع المباشر KNET: إنشاء حساب فرعي مستقل تحت '11' باسم TapKnet / MyFatoorahKnet
+-- 2) حساب العمولات تحت '65': استخدام حساب عمولة البوابة الأم (TAP / MYFATOORAH) تلقائياً إن وجد، وإلا إنشاؤه تحت '65'
+IF OBJECT_ID('[Accounting].[sp_Integration_EnsureProviderEntityAndAccount]', 'P') IS NOT NULL
+    DROP PROCEDURE [Accounting].[sp_Integration_EnsureProviderEntityAndAccount];
+GO
+CREATE PROCEDURE [Accounting].[sp_Integration_EnsureProviderEntityAndAccount]
+    @ProviderID INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @ProviderCode NVARCHAR(50),
+            @ProviderNameAr NVARCHAR(150),
+            @ProviderCategory NVARCHAR(50),
+            @LinkedAccountID INT,
+            @CommissionAccountID INT,
+            @PartnerID INT,
+            @ConnectionStatus NVARCHAR(50);
+
+    SELECT
+        @ProviderCode = ProviderCode,
+        @ProviderNameAr = ProviderNameAr,
+        @ProviderCategory = ProviderCategory,
+        @LinkedAccountID = LinkedAccountID,
+        @CommissionAccountID = CommissionAccountID,
+        @PartnerID = PartnerID,
+        @ConnectionStatus = ConnectionStatus
+    FROM [Settings].[IntegrationProviders]
+    WHERE ProviderID = @ProviderID;
+
+    IF @ConnectionStatus NOT IN ('SandboxVerified', 'LiveVerified')
+        RETURN;
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION sp_EnsureProvKnet_SP;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        DECLARE @CommParentID INT = NULL,
+                @CommParentCode NVARCHAR(20) = '65',
+                @CommParentLevel INT = 1;
+
+        SELECT TOP 1
+            @CommParentID = AccountID,
+            @CommParentCode = AccountCode,
+            @CommParentLevel = ISNULL(AccountLevel, 1)
+        FROM [Accounting].[ChartOfAccounts]
+        WHERE AccountCode = '65';
+
+        IF @CommParentID IS NULL
+        BEGIN
+            DECLARE @ExpenseRootID INT = NULL;
+            SELECT TOP 1 @ExpenseRootID = AccountID
+            FROM [Accounting].[ChartOfAccounts]
+            WHERE AccountType = 'Expenses' AND ParentAccountID IS NULL
+            ORDER BY AccountLevel ASC, AccountCode ASC;
+
+            IF @ExpenseRootID IS NULL
+                SELECT TOP 1 @ExpenseRootID = AccountID
+                FROM [Accounting].[ChartOfAccounts]
+                WHERE AccountCode IN ('5', '6', '42', '4') AND AccountType = 'Expenses'
+                ORDER BY AccountLevel ASC;
+
+            INSERT INTO [Accounting].[ChartOfAccounts] (
+                AccountCode, AccountName, ParentAccountID, AccountType, AccountLevel, IsTransactional
+            )
+            VALUES (
+                '65',
+                N'مصروف عمولات بوابات الدفع الإلكتروني',
+                @ExpenseRootID,
+                'Expenses',
+                CASE WHEN @ExpenseRootID IS NULL THEN 0 ELSE 1 END,
+                0
+            );
+            SET @CommParentID = SCOPE_IDENTITY();
+            SET @CommParentCode = '65';
+            SET @CommParentLevel = CASE WHEN @ExpenseRootID IS NULL THEN 0 ELSE 1 END;
+        END
+        ELSE
+        BEGIN
+            UPDATE [Accounting].[ChartOfAccounts]
+            SET IsTransactional = 0
+            WHERE AccountID = @CommParentID AND IsTransactional <> 0;
+        END
+
+        -- أ) إذا كان المزود دفعاً مباشراً KNET، نتحقق أولاً من وجود حساب عمولة جاهز للبوابة الأم (TAP أو MYFATOORAH)
+        IF @ProviderCategory = 'PAYMENT_GATEWAY' AND (
+            @CommissionAccountID IS NULL
+            OR @CommissionAccountID = @CommParentID
+            OR NOT EXISTS (SELECT 1 FROM [Accounting].[ChartOfAccounts] WHERE AccountID = @CommissionAccountID AND IsTransactional = 1)
+        )
+        BEGIN
+            SET @CommissionAccountID = NULL;
+
+            IF @ProviderCode IN ('TAP_KNET', 'MYFATOORAH_KNET')
+            BEGIN
+                DECLARE @ParentGatewayCode NVARCHAR(50) = CASE WHEN @ProviderCode = 'TAP_KNET' THEN 'TAP' ELSE 'MYFATOORAH' END;
+                SELECT TOP 1 @CommissionAccountID = p.CommissionAccountID
+                FROM [Settings].[IntegrationProviders] p
+                INNER JOIN [Accounting].[ChartOfAccounts] c ON p.CommissionAccountID = c.AccountID
+                WHERE p.ProviderCode = @ParentGatewayCode
+                  AND c.IsTransactional = 1;
+            END
+
+            IF @CommissionAccountID IS NULL AND @CommParentID IS NOT NULL
+            BEGIN
+                DECLARE @CommTargetName NVARCHAR(150) = CASE
+                    WHEN @ProviderCode = 'TAP_KNET' THEN N'مصروف عمولات - بوابة الدفع Tap Payments'
+                    WHEN @ProviderCode = 'MYFATOORAH_KNET' THEN N'مصروف عمولات - بوابة الدفع MyFatoorah'
+                    ELSE N'مصروف عمولات - ' + @ProviderNameAr
+                END;
+
+                SELECT TOP 1 @CommissionAccountID = AccountID
+                FROM [Accounting].[ChartOfAccounts]
+                WHERE ParentAccountID = @CommParentID
+                  AND (
+                      AccountName = @CommTargetName
+                      OR AccountName = N'مصروف عمولات - ' + @ProviderNameAr
+                      OR (@ProviderCode NOT IN ('TAP_KNET', 'MYFATOORAH_KNET') AND AccountName LIKE N'%' + @ProviderCode + N'%')
+                  )
+                  AND IsTransactional = 1;
+
+                IF @CommissionAccountID IS NULL
+                BEGIN
+                    DECLARE @MaxCommChildCode NVARCHAR(20) = NULL;
+                    SELECT @MaxCommChildCode = MAX(AccountCode)
+                    FROM [Accounting].[ChartOfAccounts]
+                    WHERE ParentAccountID = @CommParentID AND ISNUMERIC(AccountCode) = 1;
+
+                    DECLARE @NewCommChildCode NVARCHAR(20) = CASE
+                        WHEN @MaxCommChildCode IS NULL THEN @CommParentCode + '01'
+                        ELSE CAST((CAST(@MaxCommChildCode AS BIGINT) + 1) AS NVARCHAR(20))
+                    END;
+
+                    WHILE EXISTS (SELECT 1 FROM [Accounting].[ChartOfAccounts] WHERE AccountCode = @NewCommChildCode)
+                        SET @NewCommChildCode = CAST((CAST(@NewCommChildCode AS BIGINT) + 1) AS NVARCHAR(20));
+
+                    INSERT INTO [Accounting].[ChartOfAccounts] (
+                        AccountCode, AccountName, ParentAccountID, AccountType, AccountLevel, IsTransactional
+                    )
+                    VALUES (
+                        @NewCommChildCode,
+                        @CommTargetName,
+                        @CommParentID,
+                        'Expenses',
+                        @CommParentLevel + 1,
+                        1
+                    );
+                    SET @CommissionAccountID = SCOPE_IDENTITY();
+                END
+            END
+
+            IF @CommissionAccountID IS NOT NULL
+            BEGIN
+                UPDATE [Settings].[IntegrationProviders]
+                SET CommissionAccountID = @CommissionAccountID
+                WHERE ProviderID = @ProviderID;
+            END
+        END
+
+        -- ب) منصات التوصيل
+        IF @ProviderCategory = 'DELIVERY_PLATFORM'
+        BEGIN
+            IF @PartnerID IS NULL OR NOT EXISTS (SELECT 1 FROM [Sales].[Partners] WHERE PartnerID = @PartnerID)
+            BEGIN
+                SELECT TOP 1 @PartnerID = PartnerID
+                FROM [Sales].[Partners]
+                WHERE PartnerType = 'Customer'
+                  AND (PartnerName = @ProviderNameAr OR PartnerName LIKE N'%' + @ProviderCode + N'%');
+
+                IF @PartnerID IS NULL
+                BEGIN
+                    INSERT INTO [Sales].[Partners] (PartnerName, PartnerType, Phone, Address, CurrentBalance, IsActive)
+                    VALUES (@ProviderNameAr, 'Customer', N'', N'منصة طلبات وتوصيل إلكترونية (' + @ProviderCode + N')', 0, 1);
+
+                    SET @PartnerID = SCOPE_IDENTITY();
+                END
+            END
+
+            SELECT @LinkedAccountID = AccountID FROM [Sales].[Partners] WHERE PartnerID = @PartnerID;
+
+            UPDATE [Settings].[IntegrationProviders]
+            SET PartnerID = @PartnerID,
+                LinkedAccountID = @LinkedAccountID
+            WHERE ProviderID = @ProviderID;
+
+            IF @TranCounter = 0 COMMIT TRANSACTION;
+            RETURN;
+        END
+
+        -- ج) بوابات الدفع (روابط أو دفع مباشر KNET): حساب فرعي مستقل تحت الحساب البنكي/النقدي '11'
+        IF @ProviderCategory = 'PAYMENT_GATEWAY' AND (
+            @LinkedAccountID IS NULL
+            OR NOT EXISTS (SELECT 1 FROM [Accounting].[ChartOfAccounts] WHERE AccountID = @LinkedAccountID AND IsTransactional = 1)
+        )
+        BEGIN
+            DECLARE @CashParentID INT = NULL;
+            SELECT TOP 1 @CashParentID = AccountID FROM [Accounting].[ChartOfAccounts] WHERE AccountCode = '11';
+            IF @CashParentID IS NULL
+                SELECT TOP 1 @CashParentID = AccountID FROM [Accounting].[ChartOfAccounts] WHERE AccountID = 10;
+            IF @CashParentID IS NULL
+                SELECT TOP 1 @CashParentID = AccountID FROM [Accounting].[ChartOfAccounts] WHERE AccountCode = '1102' OR AccountName LIKE N'%البنك%';
+
+            IF @CashParentID IS NOT NULL
+            BEGIN
+                DECLARE @ParentCode NVARCHAR(20), @ParentLevel INT;
+                SELECT @ParentCode = AccountCode, @ParentLevel = ISNULL(AccountLevel, 1)
+                FROM [Accounting].[ChartOfAccounts]
+                WHERE AccountID = @CashParentID;
+
+                DECLARE @TargetBankAccName NVARCHAR(150) = CASE
+                    WHEN @ProviderCode = 'TAP_KNET' THEN N'TapKnet'
+                    WHEN @ProviderCode = 'MYFATOORAH_KNET' THEN N'MyFatoorahKnet'
+                    ELSE @ProviderNameAr
+                END;
+
+                SET @LinkedAccountID = NULL;
+                SELECT TOP 1 @LinkedAccountID = AccountID
+                FROM [Accounting].[ChartOfAccounts]
+                WHERE ParentAccountID = @CashParentID
+                  AND (
+                      AccountName = @TargetBankAccName
+                      OR (@ProviderCode NOT IN ('TAP_KNET', 'MYFATOORAH_KNET') AND (AccountName = @ProviderNameAr OR AccountName LIKE N'%' + @ProviderCode + N'%'))
+                  )
+                  AND IsTransactional = 1;
+
+                IF @LinkedAccountID IS NULL
+                BEGIN
+                    UPDATE [Accounting].[ChartOfAccounts] SET IsTransactional = 0 WHERE AccountID = @CashParentID;
+
+                    DECLARE @MaxChildCode NVARCHAR(20) = NULL;
+                    SELECT @MaxChildCode = MAX(AccountCode)
+                    FROM [Accounting].[ChartOfAccounts]
+                    WHERE ParentAccountID = @CashParentID AND ISNUMERIC(AccountCode) = 1;
+
+                    DECLARE @NewAccountCode NVARCHAR(20) = CASE
+                        WHEN @MaxChildCode IS NULL THEN @ParentCode + '01'
+                        ELSE CAST((CAST(@MaxChildCode AS BIGINT) + 1) AS NVARCHAR(20))
+                    END;
+
+                    WHILE EXISTS (SELECT 1 FROM [Accounting].[ChartOfAccounts] WHERE AccountCode = @NewAccountCode)
+                        SET @NewAccountCode = CAST((CAST(@NewAccountCode AS BIGINT) + 1) AS NVARCHAR(20));
+
+                    INSERT INTO [Accounting].[ChartOfAccounts] (
+                        AccountCode, AccountName, ParentAccountID, AccountType, AccountLevel, IsTransactional
+                    )
+                    VALUES (
+                        @NewAccountCode,
+                        @TargetBankAccName,
+                        @CashParentID,
+                        'Assets',
+                        @ParentLevel + 1,
+                        1
+                    );
+
+                    SET @LinkedAccountID = SCOPE_IDENTITY();
+                END
+
+                IF @LinkedAccountID IS NOT NULL
+                BEGIN
+                    UPDATE [Settings].[IntegrationProviders]
+                    SET LinkedAccountID = @LinkedAccountID
+                    WHERE ProviderID = @ProviderID;
+                END
+            END
+        END
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() <> -1
+        BEGIN
+            ROLLBACK TRANSACTION sp_EnsureProvKnet_SP;
+        END
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE(), @ErrSev INT = ERROR_SEVERITY(), @ErrState INT = ERROR_STATE();
+        RAISERROR(@ErrMsg, @ErrSev, @ErrState);
+    END CATCH
+END
+GO
+
+-- تحديث إجراء حفظ إعدادات البوابة لدعم خيار EnableNfcMode الاختياري مع الحفاظ على التوافق الخلفي الكامل
+IF OBJECT_ID('[Settings].[sp_Integration_SaveProviderConfig]', 'P') IS NOT NULL
+    DROP PROCEDURE [Settings].[sp_Integration_SaveProviderConfig];
+GO
+CREATE PROCEDURE [Settings].[sp_Integration_SaveProviderConfig]
+    @ProviderID INT,
+    @EnvironmentMode NVARCHAR(20),
+    @BaseUrl NVARCHAR(300) = NULL,
+    @MerchantID NVARCHAR(150) = NULL,
+    @PublicKey NVARCHAR(500) = NULL,
+    @SecretKeyEncrypted NVARCHAR(MAX) = NULL,
+    @WebhookSecret NVARCHAR(500) = NULL,
+    @CallbackUrl NVARCHAR(500) = NULL,
+    @DefaultCurrency NVARCHAR(10) = 'KWD',
+    @CommissionPercent DECIMAL(8, 3) = 0,
+    @FixedFee DECIMAL(18, 3) = 0,
+    @LinkedAccountID INT = NULL,
+    @DefaultCreditAccountID INT = NULL,
+    @CommissionAccountID INT = NULL,
+    @RefundDebitAccountID INT = NULL,
+    @RefundCreditAccountID INT = NULL,
+    @AutoSendLinkOnInvoiceSave BIT = 0,
+    @PrintQrOnPos80mm BIT = 1,
+    @PrintQrOnPos58mm BIT = 0,
+    @PrintQrOnWpfInvoice BIT = 0,
+    @AutoSendWhatsApp BIT = 1,
+    @AutoSendSms BIT = 0,
+    @LinkExpiryHours INT = 24,
+    @EnableConsolidatedLinks BIT = 1,
+    @DeductCommissionOnShiftClose BIT = 1,
+    @EnableGatewayRefunds BIT = 0,
+    @AllowPartialRefunds BIT = 1,
+    @AutoPostRefundJournalEntry BIT = 1,
+    @RefundChargeOnCustomer BIT = 0,
+    @ServiceChargeOnCustomer BIT = 0,
+    @EnableNfcMode BIT = 0,
+    @ConnectionStatus NVARCHAR(50),
+    @StatusMessageAr NVARCHAR(500) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF @ConnectionStatus NOT IN ('SandboxVerified', 'LiveVerified')
+    BEGIN
+        RAISERROR(N'لا يمكن حفظ إعدادات البوابة إلا بعد نجاح اختبار الاتصال الفعلي (Connection Test).', 16, 1);
+        RETURN;
+    END
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION sp_SaveProvCfg2_SP;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        UPDATE [Settings].[IntegrationProviders]
+        SET EnvironmentMode = @EnvironmentMode,
+            BaseUrl = @BaseUrl,
+            MerchantID = @MerchantID,
+            PublicKey = @PublicKey,
+            SecretKeyEncrypted = @SecretKeyEncrypted,
+            WebhookSecret = @WebhookSecret,
+            CallbackUrl = CASE
+                WHEN ProviderCode IN ('TAP', 'TAP_KNET', 'MYFATOORAH', 'MYFATOORAH_KNET', 'UPAYMENTS')
+                     AND (
+                         NULLIF(LTRIM(RTRIM(ISNULL(@CallbackUrl, ''))), '') IS NULL
+                         OR @CallbackUrl LIKE N'%vegtablity.local%'
+                         OR @CallbackUrl LIKE N'%/api/integrations/webhooks/%'
+                         OR (ProviderCode = 'TAP_KNET' AND LOWER(LTRIM(RTRIM(@CallbackUrl))) LIKE N'%/integrations/webhooks/tap_knet')
+                     )
+                THEN CASE ProviderCode
+                    WHEN 'TAP_KNET' THEN N'http://185.216.203.50:8000/integrations/webhooks/tap_kent'
+                    WHEN 'MYFATOORAH' THEN N'http://185.216.203.50:8000/integrations/webhooks/myfatoorah'
+                    WHEN 'MYFATOORAH_KNET' THEN N'http://185.216.203.50:8000/integrations/webhooks/myfatoorah_knet'
+                    WHEN 'TAP' THEN N'http://185.216.203.50:8000/integrations/webhooks/tap'
+                    WHEN 'UPAYMENTS' THEN N'http://185.216.203.50:8000/integrations/webhooks/upayments'
+                    ELSE @CallbackUrl
+                END
+                ELSE LTRIM(RTRIM(@CallbackUrl))
+            END,
+            DefaultCurrency = ISNULL(@DefaultCurrency, 'KWD'),
+            CommissionPercent = ISNULL(@CommissionPercent, 0),
+            FixedFee = ISNULL(@FixedFee, 0),
+            LinkedAccountID = CASE WHEN @LinkedAccountID IS NOT NULL AND @LinkedAccountID > 0 THEN @LinkedAccountID ELSE LinkedAccountID END,
+            DefaultCreditAccountID = CASE WHEN @DefaultCreditAccountID IS NOT NULL AND @DefaultCreditAccountID > 0 THEN @DefaultCreditAccountID ELSE NULL END,
+            CommissionAccountID = CASE WHEN @CommissionAccountID IS NOT NULL AND @CommissionAccountID > 0 THEN @CommissionAccountID ELSE CommissionAccountID END,
+            RefundDebitAccountID = CASE WHEN @RefundDebitAccountID IS NOT NULL AND @RefundDebitAccountID > 0 THEN @RefundDebitAccountID ELSE NULL END,
+            RefundCreditAccountID = CASE WHEN @RefundCreditAccountID IS NOT NULL AND @RefundCreditAccountID > 0 THEN @RefundCreditAccountID ELSE NULL END,
+            AutoSendLinkOnInvoiceSave = ISNULL(@AutoSendLinkOnInvoiceSave, 0),
+            PrintQrOnPos80mm = ISNULL(@PrintQrOnPos80mm, 0),
+            PrintQrOnPos58mm = ISNULL(@PrintQrOnPos58mm, 0),
+            PrintQrOnWpfInvoice = ISNULL(@PrintQrOnWpfInvoice, 0),
+            AutoSendWhatsApp = ISNULL(@AutoSendWhatsApp, 0),
+            AutoSendSms = ISNULL(@AutoSendSms, 0),
+            LinkExpiryHours = ISNULL(@LinkExpiryHours, 24),
+            EnableConsolidatedLinks = ISNULL(@EnableConsolidatedLinks, 1),
+            DeductCommissionOnShiftClose = ISNULL(@DeductCommissionOnShiftClose, 1),
+            EnableGatewayRefunds = ISNULL(@EnableGatewayRefunds, 0),
+            AllowPartialRefunds = ISNULL(@AllowPartialRefunds, 1),
+            AutoPostRefundJournalEntry = ISNULL(@AutoPostRefundJournalEntry, 1),
+            RefundChargeOnCustomer = ISNULL(@RefundChargeOnCustomer, 0),
+            ServiceChargeOnCustomer = ISNULL(@ServiceChargeOnCustomer, 0),
+            EnableNfcMode = ISNULL(@EnableNfcMode, 0),
+            ConnectionStatus = @ConnectionStatus,
+            StatusMessageAr = @StatusMessageAr,
+            IsConfigured = 1,
+            LastTestedAt = GETDATE(),
+            UpdatedAt = GETDATE()
+        WHERE ProviderID = @ProviderID;
+
+        EXEC [Accounting].[sp_Integration_EnsureProviderEntityAndAccount] @ProviderID = @ProviderID;
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+
+        SELECT * FROM [Settings].[IntegrationProviders] WHERE ProviderID = @ProviderID;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() <> -1
+        BEGIN
+            ROLLBACK TRANSACTION sp_SaveProvCfg2_SP;
+        END
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE(), @ErrSev INT = ERROR_SEVERITY(), @ErrState INT = ERROR_STATE();
+        RAISERROR(@ErrMsg, @ErrSev, @ErrState);
+    END CATCH
+END
+GO
+
+-- تضمين ProviderFlowType في عرض سجل عمليات سداد البوابات (روابط الدفع + الدفع المباشر KNET)
+IF OBJECT_ID('[Sales].[sp_InvoicePaymentLink_GetFiltered]', 'P') IS NOT NULL
+    DROP PROCEDURE [Sales].[sp_InvoicePaymentLink_GetFiltered];
+GO
+CREATE PROCEDURE [Sales].[sp_InvoicePaymentLink_GetFiltered]
+    @ProviderCode NVARCHAR(50) = NULL,
+    @LinkStatus NVARCHAR(30) = NULL,
+    @StartDate DATETIME = NULL,
+    @EndDate DATETIME = NULL,
+    @SearchText NVARCHAR(150) = NULL,
+    @PageNumber INT = 1,
+    @PageSize INT = 25
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF ISNULL(@PageNumber, 0) < 1 SET @PageNumber = 1;
+    IF ISNULL(@PageSize, 0) < 1 SET @PageSize = 25;
+
+    SELECT
+        l.*,
+        p.ProviderNameAr,
+        ISNULL(p.ProviderFlowType, 'PAYMENT_LINK') AS ProviderFlowType,
+        p.EnableGatewayRefunds,
+        p.AllowPartialRefunds,
+        inv.InvDate,
+        inv.TotalAmount AS InvoiceTotalAmount,
+        inv.NetAmount AS InvoiceNetAmount,
+        inv.PaidAmount AS InvoicePaidAmount,
+        inv.Remainder AS InvoiceRemainder,
+        ISNULL(l.CustomerName, pr.PartnerName) AS DisplayCustomerName,
+        ISNULL(l.CustomerPhone, pr.Phone) AS DisplayCustomerPhone,
+        COUNT(1) OVER() AS TotalRecordsCount,
+        ISNULL(SUM(CASE WHEN l.LinkStatus IN ('Paid', 'PartiallyRefunded') THEN l.Amount - ISNULL(l.RefundedAmount, 0) ELSE 0 END) OVER(), 0) AS SummaryPaidAmount,
+        ISNULL(SUM(CASE WHEN l.LinkStatus = 'Pending' THEN l.Amount ELSE 0 END) OVER(), 0) AS SummaryPendingAmount,
+        ISNULL(SUM(ISNULL(l.RefundedAmount, 0)) OVER(), 0) AS SummaryRefundedAmount
+    FROM [Sales].[InvoicePaymentLinks] l
+    INNER JOIN [Settings].[IntegrationProviders] p ON l.ProviderID = p.ProviderID
+    LEFT JOIN [Sales].[InvoiceHeader] inv ON l.InvID = inv.InvID
+    LEFT JOIN [Sales].[Partners] pr ON ISNULL(l.PartnerID, inv.PartnerID) = pr.PartnerID
+    WHERE (@ProviderCode IS NULL OR @ProviderCode = '' OR @ProviderCode = 'ALL' OR l.ProviderCode = @ProviderCode)
+      AND (@LinkStatus IS NULL OR @LinkStatus = '' OR @LinkStatus = 'ALL' OR l.LinkStatus = @LinkStatus)
+      AND (@StartDate IS NULL OR CAST(l.CreatedAt AS DATE) >= CAST(@StartDate AS DATE))
+      AND (@EndDate IS NULL OR CAST(l.CreatedAt AS DATE) <= CAST(@EndDate AS DATE))
+      AND (
+          @SearchText IS NULL OR @SearchText = ''
+          OR CAST(l.InvID AS NVARCHAR(50)) LIKE '%' + @SearchText + '%'
+          OR CAST(l.LinkID AS NVARCHAR(50)) LIKE '%' + @SearchText + '%'
+          OR ISNULL(l.CustomerName, '') LIKE '%' + @SearchText + '%'
+          OR ISNULL(l.CustomerPhone, '') LIKE '%' + @SearchText + '%'
+          OR ISNULL(pr.PartnerName, '') LIKE '%' + @SearchText + '%'
+          OR ISNULL(l.ExternalChargeID, '') LIKE '%' + @SearchText + '%'
+      )
+    ORDER BY l.LinkID DESC
+    OFFSET (@PageNumber - 1) * @PageSize ROWS
+    FETCH NEXT @PageSize ROWS ONLY;
+END
+GO
+
+-- تعبئة كافة إعدادات Sandbox الافتراضية المعتمدة لكل بوابة (روابط + دفع مباشر KNET) إذا كانت فارغة
+UPDATE [Settings].[IntegrationProviders]
+SET BaseUrl = CASE ProviderCode
+        WHEN 'TAP' THEN ISNULL(NULLIF(LTRIM(RTRIM(BaseUrl)), ''), 'https://api.tap.company/v2')
+        WHEN 'TAP_KNET' THEN ISNULL(NULLIF(LTRIM(RTRIM(BaseUrl)), ''), 'https://api.tap.company/v2')
+        WHEN 'MYFATOORAH' THEN ISNULL(NULLIF(LTRIM(RTRIM(BaseUrl)), ''), 'https://apitest.myfatoorah.com')
+        WHEN 'MYFATOORAH_KNET' THEN ISNULL(NULLIF(LTRIM(RTRIM(BaseUrl)), ''), 'https://apitest.myfatoorah.com')
+        WHEN 'UPAYMENTS' THEN ISNULL(NULLIF(LTRIM(RTRIM(BaseUrl)), ''), 'https://sandboxapi.upayments.com/api/v1')
+        ELSE BaseUrl
+    END,
+    SecretKeyEncrypted = CASE
+        WHEN NULLIF(LTRIM(RTRIM(ISNULL(SecretKeyEncrypted, ''))), '') IS NULL THEN
+            CASE ProviderCode
+                WHEN 'MYFATOORAH' THEN 'SK_KWT_vVZlnnAqu8jRByOWaRPNId4ShzEDNt256dvnjebuyzo52dXjAfRx2ixW5umjWSUx'
+                WHEN 'MYFATOORAH_KNET' THEN 'SK_KWT_vVZlnnAqu8jRByOWaRPNId4ShzEDNt256dvnjebuyzo52dXjAfRx2ixW5umjWSUx'
+                WHEN 'UPAYMENTS' THEN 'NWty8gdjt79cf756hdtyu6u8jht5ns6gfhgy8hdjL'
+                ELSE SecretKeyEncrypted
+            END
+        ELSE SecretKeyEncrypted
+    END,
+    CallbackUrl = CASE
+        WHEN NULLIF(LTRIM(RTRIM(ISNULL(CallbackUrl, ''))), '') IS NULL
+          OR CallbackUrl LIKE N'%vegtablity.local%'
+          OR CallbackUrl LIKE N'%/api/integrations/webhooks/%'
+          OR (ProviderCode = 'TAP_KNET' AND LOWER(LTRIM(RTRIM(CallbackUrl))) LIKE N'%/integrations/webhooks/tap_knet')
+        THEN CASE ProviderCode
+            WHEN 'TAP_KNET' THEN N'http://185.216.203.50:8000/integrations/webhooks/tap_kent'
+            WHEN 'MYFATOORAH' THEN N'http://185.216.203.50:8000/integrations/webhooks/myfatoorah'
+            WHEN 'MYFATOORAH_KNET' THEN N'http://185.216.203.50:8000/integrations/webhooks/myfatoorah_knet'
+            WHEN 'TAP' THEN N'http://185.216.203.50:8000/integrations/webhooks/tap'
+            WHEN 'UPAYMENTS' THEN N'http://185.216.203.50:8000/integrations/webhooks/upayments'
+            ELSE CallbackUrl
+        END
+        ELSE CallbackUrl
+    END,
+    DefaultCurrency = ISNULL(NULLIF(LTRIM(RTRIM(DefaultCurrency)), ''), 'KWD')
+WHERE EnvironmentMode = 'Sandbox'
+  AND ProviderCode IN ('TAP', 'TAP_KNET', 'MYFATOORAH', 'MYFATOORAH_KNET', 'UPAYMENTS');
+GO
+
+-- تصحيح روابط الـ Webhook الخاطئة أو القديمة المحفوظة تلقائياً في كافة الأوضاع (Sandbox & Live)
+UPDATE [Settings].[IntegrationProviders]
+SET CallbackUrl = CASE ProviderCode
+    WHEN 'TAP_KNET' THEN N'http://185.216.203.50:8000/integrations/webhooks/tap_kent'
+    WHEN 'MYFATOORAH' THEN N'http://185.216.203.50:8000/integrations/webhooks/myfatoorah'
+    WHEN 'MYFATOORAH_KNET' THEN N'http://185.216.203.50:8000/integrations/webhooks/myfatoorah_knet'
+    WHEN 'TAP' THEN N'http://185.216.203.50:8000/integrations/webhooks/tap'
+    WHEN 'UPAYMENTS' THEN N'http://185.216.203.50:8000/integrations/webhooks/upayments'
+    ELSE CallbackUrl
+END
+WHERE ProviderCode IN ('TAP', 'TAP_KNET', 'MYFATOORAH', 'MYFATOORAH_KNET', 'UPAYMENTS')
+  AND (
+      NULLIF(LTRIM(RTRIM(ISNULL(CallbackUrl, ''))), '') IS NULL
+      OR CallbackUrl LIKE N'%vegtablity.local%'
+      OR CallbackUrl LIKE N'%/api/integrations/webhooks/%'
+      OR (ProviderCode = 'TAP_KNET' AND LOWER(LTRIM(RTRIM(CallbackUrl))) LIKE N'%/integrations/webhooks/tap_knet')
+  );
+GO
+
+-- =========================================================================
+-- إجراء منفصل لتعديل الفاتورة مع بيانات التوصيل [Sales].[sp_Invoice_UpdateWithDelivery_XML]
+-- يُستدعى فقط عبر المسار المنفصل عند تفعيل خاصية الطلبات اليومية (EnableDailyOrders = 1)
+-- يربط تحديث الفاتورة وتفاصيلها وبيانات التوصيل [Sales].[TempOrderInfo] داخل Transaction ذري واحد
+-- =========================================================================
+IF OBJECT_ID('[Sales].[sp_Invoice_UpdateWithDelivery_XML]', 'P') IS NOT NULL
+    DROP PROCEDURE [Sales].[sp_Invoice_UpdateWithDelivery_XML];
+GO
+
+CREATE PROCEDURE [Sales].[sp_Invoice_UpdateWithDelivery_XML]
+    @InvID              INT,
+    @InvType            NVARCHAR(20),
+    @InvDate            DATETIME,
+    @PartnerID          INT,
+    @WarehouseID        INT,
+    @TotalAmount        DECIMAL(18, 3),
+    @Discount           DECIMAL(18, 3),
+    @NetAmount          DECIMAL(18, 3),
+    @PaidAmount         DECIMAL(18, 3),
+    @Remainder          DECIMAL(18, 3),
+    @UserID             INT,
+    @Notes              NVARCHAR(255),
+    @IsPosted           BIT           = 0,
+    @ReferenceNo        NVARCHAR(50)  = NULL,
+    @PaymentAccountID   INT           = NULL,
+    @ShiftID            INT           = NULL,
+    @DetailsXml         XML,
+    @TempCustomerName   NVARCHAR(150) = NULL,
+    @TempPhone          VARCHAR(20)   = NULL,
+    @TempAddress        NVARCHAR(255) = NULL,
+    @TempDeliveryDate   DATE          = NULL,
+    @TempDeliveryTime   VARCHAR(50)   = NULL,
+    @ClearDeliveryInfo  BIT           = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    BEGIN TRANSACTION;
+
+    BEGIN TRY
+        IF @InvID IS NULL OR @InvID <= 0
+            THROW 50010, N'رقم الفاتورة غير صالح للتعديل مع التوصيل.', 1;
+
+        DECLARE @EnableDailyOrders BIT = 0;
+        SELECT TOP 1 @EnableDailyOrders = ISNULL(EnableDailyOrders, 0)
+        FROM [Settings].[CompanySettings];
+
+        IF @EnableDailyOrders = 0
+            THROW 50011, N'خاصية الطلبات اليومية والتوصيل (EnableDailyOrders) غير مفعلة في إعدادات الشركة.', 1;
+
+        IF NOT EXISTS (SELECT 1 FROM [Sales].[InvoiceHeader] WHERE InvID = @InvID)
+            THROW 50002, N'فشل تحديث الفاتورة — لم يُعثر على InvID المطلوب في InvoiceHeader.', 1;
+
+        IF EXISTS (SELECT 1 FROM [Sales].[InvoiceHeader] WHERE InvID = @InvID AND IsPosted = 1)
+            THROW 50012, N'لا يمكن تعديل فاتورة مرحلة.', 1;
+
+        -- التحقق الآمن من العميل والمستودع وحساب الدفع الافتراضي دون استعلامات نصية في API
+        DECLARE @ResolvedPartnerID INT = @PartnerID;
+        IF @ResolvedPartnerID IS NULL OR NOT EXISTS (SELECT 1 FROM [Sales].[Partners] WHERE PartnerID = @ResolvedPartnerID)
+            SELECT TOP 1 @ResolvedPartnerID = PartnerID FROM [Sales].[Partners] ORDER BY PartnerID ASC;
+
+        DECLARE @ResolvedWarehouseID INT = @WarehouseID;
+        IF @ResolvedWarehouseID IS NULL OR NOT EXISTS (SELECT 1 FROM [Settings].[Warehouses] WHERE WarehouseID = @ResolvedWarehouseID)
+            SELECT TOP 1 @ResolvedWarehouseID = WarehouseID FROM [Settings].[Warehouses] ORDER BY WarehouseID ASC;
+
+        DECLARE @ResolvedPaymentAccountID INT = @PaymentAccountID;
+        IF @PaidAmount > 0 AND @ResolvedPaymentAccountID IS NULL
+        BEGIN
+            SELECT TOP 1 @ResolvedPaymentAccountID = AccountID
+            FROM [Accounting].[ChartOfAccounts]
+            WHERE ParentAccountID = 30 AND IsTransactional = 1;
+
+            IF @ResolvedPaymentAccountID IS NULL
+                SELECT TOP 1 @ResolvedPaymentAccountID = AccountID
+                FROM [Accounting].[ChartOfAccounts]
+                WHERE AccountName LIKE N'%صندوق%' AND IsTransactional = 1;
+
+            IF @ResolvedPaymentAccountID IS NULL
+                SELECT TOP 1 @ResolvedPaymentAccountID = AccountID
+                FROM [Accounting].[ChartOfAccounts]
+                WHERE IsTransactional = 1;
+        END
+
+        UPDATE [Sales].[InvoiceHeader]
+        SET InvType           = @InvType,
+            InvDate           = @InvDate,
+            PartnerID         = @ResolvedPartnerID,
+            WarehouseID       = @ResolvedWarehouseID,
+            TotalAmount       = @TotalAmount,
+            Discount          = @Discount,
+            NetAmount         = @NetAmount,
+            PaidAmount        = @PaidAmount,
+            Remainder         = @Remainder,
+            UserID            = @UserID,
+            Notes             = @Notes,
+            IsPosted          = @IsPosted,
+            ReferenceNo       = @ReferenceNo,
+            PaymentAccountID  = @ResolvedPaymentAccountID,
+            ShiftID           = ISNULL(ShiftID, @ShiftID)
+        WHERE InvID = @InvID;
+
+        DELETE FROM [Sales].[InvoiceDetails] WHERE InvID = @InvID;
+        DELETE FROM [Sales].[InvoicePaymentSplits] WHERE InvID = @InvID;
+
+        INSERT INTO [Sales].[InvoiceDetails]
+            (InvID, ProductID, UnitPrice, Quantity, TotalPrice, CostPrice)
+        SELECT
+            @InvID,
+            T.Item.value('@ProductID', 'INT'),
+            T.Item.value('@UnitPrice', 'DECIMAL(18,3)'),
+            T.Item.value('@Quantity', 'DECIMAL(18,3)'),
+            T.Item.value('@TotalPrice', 'DECIMAL(18,3)'),
+            T.Item.value('@CostPrice', 'DECIMAL(18,3)')
+        FROM @DetailsXml.nodes('//Item') AS T(Item);
+
+        -- التحديث الذري لبيانات التوصيل [Sales].[TempOrderInfo] في نفس الـ Transaction
+        IF OBJECT_ID('[Sales].[TempOrderInfo]', 'U') IS NOT NULL
+        BEGIN
+            DECLARE @CleanTempName    NVARCHAR(150) = NULLIF(LTRIM(RTRIM(@TempCustomerName)), N'');
+            DECLARE @CleanTempPhone   VARCHAR(20)   = NULLIF(LTRIM(RTRIM(@TempPhone)), '');
+            DECLARE @CleanTempAddress NVARCHAR(255) = NULLIF(LTRIM(RTRIM(@TempAddress)), N'');
+            DECLARE @CleanTempTime    VARCHAR(50)   = NULLIF(LTRIM(RTRIM(@TempDeliveryTime)), '');
+
+            DELETE FROM [Sales].[TempOrderInfo] WHERE InvID = @InvID;
+
+            IF ISNULL(@ClearDeliveryInfo, 0) = 0
+               AND (
+                   @CleanTempName IS NOT NULL
+                   OR @CleanTempPhone IS NOT NULL
+                   OR @CleanTempAddress IS NOT NULL
+                   OR @TempDeliveryDate IS NOT NULL
+                   OR @CleanTempTime IS NOT NULL
+               )
+            BEGIN
+                INSERT INTO [Sales].[TempOrderInfo]
+                    (InvID, CustomerName, Phone, Address, DeliveryDate, DeliveryTime)
+                VALUES
+                    (@InvID, @CleanTempName, @CleanTempPhone, @CleanTempAddress,
+                     @TempDeliveryDate, @CleanTempTime);
+            END
+        END
+
+        COMMIT TRANSACTION;
+        SELECT CAST(@InvID AS INT) AS InvID;
+    END TRY
+    BEGIN CATCH
+        IF XACT_STATE() <> 0
+            ROLLBACK TRANSACTION;
+
+        THROW;
+    END CATCH
+END
+GO
+
+

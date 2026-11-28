@@ -319,22 +319,7 @@ Namespace Views
         End Sub
 
         Private Sub ShowSnackbar(message As String)
-            SnackbarText.Text = message
-            SnackbarBorder.Visibility = Visibility.Visible
-
-            Dim anim As New DoubleAnimation(0, 1, TimeSpan.FromSeconds(0.3))
-            SnackbarBorder.BeginAnimation(OpacityProperty, anim)
-
-            ' Hide after 3 seconds
-            Dim timer As New System.Windows.Threading.DispatcherTimer()
-            timer.Interval = TimeSpan.FromSeconds(3)
-            AddHandler timer.Tick, Sub(s, ev)
-                                       timer.Stop()
-                                       Dim hideAnim As New DoubleAnimation(1, 0, TimeSpan.FromSeconds(0.5))
-                                       AddHandler hideAnim.Completed, Sub() SnackbarBorder.Visibility = Visibility.Collapsed
-                                       SnackbarBorder.BeginAnimation(OpacityProperty, hideAnim)
-                                   End Sub
-            timer.Start()
+            Errors.SnapMessageService.ShowFromLegacyMessage(message, Nothing, "PurchaseQuotePage")
         End Sub
         Private Function FindVisualParent(Of T As DependencyObject)(child As DependencyObject) As T
             If child Is Nothing Then Return Nothing

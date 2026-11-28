@@ -346,7 +346,24 @@
     <Compile Include="Helpers\ReportExporter.vb" />
     <Compile Include="Helpers\StoredProcedures.vb" />
     <Compile Include="Helpers\DatabaseErrorHelper.vb" />
+    <Compile Include="Helpers\IntegrationErrorPresenter.vb" />
     <Compile Include="Helpers\SnackbarService.vb" />
+    <Compile Include="Errors\UnifiedErrorPayload.vb" />
+    <Compile Include="Errors\SystemMessages.vb" />
+    <Compile Include="Errors\UnifiedErrorTranslator.vb" />
+    <Compile Include="Errors\SnapMessageService.vb" />
+    <Compile Include="Errors\ErrorDetailsDialog.xaml.vb">
+      <DependentUpon>ErrorDetailsDialog.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Errors\SnapToastCardControl.xaml.vb">
+      <DependentUpon>SnapToastCardControl.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Errors\SnapConfirmDialog.xaml.vb">
+      <DependentUpon>SnapConfirmDialog.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Errors\SnapMessageHostControl.xaml.vb">
+      <DependentUpon>SnapMessageHostControl.xaml</DependentUpon>
+    </Compile>
     <Compile Include="Helpers\ValidationHelper.vb" />
     <Compile Include="Helpers\NullToVisibilityConverter.vb" />
     <Compile Include="Helpers\UIValueConverters.vb" />
@@ -555,7 +572,9 @@
     <Compile Include="Models\Integrations\IntegrationModels.vb" />
     <Compile Include="Services\Integrations\IPaymentGatewayProvider.vb" />
     <Compile Include="Services\Integrations\TapPaymentProvider.vb" />
+    <Compile Include="Services\Integrations\TapKnetDirectProvider.vb" />
     <Compile Include="Services\Integrations\MyFatoorahProvider.vb" />
+    <Compile Include="Services\Integrations\MyFatoorahKnetDirectProvider.vb" />
     <Compile Include="Services\Integrations\UPaymentsProvider.vb" />
     <Compile Include="Services\Integrations\TalabatPlatformProvider.vb" />
     <Compile Include="Services\Integrations\PaymentQrGeneratorService.vb" />
@@ -797,6 +816,22 @@
       <Generator>MSBuild:Compile</Generator>
     </Page>
     <Page Include="Controls\PaymentGatewayLinkRowControl.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="Errors\ErrorDetailsDialog.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="Errors\SnapToastCardControl.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="Errors\SnapConfirmDialog.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="Errors\SnapMessageHostControl.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>

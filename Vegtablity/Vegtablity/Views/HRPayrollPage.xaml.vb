@@ -70,38 +70,7 @@ Namespace Views
         ' ══════════════════════════════════════════════════════
 
         Private Sub ShowSnackbar(message As String)
-            If SnackbarBorder Is Nothing OrElse SnackbarText Is Nothing Then Return
-
-            If message.Contains("⚡") Then
-                SnackbarIcon.Text = "⚡"
-            ElseIf message.Contains("💾") OrElse message.Contains("حفظ") Then
-                SnackbarIcon.Text = "💾"
-            ElseIf message.Contains("⚠️") OrElse message.Contains("تنبيه") Then
-                SnackbarIcon.Text = "⚠️"
-            ElseIf message.Contains("❌") OrElse message.Contains("خطأ") Then
-                SnackbarIcon.Text = "❌"
-            Else
-                SnackbarIcon.Text = "✅"
-            End If
-
-            SnackbarText.Text = message
-            SnackbarBorder.Visibility = Visibility.Visible
-
-            Dim fadeIn As New DoubleAnimation With {
-                .From = 0,
-                .To = 1,
-                .Duration = TimeSpan.FromSeconds(0.25)
-            }
-            SnackbarBorder.BeginAnimation(UIElement.OpacityProperty, fadeIn)
-
-            If _snackbarTimer Is Nothing Then
-                _snackbarTimer = New DispatcherTimer()
-                _snackbarTimer.Interval = TimeSpan.FromSeconds(3)
-                AddHandler _snackbarTimer.Tick, AddressOf OnSnackbarTimerTick
-            End If
-
-            _snackbarTimer.Stop()
-            _snackbarTimer.Start()
+            Errors.SnapMessageService.ShowFromLegacyMessage(message, Nothing, "HRPayrollPage")
         End Sub
 
         Private Sub OnSnackbarTimerTick(sender As Object, e As EventArgs)

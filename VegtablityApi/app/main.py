@@ -5,7 +5,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
-from app.core.db_errors import clean_db_error_message
+from app.errors import build_error_response
 from app.routes import auth, invoices, partners, products, purchase_quotes, shifts, sales_quotes, security, settings, vouchers, accounts, inventory, license_control, recipes, discounts, updates, reports, integrations
 from app.routes.invoices import create_invoice
 
@@ -14,27 +14,30 @@ app = FastAPI(title="Vegtablity POS & Management API", version="1.0.0")
 
 @app.exception_handler(pyodbc.Error)
 async def pyodbc_exception_handler(request: Request, exc: pyodbc.Error):
-    message, suggested_status = clean_db_error_message(exc)
-    return JSONResponse(status_code=suggested_status, content={"detail": message})
+    suggested_status, content = build_error_response(
+        exc, endpoint=str(request.url.path), is_db=True
+    )
+    return JSONResponse(status_code=suggested_status, content=content)
 
 
 @app.exception_handler(StarletteHTTPException)
 async def http_exception_handler(request: Request, exc: StarletteHTTPException):
-    detail = exc.detail
-    if isinstance(detail, str):
-        cleaned_msg, _ = clean_db_error_message(detail)
-        detail = cleaned_msg
+    _, content = build_error_response(
+        exc.detail, status_code=exc.status_code, endpoint=str(request.url.path)
+    )
     return JSONResponse(
         status_code=exc.status_code,
-        content={"detail": detail},
+        content=content,
         headers=getattr(exc, "headers", None),
     )
 
 
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception):
-    message, suggested_status = clean_db_error_message(exc)
-    return JSONResponse(status_code=suggested_status, content={"detail": message})
+    suggested_status, content = build_error_response(
+        exc, endpoint=str(request.url.path)
+    )
+    return JSONResponse(status_code=suggested_status, content=content)
 
 # ... (Middleware stays same)
 app.add_middleware(

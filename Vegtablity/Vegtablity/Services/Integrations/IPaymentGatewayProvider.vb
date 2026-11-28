@@ -98,59 +98,14 @@ Namespace Services.Integrations
         End Function
 
         Public Function TranslateGatewayRefundError(providerName As String, statusCode As Integer, rawJson As String, Optional fallbackDetail As String = "") As String
-            Dim gw As String = If(String.IsNullOrWhiteSpace(providerName), "بوابة الدفع", providerName)
-            Dim detail As String = If(fallbackDetail, "").Trim()
-            If String.IsNullOrWhiteSpace(detail) AndAlso Not String.IsNullOrWhiteSpace(rawJson) Then
-                For Each k In New String() {"description", "Message", "message", "Error", "error_description", "error"}
-                    Dim v = ExtractJsonString(rawJson, k)
-                    If Not String.IsNullOrWhiteSpace(v) AndAlso Not String.Equals(v, "Validation Errors", StringComparison.OrdinalIgnoreCase) Then
-                        detail = v
-                        Exit For
-                    End If
-                Next
-            End If
-
-            Dim hay As String = $"{detail} {rawJson}".ToLowerInvariant()
-            If statusCode = 401 OrElse hay.Contains("unauthorized") OrElse hay.Contains("invalid token") OrElse hay.Contains("invalid key") OrElse hay.Contains("authentication") Then
-                Return $"❌ فشل التحقق من مفتاح الربط السري (Secret Key) لبوابة {gw}؛ يرجى مراجعة المفتاح وبيئة التشغيل (Sandbox/Live) في إعدادات الربط."
-            End If
-            If statusCode = 403 OrElse hay.Contains("permission") OrElse hay.Contains("not enabled") OrElse hay.Contains("not allowed") OrElse hay.Contains("forbidden") OrElse hay.Contains("privilege") Then
-                Return $"⚠️ خدمة الاسترداد غير مفعّلة في حساب التاجر لدى بوابة {gw} أو لا يملك الحساب صلاحية تنفيذ الاسترداد."
-            End If
-            If hay.Contains("already refunded") OrElse hay.Contains("fully refunded") OrElse hay.Contains("already reversed") Then
-                Return $"ℹ️ تم استرداد كامل مبلغ هذه الفاتورة مسبقاً لدى بوابة {gw}."
-            End If
-            If hay.Contains("exceed") OrElse hay.Contains("greater than") OrElse hay.Contains("remaining amount") OrElse hay.Contains("more than paid") OrElse hay.Contains("refundable amount") Then
-                Return $"⚠️ مبلغ الاسترداد المطلوب يتجاوز الرصيد المتاح للاسترداد في هذه العملية لدى بوابة {gw}."
-            End If
-            If hay.Contains("insufficient") OrElse hay.Contains("enough balance") OrElse hay.Contains("wallet balance") Then
-                Return $"⚠️ الرصيد المتاح في حساب التاجر لدى بوابة {gw} غير كافٍ لتنفيذ الاسترداد."
-            End If
-            If hay.Contains("not captured") OrElse hay.Contains("not paid") OrElse hay.Contains("no paid transaction") OrElse hay.Contains("cannot be refunded") OrElse hay.Contains("invalid status") OrElse hay.Contains("unpaid") Then
-                Return $"⚠️ لا يمكن استرداد هذه الفاتورة لدى بوابة {gw} لأن عملية الدفع غير محصلة أو غير مدفوعة بعد؛ يرجى فحص حالة الرابط أولاً."
-            End If
-            If statusCode = 404 OrElse hay.Contains("not found") OrElse hay.Contains("invalid charge") OrElse hay.Contains("invalid invoice") OrElse hay.Contains("invalid order") Then
-                Return $"⚠️ لم يتم العثور على معاملة الدفع الأصلية لدى بوابة {gw} (راجع رقم المرجع أو بيئة التشغيل)."
-            End If
-            If hay.Contains("currency") Then
-                Return $"⚠️ عملة الاسترداد غير مطابقة لعملة عملية الدفع الأصلية لدى بوابة {gw}."
-            End If
-            If statusCode = 429 OrElse hay.Contains("too many requests") OrElse hay.Contains("rate limit") Then
-                Return $"⏳ تم تجاوز الحد المؤقت لطلبات بوابة {gw}؛ يرجى الانتظار دقيقة ثم المحاولة مجدداً."
-            End If
-            If hay.Contains("knet") OrElse hay.Contains("settled") OrElse hay.Contains("expired") OrElse hay.Contains("time limit") Then
-                Return $"⚠️ تعذر الاسترداد الآلي لدى بوابة {gw} بسبب انتهاء مهلة الاسترداد أو أن وسيلة الدفع لا تدعم الاسترداد المباشر."
-            End If
-            If hay.Contains("reason") OrElse hay.Contains("validation") OrElse statusCode = 422 Then
-                Return $"⚠️ رفضت بوابة {gw} بيانات طلب الاسترداد (راجع المبلغ وسبب الاسترداد)" & If(String.IsNullOrWhiteSpace(detail), ".", $": {detail}")
-            End If
-            If statusCode >= 500 Then
-                Return $"🛠️ خادم بوابة {gw} غير متاح مؤقتاً (رمز {statusCode})؛ يرجى المحاولة بعد قليل."
-            End If
-            If Not String.IsNullOrWhiteSpace(detail) Then
-                Return $"❌ تعذر تنفيذ الاسترداد عبر بوابة {gw}: {detail}"
-            End If
-            Return $"❌ تعذر إرجاع المبلغ عبر بوابة {gw} ({statusCode})؛ يرجى مراجعة إعدادات البوابة وحالة الرابط."
+            Return Helpers.IntegrationErrorClassifier.ClassifyGatewayResponse(
+                providerName:=providerName,
+                statusCode:=statusCode,
+                rawJson:=rawJson,
+                endpointPath:="refund",
+                operationNameAr:="استرداد المبلغ",
+                fallbackDetail:=fallbackDetail
+            ).FormatCompact()
         End Function
     End Module
 

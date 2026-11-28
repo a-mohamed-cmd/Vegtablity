@@ -215,32 +215,54 @@ class _PaymentVoucherScreenState extends State<PaymentVoucherScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF1E1E2C),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text(context.tr('pv_confirm_title'),
-            style: const TextStyle(color: Colors.white),
-            textDirection: TextDirection.rtl),
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFF1F2),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(Icons.payment_rounded,
+                  color: Color(0xFFBE123C)),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(context.tr('pv_confirm_title'),
+                  style: const TextStyle(
+                      color: Color(0xFF0F172A), fontWeight: FontWeight.bold),
+                  textDirection: TextDirection.rtl),
+            ),
+          ],
+        ),
         content: Text(
           context
               .tr('pv_confirm_desc')
               .replaceAll('{amount}', amountToPay.toStringAsFixed(3))
               .replaceAll('{partner}', _selectedPartner!['PartnerName'] ?? ''),
-          style: const TextStyle(color: Colors.white70, fontSize: 15),
+          style: const TextStyle(color: Color(0xFF475569), fontSize: 15),
           textDirection: TextDirection.rtl,
           textAlign: TextAlign.center,
         ),
-        actionsAlignment: MainAxisAlignment.center,
+        actionsAlignment: MainAxisAlignment.end,
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
               child: Text(context.tr('pv_cancel'),
-                  style: const TextStyle(color: Colors.red))),
+                  style: const TextStyle(color: Color(0xFF64748B)))),
           ElevatedButton(
-            style:
-                ElevatedButton.styleFrom(backgroundColor: Colors.orangeAccent),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFBE123C),
+              foregroundColor: Colors.white,
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10)),
+            ),
             onPressed: () => Navigator.pop(ctx, true),
             child: Text(context.tr('pv_confirm'),
-                style: const TextStyle(color: Colors.black)),
+                style: const TextStyle(fontWeight: FontWeight.bold)),
           ),
         ],
       ),

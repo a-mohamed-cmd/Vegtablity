@@ -142,7 +142,7 @@ async def payment_gateway_webhook(provider_code: str, request: Request):
     ext_id = None
     target_status = "Pending"
 
-    if code == "TAP":
+    if code in ("TAP", "TAP_KNET", "TAP_KENT"):
         ext_id = data.get("id")
         st = str(data.get("status", "")).upper()
         if st == "CAPTURED":
@@ -151,11 +151,12 @@ async def payment_gateway_webhook(provider_code: str, request: Request):
             target_status = "Expired"
         elif st in ("FAILED", "DECLINED"):
             target_status = "Failed"
-    elif code == "MYFATOORAH":
+    elif code in ("MYFATOORAH", "MYFATOORAH_KNET", "MYFATOORAH_KENT"):
         from app.services.integrations.myfatoorah_gateway import MyFatoorahGateway
 
+        lookup_code = "MYFATOORAH_KNET" if code == "MYFATOORAH_KENT" else code
         mf_cfg = next(
-            (p for p in service.get_providers(only_enabled=False) if str(p.get("ProviderCode", "")).upper() == "MYFATOORAH"),
+            (p for p in service.get_providers(only_enabled=False) if str(p.get("ProviderCode", "")).upper() == lookup_code),
             {},
         )
         webhook_secret = str(mf_cfg.get("WebhookSecret") or "").strip()
@@ -165,12 +166,27 @@ async def payment_gateway_webhook(provider_code: str, request: Request):
 
         ext_id, target_status = MyFatoorahGateway.parse_webhook_event(data)
     elif code == "UPAYMENTS":
-        ext_id = data.get("trackId") or data.get("orderId")
-        st = str(data.get("result", "")).upper()
-        if st in ("CAPTURED", "PAID", "SUCCESS"):
-            target_status = "Paid"
-        elif st in ("NOT CAPTURED", "FAILED"):
-            target_status = "Failed"
+        from app.services.integrations.upayments_gateway import UPaymentsGateway
+
+        up_cfg = next(
+            (p for p in service.get_providers(only_enabled=False) if str(p.get("ProviderCode", "")).upper() == "UPAYMENTS"),
+            {},
+        )
+        webhook_secret = str(up_cfg.get("WebhookSecret") or "").strip()
+        sig_header = request.headers.get("x-signature") or request.headers.get("X-Signature")
+        ts_header = request.headers.get("x-timestamp") or request.headers.get("X-Timestamp")
+        if webhook_secret and sig_header:
+            if not UPaymentsGateway.verify_webhook_signature(
+                webhook_secret,
+                ts_header,
+                request.method,
+                str(request.url),
+                raw_text,
+                sig_header,
+            ):
+                raise HTTPException(status_code=401, detail="Invalid UPayments X-Signature")
+
+        ext_id, target_status = UPaymentsGateway.parse_webhook_event(data)
 
     if ext_id:
         service.update_payment_link_status(

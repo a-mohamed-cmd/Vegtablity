@@ -32,7 +32,7 @@ Namespace Views
             End Sub)
 
             If Not success Then
-                MessageBox.Show("فشل تنزيل ملف التحديث. يرجى التحقق من اتصال الإنترنت والمحاولة لاحقاً.", "خطأ في التحديث", MessageBoxButton.OK, MessageBoxImage.Error)
+                Errors.SnapMessageService.ShowErrorMessage(Errors.SystemMessages.SystemAndNavigation.UpdateDownloadFailed, "", Errors.UnifiedErrorCategory.NetworkTimeout, "UPDATE_DOWNLOAD", "UpdateAvailableDialog")
                 BtnUpdateNow.IsEnabled = True
                 BtnLater.IsEnabled = True
                 PnlProgress.Visibility = Visibility.Collapsed

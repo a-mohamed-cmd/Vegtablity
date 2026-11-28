@@ -5,6 +5,7 @@ import '../providers/recipe_provider.dart';
 import '../providers/settings_provider.dart';
 import '../services/printer_service.dart';
 import '../services/receipt_designer.dart';
+import '../errors/snap_message_service.dart';
 import '../widgets/product_entry_scanner.dart';
 
 class AddRecipeScreen extends StatefulWidget {
@@ -138,12 +139,9 @@ class _AddRecipeScreenState extends State<AddRecipeScreen> {
           onBarcodeSubmitted: (barcode) => _matchBarcodeAndAdd(barcode),
           onProductSelected: (prod) {
             _addIngredient(prod);
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('تمت إضافة: ${prod['ProductName'] ?? prod['name']}'),
-                backgroundColor: Colors.teal,
-                duration: const Duration(seconds: 1),
-              ),
+            SnapMessageService.showSuccess(
+              context,
+              'تمت إضافة: ${prod['ProductName'] ?? prod['name']}',
             );
           },
         ),
@@ -163,27 +161,23 @@ class _AddRecipeScreenState extends State<AddRecipeScreen> {
 
     if (match != null) {
       _addIngredient(match);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('تمت إضافة: ${match['ProductName'] ?? match['name']}'),
-          backgroundColor: Colors.teal,
-          duration: const Duration(seconds: 1),
-        ),
+      SnapMessageService.showSuccess(
+        context,
+        'تمت إضافة: ${match['ProductName'] ?? match['name']}',
       );
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('لم يتم العثور على مادة خام بالباركود: $trimmed'),
-          backgroundColor: Colors.orange,
-        ),
+      SnapMessageService.showWarning(
+        context,
+        'لم يتم العثور على مادة خام بالباركود: $trimmed',
       );
     }
   }
 
   Future<void> _handleSave({bool printReceipt = false}) async {
     if (_selectedProductID == null || _selectedProductID! <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('يرجى اختيار المنتج المصنع أولاً'), backgroundColor: Colors.red),
+      SnapMessageService.showWarning(
+        context,
+        'يرجى اختيار المنتج المصنع أولاً',
       );
       return;
     }
@@ -195,8 +189,9 @@ class _AddRecipeScreenState extends State<AddRecipeScreen> {
     }).where((item) => (item['IngredientProductID'] as int) > 0 && (item['Qty'] as double) > 0).toList();
 
     if (cleanDetails.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('يرجى إضافة مادة خام واحدة على الأقل بالوصفة'), backgroundColor: Colors.red),
+      SnapMessageService.showWarning(
+        context,
+        'يرجى إضافة مادة خام واحدة على الأقل بالوصفة',
       );
       return;
     }
@@ -219,8 +214,9 @@ class _AddRecipeScreenState extends State<AddRecipeScreen> {
 
     if (success) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('✅ تم حفظ الوصفة وتحديث التكاليف بنجاح 👌'), backgroundColor: Colors.green),
+        SnapMessageService.showSuccess(
+          context,
+          '✅ تم حفظ الوصفة وتحديث التكاليف بنجاح 👌',
         );
       }
 
@@ -260,8 +256,10 @@ class _AddRecipeScreenState extends State<AddRecipeScreen> {
       }
     } else {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(provider.errorMessage ?? 'فشل حفظ الوصفة'), backgroundColor: Colors.red),
+        SnapMessageService.showErrorMessage(
+          context,
+          provider.errorMessage ?? 'فشل حفظ الوصفة',
+          source: 'AddRecipeScreen.Save',
         );
       }
     }

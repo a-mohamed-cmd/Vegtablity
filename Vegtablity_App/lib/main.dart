@@ -20,6 +20,7 @@ import 'viewmodels/sync_viewmodel.dart';
 import 'viewmodels/payment_gateway_viewmodel.dart';
 import 'core/localization/app_localizations.dart';
 import 'core/utils/app_snackbar.dart';
+import 'errors/snap_message_service.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -89,6 +90,7 @@ class MyApp extends StatelessWidget {
       builder: (context, languageViewModel, child) {
         return MaterialApp(
           title: 'Vegtablity POS',
+          navigatorKey: rootNavigatorKey,
           scaffoldMessengerKey: rootScaffoldMessengerKey,
           locale: languageViewModel.appLocale,
           supportedLocales: const [

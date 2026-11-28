@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import '../services/api_service.dart';
 import '../core/utils/app_snackbar.dart';
+import '../errors/snap_message_service.dart';
 import '../providers/recipe_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:dio/dio.dart';
@@ -333,8 +334,9 @@ class _ProductEntryScannerState extends State<ProductEntryScanner> {
                     final double salePrice = double.tryParse(salePriceController.text.trim()) ?? 0.0;
 
                     if (name.isEmpty) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('يرجى إدخال اسم الصنف'), backgroundColor: Colors.red),
+                      SnapMessageService.showWarning(
+                        context,
+                        'يرجى إدخال اسم الصنف',
                       );
                       return;
                     }

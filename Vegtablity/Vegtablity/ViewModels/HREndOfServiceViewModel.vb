@@ -197,7 +197,7 @@ Namespace ViewModels
             If EmployeesList.Any() Then
                 SelectedEmployee = EmployeesList.First()
             End If
-            RaiseEvent RequestSnackbar("➕ تم فتح نموذج تصفية نهاية خدمة جديد")
+            RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.EosNewOpened)
         End Sub
 
         Public Sub Recalculate(parameter As Object)
@@ -216,13 +216,13 @@ Namespace ViewModels
                 TotalRecords = res.TotalCount
                 NotifyPaginationChanged()
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "تعذر جلب تصفيات نهاية الخدمة")
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.HR.EosLoadError)
             End Try
         End Sub
 
         Private Sub SaveSettlement(parameter As Object)
             If CurrentSettlement.EmployeeID <= 0 Then
-                RaiseEvent RequestSnackbar("⚠️ يرجى اختيار الموظف أولاً")
+                RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.EosSelectEmployee)
                 Return
             End If
 
@@ -231,26 +231,26 @@ Namespace ViewModels
             Try
                 Dim user = If(Session.CurrentUser?.Username, "Admin")
                 _hrService.SaveEndOfServiceSettlement(CurrentSettlement, user)
-                RaiseEvent RequestSnackbar($"💾 تم حفظ واعتماد تصفية نهاية الخدمة للموظف ({CurrentSettlement.EmployeeName}) بنجاح!")
+                RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.EosSavedSuccess(CurrentSettlement.EmployeeName))
                 LoadSettlements()
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "تعذر حفظ التصفية")
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.HR.EosSaveError)
             End Try
         End Sub
 
         Public Sub PrintSettlement(parameter As Object)
             Dim s = If(TryCast(parameter, EndOfServiceSettlement), CurrentSettlement)
             If s Is Nothing OrElse s.EmployeeID <= 0 Then
-                RaiseEvent RequestSnackbar("⚠️ يرجى اختيار تصفية لطباعتها")
+                RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.EosSelectToPrint)
                 Return
             End If
 
             Try
                 Dim emp = _hrService.GetEmployeeById(s.EmployeeID)
                 _printer.PrintEndOfServiceSettlement(emp, s)
-                RaiseEvent RequestSnackbar($"🖨️ جاري طباعة مخالصة نهاية الخدمة للموظف ({s.EmployeeName})...")
+                RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.EosPrintingMessage(s.EmployeeName))
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "خطأ أثناء الطباعة")
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.HR.EosPrintError)
             End Try
         End Sub
 

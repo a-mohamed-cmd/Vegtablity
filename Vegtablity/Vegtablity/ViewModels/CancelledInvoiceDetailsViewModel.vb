@@ -109,10 +109,10 @@ Namespace ViewModels
                 IsLoading = True
                 Snapshot = _cancelledService.GetCancelledInvoiceDetails(archiveID, originalInvID)
                 If Snapshot Is Nothing Then
-                    SnackbarService.ShowWarning($"لم يتم العثور على سجل الفاتورة الملغاة رقم #{originalInvID}.")
+                    SnackbarService.ShowWarning(Errors.SystemMessages.SystemAndNavigation.CancelledNotFound(originalInvID))
                 End If
             Catch ex As Exception
-                SnackbarService.ShowError(ex, "تعذر تحميل تفاصيل الفاتورة الملغاة")
+                SnackbarService.ShowError(ex, Errors.SystemMessages.SystemAndNavigation.CancelledLoadError)
             Finally
                 IsLoading = False
             End Try
@@ -134,7 +134,7 @@ Namespace ViewModels
             Try
                 Dim reportData = Snapshot.ToInvoiceReportData()
                 If reportData.Details Is Nothing OrElse reportData.Details.Count = 0 Then
-                    SnackbarService.ShowWarning("لا توجد أصناف في الفاتورة للطباعة.")
+                    SnackbarService.ShowWarning(Errors.SystemMessages.SystemAndNavigation.CancelledNoItemsPrint)
                     Return
                 End If
 
@@ -154,7 +154,7 @@ Namespace ViewModels
                     printer.PrintSalesInvoice(reportData)
                 End If
             Catch ex As Exception
-                SnackbarService.ShowError(ex, "تعذر طباعة الفاتورة الملغاة")
+                SnackbarService.ShowError(ex, Errors.SystemMessages.SystemAndNavigation.CancelledPrintError)
             End Try
         End Sub
 
@@ -163,13 +163,13 @@ Namespace ViewModels
             Try
                 Dim reportData = Snapshot.ToInvoiceReportData()
                 If reportData.Details Is Nothing OrElse reportData.Details.Count = 0 Then
-                    SnackbarService.ShowWarning("لا توجد أصناف في الفاتورة لتصديرها.")
+                    SnackbarService.ShowWarning(Errors.SystemMessages.SystemAndNavigation.CancelledNoItemsExport)
                     Return
                 End If
 
                 ReportExporter.ExportInvoiceToPdf(reportData, isPurchase:=Not IsSalesInvoice)
             Catch ex As Exception
-                SnackbarService.ShowError(ex, "تعذر تصدير الفاتورة الملغاة إلى PDF")
+                SnackbarService.ShowError(ex, Errors.SystemMessages.SystemAndNavigation.CancelledExportError)
             End Try
         End Sub
     End Class

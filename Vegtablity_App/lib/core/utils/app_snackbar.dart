@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import '../../errors/snap_message_service.dart';
 
 /// مفتاح عالمي لـ ScaffoldMessenger لعرض رسائل الـ SnapMessage من أي شاشة بأمان
 final GlobalKey<ScaffoldMessengerState> rootScaffoldMessengerKey =
@@ -244,7 +245,7 @@ class DbErrorHelper {
   }
 }
 
-/// عارض SnapMessage (SnackBar عائم ومنظم) لعرض رسائل الأخطاء والتنبيهات والنجاح
+/// عارض SnapMessage (Overlay عائم ومنظم) لعرض رسائل الأخطاء والتنبيهات والنجاح
 class AppSnackBar {
   static void show(
     BuildContext? context,
@@ -253,66 +254,13 @@ class AppSnackBar {
     bool isWarning = false,
     Duration? duration,
   }) {
-    final messenger = (context != null && context.mounted)
-        ? ScaffoldMessenger.maybeOf(context)
-        : rootScaffoldMessengerKey.currentState;
-    final targetMessenger = messenger ?? rootScaffoldMessengerKey.currentState;
-    if (targetMessenger == null) return;
-
-    final Color bgColor = isError
-        ? const Color(0xFFB91C1C)
-        : (isWarning ? const Color(0xFFD97706) : const Color(0xFF047857));
-    final IconData iconData = isError
-        ? Icons.error_outline_rounded
-        : (isWarning
-            ? Icons.warning_amber_rounded
-            : Icons.check_circle_outline_rounded);
-
-    bool isRtl = true;
-    if (context != null && context.mounted) {
-      isRtl = Directionality.of(context) == TextDirection.rtl;
+    if (isError) {
+      SnapMessageService.showErrorMessage(context, message);
+    } else if (isWarning) {
+      SnapMessageService.showWarning(context, message);
+    } else {
+      SnapMessageService.showSuccess(context, message);
     }
-
-    targetMessenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: bgColor,
-          elevation: 6,
-          margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-          duration: duration ??
-              Duration(seconds: isError ? 5 : (isWarning ? 4 : 3)),
-          content: Row(
-            textDirection: isRtl ? TextDirection.rtl : TextDirection.ltr,
-            children: [
-              Icon(iconData, color: Colors.white, size: 22),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  message,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    height: 1.35,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          action: SnackBarAction(
-            label: isRtl ? 'إغلاق' : 'Close',
-            textColor: Colors.white70,
-            onPressed: () {
-              targetMessenger.hideCurrentSnackBar();
-            },
-          ),
-        ),
-      );
   }
 
   static void showError(
@@ -321,23 +269,19 @@ class AppSnackBar {
     String? prefix,
     bool? isArabic,
   }) {
-    bool rtl = isArabic ?? true;
-    if (isArabic == null && context != null && context.mounted) {
-      rtl = Localizations.localeOf(context).languageCode == 'ar';
-    }
-    final formatted = DbErrorHelper.format(error, isArabic: rtl);
-    final finalMsg =
-        (prefix != null && prefix.trim().isNotEmpty && !formatted.contains(prefix.trim()))
-            ? '$prefix: $formatted'
-            : formatted;
-    show(context, finalMsg, isError: true);
+    SnapMessageService.showError(
+      context,
+      error,
+      prefix: prefix,
+      isArabic: isArabic,
+    );
   }
 
   static void showSuccess(BuildContext? context, String message) {
-    show(context, message, isError: false, isWarning: false);
+    SnapMessageService.showSuccess(context, message);
   }
 
   static void showWarning(BuildContext? context, String message) {
-    show(context, message, isError: false, isWarning: true);
+    SnapMessageService.showWarning(context, message);
   }
 }

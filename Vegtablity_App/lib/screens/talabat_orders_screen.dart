@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../core/localization/app_localizations.dart';
+import '../errors/snap_message_service.dart';
 import '../models/integration_models.dart';
 import '../services/integrations/integration_service.dart';
 
@@ -51,18 +52,18 @@ class _TalabatOrdersScreenState extends State<TalabatOrdersScreen> {
       action: action,
     );
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: ok ? Colors.green : Colors.red,
-          content: Text(
-            ok
-                ? context
-                    .tr('talabat_action_ok')
-                    .replaceAll('{code}', order.orderCode)
-                : context.tr('talabat_action_fail'),
-          ),
-        ),
-      );
+      if (ok) {
+        SnapMessageService.showSuccess(
+          context,
+          context.tr('talabat_action_ok').replaceAll('{code}', order.orderCode),
+        );
+      } else {
+        SnapMessageService.showErrorMessage(
+          context,
+          context.tr('talabat_action_fail'),
+          source: 'TalabatOrdersScreen',
+        );
+      }
       _loadOrders();
     }
   }

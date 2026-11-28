@@ -183,6 +183,35 @@ class StoredProcedures:
         SELECT CAST(@InvID AS INT) AS InvID;
     """
 
+    # Atomically updates an invoice, its details, splits, and delivery info (TempOrderInfo)
+    INVOICE_UPDATE_WITH_DELIVERY_XML = """
+        SET NOCOUNT ON;
+        EXEC [Sales].[sp_Invoice_UpdateWithDelivery_XML]
+            @InvID = ?,
+            @InvType = ?,
+            @InvDate = ?,
+            @PartnerID = ?,
+            @WarehouseID = ?,
+            @TotalAmount = ?,
+            @Discount = ?,
+            @NetAmount = ?,
+            @PaidAmount = ?,
+            @Remainder = ?,
+            @UserID = ?,
+            @Notes = ?,
+            @IsPosted = ?,
+            @ReferenceNo = ?,
+            @PaymentAccountID = ?,
+            @ShiftID = ?,
+            @DetailsXml = ?,
+            @TempCustomerName = ?,
+            @TempPhone = ?,
+            @TempAddress = ?,
+            @TempDeliveryDate = ?,
+            @TempDeliveryTime = ?,
+            @ClearDeliveryInfo = ?;
+    """
+
     # =========================================================================
     # Vouchers & Accounts
     # =========================================================================
@@ -339,7 +368,7 @@ class StoredProcedures:
             @EnableConsolidatedLinks=?, @DeductCommissionOnShiftClose=?,
             @EnableGatewayRefunds=?, @AllowPartialRefunds=?, @AutoPostRefundJournalEntry=?,
             @RefundChargeOnCustomer=?, @ServiceChargeOnCustomer=?,
-            @ConnectionStatus=?, @StatusMessageAr=?
+            @EnableNfcMode=?, @ConnectionStatus=?, @StatusMessageAr=?
     """
     PAYMENT_LINK_SAVE = """
         EXEC [Sales].[sp_InvoicePaymentLink_Save]

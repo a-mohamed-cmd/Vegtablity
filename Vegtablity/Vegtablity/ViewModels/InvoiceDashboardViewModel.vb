@@ -404,21 +404,19 @@ Namespace ViewModels
             If item Is Nothing Then item = SelectedInvoice
             If item Is Nothing OrElse Not item.CanDeleteUnposted Then Return
 
-            Dim confirm = System.Windows.MessageBox.Show(
-                $"هل أنت متأكد من حذف الفاتورة رقم #{item.InvID} نهائياً؟",
-                "تأكيد حذف الفاتورة",
-                System.Windows.MessageBoxButton.YesNo,
-                System.Windows.MessageBoxImage.Warning)
-            If confirm <> System.Windows.MessageBoxResult.Yes Then Return
+            If Not Errors.SnapMessageService.Confirm(
+                Errors.SystemMessages.Invoices.ConfirmDeleteDashboardInvoice(item.InvID),
+                Errors.SystemMessages.Invoices.DeleteConfirmTitle,
+                Errors.SnapConfirmIntent.DangerDelete, Errors.SystemMessages.Invoices.DeleteConfirmBtn, Errors.SystemMessages.Common.BtnCancel) Then Return
 
             Try
                 Dim userID = If(Services.Session.CurrentUser IsNot Nothing, Services.Session.CurrentUser.UserID, CurrentUserID)
                 _invoiceService.DeleteInvoice(item.InvID, userID)
-                RaiseEvent RequestSnackbar($"✅ تم حذف الفاتورة رقم #{item.InvID} بنجاح")
+                RaiseEvent RequestSnackbar(Errors.SystemMessages.Invoices.DashboardDeletedSuccess(item.InvID))
                 LoadStats()
                 LoadInvoices()
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "تعذر حذف الفاتورة")
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.Invoices.DeleteError)
             End Try
         End Sub
 
@@ -438,11 +436,11 @@ Namespace ViewModels
                     SelectedInvoice.InvID, PaymentAmount, PaymentAccountID.Value, CurrentUserID)
                 If ok Then
                     IsPaymentPanelOpen = False
-                    RaiseEvent RequestSnackbar("✅ تم تسجيل السداد بنجاح")
+                    RaiseEvent RequestSnackbar(Errors.SystemMessages.Invoices.PaymentRecordedSuccess)
                     LoadStats()
                     LoadInvoices()
                 Else
-                    RaiseEvent RequestSnackbar("❌ فشل تسجيل السداد")
+                    RaiseEvent RequestSnackbar(Errors.SystemMessages.Invoices.PaymentRecordFailed)
                 End If
             Catch ex As Exception
                 RaiseEvent RequestSnackbar("❌ " & ex.Message)

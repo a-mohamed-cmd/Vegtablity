@@ -11,7 +11,7 @@
             color: #f8fafc;
             line-height: 1.75;
             padding: 32px;
-            max-width: 1120px;
+            max-width: 1180px;
             margin: 0 auto;
         }
         h1, h2, h3 { color: #a855f7; margin-top: 22px; }
@@ -22,6 +22,16 @@
             padding: 24px;
             margin-bottom: 22px;
         }
+        .badge {
+            display: inline-block;
+            background: rgba(168, 85, 247, 0.16);
+            color: #d8b4fe;
+            border: 1px solid #9333ea;
+            border-radius: 8px;
+            padding: 2px 10px;
+            font-size: 13px;
+            margin-left: 6px;
+        }
         table {
             width: 100%;
             border-collapse: collapse;
@@ -31,6 +41,7 @@
             border: 1px solid #334155;
             padding: 10px 14px;
             text-align: right;
+            vertical-align: top;
         }
         th { background: #090d16; color: #d8b4fe; }
         pre {
@@ -44,7 +55,7 @@
             overflow-x: auto;
         }
         code {
-            background: rgba(15, 23, 42, 0.8);
+            background: rgba(15, 23, 42, 0.85);
             color: #fcd34d;
             padding: 2px 6px;
             border-radius: 5px;
@@ -53,30 +64,59 @@
 </head>
 <body>
     <h1>📘 الكتيب المرجعي الفني لربط بوابة UPayments الكويت (API v1 — KWD)</h1>
-    <p>تم إعداد هذا المرجع بناءً على فحص التوثيق الرسمي لبوابة UPayments (<code>https://developers.upayments.com/reference/overview</code>) لتنفيذه في كلاس <code>UPaymentsProvider</code> ضمن منظومة Vegtablity.</p>
+    <p>تم إعداد وتحديث هذا المرجع استناداً إلى التوثيق الرسمي لبوابة UPayments (<a href="https://developers.upayments.com/reference/overview" style="color:#d8b4fe;">developers.upayments.com/reference/overview</a>) وبالتطابق المعماري الكامل مع بوابتي <strong>Tap Payments</strong> و<strong>MyFatoorah</strong> داخل منظومة <strong>Vegtablity ERP &amp; POS</strong> عبر كلاسات معزولة بالكامل في جميع الطبقات (WPF / FastAPI / Flutter) دون أي استعلامات SQL نصية.</p>
 
     <div class="card">
         <h2>1. روابط البيئة والمصادقة (Environment Base URLs &amp; Authentication)</h2>
-        <ul>
-            <li><strong>بيئة الاختبار (Sandbox — <code>IsLiveMode = 0</code>):</strong> <code>https://sandboxapi.upayments.com/api/v1</code></li>
-            <li><strong>بيئة الإنتاج الفعلي (Production — <code>IsLiveMode = 1</code>):</strong> <code>https://uapi.upayments.com/api/v1</code></li>
-            <li><strong>الترويسات الإلزامية (HTTP Headers):</strong>
-                <pre>Authorization: Bearer {API_Key}
+        <table>
+            <thead>
+                <tr>
+                    <th>البيئة / الإعداد</th>
+                    <th>القيمة المعتمدة</th>
+                    <th>الملاحظات الفنية</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>بيئة الاختبار (Sandbox — <code>EnvironmentMode = 'Sandbox'</code>)</strong></td>
+                    <td><code>https://sandboxapi.upayments.com/api/v1</code></td>
+                    <td>تُستخدم للاختبار التجريبي مع Test Tokens دون خصم فعلي؛ لا يتم إرسال رسائل SMS/Email حقيقية للعميل في Sandbox.</td>
+                </tr>
+                <tr>
+                    <td><strong>بيئة الإنتاج الفعلي (Live — <code>EnvironmentMode = 'Live'</code>)</strong></td>
+                    <td><code>https://uapi.upayments.com/api/v1</code></td>
+                    <td>تُستخدم للتحصيل الفعلي في الكويت باستخدام Live API Key الصادر من لوحة تحكم UPayments.</td>
+                </tr>
+                <tr>
+                    <td><strong>الترويسات الإلزامية (HTTP Headers)</strong></td>
+                    <td colspan="2">
+                        <pre>Authorization: Bearer {API_Token}
 Accept: application/json
 Content-Type: application/json</pre>
-            </li>
-            <li><strong>الحساب المحاسبي (يُنشأ فقط بعد حفظ إعدادات البوابة في WPF):</strong> حساب حركي باسم <code>UPayments</code> تحت الحساب الأب <code>AccountID = 10</code> (الكود <code>11</code>).</li>
-        </ul>
+                    </td>
+                </tr>
+                <tr>
+                    <td><strong>الحسابات المحاسبية التلقائية</strong></td>
+                    <td colspan="2">عند حفظ الإعدادات بعد نجاح اختبار الاتصال في WPF يُنشأ تلقائياً عبر <code>[Accounting].[sp_Integration_EnsureProviderEntityAndAccount]</code>: <span class="badge">حساب حركي تحت 11</span> باسم <code>بوابة الدفع UPayments</code>، وحساب فرعي لمصروف العمولات تحت <code>65</code> باسم <code>مصروف عمولات - بوابة الدفع UPayments</code>.</td>
+                </tr>
+            </tbody>
+        </table>
     </div>
 
     <div class="card">
-        <h2>2. خيارات توجيه بوابة الدفع في الكويت (<code>paymentGateway.src</code>)</h2>
-        <p>تتيح بوابة UPayments في الكويت تحديد وسيلة الدفع أو توليد رابط فاتورة شامل عبر حقل <code>paymentGateway.src</code> داخل طلب <code>POST /api/v1/charge</code>:</p>
+        <h2>2. خيارات التوجيه وإنشاء الفواتير (<code>paymentGateway.src</code> &amp; <code>notificationType</code>)</h2>
+        <p>تحدد بوابة UPayments أسلوب الدفع أو توليد رابط الفاتورة عبر الكائن <code>paymentGateway.src</code> في طلب <code>POST /api/v1/charge</code> (مع اشتراط الحقل الإلزامي <code>notificationType</code> عند استخدام وضع الفاتورة):</p>
         <ul>
-            <li><code>"create-invoice"</code>: إنشاء رابط فاتورة ذكي يعرض للعميل جميع وسائل الدفع المفعلة (KNET، Apple Pay، البطاقات الائتمانية) ويدعم الإرسال عبر SMS/الرابط.</li>
-            <li><code>"knet"</code>: توجيه العميل مباشرة إلى صفحة الدفع البنكي <strong>KNET</strong> الكويتية دون خطوات وسيطة.</li>
-            <li><code>"cc"</code>: البطاقات الائتمانية (Visa / MasterCard).</li>
-            <li><code>"apple-pay"</code> / <code>"samsung-pay"</code> / <code>"google-pay"</code>: المحافظ الرقمية السريعة.</li>
+            <li><code>"create-invoice"</code> + <code>"notificationType"</code> (<strong>إلزامي</strong>): إنشاء رابط فاتورة/دفع شامل يدعم KNET وApple Pay والبطاقات. القيم المعتمدة لـ <code>notificationType</code>:
+                <ul>
+                    <li><code>"link"</code> (الافتراضي في Vegtablity): إرجاع الرابط في الاستجابة دون إشعار خارجي (ليُرسل عبر واتساب/QR من النظام).</li>
+                    <li><code>"sms"</code>: إرسال الرابط تلقائياً برسالة SMS عند تفعيل <code>AutoSendSms</code> (يتطلب <code>customer.mobile</code>).</li>
+                    <li><code>"email"</code>: إرسال الرابط بالبريد الإلكتروني (يتطلب <code>customer.email</code>).</li>
+                    <li><code>"all"</code>: إرسال بالبريد وSMS معاً (يتطلب <code>customer.email</code> و <code>customer.mobile</code> معاً).</li>
+                </ul>
+            </li>
+            <li><code>"knet"</code> / <code>"cc"</code> / <code>"apple-pay"</code> / <code>"samsung-pay"</code> / <code>"google-pay"</code>: التوجيه المباشر لوسيلة دفع محددة في حسابات Whitelabeled.</li>
+            <li><strong>ملاحظة هامة:</strong> حقل <code>notificationUrl</code> إلزامي (بحد أقصى 250 حرفاً) ويجب عدم استخدام بيانات <code>ExtraMerchantsData</code> مع خيار <code>create-invoice</code>.</li>
         </ul>
     </div>
 
@@ -87,41 +127,43 @@ Content-Type: application/json</pre>
                 <tr>
                     <th>العملية</th>
                     <th>Endpoint</th>
-                    <th>الوصف والحقول الأساسية</th>
+                    <th>الوصف والحقول الرسمية (<code>developers.upayments.com</code>)</th>
                 </tr>
             </thead>
             <tbody>
                 <tr>
+                    <td>اختبار الاتصال (Test Connection)</td>
+                    <td><code>GET /api/v1/get-payment-status/TEST_PING_CHECK</code></td>
+                    <td>التحقق من مصادقة <code>Bearer Token</code> وصحة الخادم؛ رفض التوكن يعيد <code>401/403</code> بينما استجابة JSON برمز غير <code>401/403</code> تؤكد صحة المفتاح والاتصال.</td>
+                </tr>
+                <tr>
                     <td>إنشاء عملية دفع / رابط فاتورة (Charge)</td>
                     <td><code>POST /api/v1/charge</code></td>
-                    <td>يرسل كائنات <code>products</code>، <code>order</code>، <code>customer</code>، <code>paymentGateway</code>، <code>notificationUrl</code> ويعيد <code>data.link</code> و <code>data.session_id</code> و <code>data.track_id</code>.</td>
+                    <td>يرسل <code>products</code>، <code>order</code>، <code>customer</code>، <code>paymentGateway</code>، <code>notificationType</code>، <code>notificationUrl</code>.<br />تُعيد الاستجابة <code>data.link</code>، وقد تعيد <code>trackId</code> أو <code>invoice_id</code> أو <code>session_id</code> داخل الرابط (للحسابات Non-Whitelabel).</td>
                 </tr>
                 <tr>
-                    <td>الاستعلام عن حالة الدفع (برقم <code>track_id</code> أو <code>session_id</code>)</td>
-                    <td><code>GET /api/v1/get-payment-status/{track_id}</code><br/>أو <code>?session_id={session_id}</code></td>
-                    <td>يعيد حالة المعاملة في <code>data.transaction.result</code> (<code>CAPTURED</code>, <code>NOT CAPTURED</code>, <code>CANCELED</code>, <code>PENDING</code>) ورقم مرجع KNET (<code>payment_id</code>).<br/><em>ملاحظة فنية مهمة:</em> الحد الأقصى للطلبات هو <strong>30 طلباً في الدقيقة</strong>.</td>
+                    <td>الاستعلام عن حالة الدفع (Get Payment Status)</td>
+                    <td><code>GET /api/v1/get-payment-status/{track_id}</code><br />أو <code>?session_id={session_id}</code><br />أو <code>?invoice_id={invoice_id}</code></td>
+                    <td>الحد الأقصى الرسمي للطلبات: <strong>30 طلباً في الدقيقة</strong>.<br />يعيد <code>result</code> (<code>CAPTURED</code>, <code>NOT CAPTURED</code>, <code>CANCELED</code>, <code>FAILED</code>) و<code>order_id</code> و<code>isTerminalStatus</code>.</td>
                 </tr>
                 <tr>
-                    <td>إرجاع المبلغ للعميل (Create Refund — كلي أو جزئي) ↩️</td>
+                    <td>إرجاع المبلغ للعميل (Single Refund) ↩️</td>
                     <td><code>POST /api/v1/create-refund</code></td>
-                    <td>يرسل <code>order_id</code>، <code>total_price</code> (المبلغ المراد استرجاعه بـ 3 خانات عشرية لـ KWD)، بيانات العميل، و<code>reference_id</code> ويعيد <code>refund_order_id</code> و <code>refund_arn</code>.</td>
+                    <td><strong>تحديث إلزامي:</strong> يستخدم الحقول CamelCase: <code>orderId</code> (الـ <code>order_id</code> الحقيقي من UPayments وليس <code>track_id</code>!) و<code>totalPrice</code> (بدقة عشرية)، لذلك يقوم المزود أولاً باستدعاء <code>get-payment-status</code> لجلب <code>order_id</code> الدقيق قبل الإرجاع.</td>
                 </tr>
                 <tr>
-                    <td>الاستعلام عن حالة طلب الاسترجاع</td>
-                    <td><code>GET /api/v1/check-refund/{order_id}</code></td>
-                    <td>يتحقق من حالة عملية الاسترجاع في البنك باستخدام <code>order_id</code>.</td>
-                </tr>
-                <tr>
-                    <td>إلغاء طلب استرجاع معلق</td>
-                    <td><code>POST /api/v1/delete-refund</code></td>
-                    <td>يتيح إلغاء طلب استرجاع قبل تسويته النهائية باستخدام <code>order_id</code> و <code>refund_order_id</code>.</td>
+                    <td>فحص حالة الاسترجاع / إلغاء استرجاع معلق</td>
+                    <td><code>GET /api/v1/check-refund/{order_id}</code><br /><code>POST /api/v1/delete-refund</code></td>
+                    <td>متابعة تنفيذ عملية الإرجاع (يستغرق KNET يوم عمل واحد والبطاقات حتى 10 أيام عمل) أو إلغائها قبل التسوية.</td>
                 </tr>
             </tbody>
         </table>
     </div>
 
     <div class="card">
-        <h2>4. نموذج طلب إنشاء رابط الدفع (<code>POST /api/v1/charge</code>)</h2>
+        <h2>4. العقود البرمجية للطلبات والاستجابات (Request &amp; Response Contracts)</h2>
+
+        <h3>أ. إنشاء رابط الدفع — <code>POST /api/v1/charge</code></h3>
         <pre>{
   "products": [
     {
@@ -132,43 +174,144 @@ Content-Type: application/json</pre>
     }
   ],
   "order": {
-    "id": "10452",
+    "id": "ORD_10452_1760000000",
     "reference": "INV_10452",
     "description": "Invoice #10452 - Vegtablity POS",
     "currency": "KWD",
     "amount": 14.750
   },
   "language": "ar",
+  "paymentGateway": {
+    "src": "create-invoice"
+  },
+  "notificationType": "link",
   "reference": {
     "id": "INV_10452"
   },
   "customer": {
     "uniqueId": "CUST_1",
     "name": "عميل نقدي",
-    "email": "customer@vegtablity.com",
-    "mobile": "+96555000000"
+    "email": "customer@vegtablity.local",
+    "mobile": "+96550000000"
   },
-  "paymentGateway": {
-    "src": "create-invoice"
-  },
-  "returnUrl": "https://your-server-domain/api/integrations/redirect/upayments/success",
-  "cancelUrl": "https://your-server-domain/api/integrations/redirect/upayments/cancel",
-  "notificationUrl": "https://your-server-domain/api/integrations/webhook/upayments"
+  "returnUrl": "https://your-server-domain/integrations/webhooks/upayments",
+  "cancelUrl": "https://your-server-domain/integrations/webhooks/upayments",
+  "notificationUrl": "https://your-server-domain/integrations/webhooks/upayments"
+}</pre>
+        <p><strong>تنبيه مهم لتعقب المعاملة:</strong> في وضع <em>Non-Whitelabel</em> تعيد الاستجابة <code>{"data": {"link": "https://sandbox.upayments.com?session_id=..."}}</code> دون <code>trackId</code>، وفي وضع <em>create-invoice</em> قد تعيد <code>invoice_id</code>. لذا يحفظ النظام المعرف بصيغة <code>trackId</code> أو <code>invoice_id:...</code> أو <code>session_id:...</code> في <code>ExternalChargeID</code> للاستعلام الصحيح لاحقاً عبر <code>get-payment-status</code>.</p>
+
+        <h3>ب. تنفيذ استرداد المبلغ — <code>POST /api/v1/create-refund</code> ↩️</h3>
+        <pre>{
+  "orderId": "mv1GZnrG2l20221010125525514466916867376022022026038648992c2755f2",
+  "totalPrice": 14.750,
+  "customerFirstName": "عميل نقدي",
+  "customerEmail": "customer@vegtablity.local",
+  "customerMobileNumber": "+96550000000",
+  "reference": "REF_88",
+  "notifyUrl": "https://your-server-domain/integrations/webhooks/upayments",
+  "refundReason": "استرجاع فاتورة رقم #10452"
 }</pre>
     </div>
 
     <div class="card">
-        <h2>5. نموذج طلب إرجاع المبلغ للعميل (<code>POST /api/v1/create-refund</code>) ↩️</h2>
-        <pre>{
-  "order_id": "v1_019ae3c...",
-  "total_price": 14.750,
-  "customer_first_name": "عميل نقدي",
-  "customer_email": "customer@vegtablity.com",
-  "customer_mobile_number": "+96555000000",
-  "reference_id": "REF_INV_10452",
-  "notify_url": "https://your-server-domain/api/integrations/webhook/upayments"
-}</pre>
+        <h2>5. Webhook والتحقق الأمني (<code>X-Signature</code> &amp; <code>X-Timestamp</code> + <code>isTerminalStatus</code>)</h2>
+        <p>يستقبل الخادم إشعارات الدفع في المسار الموحد <code>POST /integrations/webhooks/upayments</code> ويُطبّق الآتي:</p>
+        <ol>
+            <li><strong>التحقق الأمني HMAC-SHA256:</strong> عند ضبط <code>WebhookSecret</code> في الإعدادات (بمفتاح HMAC Secret الخاص بـ UPayments) يتم التحقق من الترويستين <code>X-Timestamp</code> و<code>X-Signature</code> عبر التوقيع:<br />
+                <code>HMAC_SHA256(X-Timestamp + HTTP_METHOD + FULL_NOTIFICATION_URL + RAW_REQUEST_BODY, WebhookSecret)</code>
+            </li>
+            <li><strong>تحليل الحالة النهائية (<code>isTerminalStatus</code>):</strong> إذا وصل إشعار <code>NOT CAPTURED</code> أو <code>FAILED</code> مع <code>"isTerminalStatus": true</code> تُغلق العملية نهائياً كـ <code>Expired</code> دون الاستمرار في الاستعلام المتكرر (Polling).</li>
+            <li><strong>ربط التحصيل المحاسبي:</strong> عند وصول <code>CAPTURED</code> / <code>PAID</code> / <code>SUCCESS</code> يُستدعى <code>[Sales].[sp_InvoicePaymentLink_UpdateStatus]</code> لتفعيل التريجر <code>[Sales].[trg_InvoicePaymentLinks_OnStatusPaid]</code> وإنشاء قيد التحصيل واحتساب العمولة تلقائياً.</li>
+        </ol>
+    </div>
+
+    <div class="card">
+        <h2>6. توزيع الكلاسات المعزولة والإجراءات المخزنة (Architecture &amp; SQL Mapping)</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>الطبقة / المنصة</th>
+                    <th>الكلاس المعزول الجديد / المحدّث</th>
+                    <th>الإجراءات المخزنة المستخدمة (<code>SQLVegtablity.sql</code>)</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>WPF (VB.NET)</strong></td>
+                    <td><code>Vegtablity\Services\Integrations\UPaymentsProvider.vb</code><br />(يطبق <code>IPaymentGatewayProvider</code> بـ <code>JavaScriptSerializer</code> بمعزل عن Tap وMyFatoorah ومربوط في <code>IntegrationManagerService</code> و<code>IntegrationSettingsViewModel</code>)</td>
+                    <td>
+                        <code>[Settings].[sp_Integration_GetProviders]</code><br />
+                        <code>[Settings].[sp_Integration_SaveProviderConfig]</code><br />
+                        <code>[Accounting].[sp_Integration_EnsureProviderEntityAndAccount]</code><br />
+                        <code>[Sales].[sp_InvoicePaymentLink_Save]</code><br />
+                        <code>[Sales].[sp_InvoicePaymentLink_UpdateStatus]</code><br />
+                        <code>[Sales].[sp_InvoicePaymentLink_RecordRefund]</code>
+                    </td>
+                </tr>
+                <tr>
+                    <td><strong>FastAPI (Python)</strong></td>
+                    <td><code>VegtablityApi\app\services\integrations\upayments_gateway.py</code> (كلاس <code>UPaymentsGateway</code>)<br />مربوط عبر <code>integration_service.py</code> و<code>routes/integrations.py</code></td>
+                    <td>نفس الإجراءات المخزنة أعلاه بدون أي SQL نصي داخل بايثون، مع عزل Webhook والتوقيع و<code>get-payment-status</code> والاسترداد بالكامل.</td>
+                </tr>
+                <tr>
+                    <td><strong>Flutter (Dart)</strong></td>
+                    <td><code>Vegtablity_App\lib\services\integrations\upayments_gateway_service.dart</code> (كلاس <code>UPaymentsGatewayService</code>)<br />مربوط من <code>integration_service.dart</code></td>
+                    <td>يتواصل مع <code>POST /api/v1/charge</code> و<code>GET /api/v1/get-payment-status</code> وواجهات FastAPI <code>/integrations/...</code> بنفس نمط Tap وMyFatoorah.</td>
+                </tr>
+                <tr>
+                    <td><strong>SQL Server (T-SQL Triggers)</strong></td>
+                    <td><code>SQLVegtablity.sql</code></td>
+                    <td>
+                        <code>[Settings].[trg_CompanySettings_SyncIntegrationProviders]</code><br />
+                        <code>[Settings].[trg_IntegrationProviders_OnConfigSaved]</code><br />
+                        <code>[Sales].[trg_InvoicePaymentLinks_OnInsert_Init]</code><br />
+                        <code>[Sales].[trg_InvoicePaymentLinks_OnStatusPaid]</code><br />
+                        <code>[Sales].[trg_InvoicePaymentLinks_OnStatusRefunded]</code>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <div class="card">
+        <h2>7. بيانات الاختبار والتوكن التجريبي لـ UPayments (Test Token &amp; Sandbox Testing)</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>البند</th>
+                    <th>القيمة المرجعية الرسمية للـ Sandbox</th>
+                    <th>مكان إدخاله في شاشة إعدادات البوابات (WPF)</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>Base URL (Sandbox)</strong></td>
+                    <td><code>https://sandboxapi.upayments.com/api/v1</code></td>
+                    <td>يُملأ تلقائياً عند الضغط على زر <strong>🟡 بيئة تجريبية (Sandbox)</strong>.</td>
+                </tr>
+                <tr>
+                    <td><strong>Non-Whitelabeled Test Token</strong></td>
+                    <td><code>NWty8gdjt79cf756hdtyu6u8jht5ns6gfhgy8hdjL</code></td>
+                    <td>يُوضع في حقل <strong>المفتاح السري / التوكن (Secret Key / Bearer Token)</strong> لاختبار الحسابات غير المخصصة (الموصى به كبداية).</td>
+                </tr>
+                <tr>
+                    <td><strong>Whitelabeled Test Token</strong></td>
+                    <td><code>Wty6udt79cf75fba327ff718jht5ns6gfgst7hsy6T</code></td>
+                    <td>يُستخدم في حقل <strong>المفتاح السري</strong> إذا كان الحساب مفعلاً كـ Whitelabel بتوجيه مباشر لوسائل الدفع.</td>
+                </tr>
+                <tr>
+                    <td><strong>Test HMAC Secret Key</strong></td>
+                    <td><code>&lt;UPayments Sandbox HMAC Secret&gt;</code> (من لوحة تحكم UPayments)</td>
+                    <td>يُوضع في حقل <strong>مفتاح الـ Webhook</strong> للتحقق من توقيع <code>X-Signature</code> في Webhook.</td>
+                </tr>
+                <tr>
+                    <td><strong>بطاقة اختبار KNET (Sandbox)</strong></td>
+                    <td>الرقم: <code>8888880000000001</code> | الانتهاء: <code>09/30</code> | PIN: أي 4 أرقام (<code>1234</code>)</td>
+                    <td>تُدخل في صفحة محاكاة KNET بعد فتح رابط الدفع لتحويل الحالة إلى <code>CAPTURED</code>.</td>
+                </tr>
+            </tbody>
+        </table>
+        <p><strong>خطوات التفعيل والتجربة داخل النظام:</strong> تأكد من تفعيل خيار <code>EnableUPaymentsIntegration</code> في لوحة التراخيص/إعدادات الشركة، ثم افتح شاشة <strong>إعدادات بوابات الدفع</strong> واختر <strong>UPayments</strong>، اضغط <strong>🟡 بيئة تجريبية (Sandbox)</strong>، ألصق توكن الاختبار الرسمي أعلاه ثم اضغط <strong>🔌 اختبار الاتصال الفوري</strong> وبعد النجاح اضغط <strong>💾 حفظ الإعدادات وتفعيل البوابة</strong>.</p>
     </div>
 </body>
 </html>
-

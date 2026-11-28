@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../providers/license_provider.dart';
 import '../core/localization/app_localizations.dart';
+import '../errors/snap_message_service.dart';
 import 'auth_wrapper.dart';
 
 class LicenseCheckScreen extends StatefulWidget {
@@ -45,11 +46,10 @@ class _LicenseCheckScreenState extends State<LicenseCheckScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(context.tr('license_whatsapp_error'), textAlign: TextAlign.right),
-            backgroundColor: Colors.orange,
-          ),
+        SnapMessageService.showWarning(
+          context,
+          context.tr('license_whatsapp_error'),
+          details: e.toString(),
         );
       }
     }
@@ -57,11 +57,9 @@ class _LicenseCheckScreenState extends State<LicenseCheckScreen> {
 
   void _copyToClipboard(String hwid) {
     Clipboard.setData(ClipboardData(text: hwid));
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(context.tr('license_copied'), textAlign: TextAlign.right),
-        backgroundColor: Colors.green,
-      ),
+    SnapMessageService.showSuccess(
+      context,
+      context.tr('license_copied'),
     );
   }
 

@@ -9,6 +9,8 @@ from typing import Optional, Dict, Any, List
 from app.core.database import get_db_connection
 from app.core.db_procedures import StoredProcedures as SP
 from app.services.integrations.myfatoorah_gateway import MyFatoorahGateway
+from app.services.integrations.upayments_gateway import UPaymentsGateway
+from app.services.integrations.knet_direct_gateway import KnetDirectGateway
 
 
 def _extract_db_error_message(ex: Exception) -> str:
@@ -36,6 +38,48 @@ def _serialize_row(columns: list, row: tuple) -> dict:
     return res
 
 
+DEFAULT_WEBHOOK_BASE_URL = "http://185.216.203.50:8000/integrations/webhooks"
+_PAYMENT_GATEWAY_WEBHOOK_PATHS = {
+    "TAP_KNET": "tap_kent",
+    "TAP_KENT": "tap_kent",
+    "MYFATOORAH": "myfatoorah",
+    "MYFATOORAH_KNET": "myfatoorah_knet",
+    "MYFATOORAH_KENT": "myfatoorah_knet",
+    "TAP": "tap",
+    "UPAYMENTS": "upayments",
+}
+
+
+def resolve_default_webhook_url(provider_code: Optional[str]) -> str:
+    code = str(provider_code or "").strip().upper()
+    slug = _PAYMENT_GATEWAY_WEBHOOK_PATHS.get(code)
+    if slug:
+        return f"{DEFAULT_WEBHOOK_BASE_URL}/{slug}"
+    if not code:
+        return DEFAULT_WEBHOOK_BASE_URL
+    return f"{DEFAULT_WEBHOOK_BASE_URL}/{code.lower()}"
+
+
+def normalize_webhook_url(callback_url: Optional[str], provider_code: Optional[str]) -> str:
+    trimmed = str(callback_url or "").strip()
+    inferred_code = str(provider_code or "").strip().upper()
+    if not inferred_code and "/webhooks/" in trimmed.lower():
+        slug = trimmed.rstrip("/").rsplit("/", 1)[-1].upper()
+        inferred_code = slug
+    default_url = resolve_default_webhook_url(inferred_code)
+    if not trimmed:
+        return default_url
+
+    lowered = trimmed.lower()
+    if (
+        "vegtablity.local" in lowered
+        or "/api/integrations/webhooks/" in lowered
+        or (inferred_code in ("TAP_KNET", "TAP_KENT") and lowered.endswith("/integrations/webhooks/tap_knet"))
+    ):
+        return default_url
+    return trimmed
+
+
 class IntegrationService:
     """
     Isolated service for Payment Gateways (Tap, MyFatoorah, UPayments) and Delivery Platforms (Talabat, Jahez).
@@ -50,7 +94,12 @@ class IntegrationService:
             if not cursor.description:
                 return []
             cols = [c[0] for c in cursor.description]
-            return [_serialize_row(cols, r) for r in cursor.fetchall()]
+            rows = [_serialize_row(cols, r) for r in cursor.fetchall()]
+            for item in rows:
+                code = str(item.get("ProviderCode") or "").strip().upper()
+                if item.get("IsPaymentGateway") or code in _PAYMENT_GATEWAY_WEBHOOK_PATHS:
+                    item["CallbackUrl"] = normalize_webhook_url(item.get("CallbackUrl"), code)
+            return rows
         except Exception:
             return []
         finally:
@@ -89,7 +138,7 @@ class IntegrationService:
                     payload.get("PublicKey"),
                     payload.get("SecretKeyEncrypted"),
                     payload.get("WebhookSecret"),
-                    payload.get("CallbackUrl"),
+                    normalize_webhook_url(payload.get("CallbackUrl"), payload.get("ProviderCode")),
                     payload.get("DefaultCurrency", "KWD"),
                     float(payload.get("CommissionPercent", 0)),
                     float(payload.get("FixedFee", 0)),
@@ -107,6 +156,7 @@ class IntegrationService:
                     1 if payload.get("AutoPostRefundJournalEntry", True) else 0,
                     1 if payload.get("RefundChargeOnCustomer", False) else 0,
                     1 if payload.get("ServiceChargeOnCustomer", False) else 0,
+                    1 if payload.get("EnableNfcMode", False) else 0,
                     conn_status,
                     payload.get("StatusMessageAr"),
                 ),
@@ -230,7 +280,7 @@ class IntegrationService:
         code = str(provider_cfg.get("ProviderCode", "TAP")).upper()
         secret = str(provider_cfg.get("SecretKeyEncrypted") or "").strip()
         base_url = str(provider_cfg.get("BaseUrl") or "").strip().rstrip("/")
-        callback_url = str(provider_cfg.get("CallbackUrl") or f"https://vegtablity.local/api/integrations/webhooks/{code.lower()}").strip()
+        callback_url = normalize_webhook_url(provider_cfg.get("CallbackUrl"), code)
         phone_digits = self._clean_phone_digits(customer_phone)
         cust_name = (customer_name or "عميل نقدي").strip()
 
@@ -291,52 +341,27 @@ class IntegrationService:
             )
 
         elif code == "UPAYMENTS":
-            env_mode = str(provider_cfg.get("EnvironmentMode", "Sandbox")).lower()
-            default_base = "https://uapi.upayments.com/api/v1" if env_mode == "live" else "https://sandboxapi.upayments.com/api/v1"
-            url = f"{base_url or default_base}/charge"
-            order_id = f"ORD_{inv_id}_{int(datetime.utcnow().timestamp())}"
-            body = {
-                "order": {
-                    "id": order_id,
-                    "reference": f"INV_{inv_id}",
-                    "description": description or f"Invoice #{inv_id}",
-                    "currency": currency or "KWD",
-                    "amount": round(float(amount), 3),
-                },
-                "language": "ar",
-                "paymentGateway": {"src": "create-invoice"},
-                "reference": {"id": f"INV_{inv_id}"},
-                "customer": {
-                    "uniqueId": f"CUST_{inv_id}",
-                    "name": cust_name,
-                    "mobile": f"+965{phone_digits}",
-                },
-                "returnUrl": callback_url,
-                "cancelUrl": callback_url,
-                "notificationUrl": callback_url,
-            }
-            req = urllib.request.Request(
-                url,
-                data=json.dumps(body).encode("utf-8"),
-                headers={
-                    "Authorization": f"Bearer {secret}",
-                    "Content-Type": "application/json",
-                    "Accept": "application/json",
-                },
-                method="POST",
+            return UPaymentsGateway().create_payment_link(
+                provider_cfg=provider_cfg,
+                inv_id=inv_id,
+                amount=amount,
+                currency=currency or "KWD",
+                customer_name=cust_name,
+                phone_digits=phone_digits,
+                description=description or f"Invoice #{inv_id}",
+                callback_url=callback_url,
             )
-            with urllib.request.urlopen(req, timeout=20) as resp:
-                raw_text = resp.read().decode("utf-8", errors="ignore")
-                data = json.loads(raw_text) if raw_text else {}
-                d_obj = data.get("data") or data
-                pay_url = d_obj.get("link")
-                track_id = d_obj.get("trackId") or order_id
-                return {
-                    "ExternalChargeID": str(track_id),
-                    "ExternalInvoiceID": str(track_id),
-                    "PaymentUrl": pay_url,
-                    "RawJson": raw_text,
-                }
+
+        elif code in ("TAP_KNET", "MYFATOORAH_KNET"):
+            return KnetDirectGateway().create_direct_knet_payment(
+                provider_cfg=provider_cfg,
+                inv_id=inv_id,
+                amount=amount,
+                customer_name=cust_name,
+                phone_digits=phone_digits,
+                description=description or f"Direct KNET Invoice #{inv_id}",
+                callback_url=callback_url,
+            )
 
         ext_charge_id = f"{code}_{inv_id}_{int(datetime.utcnow().timestamp())}"
         return {
@@ -522,24 +547,11 @@ class IntegrationService:
                 return status
 
             elif code == "UPAYMENTS":
-                default_base = "https://uapi.upayments.com/api/v1" if env_mode == "live" else "https://sandboxapi.upayments.com/api/v1"
-                url = f"{base_url or default_base}/get-payment-status/{urllib.parse.quote(external_id)}"
-                req = urllib.request.Request(
-                    url,
-                    headers={"Authorization": f"Bearer {secret}", "Accept": "application/json"},
-                    method="GET",
-                )
-                with urllib.request.urlopen(req, timeout=20) as resp:
-                    data = json.loads(resp.read().decode("utf-8", errors="ignore") or "{}")
-                    d_obj = data.get("data") or data
-                    res_val = str(d_obj.get("result") or data.get("result") or "").upper()
-                    if res_val in ("CAPTURED", "PAID", "SUCCESS"):
-                        return "Paid"
-                    if res_val in ("CANCELED", "CANCELLED", "EXPIRED"):
-                        return "Expired"
-                    if res_val in ("NOT CAPTURED", "FAILED"):
-                        return "Failed"
-                    return "Pending"
+                status, _ = UPaymentsGateway().get_payment_status(provider_cfg, external_id)
+                return status
+
+            elif code in ("TAP_KNET", "MYFATOORAH_KNET"):
+                return KnetDirectGateway().check_direct_knet_status(provider_cfg, external_id)
         except Exception:
             return "Pending"
         return "Pending"
@@ -728,7 +740,7 @@ class IntegrationService:
         ext_id = str(link.get("ExternalChargeID") or link.get("ExternalInvoiceID") or "").strip()
         payment_url = str(link.get("PaymentUrl") or "").strip()
         currency = str(link.get("CurrencyCode") or provider_cfg.get("DefaultCurrency") or "KWD")
-        callback_url = str(provider_cfg.get("CallbackUrl") or f"https://vegtablity.local/api/integrations/webhooks/{code.lower()}").strip()
+        callback_url = normalize_webhook_url(provider_cfg.get("CallbackUrl"), code)
 
         if not ext_id or not secret:
             return f"REF_{link.get('LinkID')}_{int(datetime.utcnow().timestamp())}"
@@ -765,36 +777,10 @@ class IntegrationService:
                 return MyFatoorahGateway().make_refund(provider_cfg, link, refund_amount, reason)
 
             elif code == "UPAYMENTS":
-                default_base = "https://uapi.upayments.com/api/v1" if env_mode == "live" else "https://sandboxapi.upayments.com/api/v1"
-                url = f"{base_url or default_base}/create-refund"
-                payload = {
-                    "order_id": ext_id,
-                    "total_price": round(float(refund_amount), 3),
-                    "customer_first_name": link.get("CustomerName") or "Customer",
-                    "customer_email": link.get("CustomerEmail") or "refund@vegtablity.local",
-                    "customer_mobile_number": f"+965{self._clean_phone_digits(link.get('CustomerPhone'))}",
-                    "reference_id": f"REF_{link.get('LinkID')}",
-                    "notify_url": callback_url,
-                }
-                req = urllib.request.Request(
-                    url,
-                    data=json.dumps(payload).encode("utf-8"),
-                    headers={"Authorization": f"Bearer {secret}", "Content-Type": "application/json", "Accept": "application/json"},
-                    method="POST",
-                )
-                with urllib.request.urlopen(req, timeout=20) as resp:
-                    raw_resp = resp.read().decode("utf-8", errors="ignore")
-                    data = json.loads(raw_resp or "{}")
-                    if data.get("status") is False:
-                        raise ValueError(self._translate_gateway_refund_error(code, resp.status, raw_resp))
-                    d_obj = data.get("data") or data
-                    return str(
-                        d_obj.get("refund_order_id")
-                        or d_obj.get("refundOrderId")
-                        or d_obj.get("refund_arn")
-                        or d_obj.get("refundArn")
-                        or f"UP_REF_{link.get('LinkID')}"
-                    )
+                return UPaymentsGateway().make_refund(provider_cfg, link, refund_amount, reason)
+
+            elif code in ("TAP_KNET", "MYFATOORAH_KNET"):
+                return KnetDirectGateway().make_direct_knet_refund(provider_cfg, link, refund_amount, reason)
 
         except urllib.error.HTTPError as http_err:
             err_body = http_err.read().decode("utf-8", errors="ignore")

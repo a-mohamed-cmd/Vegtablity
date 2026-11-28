@@ -148,11 +148,9 @@ Namespace ViewModels
 
         Private Sub ExecuteCloseYear(obj As Object)
             ' Validation and Warning
-            Dim confirmResult = MessageBox.Show(
-                "تحذير: هذه العملية ستقوم بإقفال حسابات الإيرادات والمصروفات حتى تاريخ " & ClosingDate.ToString("yyyy/MM/dd") & " ولن يمكنك التراجع عن هذا السند! هل تريد الاستمرار؟",
-                "تأكيد الإقفال السنوي", MessageBoxButton.YesNo, MessageBoxImage.Warning)
-
-            If confirmResult <> MessageBoxResult.Yes Then Return
+            If Not Errors.SnapMessageService.Confirm(
+                Errors.SystemMessages.Accounting.ConfirmYearEndClose(ClosingDate),
+                Errors.SystemMessages.Accounting.YearEndConfirmTitle, Errors.SnapConfirmIntent.WarningAction, Errors.SystemMessages.Accounting.YearEndConfirmBtn, Errors.SystemMessages.Common.BtnCancel) Then Return
 
             Try
                 IsLoading = True
@@ -161,18 +159,17 @@ Namespace ViewModels
                 Dim result = _accountingService.CloseFiscalYear(ClosingDate, RetainedEarningsAccountID, 1)
                 
                 If result.ResultID > 0 Then
-                    MessageBox.Show(result.ResultMsg & vbCrLf & "رقم القيد العام: " & result.EntryNo & vbCrLf & "رقم قيد الإقفال: " & result.ResultID,
-                                    "نجاح عملية الإقفال", MessageBoxButton.OK, MessageBoxImage.Information)
-                    StatusMessage = "تم إقفال السنة بنجاح."
+                    Errors.SnapMessageService.ShowSuccess(Errors.SystemMessages.Accounting.YearEndSuccessMessage(result.ResultMsg, result.EntryNo, result.ResultID), Errors.SystemMessages.Accounting.YearEndSuccessTitle)
+                    StatusMessage = Errors.SystemMessages.Accounting.YearEndStatusDone
                     
                     ' Refresh preview (Should now be 0)
                     PreviewNetProfit()
                 Else
-                    MessageBox.Show(result.ResultMsg, "نتيجة الإقفال", MessageBoxButton.OK, MessageBoxImage.Asterisk)
+                    Errors.SnapMessageService.ShowWarning(result.ResultMsg, Errors.SystemMessages.Accounting.YearEndResultTitle, "YearEndCloseViewModel")
                 End If
 
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "تعذر إتمام عملية الإقفال")
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.Accounting.YearEndError)
             Finally
                 IsLoading = False
             End Try

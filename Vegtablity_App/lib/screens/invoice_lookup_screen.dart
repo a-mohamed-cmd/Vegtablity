@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/localization/app_localizations.dart';
 import '../core/utils/app_snackbar.dart';
+import '../errors/snap_message_service.dart';
 import '../providers/auth_provider.dart';
 import '../services/api_service.dart';
 import '../services/printer_service.dart';
@@ -1250,17 +1251,18 @@ class InvoiceLookupScreen extends StatelessWidget {
                     Provider.of<PrinterService>(context, listen: false);
                 final success = await vm.printInvoice(printerService);
                 if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        success
-                            ? context.tr('inv_lookup_reprint_success')
-                            : context.tr('inv_lookup_reprint_failed'),
-                        textAlign: TextAlign.right,
-                      ),
-                      backgroundColor: success ? Colors.green : Colors.red,
-                    ),
-                  );
+                  if (success) {
+                    SnapMessageService.showSuccess(
+                      context,
+                      context.tr('inv_lookup_reprint_success'),
+                    );
+                  } else {
+                    SnapMessageService.showErrorMessage(
+                      context,
+                      context.tr('inv_lookup_reprint_failed'),
+                      source: 'InvoiceLookupScreen.Reprint',
+                    );
+                  }
                 }
               },
               icon: const Icon(Icons.print, color: Colors.white),

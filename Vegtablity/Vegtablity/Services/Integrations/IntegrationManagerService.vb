@@ -24,7 +24,9 @@ Namespace Services.Integrations
         Public Sub New()
             _paymentProviders = New Dictionary(Of String, IPaymentGatewayProvider)(StringComparer.OrdinalIgnoreCase) From {
                 {"TAP", New TapPaymentProvider()},
+                {"TAP_KNET", New TapKnetDirectProvider()},
                 {"MYFATOORAH", New MyFatoorahProvider()},
+                {"MYFATOORAH_KNET", New MyFatoorahKnetDirectProvider()},
                 {"UPAYMENTS", New UPaymentsProvider()}
             }
 
@@ -33,17 +35,65 @@ Namespace Services.Integrations
             }
         End Sub
 
+        Private Const DefaultWebhookBaseUrl As String = "http://185.216.203.50:8000/integrations/webhooks"
+
         ''' <summary>
-        ''' جلب جميع البوابات (أو البوابات المفعلة فقط في CompanySettings)
+        ''' إرجاع رابط الـ Webhook الرسمي المعتمد لكل بوابة دفع
+        ''' </summary>
+        Public Shared Function ResolveDefaultWebhookUrl(providerCode As String) As String
+            Dim code As String = If(providerCode, "").Trim().ToUpperInvariant()
+            Select Case code
+                Case "TAP_KNET", "TAP_KENT"
+                    Return DefaultWebhookBaseUrl & "/tap_kent"
+                Case "MYFATOORAH"
+                    Return DefaultWebhookBaseUrl & "/myfatoorah"
+                Case "MYFATOORAH_KNET", "MYFATOORAH_KENT"
+                    Return DefaultWebhookBaseUrl & "/myfatoorah_knet"
+                Case "TAP"
+                    Return DefaultWebhookBaseUrl & "/tap"
+                Case "UPAYMENTS"
+                    Return DefaultWebhookBaseUrl & "/upayments"
+                Case Else
+                    If String.IsNullOrWhiteSpace(code) Then Return DefaultWebhookBaseUrl
+                    Return DefaultWebhookBaseUrl & "/" & code.ToLowerInvariant()
+            End Select
+        End Function
+
+        ''' <summary>
+        ''' تصحيح الروابط الافتراضية القديمة أو الخاطئة تلقائياً (مثل vegtablity.local أو /api/integrations/webhooks أو tap_knet)
+        ''' </summary>
+        Public Shared Function NormalizeWebhookUrl(callbackUrl As String, providerCode As String) As String
+            Dim trimmed As String = If(callbackUrl, "").Trim()
+            Dim defaultUrl As String = ResolveDefaultWebhookUrl(providerCode)
+            If String.IsNullOrWhiteSpace(trimmed) Then Return defaultUrl
+
+            Dim code As String = If(providerCode, "").Trim().ToUpperInvariant()
+            If trimmed.IndexOf("vegtablity.local", StringComparison.OrdinalIgnoreCase) >= 0 OrElse
+               trimmed.IndexOf("/api/integrations/webhooks/", StringComparison.OrdinalIgnoreCase) >= 0 OrElse
+               ((code = "TAP_KNET" OrElse code = "TAP_KENT") AndAlso trimmed.EndsWith("/integrations/webhooks/tap_knet", StringComparison.OrdinalIgnoreCase)) Then
+                Return defaultUrl
+            End If
+
+            Return trimmed
+        End Function
+
+        ''' <summary>
+        ''' جلب جميع البوابات (أو البوابات المفعلة فقط في CompanySettings) مع تطبيع روابط الـ Webhook المحفوظة تلقائياً
         ''' </summary>
         Public Function GetProviders(Optional onlyEnabled As Boolean = False) As List(Of IntegrationProviderConfig)
             Try
                 Using conn As IDbConnection = _dbHelper.GetConnection()
-                    Return conn.Query(Of IntegrationProviderConfig)(
+                    Dim items = conn.Query(Of IntegrationProviderConfig)(
                         StoredProcedures.SP_INTEGRATION_GETPROVIDERS,
                         New With {.OnlyEnabled = onlyEnabled},
                         commandType:=CommandType.StoredProcedure
                     ).ToList()
+                    For Each item In items
+                        If item IsNot Nothing AndAlso item.IsPaymentGateway Then
+                            item.CallbackUrl = NormalizeWebhookUrl(item.CallbackUrl, item.ProviderCode)
+                        End If
+                    Next
+                    Return items
                 End Using
             Catch ex As Exception
                 Return New List(Of IntegrationProviderConfig)()
@@ -109,10 +159,12 @@ Namespace Services.Integrations
                     }
                 End If
             Catch ex As Exception
+                Dim errInfo = IntegrationErrorClassifier.ClassifyException(ex, config.ProviderNameAr, config.BaseUrl, "اختبار الاتصال")
                 Return New ConnectionTestResult With {
                     .IsSuccess = False,
                     .VerifiedStatus = "Error",
-                    .MessageAr = "❌ فشل اختبار الاتصال: " & ex.Message
+                    .MessageAr = errInfo.FormatCompact(),
+                    .NextStepGuidanceAr = errInfo.ActionHintAr
                 }
             End Try
         End Function
@@ -125,6 +177,10 @@ Namespace Services.Integrations
 
             If Not config.IsConnectionVerified Then
                 Throw New InvalidOperationException("لا يمكن حفظ إعدادات البوابة وتنفيذ ما يترتب عليها إلا بعد نجاح اختبار الاتصال (Test Connection) أولاً.")
+            End If
+
+            If config.IsPaymentGateway Then
+                config.CallbackUrl = NormalizeWebhookUrl(config.CallbackUrl, config.ProviderCode)
             End If
 
             Using conn As IDbConnection = _dbHelper.GetConnection()
@@ -161,6 +217,7 @@ Namespace Services.Integrations
                         .AutoPostRefundJournalEntry = config.AutoPostRefundJournalEntry,
                         .RefundChargeOnCustomer = config.RefundChargeOnCustomer,
                         .ServiceChargeOnCustomer = config.ServiceChargeOnCustomer,
+                        .EnableNfcMode = config.EnableNfcMode,
                         .ConnectionStatus = config.ConnectionStatus,
                         .StatusMessageAr = config.StatusMessageAr
                     },
@@ -258,7 +315,8 @@ Namespace Services.Integrations
                     Return (True, saved, "✅ تم إنشاء رابط الدفع الإلكتروني وحفظه بنجاح.")
                 End Using
             Catch ex As Exception
-                Return (False, Nothing, "❌ خطأ أثناء إنشاء رابط الدفع: " & ex.Message)
+                Dim errInfo = IntegrationErrorClassifier.ClassifyException(ex, config?.ProviderNameAr, config?.BaseUrl, "إنشاء وحفظ رابط الدفع")
+                Return (False, Nothing, errInfo.FormatCompact())
             End Try
         End Function
 
@@ -306,7 +364,8 @@ Namespace Services.Integrations
                 End If
                 Return (True, record.LinkStatus, $"ℹ️ حالة الرابط #{record.LinkID} الحالية: ({record.LinkStatus}).")
             Catch ex As Exception
-                Return (False, record.LinkStatus, "❌ توقف تحديث الحالة / القيد المحاسبي: " & ex.Message)
+                Dim errInfo = IntegrationErrorClassifier.ClassifyException(ex, record.ProviderCode, Nothing, "تحديث حالة الرابط والقيد المحاسبي")
+                Return (False, record.LinkStatus, errInfo.FormatCompact())
             End Try
         End Function
 
@@ -402,7 +461,8 @@ Namespace Services.Integrations
 
                 Return gatewayRefund
             Catch ex As Exception
-                failRes.MessageAr = "❌ خطأ أثناء استرداد المبلغ: " & ex.Message
+                Dim errInfo = IntegrationErrorClassifier.ClassifyException(ex, record.ProviderCode, Nothing, "تنفيذ الاسترداد المالي")
+                failRes.MessageAr = errInfo.FormatCompact()
                 Return failRes
             End Try
         End Function

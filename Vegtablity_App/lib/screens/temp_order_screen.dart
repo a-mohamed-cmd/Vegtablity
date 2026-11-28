@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/localization/app_localizations.dart';
+import '../errors/snap_message_service.dart';
 import '../services/api_service.dart';
 import 'invoice_lookup_screen.dart';
 import 'partner_billing_screen.dart';
@@ -262,12 +263,9 @@ class _TemporaryOrderScreenState extends State<TemporaryOrderScreen> {
         notes = _notesController.text.trim();
 
         if (name.isEmpty && phone.isEmpty && address.isEmpty) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(context.tr('temp_order_validation_error'),
-                  textAlign: TextAlign.right),
-              backgroundColor: Colors.orange,
-            ),
+          SnapMessageService.showWarning(
+            context,
+            context.tr('temp_order_validation_error'),
           );
           return;
         }

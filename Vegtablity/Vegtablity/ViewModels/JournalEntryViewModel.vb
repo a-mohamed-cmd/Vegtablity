@@ -756,26 +756,25 @@ Namespace ViewModels
 
             ' 1. التحقق من اتزان القيد
             If TotalDebit <> TotalCredit Then
-                MessageBox.Show("القيد غير متزن! يجب أن يتساوى إجمالي المدين مع إجمالي الدائن." & vbCrLf & DifferenceFormatted,
-                                "خطأ في الاتزان", MessageBoxButton.OK, MessageBoxImage.Warning)
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.Accounting.JournalUnbalanced(DifferenceFormatted), Errors.SystemMessages.Accounting.JournalBalanceTitle)
                 Return
             End If
 
             ' 2. التحقق من وجود مبالغ
             If TotalDebit = 0 Then
-                MessageBox.Show("لا يمكن حفظ قيد بقيمة صفر.", "تنبيه", MessageBoxButton.OK, MessageBoxImage.Warning)
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.Accounting.JournalZeroValue, Errors.SystemMessages.Common.DefaultWarningTitle)
                 Return
             End If
 
             ' 3. التحقق من اختيار الحسابات لكافة الأسطر المتبقية
             If CurrentJournal.Details.Any(Function(d) d.AccountID = 0) Then
-                MessageBox.Show("يجب اختيار حساب لجميع الأسطر الموجودة في القيد.", "بيانات ناقصة", MessageBoxButton.OK, MessageBoxImage.Warning)
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.Accounting.JournalMissingAccounts, Errors.SystemMessages.Accounting.JournalMissingAccountTitle)
                 Return
             End If
 
             ' 4. التحقق من وجود سطرين على الأقل
             If CurrentJournal.Details.Count < 2 Then
-                MessageBox.Show("يجب أن يحتوي القيد على سطرين على الأقل (مدين ودائن).", "تنبيه", MessageBoxButton.OK, MessageBoxImage.Warning)
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.Accounting.JournalMinTwoRows, Errors.SystemMessages.Common.DefaultWarningTitle)
                 Return
             End If
 
@@ -788,9 +787,9 @@ Namespace ViewModels
                 ' Find and select the saved one
                 SelectedJournal = JournalList.FirstOrDefault(Function(j) j.JID = jid)
                 NotifyButtonStates()
-                MessageBox.Show("تم حفظ القيد بنجاح", "حفظ", MessageBoxButton.OK, MessageBoxImage.Information)
+                Errors.SnapMessageService.ShowSuccess(Errors.SystemMessages.Accounting.JournalSavedSuccess, "حفظ")
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "تعذر حفظ القيد")
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.Accounting.JournalSaveError)
             End Try
         End Sub
 
@@ -804,17 +803,17 @@ Namespace ViewModels
 
         Private Sub ExecutePost(obj As Object)
             Try
-                If MessageBox.Show("هل أنت متأكد من ترحيل القيد؟ لا يمكن التعديل بعد الترحيل", "تأكيد", MessageBoxButton.YesNo, MessageBoxImage.Question) = MessageBoxResult.Yes Then
+                If Errors.SnapMessageService.Confirm(Errors.SystemMessages.Accounting.ConfirmPostJournal, Errors.SystemMessages.Accounting.JournalPostTitle, Errors.SnapConfirmIntent.Question, Errors.SystemMessages.Accounting.JournalPostBtn, Errors.SystemMessages.Common.BtnCancel) Then
                     _accountingService.PostJournalEntry(CurrentJournal.JID)
                     CurrentJournal.IsPosted = True
                     NotifyButtonStates()
                     LoadList()
                     SelectedJournal = JournalList.FirstOrDefault(Function(j) j.JID = CurrentJournal.JID)
                     NotifyButtonStates()
-                    MessageBox.Show("تم ترحيل القيد بنجاح", "ترحيل", MessageBoxButton.OK, MessageBoxImage.Information)
+                    Errors.SnapMessageService.ShowSuccess(Errors.SystemMessages.Accounting.JournalPostedSuccess, "ترحيل")
                 End If
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "تعذر ترحيل القيد")
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.Accounting.JournalPostError)
             End Try
         End Sub
 
@@ -828,17 +827,17 @@ Namespace ViewModels
 
         Private Sub ExecuteUnpost(obj As Object)
             Try
-                If MessageBox.Show("هل أنت متأكد من إلغاء ترحيل هذا القيد؟ سيتم حذف القيود المرتبطة من الدفتر العام وإرجاع القيد كغير مرحّل.", "تأكيد إلغاء الترحيل", MessageBoxButton.YesNo, MessageBoxImage.Question) = MessageBoxResult.Yes Then
+                If Errors.SnapMessageService.Confirm(Errors.SystemMessages.Accounting.ConfirmUnpostJournal, Errors.SystemMessages.Accounting.JournalUnpostTitle, Errors.SnapConfirmIntent.WarningAction, Errors.SystemMessages.Accounting.JournalUnpostBtn, Errors.SystemMessages.Common.BtnBack) Then
                     _accountingService.UnpostJournalEntry(CurrentJournal.JID)
                     CurrentJournal.IsPosted = False
                     NotifyButtonStates()
                     LoadList()
                     SelectedJournal = JournalList.FirstOrDefault(Function(j) j.JID = CurrentJournal.JID)
                     NotifyButtonStates()
-                    MessageBox.Show("تم إلغاء ترحيل القيد وحذف مفرداته من الدفتر العام بنجاح", "إلغاء الترحيل", MessageBoxButton.OK, MessageBoxImage.Information)
+                    Errors.SnapMessageService.ShowSuccess(Errors.SystemMessages.Accounting.JournalUnpostedSuccess, "إلغاء الترحيل")
                 End If
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "تعذر إلغاء ترحيل القيد")
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.Accounting.JournalUnpostError)
             End Try
         End Sub
 
@@ -849,27 +848,27 @@ Namespace ViewModels
         Private Sub ExecutePrint(obj As Object)
             Try
                 If CurrentJournal Is Nothing OrElse CurrentJournal.Details Is Nothing OrElse CurrentJournal.Details.Count = 0 Then
-                    MessageBox.Show("لا توجد بيانات للطباعة.", "تنبيه", MessageBoxButton.OK, MessageBoxImage.Warning)
+                    Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.Accounting.NothingToPrint, Errors.SystemMessages.Common.DefaultWarningTitle)
                     Return
                 End If
 
                 Dim printer As New Helpers.JournalPrinter()
                 printer.PrintJournal(CurrentJournal)
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "خطأ أثناء الطباعة")
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.Accounting.PrintError)
             End Try
         End Sub
 
         Private Sub ExecuteExportPdf(obj As Object)
             Try
                 If CurrentJournal Is Nothing OrElse CurrentJournal.Details Is Nothing OrElse CurrentJournal.Details.Count = 0 Then
-                    MessageBox.Show("لا توجد بيانات لتصديرها.", "تنبيه", MessageBoxButton.OK, MessageBoxImage.Warning)
+                    Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.Accounting.NothingToExport, Errors.SystemMessages.Common.DefaultWarningTitle)
                     Return
                 End If
 
                 ReportExporter.ExportJournalToPdf(CurrentJournal)
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "خطأ أثناء تصدير PDF")
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.Accounting.ExportPdfError)
             End Try
         End Sub
 

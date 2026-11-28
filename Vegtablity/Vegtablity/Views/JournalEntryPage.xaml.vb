@@ -286,13 +286,8 @@ Namespace Views
             End If
         End Sub
 
-        Private Async Sub ShowSnackbar(message As String)
-            If SnackbarBorder Is Nothing Then Return
-            SnackbarText.Text = message
-            SnackbarIcon.Text = "⚠️"
-            SnackbarBorder.Visibility = Visibility.Visible
-            Await System.Threading.Tasks.Task.Delay(3000)
-            SnackbarBorder.Visibility = Visibility.Collapsed
+        Private Sub ShowSnackbar(message As String)
+            Errors.SnapMessageService.ShowFromLegacyMessage(message, Nothing, "JournalEntryPage")
         End Sub
 
         Private Function FindVisualChild(Of T As Visual)(parent As Visual) As T

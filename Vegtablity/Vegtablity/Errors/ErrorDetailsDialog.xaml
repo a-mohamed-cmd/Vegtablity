@@ -1,0 +1,126 @@
+<Window x:Class="Errors.ErrorDetailsDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="التفاصيل التقنية للخطأ"
+        Width="620" Height="520" MinWidth="500" MinHeight="420"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="CanResizeWithGrip"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        FlowDirection="RightToLeft"
+        FontFamily="Segoe UI">
+
+    <Border Background="#FFFFFF" CornerRadius="16" BorderBrush="#CBD5E1" BorderThickness="1.5" Margin="10">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="24" ShadowDepth="4" Opacity="0.30" Color="#0F172A"/>
+        </Border.Effect>
+
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- Soft Light Header Banner -->
+            <Border x:Name="HeaderBanner" Grid.Row="0" Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="0,0,0,1.2" CornerRadius="15,15,0,0" Padding="18,14">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <Border x:Name="IconBadgeBorder" Grid.Column="0" Background="#FEE2E2" CornerRadius="10" Width="40" Height="40" Margin="0,0,12,0">
+                        <TextBlock x:Name="IconTextBlock" Text="🗄️" FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock x:Name="BadgeTextBlock" Text="قاعدة البيانات • SQL" Foreground="#B91C1C" FontSize="12" FontWeight="Bold"/>
+                        <TextBlock x:Name="TitleTextBlock" Text="تعذر تنفيذ العملية" Foreground="#7F1D1D" FontSize="15.5" FontWeight="Bold" TextWrapping="Wrap"/>
+                    </StackPanel>
+
+                    <Button x:Name="BtnHeaderClose" Grid.Column="2" Content="✕" Click="BtnClose_Click"
+                            Background="Transparent" BorderThickness="0" Foreground="#475569"
+                            FontSize="15" FontWeight="Bold" Cursor="Hand" VerticalAlignment="Top" Padding="6,2"/>
+                </Grid>
+            </Border>
+
+            <!-- Details Body -->
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="18,14">
+                <StackPanel>
+                    <!-- Friendly Message Box -->
+                    <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="12">
+                        <StackPanel>
+                            <TextBlock Text="الرسالة المفهومة للمستخدم" Foreground="#64748B" FontSize="11.5" FontWeight="Bold" Margin="0,0,0,4"/>
+                            <TextBlock x:Name="FriendlyTextBlock" Text="" Foreground="#0F172A" FontSize="13.5" FontWeight="SemiBold" TextWrapping="Wrap"/>
+
+                            <Border x:Name="HintBorder" Background="#FFFBEB" BorderBrush="#FDE68A" BorderThickness="1" CornerRadius="8" Padding="10,6" Margin="0,10,0,0" Visibility="Collapsed">
+                                <TextBlock x:Name="HintTextBlock" Text="" Foreground="#92400E" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Metadata Chips -->
+                    <WrapPanel Orientation="Horizontal" Margin="0,10,0,10">
+                        <Border Background="#F1F5F9" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="7" Padding="8,4" Margin="0,0,8,4">
+                            <TextBlock x:Name="TimeTextBlock" Text="" Foreground="#334155" FontSize="11.5" FontWeight="SemiBold"/>
+                        </Border>
+                        <Border x:Name="CodeBorder" Background="#F1F5F9" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="7" Padding="8,4" Margin="0,0,8,4" Visibility="Collapsed">
+                            <TextBlock x:Name="CodeTextBlock" Text="" Foreground="#334155" FontSize="11.5" FontWeight="SemiBold"/>
+                        </Border>
+                        <Border x:Name="SourceBorder" Background="#F1F5F9" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="7" Padding="8,4" Margin="0,0,8,4" Visibility="Collapsed">
+                            <TextBlock x:Name="SourceTextBlock" Text="" Foreground="#334155" FontSize="11.5" FontWeight="SemiBold"/>
+                        </Border>
+                    </WrapPanel>
+
+                    <!-- Raw Technical Details -->
+                    <TextBlock Text="الرسالة التقنية الأصلية (Original DB / API Error Details)"
+                               Foreground="#334155" FontSize="12" FontWeight="Bold" Margin="0,2,0,6"/>
+
+                    <Border Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="10" Padding="10">
+                        <TextBox x:Name="RawDetailsTextBox"
+                                 IsReadOnly="True"
+                                 Background="Transparent"
+                                 BorderThickness="0"
+                                 Foreground="#1E293B"
+                                 FontFamily="Consolas"
+                                 FontSize="12"
+                                 FlowDirection="LeftToRight"
+                                 TextWrapping="Wrap"
+                                 VerticalScrollBarVisibility="Auto"
+                                 MinHeight="135"
+                                 MaxHeight="210"/>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Bottom Actions -->
+            <Border Grid.Row="2" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" CornerRadius="0,0,15,15" Padding="16,10">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                    <Button x:Name="BtnCopyFull" Content="📋 نسخ الرسالة كاملة" Click="BtnCopyFull_Click"
+                            Background="#CCFBF1" Foreground="#0F766E" BorderBrush="#99F6E4" BorderThickness="1"
+                            FontWeight="Bold" FontSize="12.5"
+                            Padding="16,8" Cursor="Hand" Margin="0,0,10,0">
+                        <Button.Resources>
+                            <Style TargetType="Border">
+                                <Setter Property="CornerRadius" Value="8"/>
+                            </Style>
+                        </Button.Resources>
+                    </Button>
+                    <Button Content="إغلاق" Click="BtnClose_Click"
+                            Background="#F1F5F9" Foreground="#334155" BorderBrush="#CBD5E1" BorderThickness="1"
+                            FontWeight="Bold" FontSize="12.5"
+                            Padding="16,8" Cursor="Hand">
+                        <Button.Resources>
+                            <Style TargetType="Border">
+                                <Setter Property="CornerRadius" Value="8"/>
+                            </Style>
+                        </Button.Resources>
+                    </Button>
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

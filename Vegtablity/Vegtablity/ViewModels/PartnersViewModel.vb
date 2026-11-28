@@ -154,6 +154,7 @@ Namespace ViewModels
             End Get
             Set(value As String)
                 SetProperty(_customerStatusMessage, value)
+                Errors.SnapMessageService.ShowFromStatusMessage(value, "PartnersViewModel.Customers")
             End Set
         End Property
 
@@ -287,6 +288,7 @@ Namespace ViewModels
             End Get
             Set(value As String)
                 SetProperty(_supplierStatusMessage, value)
+                Errors.SnapMessageService.ShowFromStatusMessage(value, "PartnersViewModel.Suppliers")
             End Set
         End Property
 
@@ -546,11 +548,11 @@ Namespace ViewModels
 
         Private Sub ExecuteSaveCustomer(obj As Object)
             If Not IsEditingCustomer AndAlso Not CurrentPermissions.CanAdd Then
-                CustomerStatusMessage = "ليس لديك صلاحية لإضافة عميل جديد."
+                CustomerStatusMessage = Errors.SystemMessages.Partners.NoAddCustomerPerm
                 Return
             End If
             If IsEditingCustomer AndAlso Not CurrentPermissions.CanEdit Then
-                CustomerStatusMessage = "ليس لديك صلاحية لتعديل هذا العميل."
+                CustomerStatusMessage = Errors.SystemMessages.Partners.NoEditCustomerPerm
                 Return
             End If
 
@@ -566,24 +568,26 @@ Namespace ViewModels
                     .Address = EditCustomerAddress
                 }
                 _partnerService.SavePartner(p)
-                CustomerStatusMessage = If(p.PartnerID = 0, "تم إضافة العميل بنجاح. ✅", "تم تحديث العميل بنجاح. ✅")
+                CustomerStatusMessage = If(p.PartnerID = 0, Errors.SystemMessages.Partners.CustomerAddedSuccess, Errors.SystemMessages.Partners.CustomerUpdatedSuccess)
                 LoadCustomers()
                 ExecuteNewCustomer(Nothing)
             Catch ex As Exception
                 CustomerStatusMessage = "خطأ: " & ex.Message
+                Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.Partners.SaveCustomerError, "PartnersViewModel")
             End Try
         End Sub
 
         Private Sub ExecuteDeleteCustomer(obj As Object)
             If SelectedCustomer Is Nothing Then Return
-            If MessageBox.Show("هل أنت متأكد من تعطيل هذا العميل؟", "تأكيد التعطيل", MessageBoxButton.YesNo, MessageBoxImage.Warning) = MessageBoxResult.Yes Then
+            If Errors.SnapMessageService.Confirm(Errors.SystemMessages.Partners.ConfirmDeactivateCustomer, Errors.SystemMessages.Partners.ConfirmDeactivateTitle, Errors.SnapConfirmIntent.DangerDelete) Then
                 Try
                     _partnerService.DeletePartner(SelectedCustomer.PartnerID)
-                    CustomerStatusMessage = "تم تعطيل العميل. ✅"
+                    CustomerStatusMessage = Errors.SystemMessages.Partners.CustomerDeactivatedSuccess
                     LoadCustomers()
                     ExecuteNewCustomer(Nothing)
                 Catch ex As Exception
                     CustomerStatusMessage = "خطأ: " & ex.Message
+                    Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.Partners.DeactivateCustomerError, "PartnersViewModel")
                 End Try
             End If
         End Sub
@@ -682,11 +686,11 @@ Namespace ViewModels
 
         Private Sub ExecuteSaveSupplier(obj As Object)
             If Not IsEditingSupplier AndAlso Not CurrentPermissions.CanAdd Then
-                SupplierStatusMessage = "ليس لديك صلاحية لإضافة مورد جديد."
+                SupplierStatusMessage = Errors.SystemMessages.Partners.NoAddSupplierPerm
                 Return
             End If
             If IsEditingSupplier AndAlso Not CurrentPermissions.CanEdit Then
-                SupplierStatusMessage = "ليس لديك صلاحية لتعديل هذا المورد."
+                SupplierStatusMessage = Errors.SystemMessages.Partners.NoEditSupplierPerm
                 Return
             End If
 
@@ -702,24 +706,26 @@ Namespace ViewModels
                     .Address = EditSupplierAddress
                 }
                 _partnerService.SavePartner(p)
-                SupplierStatusMessage = If(p.PartnerID = 0, "تم إضافة المورد بنجاح. ✅", "تم تحديث المورد بنجاح. ✅")
+                SupplierStatusMessage = If(p.PartnerID = 0, Errors.SystemMessages.Partners.SupplierAddedSuccess, Errors.SystemMessages.Partners.SupplierUpdatedSuccess)
                 LoadSuppliers()
                 ExecuteNewSupplier(Nothing)
             Catch ex As Exception
                 SupplierStatusMessage = "خطأ: " & ex.Message
+                Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.Partners.SaveSupplierError, "PartnersViewModel")
             End Try
         End Sub
 
         Private Sub ExecuteDeleteSupplier(obj As Object)
             If SelectedSupplier Is Nothing Then Return
-            If MessageBox.Show("هل أنت متأكد من تعطيل هذا المورد؟", "تأكيد التعطيل", MessageBoxButton.YesNo, MessageBoxImage.Warning) = MessageBoxResult.Yes Then
+            If Errors.SnapMessageService.Confirm(Errors.SystemMessages.Partners.ConfirmDeactivateSupplier, Errors.SystemMessages.Partners.ConfirmDeactivateTitle, Errors.SnapConfirmIntent.DangerDelete) Then
                 Try
                     _partnerService.DeletePartner(SelectedSupplier.PartnerID)
-                    SupplierStatusMessage = "تم تعطيل المورد. ✅"
+                    SupplierStatusMessage = Errors.SystemMessages.Partners.SupplierDeactivatedSuccess
                     LoadSuppliers()
                     ExecuteNewSupplier(Nothing)
                 Catch ex As Exception
                     SupplierStatusMessage = "خطأ: " & ex.Message
+                    Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.Partners.DeactivateSupplierError, "PartnersViewModel")
                 End Try
             End If
         End Sub

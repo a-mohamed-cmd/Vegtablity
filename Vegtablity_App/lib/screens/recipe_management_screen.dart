@@ -9,6 +9,7 @@ import '../services/printer_service.dart';
 import '../services/receipt_designer.dart';
 import '../services/api_service.dart';
 import '../core/utils/app_snackbar.dart';
+import '../errors/snap_message_service.dart';
 import '../widgets/product_entry_scanner.dart';
 import 'add_recipe_screen.dart';
 
@@ -76,12 +77,9 @@ class _RecipeManagementScreenState extends State<RecipeManagementScreen> {
               if (recipeMatch.productID > 0) {
                 _navigateToCreateRecipe(prodID, prodName);
               } else {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text('المنتج ($prodName) ليس له وصفة مسجلة بعد، يمكنك إعداد الوصفة الآن 👌'),
-                    backgroundColor: Colors.teal,
-                    duration: const Duration(seconds: 3),
-                  ),
+                SnapMessageService.showInfo(
+                  context,
+                  'المنتج ($prodName) ليس له وصفة مسجلة بعد، يمكنك إعداد الوصفة الآن 👌',
                 );
                 _navigateToCreateRecipe(prodID, prodName);
               }
@@ -149,12 +147,9 @@ class _RecipeManagementScreenState extends State<RecipeManagementScreen> {
           if (prodID > 0 && (prodType == 2 || prodType == 3)) {
             Navigator.pop(context); // Close camera sheet
 
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('المنتج ($prodName) ليس له وصفة مسجلة بعد، يمكنك إعداد الوصفة الآن 👌'),
-                backgroundColor: Colors.teal,
-                duration: const Duration(seconds: 3),
-              ),
+            SnapMessageService.showInfo(
+              context,
+              'المنتج ($prodName) ليس له وصفة مسجلة بعد، يمكنك إعداد الوصفة الآن 👌',
             );
 
             _navigateToCreateRecipe(prodID, prodName);
@@ -348,8 +343,9 @@ class _RecipeManagementScreenState extends State<RecipeManagementScreen> {
                     final double salePrice = double.tryParse(salePriceController.text.trim()) ?? 0.0;
 
                     if (name.isEmpty) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('يرجى إدخال اسم المنتج'), backgroundColor: Colors.red),
+                      SnapMessageService.showWarning(
+                        context,
+                        'يرجى إدخال اسم المنتج',
                       );
                       return;
                     }
@@ -373,8 +369,9 @@ class _RecipeManagementScreenState extends State<RecipeManagementScreen> {
                         await _loadActiveWarehouseAndData();
 
                         if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('✅ تم حفظ المنتج ($name) نجاح 👌'), backgroundColor: Colors.green),
+                          SnapMessageService.showSuccess(
+                            context,
+                            '✅ تم حفظ المنتج ($name) بنجاح 👌',
                           );
                         }
 
@@ -553,12 +550,14 @@ class _RecipeManagementScreenState extends State<RecipeManagementScreen> {
 
       if (mounted) {
         if (success) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('تم إرسال بطاقة الوصفة للطابعة الحرارية بنجاح 👌'), backgroundColor: Colors.green),
+          SnapMessageService.showSuccess(
+            context,
+            'تم إرسال بطاقة الوصفة للطابعة الحرارية بنجاح 👌',
           );
         } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('فشلت طباعة الوصفة، يرجى التحقق من إعدادات الطابعة'), backgroundColor: Colors.orange),
+          SnapMessageService.showWarning(
+            context,
+            'فشلت طباعة الوصفة، يرجى التحقق من إعدادات الطابعة',
           );
         }
       }

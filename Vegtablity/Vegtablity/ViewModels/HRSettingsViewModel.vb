@@ -141,13 +141,13 @@ Namespace ViewModels
                     LeaveTypesList.Add(lt)
                 Next
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "تعذر جلب إعدادات الموارد")
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.HR.SettingsLoadError)
             End Try
         End Sub
 
         Private Sub SavePayrollSettings(parameter As Object)
             If Not CanEditSettings Then
-                RaiseEvent RequestSnackbar("⚠️ ليس لديك صلاحية تعديل ضوابط الرواتب!")
+                RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.SettingsNoEditPerm)
                 Return
             End If
 
@@ -156,10 +156,10 @@ Namespace ViewModels
             Try
                 Dim user = If(Services.Session.CurrentUser IsNot Nothing, Services.Session.CurrentUser.Username, "System")
                 _hrService.SavePayrollSettings(PayrollRules, user)
-                RaiseEvent RequestSnackbar("💾 تم حفظ واعتماد ضوابط احتساب الرواتب بنجاح!")
+                RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.SettingsSavedSuccess)
                 LoadData()
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "تعذر حفظ ضوابط الرواتب")
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.HR.SettingsSaveError)
             End Try
         End Sub
 
@@ -177,13 +177,13 @@ Namespace ViewModels
                 .IsActive = True
             }
             SelectedField = Nothing
-            RaiseEvent RequestSnackbar("➕ تم فتح نموذج تعريف حقل مخصص جديد")
+            RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.FieldNewOpened)
         End Sub
 
         Private Sub SaveCustomField(parameter As Object)
             If EditField Is Nothing Then Return
             If String.IsNullOrWhiteSpace(EditField.FieldNameAr) Then
-                RaiseEvent RequestSnackbar("⚠️ يرجى إدخال اسم الحقل بالعربية")
+                RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.FieldArabicNameRequired)
                 Return
             End If
             If String.IsNullOrWhiteSpace(EditField.FieldKey) Then
@@ -193,11 +193,11 @@ Namespace ViewModels
             Try
                 Dim id = _hrService.SaveCustomField(EditField)
                 EditField.FieldID = id
-                RaiseEvent RequestSnackbar($"💾 تم حفظ تعريف الحقل المخصص ({EditField.FieldNameAr}) بنجاح!")
+                RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.FieldSavedSuccess(EditField.FieldNameAr))
                 LoadData()
                 SelectedField = CustomFields.FirstOrDefault(Function(f) f.FieldID = id)
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "تعذر حفظ الحقل المخصص")
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.HR.FieldSaveError)
             End Try
         End Sub
 
@@ -208,7 +208,7 @@ Namespace ViewModels
                 Return
             End If
 
-            If MessageBox.Show($"هل أنت متأكد من حذف الحقل '{target.FieldNameAr}' وكافة القيم المسجلة له في ملفات الموظفين؟", "تأكيد الحذف", MessageBoxButton.YesNo, MessageBoxImage.Question) = MessageBoxResult.Yes Then
+            If Errors.SnapMessageService.Confirm($"هل أنت متأكد من حذف الحقل '{target.FieldNameAr}' وكافة القيم المسجلة له في ملفات الموظفين؟", "تأكيد الحذف", Errors.SnapConfirmIntent.DangerDelete) Then
                 Try
                     _hrService.DeleteCustomField(target.FieldID)
                     RaiseEvent RequestSnackbar($"🗑️ تم حذف الحقل المخصص ({target.FieldNameAr}) بنجاح!")

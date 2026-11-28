@@ -8,10 +8,12 @@ import '../providers/shift_provider.dart';
 import '../services/printer_service.dart';
 import '../core/localization/app_localizations.dart';
 import '../core/utils/app_snackbar.dart';
+import '../core/utils/integration_error_handler.dart';
 import '../models/integration_models.dart';
 import '../providers/auth_provider.dart';
 import '../services/integrations/integration_service.dart';
 import '../widgets/payment_link_issue_dialog.dart';
+import '../widgets/knet_direct_payment_dialog.dart';
 
 /// شاشة سند القبض - تحصيل مديونيات من العملاء
 class ReceiptVoucherScreen extends StatefulWidget {
@@ -176,7 +178,11 @@ class _ReceiptVoucherScreenState extends State<ReceiptVoucherScreen> {
       final nameEn = g.providerNameEn.toLowerCase();
       final linkedName = g.linkedAccountName.toLowerCase().trim();
       if ((code.isNotEmpty && lower.contains(code)) ||
+          (code == 'tap_knet' && lower.contains('tapknet')) ||
+          (code == 'myfatoorah_knet' && lower.contains('myfatoorahknet')) ||
           (code == 'myfatoorah' && lower.contains('my fatoorah')) ||
+          (code == 'upayments' &&
+              (lower.contains('u payments') || lower.contains('upay'))) ||
           (nameAr.isNotEmpty && lower.contains(nameAr)) ||
           (nameEn.isNotEmpty && lower.contains(nameEn)) ||
           (linkedName.isNotEmpty && lower == linkedName)) {
@@ -317,6 +323,75 @@ class _ReceiptVoucherScreenState extends State<ReceiptVoucherScreen> {
           (_selectedPartner!['Phone'] ?? _selectedPartner!['Mobile'] ?? '')
               .toString();
 
+      if (selectedGateway.isDirectKnet) {
+        final primaryInvId = (_selectedAllocationsForPrint.first['InvID'] as num).toInt();
+        final csv = _selectedAllocationsForPrint
+            .map((e) => '${e['InvID']}:${(e['Amount'] as num).toDouble().toStringAsFixed(3)}')
+            .join(',');
+        final isConsolidated = _selectedAllocationsForPrint.length > 1;
+        final res = await IntegrationPosService().createPaymentLinkWithFeedback(
+          invId: primaryInvId,
+          partnerId: (_selectedPartner!['PartnerID'] as num).toInt(),
+          providerId: selectedGateway.providerId,
+          providerCode: selectedGateway.providerCode,
+          providerConfig: selectedGateway,
+          amount: _totalSelected,
+          currencyCode: 'KWD',
+          customerName: partnerName,
+          customerPhone: partnerPhone,
+          sendViaWhatsApp: false,
+          sendViaSms: false,
+          printQrMode: '80mm',
+          shiftId: shift.shiftId,
+          createdByUserId: createdByUserId,
+          notes: _descCtrl.text.trim(),
+          isConsolidated: isConsolidated,
+          consolidatedInvoicesCsv: isConsolidated ? csv : null,
+          isAr: isAr,
+        );
+        if (!mounted) return;
+        final link = res.data;
+        if (res.success && link != null && link.paymentUrl.isNotEmpty) {
+          final paidOk = await showKnetDirectPaymentDialog(
+            context: context,
+            provider: selectedGateway,
+            linkRecord: link,
+            isAr: isAr,
+          );
+          if (!mounted) return;
+          if (paidOk) {
+            setState(() {
+              _selectedMap.updateAll((_, __) => false);
+              _descCtrl.clear();
+            });
+            _showSuccess(isAr
+                ? '✅ تم سداد KNET المباشر (#${link.linkId}) وتحديث أرصدة الفواتير والقيود المحاسبية.'
+                : '✅ Direct KNET payment (#${link.linkId}) confirmed and invoices settled.');
+            await _loadUnpaidInvoices(_selectedPartner!['PartnerID']);
+          } else {
+            IntegrationErrorHandler.showError(
+              context,
+              isAr
+                  ? 'لم يتم تأكيد سداد KNET (#${link.linkId}). بقيت العملية مسجلة في سجل بوابات الدفع بانتظار السداد.'
+                  : 'KNET payment (#${link.linkId}) was not confirmed. Record kept pending in Payment Gateway Logs.',
+              providerName: selectedGateway.providerNameAr,
+              operationAr: 'الدفع المباشر KNET',
+              isArabic: isAr,
+            );
+          }
+        } else {
+          IntegrationErrorHandler.showError(
+            context,
+            res.localizedMessage(isAr),
+            providerName: selectedGateway.providerNameAr,
+            endpoint: selectedGateway.baseUrl,
+            operationAr: 'إصدار جلسة KNET',
+            isArabic: isAr,
+          );
+        }
+        return;
+      }
+
       final createdLink = await showConsolidatedPaymentLinkDialog(
         context: context,
         configuredGateways: _configuredGateways,
@@ -352,30 +427,54 @@ class _ReceiptVoucherScreenState extends State<ReceiptVoucherScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF1E1E2C),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text(context.tr('rv_confirm_title'),
-            style: const TextStyle(color: Colors.white),
-            textDirection: TextDirection.rtl),
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFECFDF5),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(Icons.check_circle_outline_rounded,
+                  color: Color(0xFF059669)),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(context.tr('rv_confirm_title'),
+                  style: const TextStyle(
+                      color: Color(0xFF0F172A), fontWeight: FontWeight.bold),
+                  textDirection: TextDirection.rtl),
+            ),
+          ],
+        ),
         content: Text(
           context
               .tr('rv_confirm_desc')
               .replaceAll('{amount}', amountToPay.toStringAsFixed(3))
               .replaceAll('{partner}', _selectedPartner!['PartnerName'] ?? ''),
-          style: const TextStyle(color: Colors.white70, fontSize: 15),
+          style: const TextStyle(color: Color(0xFF475569), fontSize: 15),
           textDirection: TextDirection.rtl,
           textAlign: TextAlign.center,
         ),
-        actionsAlignment: MainAxisAlignment.center,
+        actionsAlignment: MainAxisAlignment.end,
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
               child: Text(context.tr('rv_cancel'),
-                  style: const TextStyle(color: Colors.red))),
+                  style: const TextStyle(color: Color(0xFF64748B)))),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.green),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF059669),
+              foregroundColor: Colors.white,
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10)),
+            ),
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text(context.tr('rv_confirm')),
+            child: Text(context.tr('rv_confirm'),
+                style: const TextStyle(fontWeight: FontWeight.bold)),
           ),
         ],
       ),
@@ -423,12 +522,25 @@ class _ReceiptVoucherScreenState extends State<ReceiptVoucherScreen> {
         _showError(voucherProv.errorMessage!);
       }
     } catch (e) {
-      _showError(DbErrorHelper.format(e));
+      if (mounted) {
+        IntegrationErrorHandler.showError(
+          context,
+          e,
+          operationAr: 'حفظ سند القبض',
+          operationEn: 'Saving receipt voucher',
+        );
+      }
     }
   }
 
   void _showError(String msg) {
-    AppSnackBar.show(context, DbErrorHelper.format(msg), isError: true);
+    if (!mounted) return;
+    IntegrationErrorHandler.showError(
+      context,
+      msg,
+      operationAr: 'تنفيذ العملية المالية',
+      operationEn: 'Financial operation',
+    );
   }
 
   void _showSuccess(String msg) {

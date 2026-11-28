@@ -239,21 +239,21 @@ Namespace ViewModels
         Private Sub SaveEmployee(parameter As Object)
             If EditEmployee Is Nothing Then Return
             If String.IsNullOrWhiteSpace(EditEmployee.FullName) Then
-                MessageBox.Show("يرجى إدخال اسم الموظف الكامل", "تنبيه", MessageBoxButton.OK, MessageBoxImage.Warning)
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.EmpFullNameRequired, Errors.SystemMessages.Common.DefaultWarningTitle, "HREmployeesViewModel")
                 Return
             End If
             If String.IsNullOrWhiteSpace(EditEmployee.EmployeeCode) Then
-                MessageBox.Show("يرجى إدخال كود أو رقم الموظف", "تنبيه", MessageBoxButton.OK, MessageBoxImage.Warning)
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.EmpCodeRequired, Errors.SystemMessages.Common.DefaultWarningTitle, "HREmployeesViewModel")
                 Return
             End If
 
             If EditEmployee.BasicSalary < 0 Then
-                MessageBox.Show("لا يمكن أن تكون قيمة الراتب الأساسي أقل من الصفر", "تنبيه", MessageBoxButton.OK, MessageBoxImage.Warning)
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.EmpSalaryNegative, Errors.SystemMessages.Common.DefaultWarningTitle, "HREmployeesViewModel")
                 Return
             End If
 
             If EditEmployee.HousingAllowance < 0 OrElse EditEmployee.TransportAllowance < 0 OrElse EditEmployee.OtherAllowances < 0 Then
-                MessageBox.Show("لا يمكن أن تكون قيمة أي من البدلات سالبة", "تنبيه", MessageBoxButton.OK, MessageBoxImage.Warning)
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.EmpAllowanceNegative, Errors.SystemMessages.Common.DefaultWarningTitle, "HREmployeesViewModel")
                 Return
             End If
 
@@ -263,38 +263,38 @@ Namespace ViewModels
                 Dim id = _hrService.SaveEmployee(EditEmployee, username)
                 EditEmployee.EmployeeID = id
                 If isUpdate Then
-                    RaiseEvent RequestSnackbar("💾 تم تعديل وحفظ بيانات الموظف بنجاح 👌")
+                    RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.EmpUpdatedSuccess)
                 Else
-                    RaiseEvent RequestSnackbar("✅ تم إضافة الموظف الجديد وحفظ بياناته بنجاح 👌")
+                    RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.EmpAddedSuccess)
                 End If
                 LoadEmployees()
                 SelectedEmployee = Employees.FirstOrDefault(Function(e) e.EmployeeID = id)
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "تعذر حفظ بيانات الموظف")
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.HR.EmpSaveError)
             End Try
         End Sub
 
         Private Sub DeleteEmployee(parameter As Object)
             If EditEmployee Is Nothing OrElse EditEmployee.EmployeeID <= 0 Then
-                MessageBox.Show("يرجى اختيار موظف مسجل لحذفه", "تنبيه", MessageBoxButton.OK, MessageBoxImage.Warning)
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.EmpSelectToDelete, Errors.SystemMessages.Common.DefaultWarningTitle, "HREmployeesViewModel")
                 Return
             End If
 
-            If MessageBox.Show($"هل أنت متأكد من حذف بيانات الموظف '{EditEmployee.FullName}' وكافة سجلاته وحقوله؟", "تأكيد الحذف", MessageBoxButton.YesNo, MessageBoxImage.Question) = MessageBoxResult.Yes Then
+            If Errors.SnapMessageService.Confirm(Errors.SystemMessages.HR.ConfirmDeleteEmployee(EditEmployee.FullName), Errors.SystemMessages.UsersAndRoles.ConfirmDeleteTitle, Errors.SnapConfirmIntent.DangerDelete) Then
                 Try
                     _hrService.DeleteEmployee(EditEmployee.EmployeeID)
-                    RaiseEvent RequestSnackbar("🗑️ تم حذف بيانات الموظف بنجاح من قاعدة البيانات")
+                    RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.EmpDeletedSuccess)
                     NewEmployee(Nothing)
                     LoadEmployees()
                 Catch ex As Exception
-                    Helpers.SnackbarService.ShowError(ex, "تعذر حذف الموظف")
+                    Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.HR.EmpDeleteError)
                 End Try
             End If
         End Sub
 
         Private Sub PrintCommencement(parameter As Object)
             If EditEmployee Is Nothing OrElse EditEmployee.EmployeeID <= 0 Then
-                MessageBox.Show("يرجى اختيار موظف أولاً لطباعة نموذج المباشرة", "تنبيه", MessageBoxButton.OK, MessageBoxImage.Warning)
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.EmpSelectForPrint, Errors.SystemMessages.Common.DefaultWarningTitle, "HREmployeesViewModel")
                 Return
             End If
             _printer.PrintJobCommencement(EditEmployee, Nothing, "مباشرة عمل وتعيين جديد")

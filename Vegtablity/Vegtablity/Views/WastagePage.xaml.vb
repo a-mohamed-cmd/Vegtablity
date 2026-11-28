@@ -31,15 +31,7 @@ Namespace Views
         ' Snackbar Notification
         ' =====================================================
         Private Sub ShowSnackbar(message As String)
-            SnackbarText.Text = message
-            SnackbarBorder.Visibility = System.Windows.Visibility.Visible
-            Dim timer As New DispatcherTimer()
-            timer.Interval = TimeSpan.FromSeconds(3)
-            AddHandler timer.Tick, Sub(s, e)
-                                       SnackbarBorder.Visibility = System.Windows.Visibility.Collapsed
-                                       DirectCast(s, DispatcherTimer).Stop()
-                                   End Sub
-            timer.Start()
+            Errors.SnapMessageService.ShowFromLegacyMessage(message, Nothing, "WastagePage")
         End Sub
 
         ' =====================================================

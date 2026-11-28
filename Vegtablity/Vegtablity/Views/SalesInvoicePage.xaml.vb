@@ -27,15 +27,7 @@ Namespace Views
         End Sub
 
         Private Sub ShowSnackbar(message As String)
-            SnackbarText.Text = message
-            SnackbarBorder.Visibility = System.Windows.Visibility.Visible
-            Dim timer As New System.Windows.Threading.DispatcherTimer()
-            timer.Interval = TimeSpan.FromSeconds(3)
-            AddHandler timer.Tick, Sub(s, e)
-                                       SnackbarBorder.Visibility = System.Windows.Visibility.Collapsed
-                                       DirectCast(s, System.Windows.Threading.DispatcherTimer).Stop()
-                                   End Sub
-            timer.Start()
+            Errors.SnapMessageService.ShowFromLegacyMessage(message, Nothing, "SalesInvoicePage")
         End Sub
 
         ''' <summary>زر الرجوع — يعود للصفحة السابقة في النافيجاشن ستاك</summary>
