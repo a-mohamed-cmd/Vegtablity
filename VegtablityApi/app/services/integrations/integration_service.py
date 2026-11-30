@@ -602,6 +602,70 @@ class IntegrationService:
             "message_ar": f"ℹ️ حالة الرابط #{link_id} لدى البوابة ما زالت ({old_status}).",
         }
 
+    def verify_redirect_callback(self, provider_code: str, query_params: Dict[str, Any]) -> Dict[str, Any]:
+        """Handles browser GET redirects from Tap/MyFatoorah/UPayments (e.g. ?tap_id=chg_...) and syncs status."""
+        raw_code = str(provider_code or "").strip().upper()
+        alias_map = {
+            "TAP_KENT": "TAP_KNET",
+            "MYFATOORAH_KENT": "MYFATOORAH_KNET",
+        }
+        canonical_code = alias_map.get(raw_code, raw_code)
+
+        ext_id = ""
+        for key in ("tap_id", "charge_id", "id", "paymentId", "PaymentId", "Id", "track_id", "trackId", "invoice_id", "session_id", "order_id"):
+            val = str(query_params.get(key) or "").strip()
+            if val:
+                ext_id = val
+                break
+
+        status_text = "Pending"
+        link_id = 0
+        try:
+            providers = self.get_providers(only_enabled=False)
+            cfg = next(
+                (p for p in providers if str(p.get("ProviderCode") or "").upper() == canonical_code),
+                None,
+            )
+
+            if ext_id:
+                matches = self.get_payment_links(search_text=ext_id, page_number=1, page_size=5) or []
+                if matches:
+                    first = matches[0]
+                    link_id = int(first.get("LinkID") or 0)
+                    if link_id > 0:
+                        refreshed = self.refresh_payment_link_status(link_id)
+                        status_text = str(refreshed.get("new_status") or first.get("LinkStatus") or "Pending")
+
+                if status_text == "Pending" and cfg:
+                    checked = self._check_gateway_status(cfg, ext_id)
+                    if checked:
+                        status_text = checked
+                        if status_text.lower() in ("paid", "failed", "expired", "cancelled"):
+                            self.update_payment_link_status(
+                                link_id=link_id,
+                                external_charge_id=ext_id,
+                                new_status=status_text,
+                                raw_json=json.dumps(dict(query_params), ensure_ascii=False),
+                            )
+
+            if status_text == "Pending":
+                q_res = str(query_params.get("result") or query_params.get("status") or "").strip().upper()
+                if q_res in ("CAPTURED", "PAID", "SUCCESS"):
+                    status_text = "Paid"
+                elif q_res in ("FAILED", "DECLINED", "NOT CAPTURED"):
+                    status_text = "Failed"
+                elif q_res in ("CANCELLED", "CANCELED", "EXPIRED", "ABANDONED"):
+                    status_text = "Expired"
+        except Exception:
+            pass
+
+        return {
+            "provider": canonical_code,
+            "external_id": ext_id,
+            "link_id": link_id,
+            "status": status_text,
+        }
+
     @staticmethod
     def _normalize_tap_refund_reason(reason: Optional[str]) -> str:
         txt = (reason or "").strip().lower()

@@ -41,6 +41,16 @@ class SnapMessageService {
     return rootNavigatorKey.currentState?.overlay;
   }
 
+  static Duration _defaultDurationFor(AppErrorPayload payload) {
+    if (payload.severity == SnapMessageSeverity.error) {
+      return const Duration(seconds: 7);
+    }
+    if (payload.severity == SnapMessageSeverity.warning) {
+      return const Duration(milliseconds: 2500);
+    }
+    return const Duration(milliseconds: 1500);
+  }
+
   static void showPayload(
     BuildContext? context,
     AppErrorPayload payload, {
@@ -49,6 +59,7 @@ class SnapMessageService {
   }) {
     final bool rtl = _resolveArabic(context, isArabic);
     final overlay = _resolveOverlay(context);
+    final Duration displayDuration = duration ?? _defaultDurationFor(payload);
 
     if (overlay == null) {
       // Fallback آمن عبر ScaffoldMessenger إذا لم تتوفر طبقة Overlay بعد
@@ -63,6 +74,7 @@ class SnapMessageService {
           SnackBar(
             behavior: SnackBarBehavior.floating,
             backgroundColor: payload.cardColor,
+            duration: displayDuration,
             content: Text(payload.friendlyMessage),
           ),
         );
@@ -70,13 +82,6 @@ class SnapMessageService {
     }
 
     dismissCurrent();
-
-    final Duration displayDuration = duration ??
-        Duration(
-          seconds: payload.severity == SnapMessageSeverity.error
-              ? 7
-              : (payload.severity == SnapMessageSeverity.warning ? 5 : 3),
-        );
 
     late final OverlayEntry entry;
     entry = OverlayEntry(

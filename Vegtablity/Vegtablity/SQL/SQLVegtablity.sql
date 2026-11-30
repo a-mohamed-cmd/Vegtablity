@@ -1021,6 +1021,9 @@ CREATE PROCEDURE [Accounting].[sp_Voucher_Search]
 AS
 BEGIN
     SET NOCOUNT ON;
+    SET @SearchText = NULLIF(LTRIM(RTRIM(REPLACE(ISNULL(@SearchText, N''), N'#', N''))), N'');
+    DECLARE @SearchAmt DECIMAL(18, 3) = TRY_CAST(REPLACE(ISNULL(@SearchText, N''), N',', N'') AS DECIMAL(18, 3));
+
     SELECT V.VoucherID, V.VoucherNo, V.VoucherType, V.VoucherDate, V.PartnerID,
            P.PartnerName, V.AccountID, A.AccountName,
            V.Amount, V.Description, V.PaymentMethod,
@@ -1032,44 +1035,83 @@ BEGIN
     LEFT JOIN [Accounting].[ChartOfAccounts] PM ON TRY_CAST(V.PaymentMethod AS INT) = PM.AccountID
     LEFT JOIN [Security].[Users] U ON V.UserID = U.UserID
     WHERE V.VoucherType = @VoucherType
-      AND (V.Description LIKE '%' + @SearchText + '%' 
-           OR P.PartnerName LIKE '%' + @SearchText + '%'
-           OR PM.AccountName LIKE '%' + @SearchText + '%'
-           OR CAST(V.VoucherID AS NVARCHAR) = @SearchText
-           OR CAST(V.VoucherNo AS NVARCHAR) = @SearchText)
+      AND (@SearchText IS NULL
+           OR V.Description LIKE N'%' + @SearchText + N'%'
+           OR P.PartnerName LIKE N'%' + @SearchText + N'%'
+           OR A.AccountName LIKE N'%' + @SearchText + N'%'
+           OR A.AccountCode LIKE N'%' + @SearchText + N'%'
+           OR PM.AccountName LIKE N'%' + @SearchText + N'%'
+           OR CAST(V.VoucherID AS NVARCHAR(30)) LIKE N'%' + @SearchText + N'%'
+           OR CAST(V.VoucherNo AS NVARCHAR(30)) LIKE N'%' + @SearchText + N'%'
+           OR CONVERT(NVARCHAR(40), V.Amount) LIKE N'%' + @SearchText + N'%'
+           OR (@SearchAmt IS NOT NULL AND V.Amount = @SearchAmt))
     ORDER BY V.VoucherID DESC;
 END
 GO
 
 -- =============================================
--- 5.1 جلب السندات مصفحة مع دعم الترقيم والبحث (Pagination & Search)
+-- 5.1 جلب السندات مصفحة مع دعم الترقيم والبحث الشامل والفلاتر المتقدمة (Pagination & Search)
 -- =============================================
 IF OBJECT_ID('[Accounting].[sp_Voucher_GetPaged]', 'P') IS NOT NULL DROP PROCEDURE [Accounting].[sp_Voucher_GetPaged];
 GO
 CREATE PROCEDURE [Accounting].[sp_Voucher_GetPaged]
-    @VoucherType NVARCHAR(20),
-    @PageIndex   INT = 1,
-    @PageSize    INT = 15,
-    @SearchText  NVARCHAR(150) = NULL,
-    @TotalCount  INT OUTPUT
+    @VoucherType       NVARCHAR(20),
+    @PageIndex         INT = 1,
+    @PageSize          INT = 15,
+    @SearchText        NVARCHAR(150) = NULL,
+    @VoucherNoFilter   NVARCHAR(50)  = NULL,
+    @PartnerFilter     NVARCHAR(150) = NULL,
+    @AccountFilter     NVARCHAR(150) = NULL,
+    @DescriptionFilter NVARCHAR(200) = NULL,
+    @AmountFilter      NVARCHAR(50)  = NULL,
+    @DateFrom          DATE = NULL,
+    @DateTo            DATE = NULL,
+    @TotalCount        INT OUTPUT
 AS
 BEGIN
     SET NOCOUNT ON;
 
-    SET @SearchText = NULLIF(LTRIM(RTRIM(@SearchText)), '');
+    SET @SearchText        = NULLIF(LTRIM(RTRIM(REPLACE(ISNULL(@SearchText, N''), N'#', N''))), N'');
+    SET @VoucherNoFilter   = NULLIF(LTRIM(RTRIM(REPLACE(ISNULL(@VoucherNoFilter, N''), N'#', N''))), N'');
+    SET @PartnerFilter     = NULLIF(LTRIM(RTRIM(ISNULL(@PartnerFilter, N''))), N'');
+    SET @AccountFilter     = NULLIF(LTRIM(RTRIM(ISNULL(@AccountFilter, N''))), N'');
+    SET @DescriptionFilter = NULLIF(LTRIM(RTRIM(ISNULL(@DescriptionFilter, N''))), N'');
+    SET @AmountFilter      = NULLIF(LTRIM(RTRIM(REPLACE(ISNULL(@AmountFilter, N''), N',', N''))), N'');
+
+    DECLARE @SearchAmt DECIMAL(18, 3) = TRY_CAST(REPLACE(ISNULL(@SearchText, N''), N',', N'') AS DECIMAL(18, 3));
+    DECLARE @ExactFilterAmt DECIMAL(18, 3) = TRY_CAST(@AmountFilter AS DECIMAL(18, 3));
 
     -- 1. حساب إجمالي عدد السندات المطابقة
     SELECT @TotalCount = COUNT(1)
     FROM [Accounting].[Vouchers] V
     LEFT JOIN [Sales].[Partners] P ON V.PartnerID = P.PartnerID
+    LEFT JOIN [Accounting].[ChartOfAccounts] A ON V.AccountID = A.AccountID
     LEFT JOIN [Accounting].[ChartOfAccounts] PM ON TRY_CAST(V.PaymentMethod AS INT) = PM.AccountID
     WHERE V.VoucherType = @VoucherType
-      AND (@SearchText IS NULL 
-           OR V.Description LIKE '%' + @SearchText + '%' 
-           OR P.PartnerName LIKE '%' + @SearchText + '%'
-           OR PM.AccountName LIKE '%' + @SearchText + '%'
-           OR CAST(V.VoucherID AS NVARCHAR) = @SearchText
-           OR CAST(V.VoucherNo AS NVARCHAR) = @SearchText);
+      AND (@SearchText IS NULL
+           OR V.Description LIKE N'%' + @SearchText + N'%'
+           OR P.PartnerName LIKE N'%' + @SearchText + N'%'
+           OR A.AccountName LIKE N'%' + @SearchText + N'%'
+           OR A.AccountCode LIKE N'%' + @SearchText + N'%'
+           OR PM.AccountName LIKE N'%' + @SearchText + N'%'
+           OR CAST(V.VoucherID AS NVARCHAR(30)) LIKE N'%' + @SearchText + N'%'
+           OR CAST(V.VoucherNo AS NVARCHAR(30)) LIKE N'%' + @SearchText + N'%'
+           OR CONVERT(NVARCHAR(40), V.Amount) LIKE N'%' + @SearchText + N'%'
+           OR (@SearchAmt IS NOT NULL AND V.Amount = @SearchAmt))
+      AND (@VoucherNoFilter IS NULL
+           OR CAST(V.VoucherNo AS NVARCHAR(30)) LIKE N'%' + @VoucherNoFilter + N'%'
+           OR CAST(V.VoucherID AS NVARCHAR(30)) LIKE N'%' + @VoucherNoFilter + N'%')
+      AND (@PartnerFilter IS NULL OR P.PartnerName LIKE N'%' + @PartnerFilter + N'%')
+      AND (@AccountFilter IS NULL
+           OR A.AccountName LIKE N'%' + @AccountFilter + N'%'
+           OR A.AccountCode LIKE N'%' + @AccountFilter + N'%'
+           OR PM.AccountName LIKE N'%' + @AccountFilter + N'%')
+      AND (@DescriptionFilter IS NULL OR V.Description LIKE N'%' + @DescriptionFilter + N'%')
+      AND (@AmountFilter IS NULL
+           OR CONVERT(NVARCHAR(40), V.Amount) LIKE N'%' + @AmountFilter + N'%'
+           OR (@ExactFilterAmt IS NOT NULL AND V.Amount = @ExactFilterAmt))
+      AND (@DateFrom IS NULL OR CAST(V.VoucherDate AS DATE) >= @DateFrom)
+      AND (@DateTo IS NULL OR CAST(V.VoucherDate AS DATE) <= @DateTo);
 
     -- 2. جلب صفحة السندات المطلوبة مع الترقيم
     SELECT V.VoucherID, V.VoucherNo, V.VoucherType, V.VoucherDate, V.PartnerID,
@@ -1083,12 +1125,30 @@ BEGIN
     LEFT JOIN [Accounting].[ChartOfAccounts] PM ON TRY_CAST(V.PaymentMethod AS INT) = PM.AccountID
     LEFT JOIN [Security].[Users] U ON V.UserID = U.UserID
     WHERE V.VoucherType = @VoucherType
-      AND (@SearchText IS NULL 
-           OR V.Description LIKE '%' + @SearchText + '%' 
-           OR P.PartnerName LIKE '%' + @SearchText + '%'
-           OR PM.AccountName LIKE '%' + @SearchText + '%'
-           OR CAST(V.VoucherID AS NVARCHAR) = @SearchText
-           OR CAST(V.VoucherNo AS NVARCHAR) = @SearchText)
+      AND (@SearchText IS NULL
+           OR V.Description LIKE N'%' + @SearchText + N'%'
+           OR P.PartnerName LIKE N'%' + @SearchText + N'%'
+           OR A.AccountName LIKE N'%' + @SearchText + N'%'
+           OR A.AccountCode LIKE N'%' + @SearchText + N'%'
+           OR PM.AccountName LIKE N'%' + @SearchText + N'%'
+           OR CAST(V.VoucherID AS NVARCHAR(30)) LIKE N'%' + @SearchText + N'%'
+           OR CAST(V.VoucherNo AS NVARCHAR(30)) LIKE N'%' + @SearchText + N'%'
+           OR CONVERT(NVARCHAR(40), V.Amount) LIKE N'%' + @SearchText + N'%'
+           OR (@SearchAmt IS NOT NULL AND V.Amount = @SearchAmt))
+      AND (@VoucherNoFilter IS NULL
+           OR CAST(V.VoucherNo AS NVARCHAR(30)) LIKE N'%' + @VoucherNoFilter + N'%'
+           OR CAST(V.VoucherID AS NVARCHAR(30)) LIKE N'%' + @VoucherNoFilter + N'%')
+      AND (@PartnerFilter IS NULL OR P.PartnerName LIKE N'%' + @PartnerFilter + N'%')
+      AND (@AccountFilter IS NULL
+           OR A.AccountName LIKE N'%' + @AccountFilter + N'%'
+           OR A.AccountCode LIKE N'%' + @AccountFilter + N'%'
+           OR PM.AccountName LIKE N'%' + @AccountFilter + N'%')
+      AND (@DescriptionFilter IS NULL OR V.Description LIKE N'%' + @DescriptionFilter + N'%')
+      AND (@AmountFilter IS NULL
+           OR CONVERT(NVARCHAR(40), V.Amount) LIKE N'%' + @AmountFilter + N'%'
+           OR (@ExactFilterAmt IS NOT NULL AND V.Amount = @ExactFilterAmt))
+      AND (@DateFrom IS NULL OR CAST(V.VoucherDate AS DATE) >= @DateFrom)
+      AND (@DateTo IS NULL OR CAST(V.VoucherDate AS DATE) <= @DateTo)
     ORDER BY V.VoucherID DESC
     OFFSET (@PageIndex - 1) * @PageSize ROWS
     FETCH NEXT @PageSize ROWS ONLY

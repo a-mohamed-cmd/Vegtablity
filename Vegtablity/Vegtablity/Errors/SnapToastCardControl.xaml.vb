@@ -20,7 +20,7 @@ Namespace Errors
             _payload = payload
             _onDismissed = onDismissed
             _durationSeconds = If(payload.Severity = SnapMessageSeverity.[Error], 8.0,
-                                  If(payload.Severity = SnapMessageSeverity.Warning, 5.5, 3.8))
+                                  If(payload.Severity = SnapMessageSeverity.Warning, 2.75, 1.9))
             BindPayload()
             AddHandler Me.Loaded, AddressOf Card_Loaded
         End Sub
@@ -128,7 +128,7 @@ Namespace Errors
             If _payload Is Nothing Then Return
             If UnifiedErrorTranslator.SafeCopyToClipboard(_payload.BuildClipboardReport()) Then
                 BtnCopyMessage.Content = "✓ تم النسخ"
-                StartCountdown(3.0)
+                StartCountdown(1.5)
             End If
         End Sub
 

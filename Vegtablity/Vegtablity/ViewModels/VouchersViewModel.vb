@@ -480,6 +480,148 @@ Namespace ViewModels
             End Get
         End Property
 
+        Private _isReceiptFilterExpanded As Boolean = False
+        Public Property IsReceiptFilterExpanded As Boolean
+            Get
+                Return _isReceiptFilterExpanded
+            End Get
+            Set(value As Boolean)
+                SetProperty(_isReceiptFilterExpanded, value)
+                OnPropertyChanged(NameOf(ReceiptFilterChevronText))
+            End Set
+        End Property
+
+        Public ReadOnly Property ReceiptFilterChevronText As String
+            Get
+                Return If(IsReceiptFilterExpanded, "▲", "▼")
+            End Get
+        End Property
+
+        Private _isReceiptDetailsExpanded As Boolean = True
+        Public Property IsReceiptDetailsExpanded As Boolean
+            Get
+                Return _isReceiptDetailsExpanded
+            End Get
+            Set(value As Boolean)
+                SetProperty(_isReceiptDetailsExpanded, value)
+                OnPropertyChanged(NameOf(ReceiptDetailsChevronText))
+            End Set
+        End Property
+
+        Public ReadOnly Property ReceiptDetailsChevronText As String
+            Get
+                Return If(IsReceiptDetailsExpanded, "▲ طي", "▼ عرض")
+            End Get
+        End Property
+
+        Private _receiptFilterVoucherNo As String
+        Public Property ReceiptFilterVoucherNo As String
+            Get
+                Return _receiptFilterVoucherNo
+            End Get
+            Set(value As String)
+                If SetProperty(_receiptFilterVoucherNo, value) Then OnReceiptFilterChanged()
+            End Set
+        End Property
+
+        Private _receiptFilterPartnerName As String
+        Public Property ReceiptFilterPartnerName As String
+            Get
+                Return _receiptFilterPartnerName
+            End Get
+            Set(value As String)
+                If SetProperty(_receiptFilterPartnerName, value) Then OnReceiptFilterChanged()
+            End Set
+        End Property
+
+        Private _receiptFilterAccountName As String
+        Public Property ReceiptFilterAccountName As String
+            Get
+                Return _receiptFilterAccountName
+            End Get
+            Set(value As String)
+                If SetProperty(_receiptFilterAccountName, value) Then OnReceiptFilterChanged()
+            End Set
+        End Property
+
+        Private _receiptFilterDescription As String
+        Public Property ReceiptFilterDescription As String
+            Get
+                Return _receiptFilterDescription
+            End Get
+            Set(value As String)
+                If SetProperty(_receiptFilterDescription, value) Then OnReceiptFilterChanged()
+            End Set
+        End Property
+
+        Private _receiptFilterAmount As String
+        Public Property ReceiptFilterAmount As String
+            Get
+                Return _receiptFilterAmount
+            End Get
+            Set(value As String)
+                If SetProperty(_receiptFilterAmount, value) Then OnReceiptFilterChanged()
+            End Set
+        End Property
+
+        Private _receiptFilterDateFrom As DateTime?
+        Public Property ReceiptFilterDateFrom As DateTime?
+            Get
+                Return _receiptFilterDateFrom
+            End Get
+            Set(value As DateTime?)
+                If SetProperty(_receiptFilterDateFrom, value) Then OnReceiptFilterChanged()
+            End Set
+        End Property
+
+        Private _receiptFilterDateTo As DateTime?
+        Public Property ReceiptFilterDateTo As DateTime?
+            Get
+                Return _receiptFilterDateTo
+            End Get
+            Set(value As DateTime?)
+                If SetProperty(_receiptFilterDateTo, value) Then OnReceiptFilterChanged()
+            End Set
+        End Property
+
+        Public ReadOnly Property ReceiptActiveFilterCount As Integer
+            Get
+                Return BuildReceiptFilterCriteria().ActiveCount
+            End Get
+        End Property
+
+        Public ReadOnly Property HasReceiptActiveFilters As Boolean
+            Get
+                Return ReceiptActiveFilterCount > 0
+            End Get
+        End Property
+
+        Public ReadOnly Property ReceiptFilterBadgeText As String
+            Get
+                Dim cnt = ReceiptActiveFilterCount
+                Return If(cnt > 0, $"({cnt})", "")
+            End Get
+        End Property
+
+        Private Function BuildReceiptFilterCriteria() As VoucherFilterCriteria
+            Return New VoucherFilterCriteria With {
+                .VoucherNo = ReceiptFilterVoucherNo,
+                .PartnerName = ReceiptFilterPartnerName,
+                .AccountName = ReceiptFilterAccountName,
+                .Description = ReceiptFilterDescription,
+                .AmountText = ReceiptFilterAmount,
+                .DateFrom = ReceiptFilterDateFrom,
+                .DateTo = ReceiptFilterDateTo
+            }
+        End Function
+
+        Private Sub OnReceiptFilterChanged()
+            OnPropertyChanged(NameOf(ReceiptActiveFilterCount))
+            OnPropertyChanged(NameOf(HasReceiptActiveFilters))
+            OnPropertyChanged(NameOf(ReceiptFilterBadgeText))
+            SearchReceipts()
+        End Sub
+
         Public Sub NotifyReceiptButtonStates()
             OnPropertyChanged(NameOf(IsReceiptPosted))
             OnPropertyChanged(NameOf(IsReceiptEditAllowed))
@@ -755,6 +897,148 @@ Namespace ViewModels
             End Get
         End Property
 
+        Private _isPaymentFilterExpanded As Boolean = False
+        Public Property IsPaymentFilterExpanded As Boolean
+            Get
+                Return _isPaymentFilterExpanded
+            End Get
+            Set(value As Boolean)
+                SetProperty(_isPaymentFilterExpanded, value)
+                OnPropertyChanged(NameOf(PaymentFilterChevronText))
+            End Set
+        End Property
+
+        Public ReadOnly Property PaymentFilterChevronText As String
+            Get
+                Return If(IsPaymentFilterExpanded, "▲", "▼")
+            End Get
+        End Property
+
+        Private _isPaymentDetailsExpanded As Boolean = True
+        Public Property IsPaymentDetailsExpanded As Boolean
+            Get
+                Return _isPaymentDetailsExpanded
+            End Get
+            Set(value As Boolean)
+                SetProperty(_isPaymentDetailsExpanded, value)
+                OnPropertyChanged(NameOf(PaymentDetailsChevronText))
+            End Set
+        End Property
+
+        Public ReadOnly Property PaymentDetailsChevronText As String
+            Get
+                Return If(IsPaymentDetailsExpanded, "▲ طي", "▼ عرض")
+            End Get
+        End Property
+
+        Private _paymentFilterVoucherNo As String
+        Public Property PaymentFilterVoucherNo As String
+            Get
+                Return _paymentFilterVoucherNo
+            End Get
+            Set(value As String)
+                If SetProperty(_paymentFilterVoucherNo, value) Then OnPaymentFilterChanged()
+            End Set
+        End Property
+
+        Private _paymentFilterPartnerName As String
+        Public Property PaymentFilterPartnerName As String
+            Get
+                Return _paymentFilterPartnerName
+            End Get
+            Set(value As String)
+                If SetProperty(_paymentFilterPartnerName, value) Then OnPaymentFilterChanged()
+            End Set
+        End Property
+
+        Private _paymentFilterAccountName As String
+        Public Property PaymentFilterAccountName As String
+            Get
+                Return _paymentFilterAccountName
+            End Get
+            Set(value As String)
+                If SetProperty(_paymentFilterAccountName, value) Then OnPaymentFilterChanged()
+            End Set
+        End Property
+
+        Private _paymentFilterDescription As String
+        Public Property PaymentFilterDescription As String
+            Get
+                Return _paymentFilterDescription
+            End Get
+            Set(value As String)
+                If SetProperty(_paymentFilterDescription, value) Then OnPaymentFilterChanged()
+            End Set
+        End Property
+
+        Private _paymentFilterAmount As String
+        Public Property PaymentFilterAmount As String
+            Get
+                Return _paymentFilterAmount
+            End Get
+            Set(value As String)
+                If SetProperty(_paymentFilterAmount, value) Then OnPaymentFilterChanged()
+            End Set
+        End Property
+
+        Private _paymentFilterDateFrom As DateTime?
+        Public Property PaymentFilterDateFrom As DateTime?
+            Get
+                Return _paymentFilterDateFrom
+            End Get
+            Set(value As DateTime?)
+                If SetProperty(_paymentFilterDateFrom, value) Then OnPaymentFilterChanged()
+            End Set
+        End Property
+
+        Private _paymentFilterDateTo As DateTime?
+        Public Property PaymentFilterDateTo As DateTime?
+            Get
+                Return _paymentFilterDateTo
+            End Get
+            Set(value As DateTime?)
+                If SetProperty(_paymentFilterDateTo, value) Then OnPaymentFilterChanged()
+            End Set
+        End Property
+
+        Public ReadOnly Property PaymentActiveFilterCount As Integer
+            Get
+                Return BuildPaymentFilterCriteria().ActiveCount
+            End Get
+        End Property
+
+        Public ReadOnly Property HasPaymentActiveFilters As Boolean
+            Get
+                Return PaymentActiveFilterCount > 0
+            End Get
+        End Property
+
+        Public ReadOnly Property PaymentFilterBadgeText As String
+            Get
+                Dim cnt = PaymentActiveFilterCount
+                Return If(cnt > 0, $"({cnt})", "")
+            End Get
+        End Property
+
+        Private Function BuildPaymentFilterCriteria() As VoucherFilterCriteria
+            Return New VoucherFilterCriteria With {
+                .VoucherNo = PaymentFilterVoucherNo,
+                .PartnerName = PaymentFilterPartnerName,
+                .AccountName = PaymentFilterAccountName,
+                .Description = PaymentFilterDescription,
+                .AmountText = PaymentFilterAmount,
+                .DateFrom = PaymentFilterDateFrom,
+                .DateTo = PaymentFilterDateTo
+            }
+        End Function
+
+        Private Sub OnPaymentFilterChanged()
+            OnPropertyChanged(NameOf(PaymentActiveFilterCount))
+            OnPropertyChanged(NameOf(HasPaymentActiveFilters))
+            OnPropertyChanged(NameOf(PaymentFilterBadgeText))
+            SearchPayments()
+        End Sub
+
         Public Sub NotifyPaymentButtonStates()
             OnPropertyChanged(NameOf(IsPaymentPosted))
             OnPropertyChanged(NameOf(IsPaymentEditAllowed))
@@ -869,6 +1153,26 @@ Namespace ViewModels
                 Return New Helpers.RelayCommand(Sub(o) IsReceiptEditorExpanded = Not IsReceiptEditorExpanded)
             End Get
         End Property
+        Public ReadOnly Property ToggleReceiptFilterCommand As ICommand
+            Get
+                Return New Helpers.RelayCommand(Sub(o) IsReceiptFilterExpanded = Not IsReceiptFilterExpanded)
+            End Get
+        End Property
+        Public ReadOnly Property ToggleReceiptDetailsCommand As ICommand
+            Get
+                Return New Helpers.RelayCommand(Sub(o) IsReceiptDetailsExpanded = Not IsReceiptDetailsExpanded)
+            End Get
+        End Property
+        Public ReadOnly Property ClearReceiptFiltersCommand As ICommand
+            Get
+                Return New Helpers.RelayCommand(AddressOf ExecuteClearReceiptFilters)
+            End Get
+        End Property
+        Public ReadOnly Property EditReceiptCommand As ICommand
+            Get
+                Return New Helpers.RelayCommand(AddressOf ExecuteEditReceiptRow)
+            End Get
+        End Property
         Public ReadOnly Property PrintReceiptCommand As ICommand
             Get
                 Return New Helpers.RelayCommand(AddressOf ExecutePrintReceipt, Function(o) (TryCast(o, Voucher) IsNot Nothing AndAlso DirectCast(o, Voucher).VoucherID > 0) OrElse (SelectedReceipt IsNot Nothing AndAlso SelectedReceipt.VoucherID > 0))
@@ -951,6 +1255,26 @@ Namespace ViewModels
                 Return New Helpers.RelayCommand(Sub(o) IsPaymentEditorExpanded = Not IsPaymentEditorExpanded)
             End Get
         End Property
+        Public ReadOnly Property TogglePaymentFilterCommand As ICommand
+            Get
+                Return New Helpers.RelayCommand(Sub(o) IsPaymentFilterExpanded = Not IsPaymentFilterExpanded)
+            End Get
+        End Property
+        Public ReadOnly Property TogglePaymentDetailsCommand As ICommand
+            Get
+                Return New Helpers.RelayCommand(Sub(o) IsPaymentDetailsExpanded = Not IsPaymentDetailsExpanded)
+            End Get
+        End Property
+        Public ReadOnly Property ClearPaymentFiltersCommand As ICommand
+            Get
+                Return New Helpers.RelayCommand(AddressOf ExecuteClearPaymentFilters)
+            End Get
+        End Property
+        Public ReadOnly Property EditPaymentCommand As ICommand
+            Get
+                Return New Helpers.RelayCommand(AddressOf ExecuteEditPaymentRow)
+            End Get
+        End Property
         Public ReadOnly Property PrintPaymentCommand As ICommand
             Get
                 Return New Helpers.RelayCommand(AddressOf ExecutePrintPayment, Function(o) (TryCast(o, Voucher) IsNot Nothing AndAlso DirectCast(o, Voucher).VoucherID > 0) OrElse (SelectedPayment IsNot Nothing AndAlso SelectedPayment.VoucherID > 0))
@@ -1006,7 +1330,8 @@ Namespace ViewModels
         Private Sub LoadReceipts()
             Try
                 Dim count As Integer = 0
-                Dim list = _voucherService.GetPagedVouchers("Receipt", ReceiptCurrentPageIndex, ReceiptPageSize, ReceiptSearchText, count)
+                Dim criteria = BuildReceiptFilterCriteria()
+                Dim list = _voucherService.GetPagedVouchers("Receipt", ReceiptCurrentPageIndex, ReceiptPageSize, ReceiptSearchText, count, criteria)
                 ReceiptTotalCount = count
                 EnrichPaymentMethodNames(list)
                 Receipts = New ObservableCollection(Of Voucher)(list)
@@ -1020,7 +1345,38 @@ Namespace ViewModels
             LoadReceipts()
         End Sub
 
+        Private Sub ExecuteClearReceiptFilters(obj As Object)
+            _receiptFilterVoucherNo = ""
+            _receiptFilterPartnerName = ""
+            _receiptFilterAccountName = ""
+            _receiptFilterDescription = ""
+            _receiptFilterAmount = ""
+            _receiptFilterDateFrom = Nothing
+            _receiptFilterDateTo = Nothing
+            _receiptSearchText = ""
+            OnPropertyChanged(NameOf(ReceiptFilterVoucherNo))
+            OnPropertyChanged(NameOf(ReceiptFilterPartnerName))
+            OnPropertyChanged(NameOf(ReceiptFilterAccountName))
+            OnPropertyChanged(NameOf(ReceiptFilterDescription))
+            OnPropertyChanged(NameOf(ReceiptFilterAmount))
+            OnPropertyChanged(NameOf(ReceiptFilterDateFrom))
+            OnPropertyChanged(NameOf(ReceiptFilterDateTo))
+            OnPropertyChanged(NameOf(ReceiptSearchText))
+            OnReceiptFilterChanged()
+        End Sub
+
+        Private Sub ExecuteEditReceiptRow(obj As Object)
+            Dim target = TryCast(obj, Voucher)
+            If target IsNot Nothing Then
+                SelectedReceipt = target
+            End If
+            IsReceiptEditorExpanded = True
+            IsReceiptDetailsExpanded = True
+        End Sub
+
         Private Sub ExecuteNewReceipt(obj As Object)
+            IsReceiptEditorExpanded = True
+            IsReceiptDetailsExpanded = True
             SelectedReceipt = Nothing
             EditReceiptDate = DateTime.Now
             EditReceiptPartnerID = Nothing
@@ -1146,7 +1502,8 @@ Namespace ViewModels
         Private Sub LoadPayments()
             Try
                 Dim count As Integer = 0
-                Dim list = _voucherService.GetPagedVouchers("Payment", PaymentCurrentPageIndex, PaymentPageSize, PaymentSearchText, count)
+                Dim criteria = BuildPaymentFilterCriteria()
+                Dim list = _voucherService.GetPagedVouchers("Payment", PaymentCurrentPageIndex, PaymentPageSize, PaymentSearchText, count, criteria)
                 PaymentTotalCount = count
                 EnrichPaymentMethodNames(list)
                 Payments = New ObservableCollection(Of Voucher)(list)
@@ -1160,7 +1517,38 @@ Namespace ViewModels
             LoadPayments()
         End Sub
 
+        Private Sub ExecuteClearPaymentFilters(obj As Object)
+            _paymentFilterVoucherNo = ""
+            _paymentFilterPartnerName = ""
+            _paymentFilterAccountName = ""
+            _paymentFilterDescription = ""
+            _paymentFilterAmount = ""
+            _paymentFilterDateFrom = Nothing
+            _paymentFilterDateTo = Nothing
+            _paymentSearchText = ""
+            OnPropertyChanged(NameOf(PaymentFilterVoucherNo))
+            OnPropertyChanged(NameOf(PaymentFilterPartnerName))
+            OnPropertyChanged(NameOf(PaymentFilterAccountName))
+            OnPropertyChanged(NameOf(PaymentFilterDescription))
+            OnPropertyChanged(NameOf(PaymentFilterAmount))
+            OnPropertyChanged(NameOf(PaymentFilterDateFrom))
+            OnPropertyChanged(NameOf(PaymentFilterDateTo))
+            OnPropertyChanged(NameOf(PaymentSearchText))
+            OnPaymentFilterChanged()
+        End Sub
+
+        Private Sub ExecuteEditPaymentRow(obj As Object)
+            Dim target = TryCast(obj, Voucher)
+            If target IsNot Nothing Then
+                SelectedPayment = target
+            End If
+            IsPaymentEditorExpanded = True
+            IsPaymentDetailsExpanded = True
+        End Sub
+
         Private Sub ExecuteNewPayment(obj As Object)
+            IsPaymentEditorExpanded = True
+            IsPaymentDetailsExpanded = True
             SelectedPayment = Nothing
             EditPaymentDate = DateTime.Now
             EditPaymentPartnerID = Nothing

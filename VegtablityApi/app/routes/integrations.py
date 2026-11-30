@@ -1,6 +1,8 @@
+import html
 import json
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import HTMLResponse
 from app.core.security import get_current_user_id
 from app.schemas.integrations import (
     ProviderConfigSaveRequest,
@@ -127,8 +129,60 @@ def refund_payment_link(
 
 
 # =========================================================================
-# Webhooks for Tap, MyFatoorah, UPayments
+# Webhooks & Browser Redirects for Tap, MyFatoorah, UPayments
 # =========================================================================
+@router.get("/webhooks/{provider_code}", response_class=HTMLResponse)
+async def payment_gateway_redirect(provider_code: str, request: Request):
+    """Handles browser GET redirect after customer completes/cancels payment on KNET/Gateway page."""
+    result = service.verify_redirect_callback(provider_code, dict(request.query_params))
+    status = str(result.get("status") or "Pending")
+    ext_id = html.escape(str(result.get("external_id") or "-"))
+    lower = status.lower()
+
+    if lower == "paid":
+        badge_bg, badge_fg, border_col = "#DCFCE7", "#166534", "#86EFAC"
+        icon, title_ar = "✅", "تم تأكيد السداد بنجاح"
+        desc_ar = "تم استلام الدفعة وتحديث حالة الفاتورة تلقائياً. يمكنك إغلاق هذه الصفحة والعودة إلى التطبيق الآن."
+    elif lower in ("failed", "expired", "cancelled"):
+        badge_bg, badge_fg, border_col = "#FEE2E2", "#991B1B", "#FCA5A5"
+        icon, title_ar = "❌", "لم تكتمل عملية السداد"
+        desc_ar = f"تمت العودة من بوابة الدفع بالحالة ({html.escape(status)}). يمكنك إغلاق هذه الصفحة والعودة إلى التطبيق."
+    else:
+        badge_bg, badge_fg, border_col = "#FEF3C7", "#92400E", "#FDE68A"
+        icon, title_ar = "⏳", "تم استلام نتيجة الدفع"
+        desc_ar = "يرجى إغلاق هذه الصفحة والعودة إلى التطبيق لإتمام المزامنة والتحقق النهائي."
+
+    page_html = f"""<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{title_ar}</title>
+  <style>
+    body {{ font-family: 'Segoe UI', Tahoma, Arial, sans-serif; background: #F8FAFC; color: #0F172A; margin: 0; padding: 24px; display: flex; min-height: 100vh; align-items: center; justify-content: center; box-sizing: border-box; }}
+    .card {{ background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 16px; max-width: 440px; width: 100%; padding: 28px 24px; text-align: center; box-shadow: 0 10px 25px rgba(15, 23, 42, 0.08); }}
+    .icon {{ font-size: 46px; margin-bottom: 12px; }}
+    h1 {{ font-size: 20px; margin: 0 0 10px; }}
+    p {{ font-size: 14px; color: #475569; line-height: 1.7; margin: 0 0 18px; }}
+    .badge {{ display: inline-block; padding: 6px 14px; border-radius: 999px; background: {badge_bg}; color: {badge_fg}; border: 1px solid {border_col}; font-weight: 700; font-size: 13px; margin-bottom: 14px; }}
+    .ref {{ font-size: 12px; color: #64748B; background: #F1F5F9; padding: 8px 12px; border-radius: 8px; word-break: break-all; margin-bottom: 18px; }}
+    button {{ background: #0F766E; color: #FFFFFF; border: 0; border-radius: 10px; padding: 11px 22px; font-size: 14px; font-weight: 700; cursor: pointer; width: 100%; }}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="icon">{icon}</div>
+    <div class="badge">{html.escape(status)}</div>
+    <h1>{title_ar}</h1>
+    <p>{desc_ar}</p>
+    <div class="ref">مرجع العملية: {ext_id}</div>
+    <button onclick="window.close();">إغلاق الصفحة والعودة للتطبيق</button>
+  </div>
+</body>
+</html>"""
+    return HTMLResponse(content=page_html, status_code=200)
+
+
 @router.post("/webhooks/{provider_code}")
 async def payment_gateway_webhook(provider_code: str, request: Request):
     body_bytes = await request.body()

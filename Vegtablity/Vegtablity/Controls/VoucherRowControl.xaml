@@ -43,6 +43,31 @@
         </helpers:BooleanToBrushConverter>
 
         <helpers:BooleanToTextConverter x:Key="PostedBadgeTextConverter" TrueText="✓ مرحّل" FalseText="⏳ قيد الانتظار"/>
+
+        <Style x:Key="BorderlessActionButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="BtnBd" Background="{TemplateBinding Background}" BorderThickness="0" CornerRadius="6">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="BtnBd" Property="Background" Value="#E2E8F0"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="BtnBd" Property="Opacity" Value="0.75"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </UserControl.Resources>
 
     <Border Background="{Binding IsPosted, Converter={StaticResource PostedRowBgConverter}}"
@@ -71,7 +96,9 @@
                 <ColumnDefinition Width="95"/>
                 <!-- 7: البيان / الوصف -->
                 <ColumnDefinition Width="*" MinWidth="90"/>
-                <!-- 8: زر الطباعة -->
+                <!-- 8: زر التعديل (رمز القلم بدون حدود) -->
+                <ColumnDefinition Width="34"/>
+                <!-- 9: زر الطباعة -->
                 <ColumnDefinition Width="36"/>
             </Grid.ColumnDefinitions>
 
@@ -125,10 +152,20 @@
                        TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="6,0"
                        ToolTip="{Binding Description}"/>
 
-            <!-- 8: زر الطباعة السريع -->
-            <Button Grid.Column="8" Content="🖨️" Click="PrintButton_Click"
-                    Width="32" Height="30" FontSize="13" Cursor="Hand"
-                    Background="Transparent" BorderThickness="0" Foreground="#475569"
+            <!-- 8: رمز القلم للتعديل (بدون حدود) -->
+            <Button Grid.Column="8" Click="EditButton_Click"
+                    Style="{StaticResource BorderlessActionButtonStyle}"
+                    Width="30" Height="30"
+                    VerticalAlignment="Center" HorizontalAlignment="Center"
+                    ToolTip="تعديل / عرض بيانات هذا السند">
+                <Path Data="M3,17.25V21H6.75L17.81,9.94L14.06,6.19L3,17.25ZM20.71,7.04C21.1,6.65 21.1,6.02 20.71,5.63L18.37,3.29C17.98,2.9 17.35,2.9 16.96,3.29L15.13,5.12L18.88,8.87L20.71,7.04Z"
+                      Fill="#0F766E" Width="15" Height="15" Stretch="Uniform"/>
+            </Button>
+
+            <!-- 9: زر الطباعة السريع -->
+            <Button Grid.Column="9" Content="🖨️" Click="PrintButton_Click"
+                    Style="{StaticResource BorderlessActionButtonStyle}"
+                    Width="32" Height="30" FontSize="13" Foreground="#475569"
                     VerticalAlignment="Center" HorizontalAlignment="Center"
                     ToolTip="طباعة هذا السند"/>
         </Grid>

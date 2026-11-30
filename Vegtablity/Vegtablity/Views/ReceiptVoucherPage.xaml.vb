@@ -28,26 +28,11 @@ Namespace Views
         ' ══════════════════════════════════════════════════
         '  Sidebar / Edit Panel Collapse & Expand Animation
         ' ══════════════════════════════════════════════════
-        Private Sub ToggleEditorButton_Click(sender As Object, e As RoutedEventArgs)
-            If EditColumn Is Nothing OrElse EditPanelBorder Is Nothing Then Return
-            Dim vm = TryCast(Me.DataContext, ViewModels.VouchersViewModel)
-            
-            Dim isCollapsing As Boolean = (EditColumn.Width.Value > 50)
-            Dim startVal As Double = If(isCollapsing, 380, 0)
-            Dim endVal As Double = If(isCollapsing, 0, 380)
-
-            Dim anim As New System.Windows.Media.Animation.DoubleAnimation() With {
-                .From = startVal,
-                .To = endVal,
-                .Duration = TimeSpan.FromMilliseconds(220),
-                .EasingFunction = New System.Windows.Media.Animation.CubicEase() With {.EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut}
-            }
-            
-            AddHandler anim.Completed, Sub(s, args)
-                                          EditColumn.Width = New GridLength(endVal)
-                                       End Sub
-            EditPanelBorder.BeginAnimation(FrameworkElement.WidthProperty, anim)
-            EditColumn.Width = New GridLength(endVal)
+        Private Sub OnReceiptViewModelPropertyChanged(sender As Object, e As System.ComponentModel.PropertyChangedEventArgs)
+            If e.PropertyName = NameOf(ViewModels.VouchersViewModel.IsReceiptEditorExpanded) Then
+                Dim vm = TryCast(sender, ViewModels.VouchersViewModel)
+                If vm IsNot Nothing Then Controls.VoucherRowControl.AnimateSidebarColumn(EditColumn, EditPanelBorder, vm.IsReceiptEditorExpanded)
+            End If
         End Sub
 
         ' ══════════════════════════════════════════════════
@@ -129,6 +114,8 @@ Namespace Views
             If vm IsNot Nothing Then
                 RemoveHandler vm.ReceiptLoaded, AddressOf OnReceiptLoaded
                 AddHandler vm.ReceiptLoaded, AddressOf OnReceiptLoaded
+                RemoveHandler vm.PropertyChanged, AddressOf OnReceiptViewModelPropertyChanged
+                AddHandler vm.PropertyChanged, AddressOf OnReceiptViewModelPropertyChanged
                 
                 ' تهيئة الحالة الأولية
                 If Not vm.IsEditingReceipt Then

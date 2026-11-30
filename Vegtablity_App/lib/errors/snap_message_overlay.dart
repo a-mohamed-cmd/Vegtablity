@@ -72,7 +72,7 @@ class _SnapMessageOverlayCardState extends State<SnapMessageOverlayCard>
     );
     if (!mounted) return;
     setState(() => _copied = true);
-    _autoTimer = Timer(const Duration(seconds: 3), _handleClose);
+    _autoTimer = Timer(const Duration(milliseconds: 1500), _handleClose);
   }
 
   @override

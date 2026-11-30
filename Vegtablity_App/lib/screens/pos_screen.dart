@@ -17,7 +17,7 @@ import '../core/utils/integration_error_handler.dart';
 import '../errors/snap_message_service.dart';
 import '../widgets/product_entry_scanner.dart';
 import '../widgets/knet_direct_payment_dialog.dart';
-import '../widgets/delivery_info_edit_dialog.dart';
+import '../screens/delivery_info_page.dart';
 import '../models/integration_models.dart';
 import '../services/integrations/integration_service.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -175,6 +175,8 @@ class _PosScreenState extends State<PosScreen> {
     }
   }
 
+  final GlobalKey _deliveryCardKey = GlobalKey();
+
   bool get _hasAnyDeliveryData =>
       (_tempCustomerName != null && _tempCustomerName!.trim().isNotEmpty) ||
       (_tempPhone != null && _tempPhone!.trim().isNotEmpty) ||
@@ -183,8 +185,9 @@ class _PosScreenState extends State<PosScreen> {
       (_tempDeliveryTime != null && _tempDeliveryTime!.trim().isNotEmpty);
 
   Future<void> _openDeliveryEditor() async {
-    final result = await showDeliveryInfoEditDialog(
+    final result = await showDeliveryInfoPage(
       context: context,
+      sourceKey: _deliveryCardKey,
       initialCustomerName: _tempCustomerName,
       initialPhone: _tempPhone,
       initialAddress: _tempAddress,
@@ -235,6 +238,7 @@ class _PosScreenState extends State<PosScreen> {
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
       child: InkWell(
+        key: _deliveryCardKey,
         borderRadius: BorderRadius.circular(14),
         onTap: _openDeliveryEditor,
         child: Container(

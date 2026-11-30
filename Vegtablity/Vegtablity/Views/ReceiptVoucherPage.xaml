@@ -60,21 +60,28 @@
                 </Grid.ColumnDefinitions>
                 <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button x:Name="BtnGoBack" Content="← رجوع" Click="BtnGoBack_Click" Background="Transparent" BorderThickness="0" Foreground="#27ae60" FontSize="15" FontWeight="Bold" Margin="0,0,12,0" Cursor="Hand" ToolTip="الرجوع للصفحة السابقة"/>
-                    <Button Content="{Binding ReceiptToggleIconText}" Command="{Binding ToggleReceiptEditorCommand}" Click="ToggleEditorButton_Click"
+                    <Button Content="➕ إضافة سند قبض" Command="{Binding NewReceiptCommand}"
+                            Style="{StaticResource ModernButtonStyle}" Height="32" FontSize="12.5" FontWeight="Bold"
+                            Background="#27ae60" Foreground="White" Padding="12,0" Margin="0,0,8,0"
+                            ToolTip="إضافة سند قبض جديد وفتح لوحة البيانات"/>
+                    <Button Content="{Binding ReceiptToggleIconText}" Command="{Binding ToggleReceiptEditorCommand}"
                             Style="{StaticResource ModernButtonStyle}" Height="32" FontSize="12.5" FontWeight="Bold"
                             Background="#e8f8f0" Foreground="#27ae60" BorderBrush="#a7f3d0" BorderThickness="1" Margin="0,0,12,0"
                             ToolTip="{Binding ReceiptToggleTooltip}"/>
                     <TextBlock Text="📥 سندات القبض" FontSize="18" FontWeight="Bold" Foreground="#27ae60" VerticalAlignment="Center"/>
                 </StackPanel>
 
-                <Border Grid.Column="1" Background="White" CornerRadius="8" Padding="8,4" HorizontalAlignment="Right" Width="280" BorderBrush="#dcdde1" BorderThickness="1">
+                <Border Grid.Column="1" Background="White" CornerRadius="8" Padding="8,4" HorizontalAlignment="Right" Width="320" BorderBrush="#dcdde1" BorderThickness="1">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
                         <TextBlock Grid.Column="0" Text="🔍" FontSize="14" VerticalAlignment="Center" Margin="5,0"/>
-                        <TextBox Grid.Column="1" Text="{Binding ReceiptSearchText, UpdateSourceTrigger=PropertyChanged}" BorderThickness="0" FontSize="13" VerticalAlignment="Center" Padding="5" Background="Transparent"/>
+                        <TextBox Grid.Column="1" Text="{Binding ReceiptSearchText, UpdateSourceTrigger=PropertyChanged}"
+                                 helpers:WatermarkHelper.Watermark="ابحث برقم السند، المستلم، الحساب، المبلغ، أو البيان..."
+                                 BorderThickness="0" FontSize="12.5" VerticalAlignment="Center" Padding="5" Background="Transparent"
+                                 ToolTip="بحث شامل في رقم السند، المستلم منه، الحساب، المبلغ، طريقة الدفع، والبيان"/>
                     </Grid>
                 </Border>
             </Grid>
@@ -108,6 +115,7 @@
                                 <ColumnDefinition Width="110"/>
                                 <ColumnDefinition Width="95"/>
                                 <ColumnDefinition Width="*" MinWidth="90"/>
+                                <ColumnDefinition Width="34"/>
                                 <ColumnDefinition Width="36"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="رقم السند" FontWeight="Bold" Foreground="#334155" Margin="5,0"/>
@@ -118,7 +126,8 @@
                             <TextBlock Grid.Column="5" Text="طريقة الدفع" FontWeight="Bold" Foreground="#334155" TextAlignment="Center"/>
                             <TextBlock Grid.Column="6" Text="حالة الترحيل" FontWeight="Bold" Foreground="#334155" TextAlignment="Center"/>
                             <TextBlock Grid.Column="7" Text="البيان / الوصف" FontWeight="Bold" Foreground="#334155" Margin="6,0"/>
-                            <TextBlock Grid.Column="8" Text="طباعة" FontWeight="Bold" Foreground="#64748B" TextAlignment="Center"/>
+                            <TextBlock Grid.Column="8" Text="تعديل" FontWeight="Bold" Foreground="#0F766E" TextAlignment="Center"/>
+                            <TextBlock Grid.Column="9" Text="طباعة" FontWeight="Bold" Foreground="#64748B" TextAlignment="Center"/>
                         </Grid>
                     </Border>
 
@@ -195,18 +204,172 @@
                 </Grid>
             </Border>
 
-            <!-- Collapsible Edit / Add Voucher Panel -->
-            <Border x:Name="EditPanelBorder" Grid.Column="1" CornerRadius="10" Background="#fafafa" Padding="15" BorderBrush="#eee" BorderThickness="1" ClipToBounds="True">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel>
-                        <Grid Margin="0,0,0,15">
-                            <TextBlock Text="📝 بيانات سند القبض" FontSize="16" FontWeight="Bold" Foreground="#27ae60" VerticalAlignment="Center"/>
-                            <Border HorizontalAlignment="Right" Padding="8,3" CornerRadius="12" 
-                                    Background="{Binding IsReceiptPosted, Converter={StaticResource BoolToVisConverter}}"
-                                    Visibility="{Binding IsReceiptPosted, Converter={StaticResource BoolToVisConverter}}">
-                                <TextBlock Text="🔒 سند مرحّل (مقفل)" Foreground="#15803D" FontSize="11" FontWeight="Bold"/>
+            <!-- Collapsible Side Column: Compact Filter Card + Voucher Details Card -->
+            <Border x:Name="EditPanelBorder" Grid.Column="1" ClipToBounds="True">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- كارت الفلتر الصغير القابل للطي فوق تفاصيل السند -->
+                    <Border Grid.Row="0" CornerRadius="10" Background="White" BorderBrush="#d1fae5" BorderThickness="1" Margin="0,0,0,8" Padding="10,8" ClipToBounds="True">
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Button Grid.Column="0" Command="{Binding ToggleReceiptFilterCommand}" Background="Transparent" BorderThickness="0" Cursor="Hand" HorizontalContentAlignment="Stretch" Padding="0">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="🔎 فلتر البحث المتقدم" FontSize="13" FontWeight="Bold" Foreground="#0F766E" VerticalAlignment="Center"/>
+                                            <Border Background="#DCFCE7" CornerRadius="10" Padding="6,1" Margin="6,0,0,0"
+                                                    Visibility="{Binding HasReceiptActiveFilters, Converter={StaticResource BoolToVisConverter}}">
+                                                <TextBlock Text="{Binding ReceiptFilterBadgeText}" FontSize="11" FontWeight="Bold" Foreground="#15803D"/>
+                                            </Border>
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="1" Text="{Binding ReceiptFilterChevronText}" FontSize="12" FontWeight="Bold" Foreground="#0F766E" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                                    </Grid>
+                                </Button>
+                                <Button Grid.Column="1" Content="مسح" Command="{Binding ClearReceiptFiltersCommand}"
+                                        Background="#FEF2F2" Foreground="#DC2626" BorderThickness="0" Padding="7,2" FontSize="11" FontWeight="Bold" Margin="6,0,0,0" Cursor="Hand"
+                                        Visibility="{Binding HasReceiptActiveFilters, Converter={StaticResource BoolToVisConverter}}" ToolTip="مسح جميع الفلاتر"/>
+                            </Grid>
+
+                            <Border x:Name="ReceiptFilterBody" Margin="0,8,0,0" ClipToBounds="True">
+                                <Border.LayoutTransform>
+                                    <ScaleTransform ScaleY="0"/>
+                                </Border.LayoutTransform>
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Opacity" Value="0"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsReceiptFilterExpanded}" Value="True">
+                                                <DataTrigger.EnterActions>
+                                                    <BeginStoryboard>
+                                                        <Storyboard>
+                                                            <DoubleAnimation Storyboard.TargetProperty="LayoutTransform.(ScaleTransform.ScaleY)" To="1" Duration="0:0:0.22">
+                                                                <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                                                            </DoubleAnimation>
+                                                            <DoubleAnimation Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.2"/>
+                                                        </Storyboard>
+                                                    </BeginStoryboard>
+                                                </DataTrigger.EnterActions>
+                                                <DataTrigger.ExitActions>
+                                                    <BeginStoryboard>
+                                                        <Storyboard>
+                                                            <DoubleAnimation Storyboard.TargetProperty="LayoutTransform.(ScaleTransform.ScaleY)" To="0" Duration="0:0:0.18">
+                                                                <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseIn"/></DoubleAnimation.EasingFunction>
+                                                            </DoubleAnimation>
+                                                            <DoubleAnimation Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.15"/>
+                                                        </Storyboard>
+                                                    </BeginStoryboard>
+                                                </DataTrigger.ExitActions>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="8"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+
+                                    <TextBox Grid.Row="0" Grid.Column="0" Text="{Binding ReceiptFilterVoucherNo, UpdateSourceTrigger=PropertyChanged}"
+                                             helpers:WatermarkHelper.Watermark="رقم السند" Style="{DynamicResource ModernTextBoxStyle}" Height="30" FontSize="12" Margin="0,0,0,6"/>
+                                    <TextBox Grid.Row="0" Grid.Column="2" Text="{Binding ReceiptFilterAmount, UpdateSourceTrigger=PropertyChanged}"
+                                             helpers:WatermarkHelper.Watermark="المبلغ" Style="{DynamicResource ModernTextBoxStyle}" Height="30" FontSize="12" Margin="0,0,0,6"/>
+
+                                    <TextBox Grid.Row="1" Grid.Column="0" Text="{Binding ReceiptFilterPartnerName, UpdateSourceTrigger=PropertyChanged}"
+                                             helpers:WatermarkHelper.Watermark="المستلم منه" Style="{DynamicResource ModernTextBoxStyle}" Height="30" FontSize="12" Margin="0,0,0,6"/>
+                                    <TextBox Grid.Row="1" Grid.Column="2" Text="{Binding ReceiptFilterAccountName, UpdateSourceTrigger=PropertyChanged}"
+                                             helpers:WatermarkHelper.Watermark="الحساب" Style="{DynamicResource ModernTextBoxStyle}" Height="30" FontSize="12" Margin="0,0,0,6"/>
+
+                                    <DatePicker Grid.Row="2" Grid.Column="0" SelectedDate="{Binding ReceiptFilterDateFrom, Mode=TwoWay}"
+                                                Height="30" FontSize="11.5" Margin="0,0,0,6" ToolTip="من تاريخ"/>
+                                    <DatePicker Grid.Row="2" Grid.Column="2" SelectedDate="{Binding ReceiptFilterDateTo, Mode=TwoWay}"
+                                                Height="30" FontSize="11.5" Margin="0,0,0,6" ToolTip="إلى تاريخ"/>
+
+                                    <TextBox Grid.Row="3" Grid.Column="0" Grid.ColumnSpan="3" Text="{Binding ReceiptFilterDescription, UpdateSourceTrigger=PropertyChanged}"
+                                             helpers:WatermarkHelper.Watermark="البيان / الوصف..." Style="{DynamicResource ModernTextBoxStyle}" Height="30" FontSize="12"/>
+                                </Grid>
                             </Border>
-                        </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- بطاقة تفاصيل السند القابلة للطي مع Animation -->
+                    <Border Grid.Row="1" CornerRadius="10" Background="#fafafa" Padding="14" BorderBrush="#eee" BorderThickness="1" ClipToBounds="True">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+
+                            <Grid Grid.Row="0" Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="📝 بيانات سند القبض" FontSize="16" FontWeight="Bold" Foreground="#27ae60" VerticalAlignment="Center"/>
+                                <Border Grid.Column="1" Padding="8,3" CornerRadius="12" Margin="0,0,6,0" VerticalAlignment="Center"
+                                        Background="#DCFCE7"
+                                        Visibility="{Binding IsReceiptPosted, Converter={StaticResource BoolToVisConverter}}">
+                                    <TextBlock Text="🔒 سند مرحّل (مقفل)" Foreground="#15803D" FontSize="11" FontWeight="Bold"/>
+                                </Border>
+                                <Button Grid.Column="2" Content="{Binding ReceiptDetailsChevronText}" Command="{Binding ToggleReceiptDetailsCommand}"
+                                        Background="#e8f8f0" Foreground="#0F766E" BorderBrush="#a7f3d0" BorderThickness="1"
+                                        Padding="8,3" FontSize="11.5" FontWeight="Bold" Cursor="Hand"
+                                        ToolTip="طي أو عرض تفاصيل سند القبض"/>
+                            </Grid>
+
+                            <Border Grid.Row="1" ClipToBounds="True">
+                                <Border.LayoutTransform>
+                                    <ScaleTransform ScaleY="1"/>
+                                </Border.LayoutTransform>
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Opacity" Value="1"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsReceiptDetailsExpanded}" Value="False">
+                                                <DataTrigger.EnterActions>
+                                                    <BeginStoryboard>
+                                                        <Storyboard>
+                                                            <DoubleAnimation Storyboard.TargetProperty="LayoutTransform.(ScaleTransform.ScaleY)" To="0" Duration="0:0:0.2">
+                                                                <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseIn"/></DoubleAnimation.EasingFunction>
+                                                            </DoubleAnimation>
+                                                            <DoubleAnimation Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.16"/>
+                                                        </Storyboard>
+                                                    </BeginStoryboard>
+                                                </DataTrigger.EnterActions>
+                                                <DataTrigger.ExitActions>
+                                                    <BeginStoryboard>
+                                                        <Storyboard>
+                                                            <DoubleAnimation Storyboard.TargetProperty="LayoutTransform.(ScaleTransform.ScaleY)" To="1" Duration="0:0:0.24">
+                                                                <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                                                            </DoubleAnimation>
+                                                            <DoubleAnimation Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.2"/>
+                                                        </Storyboard>
+                                                    </BeginStoryboard>
+                                                </DataTrigger.ExitActions>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                    <StackPanel>
 
                         <!-- التاريخ -->
                         <TextBlock Text="التاريخ:" FontWeight="SemiBold" Margin="0,0,0,4"/>
@@ -319,8 +482,12 @@
                                         ToolTip="طباعة سند القبض (PDF)"/>
                             </StackPanel>
                         </Border>
-                    </StackPanel>
-                </ScrollViewer>
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </Border>
+                        </Grid>
+                    </Border>
+                </Grid>
             </Border>
         </Grid>
 

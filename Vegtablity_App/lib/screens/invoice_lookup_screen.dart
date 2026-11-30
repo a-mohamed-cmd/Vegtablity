@@ -361,6 +361,14 @@ class InvoiceLookupScreen extends StatelessWidget {
     }
   }
 
+  bool _canDeleteInvoiceRecord(AuthProvider auth, Map<String, dynamic> inv) {
+    if (readOnlyPrintOnly) return false;
+    final bool isPosted = inv['IsPosted'] == true || inv['IsPosted'] == 1;
+    if (isPosted) return false;
+    final String rowInvType = inv['InvType']?.toString() ?? 'Sales';
+    return auth.canDeleteInvoice(rowInvType);
+  }
+
   Widget _buildPhoneInvoicesListCard(
       BuildContext context, InvoiceLookupViewModel vm) {
     final invoices = vm.phoneInvoicesList;
@@ -539,11 +547,7 @@ class InvoiceLookupScreen extends StatelessWidget {
                     ? inv['TempCustomerName'].toString()
                     : (inv['PartnerName']?.toString() ?? 'نقدي عام');
                 final bool isPaid = paidAmt > 0 && remAmt <= 0.001;
-                final bool isPosted =
-                    inv['IsPosted'] == true || inv['IsPosted'] == 1;
-                final String rowInvType = inv['InvType']?.toString() ?? 'Sales';
-                final bool hasDeletePerm =
-                    !readOnlyPrintOnly && auth.canDeleteInvoice(rowInvType);
+                final bool canDeleteRow = _canDeleteInvoiceRecord(auth, inv);
 
                 return InkWell(
                   borderRadius: BorderRadius.circular(12),
@@ -652,25 +656,17 @@ class InvoiceLookupScreen extends StatelessWidget {
                             ),
                           ],
                         ),
-                        if (hasDeletePerm) ...[
+                        if (canDeleteRow) ...[
                           const SizedBox(width: 4),
-                          GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: isPosted ? () {} : null,
-                            child: Tooltip(
-                              message: isPosted
-                                  ? context
-                                      .tr('inv_lookup_delete_disabled_posted')
-                                  : context.tr('inv_lookup_delete_btn'),
-                              child: IconButton(
-                                icon: const Icon(Icons.delete_outline_rounded),
-                                color: Colors.red.shade600,
-                                disabledColor: Colors.grey.shade400,
-                                onPressed: (isPosted || vm.isDeleting)
-                                    ? null
-                                    : () => _confirmAndDeleteInvoice(
-                                        context, vm, invId),
-                              ),
+                          Tooltip(
+                            message: context.tr('inv_lookup_delete_btn'),
+                            child: IconButton(
+                              icon: const Icon(Icons.delete_outline_rounded),
+                              color: Colors.red.shade600,
+                              onPressed: vm.isDeleting
+                                  ? null
+                                  : () => _confirmAndDeleteInvoice(
+                                      context, vm, invId),
                             ),
                           ),
                         ],
@@ -1197,18 +1193,16 @@ class InvoiceLookupScreen extends StatelessWidget {
               const SizedBox(height: 12),
             ],
 
-            // Delete Invoice Button (Shown only for authorized users; disabled if posted)
+            // Delete Invoice Button (Hidden completely when posted or unauthorized, matching Edit button behavior)
             Builder(builder: (ctx) {
-              final bool hasDeletePerm = !readOnlyPrintOnly &&
-                  ctx.watch<AuthProvider>().canDeleteInvoice(invType);
-              if (!hasDeletePerm) return const SizedBox.shrink();
-              final bool isPosted =
-                  inv['IsPosted'] == true || inv['IsPosted'] == 1;
+              if (!_canDeleteInvoiceRecord(ctx.watch<AuthProvider>(), inv)) {
+                return const SizedBox.shrink();
+              }
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   ElevatedButton.icon(
-                    onPressed: (isPosted || vm.isDeleting)
+                    onPressed: vm.isDeleting
                         ? null
                         : () => _confirmAndDeleteInvoice(ctx, vm, invId),
                     icon: const Icon(Icons.delete_outline_rounded),
@@ -1227,18 +1221,6 @@ class InvoiceLookupScreen extends StatelessWidget {
                           borderRadius: BorderRadius.circular(12)),
                     ),
                   ),
-                  if (isPosted) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      context.tr('inv_lookup_delete_disabled_posted'),
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: Colors.grey.shade600,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
                   const SizedBox(height: 12),
                 ],
               );
