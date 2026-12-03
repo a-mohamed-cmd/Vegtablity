@@ -7,6 +7,7 @@ import '../providers/auth_provider.dart';
 import '../core/localization/app_localizations.dart';
 import '../models/language_model.dart';
 import '../services/integrations/integration_service.dart';
+import '../services/app_permission_service.dart';
 
 class GeneralSettingsScreen extends StatefulWidget {
   const GeneralSettingsScreen({super.key});
@@ -15,7 +16,9 @@ class GeneralSettingsScreen extends StatefulWidget {
   State<GeneralSettingsScreen> createState() => _GeneralSettingsScreenState();
 }
 
-class _GeneralSettingsScreenState extends State<GeneralSettingsScreen> {
+class _GeneralSettingsScreenState extends State<GeneralSettingsScreen> with WidgetsBindingObserver {
+  final AppPermissionService _permissionService = AppPermissionService();
+  AppInstallPermissionStatus _installPermStatus = AppInstallPermissionStatus.readyFallback();
   bool _isLoading = true;
 
   bool _showNewInvoice = true;
@@ -37,10 +40,40 @@ class _GeneralSettingsScreenState extends State<GeneralSettingsScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadSettings();
+    _refreshInstallPermissions();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       Provider.of<SettingsProvider>(context, listen: false).fetchSettings();
     });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _refreshInstallPermissions();
+    }
+  }
+
+  Future<void> _refreshInstallPermissions() async {
+    final status = await _permissionService.getStatus();
+    if (mounted) {
+      setState(() => _installPermStatus = status);
+    }
+  }
+
+  Future<void> _requestInstallTrustPermissions() async {
+    final status = await _permissionService.requestSupportAndCheckInstall();
+    if (!status.canRequestPackageInstalls) {
+      await _permissionService.requestInstallPackagesPermission();
+    }
+    await _refreshInstallPermissions();
   }
 
   Future<void> _loadSettings() async {
@@ -338,6 +371,43 @@ class _GeneralSettingsScreenState extends State<GeneralSettingsScreen> {
                     onChanged: (val) => _saveBoolSetting('pref_allow_edit_unposted_invoices', val),
                     activeColor: Colors.teal,
                   ),
+                  if (_permissionService.isAndroid) ...[
+                    const SizedBox(height: 12),
+                    const Divider(),
+                    const SizedBox(height: 8),
+                    ListTile(
+                      leading: Icon(
+                        _installPermStatus.isReadyToInstall
+                            ? Icons.verified_user_rounded
+                            : Icons.security_update_warning_rounded,
+                        color: _installPermStatus.isReadyToInstall ? Colors.green : Colors.orange,
+                      ),
+                      title: Text(
+                        context.tr('settings_install_trust_title'),
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      subtitle: Text(
+                        _installPermStatus.isReadyToInstall
+                            ? context.tr('settings_install_trust_ready')
+                            : context.tr('settings_install_trust_needed'),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: _installPermStatus.isReadyToInstall ? Colors.green.shade700 : Colors.orange.shade800,
+                        ),
+                      ),
+                      trailing: _installPermStatus.isReadyToInstall
+                          ? const Icon(Icons.check_circle, color: Colors.green)
+                          : ElevatedButton(
+                              onPressed: _requestInstallTrustPermissions,
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: Colors.orange.shade700,
+                                foregroundColor: Colors.white,
+                              ),
+                              child: Text(context.tr('update_perm_grant_btn')),
+                            ),
+                      onTap: _requestInstallTrustPermissions,
+                    ),
+                  ],
                 ],
               ),
             ),

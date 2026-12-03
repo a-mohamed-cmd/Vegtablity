@@ -51,6 +51,23 @@ Namespace Models
                 Return (Not IsCancelled) AndAlso (Not IsPosted) AndAlso InvID > 0 AndAlso _canUserDeletePermission
             End Get
         End Property
+
+        Private _canUserPrintPermission As Boolean = False
+        Public Property CanUserPrintPermission As Boolean
+            Get
+                Return _canUserPrintPermission
+            End Get
+            Set(value As Boolean)
+                _canUserPrintPermission = value
+            End Set
+        End Property
+
+        ''' <summary>Visible only when invoice is active and user has print permission</summary>
+        Public ReadOnly Property CanPrintInvoice As Boolean
+            Get
+                Return (Not IsCancelled) AndAlso InvID > 0 AndAlso _canUserPrintPermission
+            End Get
+        End Property
     End Class
 
     ''' <summary>Dashboard KPI stats returned by sp_Invoice_GetDashboardStats</summary>

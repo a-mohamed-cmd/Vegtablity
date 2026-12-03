@@ -3,37 +3,286 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        xmlns:local="clr-namespace:Vegtablity.Views"
         xmlns:vm="clr-namespace:Vegtablity.ViewModels"
+        xmlns:helpers="clr-namespace:Vegtablity.Helpers"
         mc:Ignorable="d"
-        Title="License Check" Height="300" Width="400" WindowStartupLocation="CenterScreen" ResizeMode="NoResize" WindowStyle="None"
-        Loaded="LicenseWindow_Loaded">
-    
+        Title="التحقق من الترخيص والاشتراك - Vegtablity"
+        Height="580" Width="860"
+        WindowStartupLocation="CenterScreen"
+        ResizeMode="NoResize"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        FlowDirection="RightToLeft"
+        FontFamily="pack://application:,,,/Resources/Fonts/#Cairo, Cairo"
+        Loaded="LicenseWindow_Loaded"
+        Closing="LicenseWindow_Closing"
+        MouseLeftButtonDown="Window_MouseLeftButtonDown">
+
     <Window.DataContext>
         <vm:LicenseViewModel/>
     </Window.DataContext>
 
-    <Grid Margin="20">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-            <RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+        <helpers:BooleanInverterConverter x:Key="BoolInverter"/>
 
-        <TextBlock Text="التحقق من الترخيص" FontSize="20" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,0,0,20"/>
+        <Storyboard x:Key="FadeInStoryboard">
+            <DoubleAnimation Storyboard.TargetProperty="Opacity" From="0" To="1" Duration="0:0:0.45"/>
+            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)" From="18" To="0" Duration="0:0:0.45">
+                <DoubleAnimation.EasingFunction>
+                    <CubicEase EasingMode="EaseOut"/>
+                </DoubleAnimation.EasingFunction>
+            </DoubleAnimation>
+        </Storyboard>
+    </Window.Resources>
 
-        <TextBlock Grid.Row="1" Text="كود الجهاز (Hardware ID):" Margin="0,0,0,5"/>
-        <TextBox Grid.Row="2" Text="{Binding HardwareID, Mode=OneWay}" IsReadOnly="True" Margin="0,0,0,10" Padding="5"/>
-        
-        <Button Grid.Row="2" Content="نسخ" Command="{Binding CopyCommand}" HorizontalAlignment="Right" Width="60" Margin="0,0,0,10"/>
+    <Window.Triggers>
+        <EventTrigger RoutedEvent="Window.Loaded">
+            <BeginStoryboard Storyboard="{StaticResource FadeInStoryboard}"/>
+        </EventTrigger>
+    </Window.Triggers>
 
-        <TextBlock Grid.Row="3" Text="{Binding StatusMessage}" Foreground="Red" TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+    <Border CornerRadius="20" Background="White" Margin="12" RenderTransformOrigin="0.5,0.5">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="22" ShadowDepth="2" Opacity="0.28" Color="#0F172A"/>
+        </Border.Effect>
+        <Border.RenderTransform>
+            <TranslateTransform/>
+        </Border.RenderTransform>
 
-        <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right">
-            <Button Content="تحديث / فحص" Command="{Binding RefreshCommand}" Width="100" Margin="5"/>
-            <Button Content="خروج" Command="{Binding ExitCommand}" Width="80" Margin="5"/>
-        </StackPanel>
-    </Grid>
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="290"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Brand & License Protection Side Panel (Matches LoginWindow Theme) -->
+            <Border Grid.Column="0" CornerRadius="0,20,20,0">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#1E293B" Offset="0"/>
+                        <GradientStop Color="#0F172A" Offset="0.55"/>
+                        <GradientStop Color="#065F46" Offset="1"/>
+                    </LinearGradientBrush>
+                </Border.Background>
+
+                <Grid Margin="24">
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                        <Border Width="88" Height="88" CornerRadius="44" Background="#1FFFFFFF"
+                                HorizontalAlignment="Center" Margin="0,0,0,18">
+                            <TextBlock Text="{Binding StatusIcon}" FontSize="42"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+
+                        <TextBlock Text="🥬 Vegtablity ERP" FontSize="26" FontWeight="Bold"
+                                   Foreground="White" HorizontalAlignment="Center"/>
+                        <TextBlock Text="نظام إدارة المبيعات والمخازن والمحاسبة"
+                                   FontSize="12.5" Foreground="#CBD5E1"
+                                   HorizontalAlignment="Center" Margin="0,6,0,22" TextAlignment="Center"/>
+
+                        <Border Background="#26FFFFFF" CornerRadius="14" Padding="14,7" HorizontalAlignment="Center">
+                            <TextBlock Text="{Binding BadgeText}" Foreground="#A7F3D0"
+                                       FontSize="13" FontWeight="Bold" HorizontalAlignment="Center"/>
+                        </Border>
+                    </StackPanel>
+
+                    <TextBlock Text="حماية التراخيص والاشتراكات التلقائية"
+                               FontSize="11" Foreground="#94A3B8"
+                               HorizontalAlignment="Center" VerticalAlignment="Bottom"/>
+                </Grid>
+            </Border>
+
+            <!-- Main Content Card -->
+            <Grid Grid.Column="1" Margin="28,22,28,24">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <!-- Top Header Row + Close Button -->
+                <Grid Grid.Row="0" Margin="0,0,0,16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0">
+                        <TextBlock Text="{Binding StatusTitle}" FontSize="22" FontWeight="Bold" Foreground="#0F172A"/>
+                        <TextBlock Text="يرجى مراجعة حالة الترخيص أو التواصل مع الدعم الفني لتفعيل النظام"
+                                   FontSize="12" Foreground="#64748B" Margin="0,2,0,0"/>
+                    </StackPanel>
+
+                    <Button Grid.Column="1" Content="✕" Command="{Binding ExitCommand}"
+                            Width="30" Height="30" VerticalAlignment="Top"
+                            Background="#F1F5F9" Foreground="#64748B" BorderThickness="0"
+                            FontSize="13" FontWeight="Bold" Cursor="Hand" ToolTip="إغلاق النظام">
+                        <Button.Resources>
+                            <Style TargetType="Border">
+                                <Setter Property="CornerRadius" Value="15"/>
+                            </Style>
+                        </Button.Resources>
+                    </Button>
+                </Grid>
+
+                <!-- Detailed Status Alert Banner -->
+                <Border Grid.Row="1" Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="1"
+                        CornerRadius="10" Padding="14,12" Margin="0,0,0,14">
+                    <StackPanel>
+                        <TextBlock Text="{Binding StatusMessage}" Foreground="#991B1B" FontSize="13"
+                                   FontWeight="SemiBold" TextWrapping="Wrap" LineHeight="20"/>
+                        <TextBlock Text="{Binding ExpiryInfoText}" Foreground="#B91C1C" FontSize="12"
+                                   FontWeight="Bold" Margin="0,6,0,0"
+                                   Visibility="{Binding HasExpiryInfo, Converter={StaticResource BoolToVis}}"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Hardware ID Card + Copy Button -->
+                <Border Grid.Row="2" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1"
+                        CornerRadius="10" Padding="14,12" Margin="0,0,0,14">
+                    <StackPanel>
+                        <TextBlock Text="كود تعريف الجهاز (Hardware ID):" FontSize="12.5"
+                                   FontWeight="SemiBold" Foreground="#475569" Margin="0,0,0,8"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <TextBox Grid.Column="0"
+                                     Text="{Binding HardwareID, Mode=OneWay}"
+                                     IsReadOnly="True"
+                                     FlowDirection="LeftToRight"
+                                     TextAlignment="Center"
+                                     FontFamily="Consolas" FontSize="15" FontWeight="Bold"
+                                     Foreground="#0F172A" Background="White"
+                                     BorderBrush="#CBD5E1" BorderThickness="1"
+                                     Height="38" VerticalContentAlignment="Center" Padding="10,0"/>
+
+                            <Button Grid.Column="2"
+                                    Content="{Binding CopyButtonText}"
+                                    Command="{Binding CopyCommand}"
+                                    Background="#1E293B" Foreground="White"
+                                    BorderThickness="0" Height="38" Padding="14,0"
+                                    FontSize="12.5" FontWeight="SemiBold" Cursor="Hand">
+                                <Button.Resources>
+                                    <Style TargetType="Border">
+                                        <Setter Property="CornerRadius" Value="6"/>
+                                    </Style>
+                                </Button.Resources>
+                            </Button>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- Support & Contact Information Card -->
+                <Border Grid.Row="3" Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1"
+                        CornerRadius="10" Padding="14,12" VerticalAlignment="Top">
+                    <StackPanel>
+                        <TextBlock Text="📞 معلومات التواصل وتجديد الاشتراك" FontSize="13.5"
+                                   FontWeight="Bold" Foreground="#1E40AF" Margin="0,0,0,4"/>
+                        <TextBlock Text="لتجديد مدة الاشتراك أو إعادة تفعيل هذا الجهاز، يرجى التواصل مع الدعم الفني وتزويدهم بكود الجهاز أعلاه عبر القنوات التالية:"
+                                   FontSize="11.5" Foreground="#1E3A8A" TextWrapping="Wrap" Margin="0,0,0,10"/>
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="8"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <!-- Primary WhatsApp -->
+                            <Border Grid.Row="0" Grid.Column="0" Background="White" BorderBrush="#86EFAC" BorderThickness="1"
+                                    CornerRadius="8" Padding="10,7"
+                                    Visibility="{Binding HasSupportWhatsApp, Converter={StaticResource BoolToVis}}">
+                                <StackPanel>
+                                    <TextBlock Text="💬 واتساب الدعم الفني" FontSize="11" FontWeight="SemiBold" Foreground="#15803D"/>
+                                    <TextBlock Text="{Binding SupportWhatsApp, Mode=OneWay}" FlowDirection="LeftToRight"
+                                               HorizontalAlignment="Right" FontSize="13" FontWeight="Bold" Foreground="#0F172A" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Secondary WhatsApp -->
+                            <Border Grid.Row="0" Grid.Column="2" Background="White" BorderBrush="#86EFAC" BorderThickness="1"
+                                    CornerRadius="8" Padding="10,7"
+                                    Visibility="{Binding HasSupportSecondaryWhatsApp, Converter={StaticResource BoolToVis}}">
+                                <StackPanel>
+                                    <TextBlock Text="📱 واتساب إضافي" FontSize="11" FontWeight="SemiBold" Foreground="#15803D"/>
+                                    <TextBlock Text="{Binding SupportSecondaryWhatsApp, Mode=OneWay}" FlowDirection="LeftToRight"
+                                               HorizontalAlignment="Right" FontSize="13" FontWeight="Bold" Foreground="#0F172A" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Email -->
+                            <Border Grid.Row="2" Grid.Column="0" Background="White" BorderBrush="#93C5FD" BorderThickness="1"
+                                    CornerRadius="8" Padding="10,7"
+                                    Visibility="{Binding HasSupportEmail, Converter={StaticResource BoolToVis}}">
+                                <StackPanel>
+                                    <TextBlock Text="✉️ البريد الإلكتروني" FontSize="11" FontWeight="SemiBold" Foreground="#1D4ED8"/>
+                                    <TextBlock Text="{Binding SupportEmail, Mode=OneWay}" FlowDirection="LeftToRight"
+                                               HorizontalAlignment="Right" FontSize="12.5" FontWeight="Bold" Foreground="#0F172A" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Website (Hidden cleanly when NULL / empty) -->
+                            <Border Grid.Row="2" Grid.Column="2" Background="White" BorderBrush="#93C5FD" BorderThickness="1"
+                                    CornerRadius="8" Padding="10,7"
+                                    Visibility="{Binding HasSupportWebsite, Converter={StaticResource BoolToVis}}">
+                                <StackPanel>
+                                    <TextBlock Text="🌐 الموقع الإلكتروني" FontSize="11" FontWeight="SemiBold" Foreground="#1D4ED8"/>
+                                    <TextBlock Text="{Binding SupportWebsite, Mode=OneWay}" FlowDirection="LeftToRight"
+                                               HorizontalAlignment="Right" FontSize="12.5" FontWeight="Bold" Foreground="#0F172A" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- Footer Action Buttons -->
+                <Grid Grid.Row="4" Margin="0,16,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <Button Grid.Column="1"
+                            Content="{Binding RefreshButtonText}"
+                            Command="{Binding RefreshCommand}"
+                            IsEnabled="{Binding IsChecking, Converter={StaticResource BoolInverter}}"
+                            Background="#10B981" Foreground="White"
+                            BorderThickness="0" Height="40" Padding="20,0"
+                            FontSize="13.5" FontWeight="Bold" Cursor="Hand" Margin="0,0,10,0">
+                        <Button.Resources>
+                            <Style TargetType="Border">
+                                <Setter Property="CornerRadius" Value="8"/>
+                            </Style>
+                        </Button.Resources>
+                    </Button>
+
+                    <Button Grid.Column="2"
+                            Content="✕ خروج من النظام"
+                            Command="{Binding ExitCommand}"
+                            Background="#64748B" Foreground="White"
+                            BorderThickness="0" Height="40" Padding="16,0"
+                            FontSize="13" FontWeight="SemiBold" Cursor="Hand">
+                        <Button.Resources>
+                            <Style TargetType="Border">
+                                <Setter Property="CornerRadius" Value="8"/>
+                            </Style>
+                        </Button.Resources>
+                    </Button>
+                </Grid>
+            </Grid>
+        </Grid>
+    </Border>
 </Window>

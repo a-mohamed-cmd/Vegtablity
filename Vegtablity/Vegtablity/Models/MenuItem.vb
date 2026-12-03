@@ -32,5 +32,15 @@ Namespace Models
                 SetProperty(_isSelected, value)
             End Set
         End Property
+
+        Private _isChildActive As Boolean
+        Public Property IsChildActive As Boolean
+            Get
+                Return _isChildActive
+            End Get
+            Set(value As Boolean)
+                SetProperty(_isChildActive, value)
+            End Set
+        End Property
     End Class
 End Namespace

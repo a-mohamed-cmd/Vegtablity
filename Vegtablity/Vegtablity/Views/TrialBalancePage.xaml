@@ -7,6 +7,7 @@
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVisConverter"/>
         <helpers:BooleanInverterConverter x:Key="BoolToInvertedConverter"/>
+        <helpers:StringToVisibilityConverter x:Key="StringToVisConverter"/>
         <helpers:BindingProxy x:Key="Proxy" Data="{Binding}"/>
         <helpers:AccountingAmountConverter x:Key="AccountConverter"/>
     </UserControl.Resources>
@@ -42,42 +43,77 @@
 
         <!-- Filters -->
         <Border Grid.Row="1" Padding="15" Background="White" CornerRadius="10" Margin="0,0,0,10" BorderBrush="#eee" BorderThickness="1">
-            <WrapPanel Orientation="Horizontal">
-                <StackPanel Orientation="Horizontal" Margin="0,0,20,5">
-                    <TextBlock Text="من:" VerticalAlignment="Center" Margin="0,0,5,0"/>
-                    <TextBox Text="{Binding StartDateText, UpdateSourceTrigger=PropertyChanged}" 
-                             Width="120"
-                             LostFocus="StartDate_LostFocus" PreviewKeyDown="Date_PreviewKeyDown"
-                             GotFocus="Date_GotFocus"
-                             Style="{DynamicResource ModernTextBoxStyle}"
-                             helpers:WatermarkHelper.Watermark="يوم/شهر/سنة"/>
-                </StackPanel>
-                
-                <StackPanel Orientation="Horizontal" Margin="0,0,20,5">
-                    <TextBlock Text="إلى:" VerticalAlignment="Center" Margin="0,0,5,0"/>
-                    <TextBox Text="{Binding EndDateText, UpdateSourceTrigger=PropertyChanged}" 
-                             Width="120"
-                             LostFocus="EndDate_LostFocus" PreviewKeyDown="Date_PreviewKeyDown"
-                             GotFocus="Date_GotFocus"
-                             Style="{DynamicResource ModernTextBoxStyle}"
-                             helpers:WatermarkHelper.Watermark="يوم/شهر/سنة"/>
-                </StackPanel>
+            <StackPanel>
+                <WrapPanel Orientation="Horizontal">
+                    <StackPanel Orientation="Horizontal" Margin="0,0,20,5">
+                        <TextBlock Text="من:" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                        <TextBox Text="{Binding StartDateText, UpdateSourceTrigger=PropertyChanged}" 
+                                 Width="120"
+                                 LostFocus="StartDate_LostFocus" PreviewKeyDown="Date_PreviewKeyDown"
+                                 GotFocus="Date_GotFocus"
+                                 Style="{DynamicResource ModernTextBoxStyle}"
+                                 helpers:WatermarkHelper.Watermark="يوم/شهر/سنة"/>
+                    </StackPanel>
+                    
+                    <StackPanel Orientation="Horizontal" Margin="0,0,20,5">
+                        <TextBlock Text="إلى:" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                        <TextBox Text="{Binding EndDateText, UpdateSourceTrigger=PropertyChanged}" 
+                                 Width="120"
+                                 LostFocus="EndDate_LostFocus" PreviewKeyDown="Date_PreviewKeyDown"
+                                 GotFocus="Date_GotFocus"
+                                 Style="{DynamicResource ModernTextBoxStyle}"
+                                 helpers:WatermarkHelper.Watermark="يوم/شهر/سنة"/>
+                    </StackPanel>
 
-                <StackPanel Orientation="Horizontal" Margin="0,0,20,5">
-                    <TextBlock Text="المستوى:" VerticalAlignment="Center" Margin="0,0,5,0"/>
-                    <ComboBox ItemsSource="{Binding AvailableLevels}" 
-                              SelectedValue="{Binding SelectedLevel}" 
-                              SelectedValuePath="Value" DisplayMemberPath="Key" Width="160"/>
-                </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,20,5">
+                        <TextBlock Text="المستوى:" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                        <ComboBox ItemsSource="{Binding AvailableLevels}" 
+                                  SelectedValue="{Binding SelectedLevel}" 
+                                  SelectedValuePath="Value" DisplayMemberPath="Key" Width="160"/>
+                    </StackPanel>
 
-                <StackPanel Orientation="Horizontal" Margin="0,0,20,5">
-                    <CheckBox Content="عرض الحركات" IsChecked="{Binding IsDetailedReport}" VerticalAlignment="Center"/>
-                </StackPanel>
-                
-                <Button Content="🔍 عرض التقرير" Command="{Binding SearchCommand}" Style="{StaticResource ModernButtonStyle}" Width="120" Height="32" Margin="0,0,20,5"/>
-                
+                    <StackPanel Orientation="Horizontal" Margin="0,0,20,5">
+                        <CheckBox Content="عرض الحركات" IsChecked="{Binding IsDetailedReport}" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    
+                    <Button Content="🔍 عرض التقرير" Command="{Binding SearchCommand}" Style="{StaticResource ModernButtonStyle}" Width="120" Height="32" Margin="0,0,20,5"/>
+                </WrapPanel>
 
-            </WrapPanel>
+                <!-- Search within displayed results across all columns -->
+                <Grid Margin="0,8,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <Border Grid.Column="0" Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="6" Height="36" Padding="8,0">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <TextBlock Grid.Column="0" Text="🔍" FontSize="13" VerticalAlignment="Center" Margin="2,0,6,0" Foreground="#64748B"/>
+                            <TextBox Grid.Column="1"
+                                     Text="{Binding ResultSearchText, UpdateSourceTrigger=PropertyChanged}"
+                                     helpers:WatermarkHelper.Watermark="ابحث في النتائج بكل الأعمدة (كود الحساب، اسم الحساب، رصيد أول، مدين الحركة، دائن الحركة، رصيد آخر)..."
+                                     BorderThickness="0" Background="Transparent" FontSize="12.5" VerticalContentAlignment="Center" Padding="2,0"
+                                     ToolTip="بحث مباشر في جميع أعمدة نتائج ميزان المراجعة"/>
+                            <Button Grid.Column="2" Content="✕"
+                                    Command="{Binding ClearResultSearchCommand}"
+                                    Visibility="{Binding HasResultSearch, Converter={StaticResource BoolToVisConverter}}"
+                                    Background="Transparent" Foreground="#94A3B8" BorderThickness="0" FontWeight="Bold" FontSize="12"
+                                    Width="24" Height="24" Cursor="Hand" ToolTip="مسح البحث"/>
+                        </Grid>
+                    </Border>
+
+                    <TextBlock Grid.Column="1"
+                               Text="{Binding FilteredCountText, Mode=OneWay}"
+                               Visibility="{Binding FilteredCountText, Converter={StaticResource StringToVisConverter}}"
+                               VerticalAlignment="Center" Margin="14,0,4,0" FontSize="12.5" FontWeight="SemiBold" Foreground="#475569"/>
+                </Grid>
+            </StackPanel>
         </Border>
 
         <!-- DataGrid -->

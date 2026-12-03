@@ -108,6 +108,13 @@ class PosProvider extends ChangeNotifier {
     }
   }
 
+  static int _parseProductId(dynamic raw) {
+    if (raw is int) return raw;
+    if (raw is num) return raw.toInt();
+    if (raw is String) return int.tryParse(raw.trim()) ?? 0;
+    return 0;
+  }
+
   Future<bool> searchAndAddProductByBarcode(String barcode, {String invoiceType = 'Sales'}) async {
     _isLoading = true;
     _errorMessage = null;
@@ -117,6 +124,13 @@ class PosProvider extends ChangeNotifier {
       final response = await _apiService.getProductByBarcode(barcode);
       if (response.statusCode == 200) {
         final product = response.data;
+        final int productId = _parseProductId(product['ProductID'] ?? product['product_id']);
+        if (productId <= 0) {
+          _errorMessage = 'تعذر التعرف على معرف الصنف (ProductID)';
+          _isLoading = false;
+          notifyListeners();
+          return false;
+        }
         
         final bool isPurchase = (invoiceType == 'Purchase');
         final rawPrice = isPurchase
@@ -129,17 +143,18 @@ class PosProvider extends ChangeNotifier {
           priceValue = double.tryParse(rawPrice) ?? 0.0;
         }
 
-        final existingIndex = _invoiceItems.indexWhere((item) => item['barcode'] == barcode);
+        final existingIndex = _invoiceItems.indexWhere((item) => item['ProductID'] == productId || (barcode.isNotEmpty && item['barcode'] == barcode));
         if (existingIndex != -1) {
           _invoiceItems[existingIndex]['quantity'] += 1.0;
           _recalculateItemDiscount(_invoiceItems[existingIndex]);
         } else {
           final item = {
-            'ProductID': product['ProductID'] ?? product['product_id'] ?? 1,
+            'ProductID': productId,
             'barcode': product['Barcode'] ?? product['barcode'] ?? barcode,
             'name': product['ProductName'] ?? product['name'] ?? 'منتج غير معروف',
             'originalPrice': priceValue,
             'price': priceValue,
+            'costPrice': double.tryParse((product['PurchasePrice'] ?? product['CostPrice'] ?? priceValue).toString()) ?? priceValue,
             'quantity': 1.0,
             'total': priceValue,
             'discountAmount': 0.0,
@@ -197,7 +212,12 @@ class PosProvider extends ChangeNotifier {
   }
 
   void addProductToCart(Map<String, dynamic> product, {String invoiceType = 'Sales'}) {
-    final int productId = product['ProductID'] ?? product['product_id'] ?? 1;
+    final int productId = _parseProductId(product['ProductID'] ?? product['product_id']);
+    if (productId <= 0) {
+      _errorMessage = 'تعذر إضافة الصنف لعدم وجود معرف صالح (ProductID)';
+      notifyListeners();
+      return;
+    }
     final String barcode = product['Barcode'] ?? product['barcode'] ?? '';
     final String name = product['ProductName'] ?? product['name'] ?? 'منتج غير معروف';
     
@@ -306,12 +326,18 @@ class PosProvider extends ChangeNotifier {
             ? (d['TotalPrice'] as num).toDouble()
             : (qty * price);
 
+        final int productId = _parseProductId(d['ProductID'] ?? d['product_id'] ?? d['productId']);
+        final double costPrice = (d['CostPrice'] is num)
+            ? (d['CostPrice'] as num).toDouble()
+            : double.tryParse(d['CostPrice']?.toString() ?? '') ?? price;
+
         _invoiceItems.add({
-          'ProductID': d['ProductID'] ?? 1,
+          'ProductID': productId,
           'barcode': d['Barcode'] ?? d['barcode'] ?? '',
           'name': d['ProductName'] ?? d['name'] ?? 'منتج',
           'originalPrice': price,
           'price': price,
+          'costPrice': costPrice,
           'quantity': qty,
           'total': total,
           'discountAmount': 0.0,
@@ -377,16 +403,18 @@ class PosProvider extends ChangeNotifier {
     }
 
     final details = _invoiceItems.map((item) {
+      final int productId = _parseProductId(item['ProductID']);
       final double qty = (item['quantity'] as num).toDouble();
       final double price = (item['price'] as num).toDouble();
+      final double costPrice = (item['costPrice'] as num?)?.toDouble() ?? price;
       return {
-        'ProductID': item['ProductID'] ?? 1,
+        'ProductID': productId,
         'ProductName': item['name'] ?? item['ProductName'] ?? '',
         'UnitName': item['UnitName'] ?? item['unit_name'] ?? '',
         'UnitPrice': price,
         'Quantity': qty,
         'TotalPrice': price * qty,
-        'CostPrice': price,
+        'CostPrice': costPrice,
       };
     }).toList();
 
@@ -492,6 +520,11 @@ class PosProvider extends ChangeNotifier {
       notifyListeners();
       return null;
     }
+    if (_invoiceItems.any((item) => _parseProductId(item['ProductID']) <= 0)) {
+      _errorMessage = 'يوجد صنف بدون معرف منتج صالح (ProductID)؛ يرجى حذفه وإعادة إضافته قبل الحفظ';
+      notifyListeners();
+      return null;
+    }
 
     _isLoading = true;
     _errorMessage = null;
@@ -575,6 +608,11 @@ class PosProvider extends ChangeNotifier {
   }) async {
     if (_invoiceItems.isEmpty) {
       _errorMessage = 'السلة فارغة، يرجى إضافة منتجات أولاً';
+      notifyListeners();
+      return null;
+    }
+    if (_invoiceItems.any((item) => _parseProductId(item['ProductID']) <= 0)) {
+      _errorMessage = 'يوجد صنف بدون معرف منتج صالح (ProductID)؛ يرجى حذفه وإعادة إضافته قبل الحفظ';
       notifyListeners();
       return null;
     }

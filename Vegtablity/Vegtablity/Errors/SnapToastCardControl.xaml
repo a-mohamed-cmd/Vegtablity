@@ -10,25 +10,18 @@
             Background="#1E293B"
             BorderBrush="#38BDF8"
             BorderThickness="1.5"
-            CornerRadius="14"
+            CornerRadius="12"
             Opacity="0"
-            RenderTransformOrigin="0.5,1.0"
             MouseEnter="CardBorder_MouseEnter"
             MouseLeave="CardBorder_MouseLeave">
-        <Border.Effect>
-            <DropShadowEffect BlurRadius="24" ShadowDepth="6" Opacity="0.42" Color="#020617"/>
-        </Border.Effect>
         <Border.RenderTransform>
-            <TransformGroup>
-                <ScaleTransform x:Name="CardScale" ScaleX="0.94" ScaleY="0.94"/>
-                <TranslateTransform x:Name="CardTranslate" Y="44"/>
-            </TransformGroup>
+            <TranslateTransform x:Name="CardTranslate" Y="14"/>
         </Border.RenderTransform>
 
         <Grid ClipToBounds="True">
             <Grid.RowDefinitions>
                 <RowDefinition Height="*"/>
-                <RowDefinition Height="3.5"/>
+                <RowDefinition Height="3"/>
             </Grid.RowDefinitions>
 
             <Grid Grid.Row="0">
@@ -103,17 +96,11 @@
                 </StackPanel>
             </Grid>
 
-            <!-- Live Auto-Dismiss Progress Bar -->
-            <Border Grid.Row="1" Background="#28000000">
-                <Border x:Name="ProgressBarFill"
-                        Background="#99FFFFFF"
-                        HorizontalAlignment="Stretch"
-                        RenderTransformOrigin="0,0.5">
-                    <Border.RenderTransform>
-                        <ScaleTransform x:Name="ProgressScale" ScaleX="1"/>
-                    </Border.RenderTransform>
-                </Border>
-            </Border>
+            <!-- Static Severity Accent Bar (zero per-frame animation overhead) -->
+            <Border x:Name="ProgressBarFill"
+                    Grid.Row="1"
+                    Background="#99FFFFFF"
+                    HorizontalAlignment="Stretch"/>
         </Grid>
     </Border>
 </UserControl>

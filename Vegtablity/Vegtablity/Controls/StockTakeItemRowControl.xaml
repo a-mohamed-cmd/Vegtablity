@@ -42,7 +42,7 @@
                      VerticalContentAlignment="Center"
                      Style="{DynamicResource ModernTextBoxStyle}"
                      IsEnabled="{Binding IsLocked, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToInvertedConverter}}"
-                     GotFocus="AmountBox_GotFocus"
+                     helpers:TextBoxBehavior.SelectAllOnFocus="True"
                      PreviewKeyDown="ProductCodeBox_PreviewKeyDown"/>
 
             <!-- 1: Product SearchableDropdown -->
@@ -90,24 +90,19 @@
                      VerticalContentAlignment="Center"
                      Style="{DynamicResource ModernTextBoxStyle}"/>
 
-            <!-- 4: Actual Quantity TextBox -->
-            <TextBox x:Name="ActualQtyBox"
-                     Grid.Column="4"
-                     Height="38"
-                     Margin="2,2"
-                     Padding="4,0"
-                     Text="{Binding ActualQuantity, UpdateSourceTrigger=LostFocus, StringFormat=\{0:0.##\}}"
-                     FontWeight="Bold"
-                     Foreground="#0F172A"
-                     TextAlignment="Center"
-                     HorizontalContentAlignment="Center"
-                     VerticalContentAlignment="Center"
-                     Style="{DynamicResource ModernTextBoxStyle}"
-                     IsEnabled="{Binding IsLocked, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToInvertedConverter}}"
-                     GotFocus="AmountBox_GotFocus"
-                     LostFocus="ActualQtyBox_LostFocus"
-                     PreviewTextInput="AmountBox_PreviewTextInput"
-                     PreviewKeyDown="ActualQtyBox_PreviewKeyDown"/>
+            <!-- 4: Actual Quantity NumericMathBox -->
+            <controls:NumericMathBox x:Name="ActualQtyBox"
+                                     Grid.Column="4"
+                                     Height="38"
+                                     Margin="2,2"
+                                     Value="{Binding ActualQuantity, Mode=TwoWay}"
+                                     DecimalPlaces="2"
+                                     DisplayFormat="0.##"
+                                     BoxFontWeight="Bold"
+                                     TextForeground="#0F172A"
+                                     IsEnabled="{Binding IsLocked, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToInvertedConverter}}"
+                                     ValueChanged="AmountBox_ValueChanged"
+                                     EnterCommitted="ActualQtyBox_EnterCommitted"/>
 
             <!-- 5: Difference Quantity TextBox (Read-Only) -->
             <TextBox x:Name="DiffQtyBox"
@@ -134,24 +129,18 @@
                 </TextBox.Style>
             </TextBox>
 
-            <!-- 6: Unit Cost Price TextBox -->
-            <TextBox x:Name="CostPriceBox"
-                     Grid.Column="6"
-                     Height="38"
-                     Margin="2,2"
-                     Padding="4,0"
-                     Text="{Binding CostPrice, UpdateSourceTrigger=LostFocus, StringFormat=\{0:0.###\}}"
-                     FontWeight="SemiBold"
-                     Foreground="#0F172A"
-                     TextAlignment="Center"
-                     HorizontalContentAlignment="Center"
-                     VerticalContentAlignment="Center"
-                     Style="{DynamicResource ModernTextBoxStyle}"
-                     IsEnabled="{Binding IsLocked, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToInvertedConverter}}"
-                     GotFocus="AmountBox_GotFocus"
-                     LostFocus="CostPriceBox_LostFocus"
-                     PreviewTextInput="AmountBox_PreviewTextInput"
-                     PreviewKeyDown="CostPriceBox_PreviewKeyDown"/>
+            <!-- 6: Unit Cost Price NumericMathBox -->
+            <controls:NumericMathBox x:Name="CostPriceBox"
+                                     Grid.Column="6"
+                                     Height="38"
+                                     Margin="2,2"
+                                     Value="{Binding CostPrice, Mode=TwoWay}"
+                                     DecimalPlaces="3"
+                                     BoxFontWeight="SemiBold"
+                                     TextForeground="#0F172A"
+                                     IsEnabled="{Binding IsLocked, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToInvertedConverter}}"
+                                     ValueChanged="AmountBox_ValueChanged"
+                                     EnterCommitted="CostPriceBox_EnterCommitted"/>
 
             <!-- 7: Difference Value TextBox (Read-Only) -->
             <TextBox x:Name="DiffValueBox"

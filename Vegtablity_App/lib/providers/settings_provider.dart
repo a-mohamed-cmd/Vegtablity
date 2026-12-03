@@ -13,6 +13,7 @@ class SettingsProvider with ChangeNotifier {
   bool _cachedUseCustomInvoiceDesign = false;
   bool _cachedIsProductionMode = false;
   String? _cachedDeliverySystemMode;
+  String? _cachedCashSaleMode;
 
   SettingsProvider(this._apiService) {
     _loadCachedSettings();
@@ -46,6 +47,7 @@ class SettingsProvider with ChangeNotifier {
       _cachedUseCustomInvoiceDesign = prefs.getBool('cached_use_custom_invoice_design') ?? false;
       _cachedIsProductionMode = prefs.getBool('cached_is_production_mode') ?? false;
       _cachedDeliverySystemMode = prefs.getString('cached_delivery_system_mode');
+      _cachedCashSaleMode = prefs.getString('cash_sale_mode');
       notifyListeners();
     } catch (_) {}
   }
@@ -142,6 +144,18 @@ class SettingsProvider with ChangeNotifier {
     }
     return _cachedDeliverySystemMode;
   }
+
+  /// الوضع الموحّد لتوصيل الطلبات ('temp_order' أو 'direct')
+  String get resolvedDeliveryMode {
+    final dbMode = deliverySystemMode;
+    if (dbMode != null && dbMode.isNotEmpty) {
+      return dbMode.trim().toLowerCase();
+    }
+    return (_cachedCashSaleMode ?? 'direct').trim().toLowerCase();
+  }
+
+  /// يظهر كارت بيانات توصيل العميل في شاشة الفاتورة فقط عند وضع temp_order ويختفي عند وضع direct
+  bool get isTempOrderDeliveryMode => resolvedDeliveryMode == 'temp_order';
 
   Future<void> fetchSettings() async {
     _isLoading = true;

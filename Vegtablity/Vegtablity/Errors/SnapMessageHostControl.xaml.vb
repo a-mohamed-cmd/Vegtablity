@@ -1,4 +1,5 @@
 Imports System
+Imports System.Linq
 Imports System.Windows
 Imports System.Windows.Controls
 Imports System.Windows.Media.Animation
@@ -6,7 +7,6 @@ Imports System.Windows.Media.Animation
 Namespace Errors
 
     Public Class SnapMessageHostControl
-        Private Const MaxVisibleToasts As Integer = 5
         Private _dimDepth As Integer = 0
 
         Public Sub New()
@@ -28,24 +28,25 @@ Namespace Errors
             If payload Is Nothing OrElse String.IsNullOrWhiteSpace(payload.FriendlyMessage) Then Return
 
             Dispatcher.BeginInvoke(New Action(Sub()
-                ' حد أقصى للبطاقات الظاهرة المتتالية من الأسفل للأعلى
-                While ToastStackPanel.Children.Count >= MaxVisibleToasts
-                    Dim oldest = TryCast(ToastStackPanel.Children(0), SnapToastCardControl)
-                    If oldest IsNot Nothing Then
-                        ToastStackPanel.Children.RemoveAt(0)
-                    Else
-                        Exit While
-                    End If
-                End While
+                ' إزالة أي بطاقة سابقة فوراً حتى تحل الجديدة محلها بدلاً من تكديس البطاقات وصعودها للأعلى
+                For Each existing In ToastStackPanel.Children.OfType(Of SnapToastCardControl)().ToList()
+                    existing.ForceClose()
+                Next
+                ToastStackPanel.Children.Clear()
 
                 Dim card As SnapToastCardControl = Nothing
                 card = New SnapToastCardControl(payload, Sub(dismissedCard)
                                                              Dispatcher.BeginInvoke(New Action(Sub()
-                                                                 ToastStackPanel.Children.Remove(dismissedCard)
+                                                                 If ToastStackPanel.Children.Contains(dismissedCard) Then
+                                                                     ToastStackPanel.Children.Remove(dismissedCard)
+                                                                 End If
+                                                                 If ToastStackPanel.Children.Count = 0 Then
+                                                                     ToastStackPanel.Visibility = Visibility.Collapsed
+                                                                 End If
                                                              End Sub))
                                                          End Sub)
 
-                ' الإضافة في النهاية داخل StackPanel مُحاذا للأسفل تدفع البطاقات الأقدم للأعلى بتتابع سلس
+                ToastStackPanel.Visibility = Visibility.Visible
                 ToastStackPanel.Children.Add(card)
             End Sub))
         End Sub

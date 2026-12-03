@@ -224,7 +224,9 @@ Namespace Services.Integrations
                     commandType:=CommandType.StoredProcedure
                 ).FirstOrDefault()
 
-                Return If(saved, config)
+                Dim resultProvider = If(saved, config)
+                SetupReadinessHub.NotifySettingsChanged("Integration")
+                Return resultProvider
             End Using
         End Function
 
@@ -233,11 +235,13 @@ Namespace Services.Integrations
         ''' </summary>
         Public Function DisconnectProvider(providerId As Integer) As IntegrationProviderConfig
             Using conn As IDbConnection = _dbHelper.GetConnection()
-                Return conn.Query(Of IntegrationProviderConfig)(
+                Dim disconnected = conn.Query(Of IntegrationProviderConfig)(
                     StoredProcedures.SP_INTEGRATION_DISCONNECTPROVIDER,
                     New With {.ProviderID = providerId},
                     commandType:=CommandType.StoredProcedure
                 ).FirstOrDefault()
+                SetupReadinessHub.NotifySettingsChanged("Integration")
+                Return disconnected
             End Using
         End Function
 

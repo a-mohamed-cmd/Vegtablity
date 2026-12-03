@@ -1,12 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../services/api_service.dart';
-import '../providers/settings_provider.dart';
 import '../core/localization/app_localizations.dart';
 import '../core/utils/app_snackbar.dart';
 import 'pos_screen.dart';
-import 'temp_order_screen.dart';
 
 class PartnerSelectionScreen extends StatefulWidget {
   final String type; // 'Sales' (Customer) or 'Purchase' (Supplier)
@@ -97,52 +94,27 @@ class _PartnerSelectionScreenState extends State<PartnerSelectionScreen> {
     });
   }
 
-  void _selectPartner(Map<String, dynamic> partner) async {
+  void _selectPartner(Map<String, dynamic> partner) {
     if (widget.isSelectionOnly) {
       // If we opened this screen as a sub-route to change the customer/supplier, we return the chosen partner!
       Navigator.pop(context, partner);
-    } else {
-      // Check if temporary order mode is enabled for sales customers
-      if (widget.type == 'Sales') {
-        final settingsProvider = Provider.of<SettingsProvider>(context, listen: false);
-        final dbMode = settingsProvider.deliverySystemMode;
-        final prefs = await SharedPreferences.getInstance();
-        final mode = (dbMode != null && dbMode.isNotEmpty) ? dbMode : (prefs.getString('cash_sale_mode') ?? 'direct');
-        if (mode == 'temp_order' && mounted) {
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (context) => TemporaryOrderScreen(
-                type: widget.type,
-                partner: partner,
-              ),
-            ),
-          ).then((_) {
-            if (mounted) {
-              _focusNode.requestFocus();
-            }
-          });
-          return;
-        }
-      }
-
-      // Otherwise, open POS directly
-      if (mounted) {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) => PosScreen(
-              type: widget.type,
-              partner: partner,
-            ),
-          ),
-        ).then((_) {
-          if (mounted) {
-            _focusNode.requestFocus();
-          }
-        });
-      }
+      return;
     }
+
+    // إلغاء شاشة التوصيل القديمة والدخول مباشرة لشاشة الفاتورة (التي تعرض الكارت الجديد في حالة temp_order وتخفيه في حالة direct)
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => PosScreen(
+          type: widget.type,
+          partner: partner,
+        ),
+      ),
+    ).then((_) {
+      if (mounted) {
+        _focusNode.requestFocus();
+      }
+    });
   }
 
   @override

@@ -241,6 +241,7 @@ Namespace ViewModels
         Public Property NextPageCommand As ICommand
         Public Property PrevPageCommand As ICommand
         Public Property OpenInvoiceCommand As ICommand
+        Public Property PrintInvoiceCommand As ICommand
         Public Property DeleteInvoiceCommand As ICommand
         Public Property ShowPaymentPanelCommand As ICommand
         Public Property ConfirmPaymentCommand As ICommand
@@ -251,6 +252,9 @@ Namespace ViewModels
         Private _canDeleteSalesPerm As Boolean = False
         Private _canDeletePurchasesPerm As Boolean = False
         Private _canDeleteDashboardPerm As Boolean = False
+        Private _canPrintSalesPerm As Boolean = False
+        Private _canPrintPurchasesPerm As Boolean = False
+        Private _canPrintDashboardPerm As Boolean = False
 
         ' ── CurrentUserID ──
         Public Property CurrentUserID As Integer = 1
@@ -293,8 +297,10 @@ Namespace ViewModels
             FilterTypeCommand = New RelayCommand(Sub(p) FilterType = CStr(p))
             FilterStatusCommand = New RelayCommand(Sub(p) FilterStatus = CStr(p))
             OpenInvoiceCommand = New RelayCommand(AddressOf ExecuteOpenInvoice, Function(p) p IsNot Nothing)
+            PrintInvoiceCommand = New RelayCommand(AddressOf ExecutePrintInvoice, AddressOf CanExecutePrintInvoice)
             DeleteInvoiceCommand = New RelayCommand(AddressOf ExecuteDeleteInvoice, AddressOf CanExecuteDeleteInvoice)
-            ShowPaymentPanelCommand = New RelayCommand(AddressOf ExecuteShowPayment, Function(p) CanShowPaymentPanel)
+            ShowPaymentPanelCommand = New RelayCommand(AddressOf ExecuteShowPayment,
+                                                     Function(p) If(TryCast(p, InvoiceListItem) IsNot Nothing, DirectCast(p, InvoiceListItem).CanAddPayment, CanShowPaymentPanel))
             ConfirmPaymentCommand = New RelayCommand(AddressOf ExecuteConfirmPayment, Function(p) CanConfirmPayment)
             ClosePaymentPanelCommand = New RelayCommand(Sub(p) IsPaymentPanelOpen = False)
 
@@ -305,6 +311,10 @@ Namespace ViewModels
         End Sub
 
         Public Sub RefreshDeletePermissions()
+            RefreshPermissions()
+        End Sub
+
+        Public Sub RefreshPermissions()
             Try
                 If Services.Session.CurrentUser IsNot Nothing Then
                     CurrentUserID = Services.Session.CurrentUser.UserID
@@ -315,6 +325,9 @@ Namespace ViewModels
                     _canDeleteDashboardPerm = (dash IsNot Nothing AndAlso dash.CanDelete)
                     _canDeleteSalesPerm = (sales IsNot Nothing AndAlso sales.CanDelete)
                     _canDeletePurchasesPerm = (purch IsNot Nothing AndAlso purch.CanDelete)
+                    _canPrintDashboardPerm = (dash IsNot Nothing AndAlso dash.CanPrint)
+                    _canPrintSalesPerm = (sales IsNot Nothing AndAlso sales.CanPrint)
+                    _canPrintPurchasesPerm = (purch IsNot Nothing AndAlso purch.CanPrint)
                 End If
             Catch
             End Try
@@ -364,6 +377,9 @@ Namespace ViewModels
                     item.CanUserDeletePermission = (Not item.IsCancelled) AndAlso If(item.InvType = "Purchase",
                         (_canDeletePurchasesPerm OrElse _canDeleteDashboardPerm),
                         (_canDeleteSalesPerm OrElse _canDeleteDashboardPerm))
+                    item.CanUserPrintPermission = (Not item.IsCancelled) AndAlso If(item.InvType = "Purchase",
+                        (_canPrintPurchasesPerm OrElse _canPrintDashboardPerm),
+                        (_canPrintSalesPerm OrElse _canPrintDashboardPerm))
                     Invoices.Add(item)
                 Next
                 TotalCount = result.TotalCount
@@ -391,6 +407,26 @@ Namespace ViewModels
                     RaiseEvent RequestOpenInvoice(item.InvID, item.InvType)
                 End If
             End If
+        End Sub
+
+        Private Function CanExecutePrintInvoice(parameter As Object) As Boolean
+            Dim item = TryCast(parameter, InvoiceListItem)
+            If item Is Nothing Then item = SelectedInvoice
+            Return item IsNot Nothing AndAlso item.CanPrintInvoice
+        End Function
+
+        Private Sub ExecutePrintInvoice(parameter As Object)
+            Dim item = TryCast(parameter, InvoiceListItem)
+            If item Is Nothing Then item = SelectedInvoice
+            If item Is Nothing OrElse Not item.CanPrintInvoice Then Return
+
+            Try
+                If Not InvoicePrinter.PrintInvoiceById(item.InvID, _invoiceService) Then
+                    RaiseEvent RequestSnackbar(Errors.SystemMessages.Invoices.SaveBeforePrint)
+                End If
+            Catch ex As Exception
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.Invoices.PrintPrepError)
+            End Try
         End Sub
 
         Private Function CanExecuteDeleteInvoice(parameter As Object) As Boolean

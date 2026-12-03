@@ -17,6 +17,7 @@ import '../core/utils/integration_error_handler.dart';
 import '../errors/snap_message_service.dart';
 import '../widgets/product_entry_scanner.dart';
 import '../widgets/knet_direct_payment_dialog.dart';
+import '../widgets/delivery_summary_card.dart';
 import '../screens/delivery_info_page.dart';
 import '../models/integration_models.dart';
 import '../services/integrations/integration_service.dart';
@@ -177,20 +178,24 @@ class _PosScreenState extends State<PosScreen> {
 
   final GlobalKey _deliveryCardKey = GlobalKey();
 
-  bool get _hasAnyDeliveryData =>
-      (_tempCustomerName != null && _tempCustomerName!.trim().isNotEmpty) ||
-      (_tempPhone != null && _tempPhone!.trim().isNotEmpty) ||
-      (_tempAddress != null && _tempAddress!.trim().isNotEmpty) ||
-      (_tempDeliveryDate != null && _tempDeliveryDate!.trim().isNotEmpty) ||
-      (_tempDeliveryTime != null && _tempDeliveryTime!.trim().isNotEmpty);
+  bool get _hasAnyDeliveryData => hasAnyDeliveryFields(
+        customerName: _tempCustomerName,
+        phone: _tempPhone,
+        address: _tempAddress,
+        deliveryDate: _tempDeliveryDate,
+        deliveryTime: _tempDeliveryTime,
+      );
 
   Future<void> _openDeliveryEditor() async {
     final result = await showDeliveryInfoPage(
       context: context,
       sourceKey: _deliveryCardKey,
-      initialCustomerName: _tempCustomerName,
-      initialPhone: _tempPhone,
-      initialAddress: _tempAddress,
+      initialCustomerName: initialDeliveryPartnerValue(
+          _tempCustomerName, _selectedPartner, 'PartnerName'),
+      initialPhone:
+          initialDeliveryPartnerValue(_tempPhone, _selectedPartner, 'Phone'),
+      initialAddress: initialDeliveryPartnerValue(
+          _tempAddress, _selectedPartner, 'Address'),
       initialDeliveryDate: _tempDeliveryDate,
       initialDeliveryTime: _tempDeliveryTime,
       initialNotes: _tempNotes,
@@ -214,112 +219,14 @@ class _PosScreenState extends State<PosScreen> {
   }
 
   Widget _buildDeliverySummaryCard() {
-    final bool hasData = _hasAnyDeliveryData;
-    final List<String> summaryParts = [];
-    if (_tempCustomerName != null && _tempCustomerName!.isNotEmpty) {
-      summaryParts.add(_tempCustomerName!);
-    }
-    if (_tempPhone != null && _tempPhone!.isNotEmpty) {
-      summaryParts.add(_tempPhone!);
-    }
-    if (_tempAddress != null && _tempAddress!.isNotEmpty) {
-      summaryParts.add(_tempAddress!);
-    }
-    final String schedule = [
-      if (_tempDeliveryDate != null && _tempDeliveryDate!.isNotEmpty)
-        _tempDeliveryDate!,
-      if (_tempDeliveryTime != null && _tempDeliveryTime!.isNotEmpty)
-        _tempDeliveryTime!,
-    ].join('  ');
-    if (schedule.isNotEmpty) {
-      summaryParts.add('${context.tr('pos_delivery_schedule_label')}: $schedule');
-    }
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-      child: InkWell(
-        key: _deliveryCardKey,
-        borderRadius: BorderRadius.circular(14),
-        onTap: _openDeliveryEditor,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(
-            color: hasData ? const Color(0xFFF0FDFA) : Colors.white,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: hasData
-                  ? const Color(0xFF5EEAD4)
-                  : const Color(0xFFE2E8F0),
-            ),
-          ),
-          child: Row(
-            children: [
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0F766E),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      hasData
-                          ? Icons.edit_location_alt_rounded
-                          : Icons.add_location_alt_rounded,
-                      color: Colors.white,
-                      size: 16,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      hasData
-                          ? context.tr('pos_delivery_edit_btn')
-                          : context.tr('pos_delivery_add_btn'),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      context.tr('pos_delivery_card_title'),
-                      style: const TextStyle(
-                        color: Color(0xFF0F766E),
-                        fontWeight: FontWeight.bold,
-                        fontSize: 12.5,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      hasData
-                          ? summaryParts.join(' • ')
-                          : context.tr('pos_delivery_empty_hint'),
-                      textAlign: TextAlign.right,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: hasData
-                            ? const Color(0xFF0F172A)
-                            : const Color(0xFF64748B),
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+    return DeliverySummaryCard(
+      cardKey: _deliveryCardKey,
+      customerName: _tempCustomerName,
+      phone: _tempPhone,
+      address: _tempAddress,
+      deliveryDate: _tempDeliveryDate,
+      deliveryTime: _tempDeliveryTime,
+      onTap: _openDeliveryEditor,
     );
   }
 
@@ -1357,7 +1264,7 @@ class _PosScreenState extends State<PosScreen> {
                     ),
                   ),
                   if (widget.type == 'Sales' &&
-                      context.watch<SettingsProvider>().enableDailyOrders)
+                      context.watch<SettingsProvider>().isTempOrderDeliveryMode)
                     _buildDeliverySummaryCard(),
                   if (posProvider.isLoading)
                     LinearProgressIndicator(
@@ -1395,6 +1302,7 @@ class _PosScreenState extends State<PosScreen> {
                                   item['appliedDiscount'] as ProductDiscount?;
 
                               return Container(
+                                key: ObjectKey(item),
                                 margin: const EdgeInsets.only(bottom: 10),
                                 decoration: BoxDecoration(
                                   color: Colors.white,
@@ -1645,8 +1553,9 @@ class _PosScreenState extends State<PosScreen> {
       {List<Map<String, dynamic>>? paymentSplits}) async {
     // Capture ALL UI context objects and translation strings BEFORE any async gaps
     final printerService = Provider.of<PrinterService>(context, listen: false);
-    final bool enableDailyOrders =
-        Provider.of<SettingsProvider>(context, listen: false).enableDailyOrders;
+    final settingsProv = Provider.of<SettingsProvider>(context, listen: false);
+    final bool enableDailyOrders = settingsProv.enableDailyOrders;
+    final bool isTempOrderMode = settingsProv.isTempOrderDeliveryMode;
     final warnMsgTpl = context.tr('pos_save_success_warn');
     final okMsgTpl = context.tr('pos_save_success_ok');
     final failedMsg = posProvider.errorMessage ?? context.tr('pos_save_failed');
@@ -1774,7 +1683,8 @@ class _PosScreenState extends State<PosScreen> {
     }
 
     final bool canUseDelivery =
-        enableDailyOrders && widget.type == 'Sales';
+        widget.type == 'Sales' &&
+        (isTempOrderMode || (editId != null && editId > 0 && enableDailyOrders));
     final bool isEditWithDelivery =
         editId != null && editId > 0 && canUseDelivery;
 
@@ -3384,18 +3294,34 @@ class _QuantityEditor extends StatefulWidget {
 
 class _QuantityEditorState extends State<_QuantityEditor> {
   late TextEditingController _controller;
+  late FocusNode _focusNode;
 
   @override
   void initState() {
     super.initState();
     _controller =
         TextEditingController(text: widget.initialQuantity.toString());
+    _focusNode = FocusNode();
+    _focusNode.addListener(_onFocusChanged);
+  }
+
+  void _onFocusChanged() {
+    if (!_focusNode.hasFocus) {
+      final numVal = num.tryParse(_controller.text.trim());
+      if (numVal != null && numVal > 0) {
+        if (numVal != widget.initialQuantity) {
+          widget.onChanged(numVal);
+        }
+      } else {
+        _controller.text = widget.initialQuantity.toString();
+      }
+    }
   }
 
   @override
   void didUpdateWidget(covariant _QuantityEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.initialQuantity != widget.initialQuantity) {
+    if (!_focusNode.hasFocus && oldWidget.initialQuantity != widget.initialQuantity) {
       if (num.tryParse(_controller.text) != widget.initialQuantity) {
         _controller.text = widget.initialQuantity.toString();
       }
@@ -3404,6 +3330,8 @@ class _QuantityEditorState extends State<_QuantityEditor> {
 
   @override
   void dispose() {
+    _focusNode.removeListener(_onFocusChanged);
+    _focusNode.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -3415,14 +3343,21 @@ class _QuantityEditorState extends State<_QuantityEditor> {
       height: 35,
       child: TextField(
         controller: _controller,
+        focusNode: _focusNode,
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
         textAlign: TextAlign.center,
         decoration: const InputDecoration(
           contentPadding: EdgeInsets.zero,
           border: OutlineInputBorder(),
         ),
+        onChanged: (val) {
+          final numVal = num.tryParse(val.trim());
+          if (numVal != null && numVal > 0) {
+            widget.onChanged(numVal);
+          }
+        },
         onSubmitted: (val) {
-          final numVal = num.tryParse(val);
+          final numVal = num.tryParse(val.trim());
           if (numVal != null) {
             widget.onChanged(numVal);
           } else {

@@ -236,6 +236,9 @@ Namespace ViewModels
                              Application.Current.Dispatcher.Invoke(Sub()
                                                                         IsProcessing = False
                                                                         If user IsNot Nothing Then
+                                                                            If String.IsNullOrWhiteSpace(user.Username) Then
+                                                                                user.Username = If(Username, "").Trim()
+                                                                            End If
                                                                             If user.IsActive Then
                                                                                 Services.Session.CurrentUser = user
                                                                                 NavigateToMain()

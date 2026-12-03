@@ -1,14 +1,11 @@
 // Imports
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../services/api_service.dart';
-import '../providers/settings_provider.dart';
 import '../core/localization/app_localizations.dart';
 import '../core/utils/app_snackbar.dart';
 import '../errors/snap_message_service.dart';
 import 'partner_billing_screen.dart';
-import 'temp_order_screen.dart';
 
 class PartnerOffersScreen extends StatefulWidget {
   final String type; // 'Sales' or 'Purchases'
@@ -175,32 +172,8 @@ class _PartnerOffersScreenState extends State<PartnerOffersScreen> {
         return;
       }
 
-      // Navigate to Billing Screen or Temporary Order Screen with the quote details
+      // Navigate directly to Billing Screen (Delivery card inside Billing Screen respects temp_order vs direct)
       if (mounted) {
-        if (widget.type == 'Sales') {
-          final settingsProvider =
-              Provider.of<SettingsProvider>(context, listen: false);
-          final dbMode = settingsProvider.deliverySystemMode;
-          final prefs = await SharedPreferences.getInstance();
-          final mode = (dbMode != null && dbMode.isNotEmpty)
-              ? dbMode
-              : (prefs.getString('cash_sale_mode') ?? 'direct');
-          if (mode == 'temp_order') {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (context) => TemporaryOrderScreen(
-                  type: widget.type,
-                  partner: partner,
-                  quoteId: activeQuoteId!,
-                  allowedItems: List<Map<String, dynamic>>.from(quoteDetails),
-                ),
-              ),
-            );
-            return;
-          }
-        }
-
         Navigator.push(
           context,
           MaterialPageRoute(

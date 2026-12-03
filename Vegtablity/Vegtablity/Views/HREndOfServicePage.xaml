@@ -116,17 +116,19 @@
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0" Margin="0,0,6,0">
                                     <TextBlock Text="الراتب الأساسي الأخير:" FontWeight="Bold" FontSize="12" Foreground="#334155" Margin="0,0,0,4"/>
-                                    <TextBox x:Name="TxtBasicSalary" Text="{Binding LastBasicSalary, UpdateSourceTrigger=LostFocus, StringFormat=\{0:G29\}}" 
-                                             Height="36" FontSize="13" Padding="8,0" VerticalContentAlignment="Center"
-                                             GotFocus="DecimalBox_GotFocus" PreviewTextInput="DecimalBox_PreviewTextInput" 
-                                             PreviewKeyDown="DecimalBox_PreviewKeyDown" LostFocus="DecimalBox_LostFocus"/>
+                                    <controls:NumericMathBox x:Name="TxtBasicSalary"
+                                                             Value="{Binding LastBasicSalary, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                             Height="36" DecimalPlaces="3" AllowNegative="False"
+                                                             BoxFontSize="13" BoxFontWeight="Bold" TextForeground="#1E293B"
+                                                             TextAlignment="Left" Watermark="0.000"/>
                                 </StackPanel>
                                 <StackPanel Grid.Column="1">
                                     <TextBlock Text="البدلات الثابتة:" FontWeight="Bold" FontSize="12" Foreground="#334155" Margin="0,0,0,4"/>
-                                    <TextBox x:Name="TxtAllowances" Text="{Binding LastAllowances, UpdateSourceTrigger=LostFocus, StringFormat=\{0:G29\}}" 
-                                             Height="36" FontSize="13" Padding="8,0" VerticalContentAlignment="Center"
-                                             GotFocus="DecimalBox_GotFocus" PreviewTextInput="DecimalBox_PreviewTextInput" 
-                                             PreviewKeyDown="DecimalBox_PreviewKeyDown" LostFocus="DecimalBox_LostFocus"/>
+                                    <controls:NumericMathBox x:Name="TxtAllowances"
+                                                             Value="{Binding LastAllowances, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                             Height="36" DecimalPlaces="3" AllowNegative="False"
+                                                             BoxFontSize="13" BoxFontWeight="SemiBold" TextForeground="#1E293B"
+                                                             TextAlignment="Left" Watermark="0.000"/>
                                 </StackPanel>
                             </Grid>
 

@@ -348,7 +348,19 @@ class InvoiceLookupViewModel extends ChangeNotifier {
           itemMap['unit']?.toString() ??
           '';
 
+      final int productId = (itemMap['ProductID'] is num)
+          ? (itemMap['ProductID'] as num).toInt()
+          : int.tryParse((itemMap['ProductID'] ?? itemMap['product_id'] ?? '0').toString()) ?? 0;
+      final String barcode = itemMap['Barcode']?.toString() ??
+          itemMap['barcode']?.toString() ??
+          '';
+      final double costPrice = _parseDouble(
+          itemMap['CostPrice'] ?? itemMap['cost_price'], unitPrice);
+
       return <String, dynamic>{
+        if (productId > 0) 'ProductID': productId,
+        if (barcode.isNotEmpty) 'Barcode': barcode,
+        if (barcode.isNotEmpty) 'barcode': barcode,
         'ProductName': name,
         'name': name,
         'Quantity': qty,
@@ -357,6 +369,7 @@ class InvoiceLookupViewModel extends ChangeNotifier {
         'price': unitPrice,
         'TotalPrice': totalPrice,
         'total': totalPrice,
+        'CostPrice': costPrice,
         'DiscountAmount': discAmount,
         'discountAmount': discAmount,
         'UnitName': unitName,

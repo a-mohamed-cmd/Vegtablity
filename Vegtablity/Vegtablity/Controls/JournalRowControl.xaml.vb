@@ -137,95 +137,22 @@ Namespace Controls
         '  Amount Formatting, Clear on Focus & Navigation
         ' ══════════════════════════════════════════════════════
 
-        Private Sub AmountBox_GotFocus(sender As Object, e As RoutedEventArgs)
-            Dim tb = TryCast(sender, TextBox)
-            If tb Is Nothing Then Return
-            Dim txt = tb.Text.Trim()
-            If txt = "0" OrElse txt = "0.0" OrElse txt = "0.00" OrElse txt = "0.000" OrElse txt = "0.0000" Then
-                tb.Text = ""
-            Else
-                tb.SelectAll()
-            End If
-        End Sub
-
-        Private Sub AmountBox_PreviewTextInput(sender As Object, e As TextCompositionEventArgs)
-            Dim tb = TryCast(sender, TextBox)
-            If tb Is Nothing Then Return
-
-            Dim text = e.Text
-            If text = "." OrElse text = "," Then
-                If tb.Text.Contains(".") OrElse tb.Text.Contains(",") Then
-                    e.Handled = True
-                    Return
-                End If
-                Return
-            End If
-
-            For Each ch In text
-                If Not Char.IsDigit(ch) Then
-                    e.Handled = True
-                    Exit Sub
-                End If
-            Next
-        End Sub
-
-        Private Sub DebitBox_LostFocus(sender As Object, e As RoutedEventArgs)
-            Dim tb = TryCast(sender, TextBox)
-            If tb Is Nothing Then Return
-            Dim val As Decimal = 0
-            Dim txt = tb.Text.Trim().Replace(",", ".")
-            If Decimal.TryParse(txt, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, val) Then
-                Dim detail = TryCast(Me.DataContext, JournalDetail)
-                If detail IsNot Nothing Then detail.Debit = val
-            End If
+        Private Sub AmountBox_ValueChanged(sender As Object, e As EventArgs)
             RaiseEvent AmountChanged(Me, EventArgs.Empty)
         End Sub
 
-        Private Sub CreditBox_LostFocus(sender As Object, e As RoutedEventArgs)
-            Dim tb = TryCast(sender, TextBox)
-            If tb Is Nothing Then Return
-            Dim val As Decimal = 0
-            Dim txt = tb.Text.Trim().Replace(",", ".")
-            If Decimal.TryParse(txt, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, val) Then
-                Dim detail = TryCast(Me.DataContext, JournalDetail)
-                If detail IsNot Nothing Then detail.Credit = val
-            End If
+        Private Sub DebitBox_EnterCommitted(sender As Object, e As EventArgs)
             RaiseEvent AmountChanged(Me, EventArgs.Empty)
-        End Sub
-
-        Private Sub DebitBox_PreviewKeyDown(sender As Object, e As KeyEventArgs)
-            If e.Key = Key.Enter Then
-                e.Handled = True
-                Dim val As Decimal = 0
-                Dim txt = DebitBox.Text.Trim().Replace(",", ".")
-                Decimal.TryParse(txt, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, val)
-
-                Dim detail = TryCast(Me.DataContext, JournalDetail)
-                If detail IsNot Nothing Then detail.Debit = val
-                RaiseEvent AmountChanged(Me, EventArgs.Empty)
-
-                ' إذا كان المدين > 0 ينتقل للبيان، وإذا كان 0 ينتقل للدائن
-                If val > 0 Then
-                    FocusNotes()
-                Else
-                    FocusCredit()
-                End If
-            End If
-        End Sub
-
-        Private Sub CreditBox_PreviewKeyDown(sender As Object, e As KeyEventArgs)
-            If e.Key = Key.Enter Then
-                e.Handled = True
-                Dim val As Decimal = 0
-                Dim txt = CreditBox.Text.Trim().Replace(",", ".")
-                Decimal.TryParse(txt, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, val)
-
-                Dim detail = TryCast(Me.DataContext, JournalDetail)
-                If detail IsNot Nothing Then detail.Credit = val
-                RaiseEvent AmountChanged(Me, EventArgs.Empty)
-
+            If DebitBox.Value > 0 Then
                 FocusNotes()
+            Else
+                FocusCredit()
             End If
+        End Sub
+
+        Private Sub CreditBox_EnterCommitted(sender As Object, e As EventArgs)
+            RaiseEvent AmountChanged(Me, EventArgs.Empty)
+            FocusNotes()
         End Sub
 
         Private Sub NotesBox_PreviewKeyDown(sender As Object, e As KeyEventArgs)
@@ -260,24 +187,12 @@ Namespace Controls
         Public Sub FocusDebit()
             Dispatcher.BeginInvoke(New Action(Sub()
                 DebitBox.Focus()
-                Dim txt = DebitBox.Text.Trim()
-                If txt = "0" OrElse txt = "0.0" OrElse txt = "0.00" OrElse txt = "0.000" Then
-                    DebitBox.Text = ""
-                Else
-                    DebitBox.SelectAll()
-                End If
             End Sub), Windows.Threading.DispatcherPriority.Input)
         End Sub
 
         Public Sub FocusCredit()
             Dispatcher.BeginInvoke(New Action(Sub()
                 CreditBox.Focus()
-                Dim txt = CreditBox.Text.Trim()
-                If txt = "0" OrElse txt = "0.0" OrElse txt = "0.00" OrElse txt = "0.000" Then
-                    CreditBox.Text = ""
-                Else
-                    CreditBox.SelectAll()
-                End If
             End Sub), Windows.Threading.DispatcherPriority.Input)
         End Sub
 

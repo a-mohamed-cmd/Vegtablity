@@ -8,7 +8,7 @@ Imports Vegtablity.Helpers
 
 Namespace ViewModels
     Public Class PurchaseInvoiceViewModel
-        Inherits BaseViewModel
+        Inherits BaseInvoiceViewModel
 
         Private ReadOnly _invoiceService As InvoiceService
         Private ReadOnly _partnerService As PartnerService
@@ -21,6 +21,7 @@ Namespace ViewModels
         Public Property AllPartners As List(Of Partner)          ' المصدر الكامل (لا يتغير)
         Public Property FilteredPartners As ObservableCollection(Of Partner)  ' المعروض في القائمة
         Public Property Warehouses As ObservableCollection(Of Warehouse)
+        Public Property FilteredWarehouses As ObservableCollection(Of Warehouse)
         Public Property CashAccounts As ObservableCollection(Of Account)  ' حسابات النقدية (11xx)
 
         ' --- Partner Search Text ---
@@ -71,6 +72,12 @@ Namespace ViewModels
             OnPropertyChanged(NameOf(FilteredPartners))
         End Sub
 
+        ''' <summary>فلترة قائمة المستودعات محلياً بحسب نص البحث</summary>
+        Public Sub ApplyWarehouseFilter(Optional searchText As String = "")
+            FilteredWarehouses = New ObservableCollection(Of Warehouse)(WarehouseService.FilterWarehouses(Warehouses, searchText))
+            OnPropertyChanged(NameOf(FilteredWarehouses))
+        End Sub
+
         ' Event raised to ask the View to show a Snackbar notification
         Public Event RequestSnackbar As Action(Of String)
 
@@ -98,6 +105,12 @@ Namespace ViewModels
                 OnPropertyChanged(NameOf(IsPaymentAccountEnabled))
                 OnPropertyChanged(NameOf(CanShowDeleteButton))
             End Set
+        End Property
+
+        Protected Overrides ReadOnly Property ActiveInvoiceHeader As InvoiceHeader
+            Get
+                Return _currentInvoice
+            End Get
         End Property
 
         Private _canDeleteFromDashboard As Boolean = False
@@ -152,20 +165,12 @@ Namespace ViewModels
         Public Property DownloadTemplateCommand As ICommand
         Public Property ExportPdfCommand As ICommand
 
-        ' --- Invoice Details: Memory-backed client-side pagination ---
-        Private _allInvoiceDetails As New List(Of InvoiceDetail)()
-        Private ReadOnly PAGE_SIZE As Integer = 10
-        Private _detailsPage As Integer = 0
-
-        ' Pagination Commands
-        Public Property NextDetailsPageCommand As ICommand
-        Public Property PrevDetailsPageCommand As ICommand
-
         Public Sub New()
             If System.ComponentModel.DesignerProperties.GetIsInDesignMode(New System.Windows.DependencyObject()) Then
                 AllPartners = New List(Of Partner)()
                 FilteredPartners = New ObservableCollection(Of Partner)()
                 Warehouses = New ObservableCollection(Of Warehouse)()
+                FilteredWarehouses = New ObservableCollection(Of Warehouse)()
                 Products = New ObservableCollection(Of Product)()
                 CurrentInvoice = New InvoiceHeader() With {
                     .InvDate = DateTime.Now,
@@ -184,6 +189,7 @@ Namespace ViewModels
             AllPartners = New List(Of Partner)()
             FilteredPartners = New ObservableCollection(Of Partner)()
             Warehouses = New ObservableCollection(Of Warehouse)()
+            FilteredWarehouses = New ObservableCollection(Of Warehouse)()
             Products = New ObservableCollection(Of Product)()
             CashAccounts = New ObservableCollection(Of Account)()
 
@@ -198,8 +204,7 @@ Namespace ViewModels
             DownloadTemplateCommand = New RelayCommand(Sub(p) ExcelImporter.DownloadTemplate())
             ExportPdfCommand = New RelayCommand(AddressOf ExecuteExportPdf, AddressOf CanExecuteExportPdf)
 
-            NextDetailsPageCommand = New RelayCommand(Sub() DetailsPage += 1, Function() CanGoNextDetails)
-            PrevDetailsPageCommand = New RelayCommand(Sub() DetailsPage -= 1, Function() CanGoPrevDetails)
+            InitializeInvoiceDetailsBase()
 
             LoadLookups()
             LoadPermissions("Purchases")
@@ -236,6 +241,8 @@ Namespace ViewModels
             For Each w In warehouseList
                 Warehouses.Add(w)
             Next
+            FilteredWarehouses = New ObservableCollection(Of Warehouse)(warehouseList)
+            OnPropertyChanged(NameOf(FilteredWarehouses))
 
             Dim productList = _productService.GetProductsForPurchase()
             Products.Clear()
@@ -268,8 +275,7 @@ Namespace ViewModels
         End Sub
 
         Private Sub ExecuteNew(parameter As Object)
-            _allInvoiceDetails.Clear()
-            _detailsPage = 0
+            ResetDetailsState()
             CurrentInvoice = New InvoiceHeader() With {
                 .InvType = "Purchase",
                 .InvDate = DateTime.Now,
@@ -296,8 +302,7 @@ Namespace ViewModels
             Try
                 Dim loaded = _invoiceService.LoadInvoiceForEdit(invID)
                 If loaded IsNot Nothing Then
-                    _allInvoiceDetails.Clear()
-                    _detailsPage = 0
+                    ResetDetailsState()
                     For Each d In loaded.Details
                         AddHandler d.PropertyChanged, AddressOf OnDetailPropertyChanged
                         _allInvoiceDetails.Add(d)
@@ -318,63 +323,6 @@ Namespace ViewModels
                 End If
             Catch ex As Exception
                 Helpers.SnackbarService.ShowError(ex, "تعذر تحميل فاتورة المشتريات")
-            End Try
-        End Sub
-
-        ' ========================
-        ' Details Pagination
-        ' ========================
-        Public Property DetailsPage As Integer
-            Get
-                Return _detailsPage
-            End Get
-            Set(value As Integer)
-                If value < 0 Then value = 0
-                Dim maxPage = Math.Max(0, DetailsTotalPages - 1)
-                If value > maxPage Then value = maxPage
-                SetProperty(_detailsPage, value)
-                UpdateDetailsPagination()
-            End Set
-        End Property
-
-        Public ReadOnly Property DetailsTotalPages As Integer
-            Get
-                Return Math.Max(1, CInt(Math.Ceiling(_allInvoiceDetails.Count / PAGE_SIZE)))
-            End Get
-        End Property
-
-        Public ReadOnly Property DetailsPageLabel As String
-            Get
-                Return $"صفحة {DetailsPage + 1} من {DetailsTotalPages} ({_allInvoiceDetails.Count} صنف)"
-            End Get
-        End Property
-
-        Public ReadOnly Property CanGoNextDetails As Boolean
-            Get
-                Return DetailsPage < DetailsTotalPages - 1
-            End Get
-        End Property
-
-        Public ReadOnly Property CanGoPrevDetails As Boolean
-            Get
-                Return DetailsPage > 0
-            End Get
-        End Property
-
-        Private Sub UpdateDetailsPagination()
-            If CurrentInvoice Is Nothing Then Return
-            Try
-                Dim skip = DetailsPage * PAGE_SIZE
-                Dim pageItems = _allInvoiceDetails.Skip(skip).Take(PAGE_SIZE).ToList()
-                CurrentInvoice.Details.Clear()
-                For Each d In pageItems
-                    CurrentInvoice.Details.Add(d)
-                Next
-                OnPropertyChanged(NameOf(DetailsTotalPages))
-                OnPropertyChanged(NameOf(DetailsPageLabel))
-                OnPropertyChanged(NameOf(CanGoNextDetails))
-                OnPropertyChanged(NameOf(CanGoPrevDetails))
-            Catch ex As Exception
             End Try
         End Sub
 
@@ -548,22 +496,7 @@ Namespace ViewModels
         Private Sub ExecuteAddItem(parameter As Object)
             Dim newItem = New InvoiceDetail() With {.Quantity = 1, .UnitPrice = 0}
             AddHandler newItem.PropertyChanged, AddressOf OnDetailPropertyChanged
-            _allInvoiceDetails.Add(newItem)
-
-            Dim newPage = Math.Max(0, DetailsTotalPages - 1)
-            If DetailsPage <> newPage Then
-                DetailsPage = newPage
-            Else
-                If CurrentInvoice IsNot Nothing AndAlso CurrentInvoice.Details IsNot Nothing AndAlso CurrentInvoice.Details.Count < PAGE_SIZE Then
-                    CurrentInvoice.Details.Add(newItem)
-                    OnPropertyChanged(NameOf(DetailsTotalPages))
-                    OnPropertyChanged(NameOf(DetailsPageLabel))
-                    OnPropertyChanged(NameOf(CanGoNextDetails))
-                    OnPropertyChanged(NameOf(CanGoPrevDetails))
-                Else
-                    UpdateDetailsPagination()
-                End If
-            End If
+            AppendDetailItemAndNavigate(newItem)
             RecalculateTotals()
         End Sub
 
@@ -576,12 +509,7 @@ Namespace ViewModels
             Dim item = TryCast(parameter, InvoiceDetail)
             If item IsNot Nothing Then
                 RemoveHandler item.PropertyChanged, AddressOf OnDetailPropertyChanged
-                _allInvoiceDetails.Remove(item)
-                If DetailsPage >= DetailsTotalPages AndAlso DetailsPage > 0 Then
-                    DetailsPage -= 1
-                Else
-                    UpdateDetailsPagination()
-                End If
+                RemoveDetailItemAndRefresh(item)
                 RecalculateTotals()
             End If
         End Sub

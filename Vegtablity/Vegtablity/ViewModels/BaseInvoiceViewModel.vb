@@ -1,0 +1,191 @@
+Imports System.Collections.ObjectModel
+Imports System.Linq
+Imports System.Windows.Input
+Imports Vegtablity.Helpers
+Imports Vegtablity.Models
+
+Namespace ViewModels
+    ''' <summary>
+    ''' كلاس أساسي مشترك لشاشات الفواتير (المبيعات والمشتريات وما يماثلها):
+    ''' يوحّد منطق طي/فتح رأس الفاتورة، تفعيل التنقل العمودي بالأسهم، البحث الشامل في تفاصيل الفاتورة، والترقيم.
+    ''' </summary>
+    Public MustInherit Class BaseInvoiceViewModel
+        Inherits BaseViewModel
+
+        Protected ReadOnly _allInvoiceDetails As New List(Of InvoiceDetail)()
+        Protected Const DETAILS_PAGE_SIZE As Integer = 10
+        Protected _detailsPage As Integer = 0
+
+        ' --- Shared Header Card & Navigation State ---
+        Private _isHeaderCardExpanded As Boolean = True
+        Public Property IsHeaderCardExpanded As Boolean
+            Get
+                Return _isHeaderCardExpanded
+            End Get
+            Set(value As Boolean)
+                SetProperty(_isHeaderCardExpanded, value)
+            End Set
+        End Property
+
+        Private _isArrowNavigationEnabled As Boolean = False
+        Public Property IsArrowNavigationEnabled As Boolean
+            Get
+                Return _isArrowNavigationEnabled
+            End Get
+            Set(value As Boolean)
+                SetProperty(_isArrowNavigationEnabled, value)
+            End Set
+        End Property
+
+        Private _detailSearchText As String = String.Empty
+        Public Property DetailSearchText As String
+            Get
+                Return _detailSearchText
+            End Get
+            Set(value As String)
+                Dim nextValue = If(value, String.Empty)
+                If String.Equals(_detailSearchText, nextValue, StringComparison.Ordinal) Then Return
+                _detailSearchText = nextValue
+                _detailsPage = 0
+                OnPropertyChanged()
+                OnPropertyChanged(NameOf(HasDetailSearch))
+                UpdateDetailsPagination()
+            End Set
+        End Property
+
+        Public ReadOnly Property HasDetailSearch As Boolean
+            Get
+                Return Not String.IsNullOrWhiteSpace(_detailSearchText)
+            End Get
+        End Property
+
+        ' --- Shared Commands ---
+        Public Property ToggleHeaderCardCommand As ICommand
+        Public Property ClearDetailSearchCommand As ICommand
+        Public Property NextDetailsPageCommand As ICommand
+        Public Property PrevDetailsPageCommand As ICommand
+
+        Protected Sub InitializeInvoiceDetailsBase()
+            ToggleHeaderCardCommand = New RelayCommand(Sub() IsHeaderCardExpanded = Not IsHeaderCardExpanded)
+            ClearDetailSearchCommand = New RelayCommand(Sub() DetailSearchText = String.Empty)
+            NextDetailsPageCommand = New RelayCommand(Sub() DetailsPage += 1, Function() CanGoNextDetails)
+            PrevDetailsPageCommand = New RelayCommand(Sub() DetailsPage -= 1, Function() CanGoPrevDetails)
+        End Sub
+
+        ''' <summary>الفاتورة الحالية في الـ ViewModel المشتق</summary>
+        Protected MustOverride ReadOnly Property ActiveInvoiceHeader As InvoiceHeader
+
+        Protected Function GetFilteredInvoiceDetails() As List(Of InvoiceDetail)
+            Dim terms = SearchFilterHelper.ParseSearchTerms(_detailSearchText)
+            If terms.Length = 0 Then Return _allInvoiceDetails
+            Return _allInvoiceDetails.Where(Function(d) SearchFilterHelper.MatchesInvoiceDetail(d, terms)).ToList()
+        End Function
+
+        Public Property DetailsPage As Integer
+            Get
+                Return _detailsPage
+            End Get
+            Set(value As Integer)
+                If value < 0 Then value = 0
+                Dim maxPage = Math.Max(0, DetailsTotalPages - 1)
+                If value > maxPage Then value = maxPage
+                SetProperty(_detailsPage, value)
+                UpdateDetailsPagination()
+            End Set
+        End Property
+
+        Public ReadOnly Property DetailsTotalPages As Integer
+            Get
+                Dim count = GetFilteredInvoiceDetails().Count
+                Return Math.Max(1, CInt(Math.Ceiling(count / DETAILS_PAGE_SIZE)))
+            End Get
+        End Property
+
+        Public ReadOnly Property DetailsPageLabel As String
+            Get
+                Dim filteredCount = GetFilteredInvoiceDetails().Count
+                Dim countText = If(HasDetailSearch, $"{filteredCount} من {_allInvoiceDetails.Count} صنف", $"{_allInvoiceDetails.Count} صنف")
+                Return $"صفحة {DetailsPage + 1} من {DetailsTotalPages} ({countText})"
+            End Get
+        End Property
+
+        Public ReadOnly Property CanGoNextDetails As Boolean
+            Get
+                Return DetailsPage < DetailsTotalPages - 1
+            End Get
+        End Property
+
+        Public ReadOnly Property CanGoPrevDetails As Boolean
+            Get
+                Return DetailsPage > 0
+            End Get
+        End Property
+
+        Protected Sub UpdateDetailsPagination()
+            Dim inv = ActiveInvoiceHeader
+            If inv Is Nothing OrElse inv.Details Is Nothing Then Return
+            Try
+                Dim source = GetFilteredInvoiceDetails()
+                Dim maxPage = Math.Max(0, Math.Max(1, CInt(Math.Ceiling(source.Count / DETAILS_PAGE_SIZE))) - 1)
+                If _detailsPage > maxPage Then _detailsPage = maxPage
+
+                Dim skip = _detailsPage * DETAILS_PAGE_SIZE
+                Dim pageItems = source.Skip(skip).Take(DETAILS_PAGE_SIZE).ToList()
+                inv.Details.Clear()
+                For Each d In pageItems
+                    inv.Details.Add(d)
+                Next
+
+                OnPropertyChanged(NameOf(DetailsPage))
+                OnPropertyChanged(NameOf(DetailsTotalPages))
+                OnPropertyChanged(NameOf(DetailsPageLabel))
+                OnPropertyChanged(NameOf(CanGoNextDetails))
+                OnPropertyChanged(NameOf(CanGoPrevDetails))
+            Catch
+            End Try
+        End Sub
+
+        Protected Sub ResetDetailsState()
+            _allInvoiceDetails.Clear()
+            _detailsPage = 0
+            _detailSearchText = String.Empty
+            OnPropertyChanged(NameOf(DetailSearchText))
+            OnPropertyChanged(NameOf(HasDetailSearch))
+        End Sub
+
+        Protected Sub AppendDetailItemAndNavigate(newItem As InvoiceDetail)
+            If HasDetailSearch Then
+                _detailSearchText = String.Empty
+                OnPropertyChanged(NameOf(DetailSearchText))
+                OnPropertyChanged(NameOf(HasDetailSearch))
+            End If
+
+            _allInvoiceDetails.Add(newItem)
+            Dim newPage = Math.Max(0, DetailsTotalPages - 1)
+            If DetailsPage <> newPage Then
+                DetailsPage = newPage
+            Else
+                Dim inv = ActiveInvoiceHeader
+                If inv IsNot Nothing AndAlso inv.Details IsNot Nothing AndAlso inv.Details.Count < DETAILS_PAGE_SIZE Then
+                    inv.Details.Add(newItem)
+                    OnPropertyChanged(NameOf(DetailsTotalPages))
+                    OnPropertyChanged(NameOf(DetailsPageLabel))
+                    OnPropertyChanged(NameOf(CanGoNextDetails))
+                    OnPropertyChanged(NameOf(CanGoPrevDetails))
+                Else
+                    UpdateDetailsPagination()
+                End If
+            End If
+        End Sub
+
+        Protected Sub RemoveDetailItemAndRefresh(item As InvoiceDetail)
+            If item Is Nothing Then Return
+            _allInvoiceDetails.Remove(item)
+            If DetailsPage >= DetailsTotalPages AndAlso DetailsPage > 0 Then
+                DetailsPage -= 1
+            Else
+                UpdateDetailsPagination()
+            End If
+        End Sub
+    End Class
+End Namespace

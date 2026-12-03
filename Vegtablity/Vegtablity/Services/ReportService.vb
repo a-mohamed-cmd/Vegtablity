@@ -73,25 +73,17 @@ Namespace Services
         End Function
 
         ' 5. Aging Unpaid Invoices
-        Public Function GetUnpaidInvoicesAging(asOfDate As DateTime?, Optional partnerID As Integer? = Nothing) As List(Of ReportUnpaidInvoice)
-            Try
-                Using conn As IDbConnection = _dbHelper.GetConnection()
-                    Dim targetDate As DateTime = If(asOfDate.HasValue, asOfDate.Value.Date, DateTime.Today)
-                    Dim pId As Integer = If(partnerID.HasValue, partnerID.Value, 0)
-                    Dim sql As String = "SELECT i.InvID, i.InvDate, ISNULL(p.PartnerName, N'عميل نقدي') AS CustomerName, ISNULL(p.Phone, N'-') AS Phone, i.NetAmount AS InvoiceTotal, i.PaidAmount, i.Remainder AS UnpaidBalance, DATEDIFF(DAY, i.InvDate, @AsOfDate) AS DaysOverdue, CASE WHEN DATEDIFF(DAY, i.InvDate, @AsOfDate) <= 30 THEN '1_0_to_30_Days' WHEN DATEDIFF(DAY, i.InvDate, @AsOfDate) <= 60 THEN '2_31_to_60_Days' WHEN DATEDIFF(DAY, i.InvDate, @AsOfDate) <= 90 THEN '3_61_to_90_Days' ELSE '4_Over_90_Days' END AS AgingBucket FROM [Sales].[InvoiceHeader] i INNER JOIN [Sales].[Partners] p ON i.PartnerID = p.PartnerID WHERE i.Remainder > 0 AND i.IsPosted = 1 AND CAST(i.InvDate AS DATE) <= @AsOfDate AND (@PartnerID = 0 OR i.PartnerID = @PartnerID) ORDER BY DaysOverdue DESC;"
-                    Return conn.Query(Of ReportUnpaidInvoice)(sql, New With {.AsOfDate = targetDate, .PartnerID = pId}).AsList()
-                End Using
-            Catch ex As Exception
-                Throw New Exception("Error loading aging invoices report: " & ex.Message, ex)
-            End Try
-        End Function
-
-        Public Function Unused_GetUnpaidInvoicesAging_Old(asOfDate As DateTime?, Optional partnerID As Integer? = Nothing) As List(Of ReportUnpaidInvoice)
+        Public Function GetUnpaidInvoicesAging(asOfDate As DateTime?, Optional partnerID As Integer? = Nothing, Optional startDate As DateTime? = Nothing, Optional endDate As DateTime? = Nothing) As List(Of ReportUnpaidInvoice)
             Try
                 Using conn As IDbConnection = _dbHelper.GetConnection()
                     Return conn.Query(Of ReportUnpaidInvoice)(
                         StoredProcedures.SP_REPORT_UNPAIDINVOICESAGING,
-                        New With {.AsOfDate = asOfDate, .PartnerID = partnerID},
+                        New With {
+                            .AsOfDate = If(asOfDate.HasValue, CType(asOfDate.Value.Date, DateTime?), Nothing),
+                            .PartnerID = partnerID,
+                            .StartDate = If(startDate.HasValue, CType(startDate.Value.Date, DateTime?), Nothing),
+                            .EndDate = If(endDate.HasValue, CType(endDate.Value.Date, DateTime?), Nothing)
+                        },
                         commandType:=CommandType.StoredProcedure
                     ).AsList()
                 End Using

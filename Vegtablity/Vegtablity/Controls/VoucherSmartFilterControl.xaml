@@ -1,0 +1,209 @@
+<UserControl x:Class="Controls.VoucherSmartFilterControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:helpers="clr-namespace:Vegtablity.Helpers"
+             xmlns:controls="clr-namespace:Vegtablity.Controls"
+             x:Name="RootControl"
+             FontFamily="pack://application:,,,/Resources/Fonts/#Cairo, Cairo">
+
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisConverter"/>
+    </UserControl.Resources>
+
+    <Border CornerRadius="10"
+            Background="#F8FAFC"
+            BorderBrush="{Binding AccentBorderBrush, ElementName=RootControl}"
+            BorderThickness="1"
+            Padding="10,8"
+            ClipToBounds="True">
+        <StackPanel>
+            <!-- Collapsible Smart Filter Header -->
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <Button Grid.Column="0"
+                        Command="{Binding ToggleCommand, ElementName=RootControl}"
+                        Background="Transparent" BorderThickness="0" Cursor="Hand"
+                        HorizontalContentAlignment="Stretch" Padding="0">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="🔎 الفلتر العميق الذكي" FontSize="13" FontWeight="Bold"
+                                       Foreground="{Binding AccentColorBrush, ElementName=RootControl}"
+                                       VerticalAlignment="Center"/>
+                            <Border Background="{Binding BadgeBackgroundBrush, ElementName=RootControl}"
+                                    CornerRadius="10" Padding="6,1" Margin="6,0,0,0"
+                                    Visibility="{Binding HasActiveFilters, ElementName=RootControl, Converter={StaticResource BoolToVisConverter}}">
+                                <TextBlock Text="{Binding FilterBadgeText, ElementName=RootControl}"
+                                           FontSize="11" FontWeight="Bold"
+                                           Foreground="{Binding AccentColorBrush, ElementName=RootControl}"/>
+                            </Border>
+                        </StackPanel>
+
+                        <TextBlock Grid.Column="1" FontSize="12" FontWeight="Bold"
+                                   Foreground="{Binding AccentColorBrush, ElementName=RootControl}"
+                                   VerticalAlignment="Center" Margin="6,0,0,0">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Text" Value="▼"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsExpanded, ElementName=RootControl}" Value="True">
+                                            <Setter Property="Text" Value="▲"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Grid>
+                </Button>
+
+                <Button Grid.Column="1" Content="مسح"
+                        Command="{Binding ClearCommand, ElementName=RootControl}"
+                        Background="#FEF2F2" Foreground="#DC2626" BorderThickness="0"
+                        Padding="7,2" FontSize="11" FontWeight="Bold" Margin="6,0,0,0" Cursor="Hand"
+                        Visibility="{Binding HasActiveFilters, ElementName=RootControl, Converter={StaticResource BoolToVisConverter}}"
+                        ToolTip="مسح جميع حقول الفلتر العميق"/>
+            </Grid>
+
+            <!-- Collapsible Smart Filter Body -->
+            <Border x:Name="FilterBody" Margin="0,8,0,0" ClipToBounds="True">
+                <Border.LayoutTransform>
+                    <ScaleTransform ScaleY="0"/>
+                </Border.LayoutTransform>
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Opacity" Value="0"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsExpanded, ElementName=RootControl}" Value="True">
+                                <DataTrigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetProperty="LayoutTransform.(ScaleTransform.ScaleY)" To="1" Duration="0:0:0.22">
+                                                <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                            <DoubleAnimation Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.2"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </DataTrigger.EnterActions>
+                                <DataTrigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetProperty="LayoutTransform.(ScaleTransform.ScaleY)" To="0" Duration="0:0:0.18">
+                                                <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseIn"/></DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                            <DoubleAnimation Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.15"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </DataTrigger.ExitActions>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="8"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="6"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="6"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="6"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Row 0: NumericMathBox for Voucher No & Amount -->
+                    <StackPanel Grid.Row="0" Grid.Column="0">
+                        <TextBlock Text="🔢 رقم السند" FontSize="10.5" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,2"/>
+                        <controls:NumericMathBox x:Name="VoucherNoFilterBox"
+                                                 NullableValue="{Binding VoucherNoValue, ElementName=RootControl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                 DecimalPlaces="0" AllowNegative="False" ShowCalcBadge="False"
+                                                 Watermark="رقم السند" Height="32" BoxFontSize="12"
+                                                 Tag="رقم السند"
+                                                 ToolTip="رقم السند — أدخل رقم السند للبحث السريع"/>
+                    </StackPanel>
+
+                    <StackPanel Grid.Row="0" Grid.Column="2">
+                        <TextBlock Text="💰 المبلغ" FontSize="10.5" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,2"/>
+                        <controls:NumericMathBox x:Name="AmountFilterBox"
+                                                 NullableValue="{Binding AmountValue, ElementName=RootControl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                 DecimalPlaces="3" AllowNegative="False"
+                                                 Watermark="المبلغ (أو عملية)" Height="32" BoxFontSize="12"
+                                                 Tag="المبلغ"
+                                                 ToolTip="المبلغ — ابحث بمبلغ محدد أو معادلة حسابية (مثال: 50+25)"/>
+                    </StackPanel>
+
+                    <!-- Row 1: SearchableDropdowns for Partner & Account -->
+                    <StackPanel Grid.Row="2" Grid.Column="0">
+                        <TextBlock Text="{Binding PartnerLabel, ElementName=RootControl, StringFormat='👤 {0}'}"
+                                   FontSize="10.5" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,2"/>
+                        <controls:SearchableDropdown x:Name="PartnerFilterDropdown"
+                                                     DisplayMemberPath="PartnerName"
+                                                     Watermark="{Binding PartnerWatermark, ElementName=RootControl}"
+                                                     Height="32"
+                                                     Tag="{Binding PartnerLabel, ElementName=RootControl}"
+                                                     ToolTip="{Binding PartnerLabel, ElementName=RootControl, StringFormat='{}الطرف ({0}) — ابحث بالاسم أو الكود'}"
+                                                     SearchChanged="PartnerDropdown_SearchChanged"
+                                                     ItemSelected="PartnerDropdown_ItemSelected"/>
+                    </StackPanel>
+
+                    <StackPanel Grid.Row="2" Grid.Column="2">
+                        <TextBlock Text="🏦 الحساب" FontSize="10.5" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,2"/>
+                        <controls:SearchableDropdown x:Name="AccountFilterDropdown"
+                                                     DisplayMemberPath="DisplayText"
+                                                     Watermark="الحساب..."
+                                                     Height="32"
+                                                     Tag="الحساب"
+                                                     ToolTip="الحساب — اختر الصندوق أو البنك أو الحساب المقابل"
+                                                     SearchChanged="AccountDropdown_SearchChanged"
+                                                     ItemSelected="AccountDropdown_ItemSelected"/>
+                    </StackPanel>
+
+                    <!-- Row 2: Smart DateBoxControls for From / To Dates -->
+                    <StackPanel Grid.Row="4" Grid.Column="0">
+                        <TextBlock Text="📅 من تاريخ" FontSize="10.5" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,2"/>
+                        <controls:DateBoxControl x:Name="DateFromFilterBox"
+                                                 SelectedDate="{Binding DateFrom, ElementName=RootControl, Mode=TwoWay}"
+                                                 Watermark="من (يوم/شهر/سنة)"
+                                                 Height="32"
+                                                 Tag="من تاريخ"
+                                                 ToolTip="من تاريخ — بداية الفترة الزمنية للبحث (مثال: 01052026)"/>
+                    </StackPanel>
+
+                    <StackPanel Grid.Row="4" Grid.Column="2">
+                        <TextBlock Text="📅 إلى تاريخ" FontSize="10.5" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,2"/>
+                        <controls:DateBoxControl x:Name="DateToFilterBox"
+                                                 SelectedDate="{Binding DateTo, ElementName=RootControl, Mode=TwoWay}"
+                                                 Watermark="إلى (يوم/شهر/سنة)"
+                                                 Height="32"
+                                                 Tag="إلى تاريخ"
+                                                 ToolTip="إلى تاريخ — نهاية الفترة الزمنية للبحث (مثال: 31052026)"/>
+                    </StackPanel>
+
+                    <!-- Row 3: Deep Description Filter -->
+                    <StackPanel Grid.Row="6" Grid.Column="0" Grid.ColumnSpan="3">
+                        <TextBlock Text="📝 البيان / الوصف" FontSize="10.5" FontWeight="SemiBold" Foreground="#475569" Margin="2,0,0,2"/>
+                        <TextBox x:Name="DescriptionFilterBox"
+                                 Text="{Binding DescriptionFilter, ElementName=RootControl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 helpers:WatermarkHelper.Watermark="البيان / الوصف..."
+                                 helpers:TextBoxBehavior.SelectAllOnFocus="True"
+                                 Tag="البيان / الوصف"
+                                 ToolTip="البيان / الوصف — البحث في تفاصيل البيان أو الملاحظات"
+                                 Style="{DynamicResource ModernTextBoxStyle}" Height="32" FontSize="12"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </StackPanel>
+    </Border>
+</UserControl>

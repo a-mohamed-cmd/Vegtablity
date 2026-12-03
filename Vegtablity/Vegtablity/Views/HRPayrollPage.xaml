@@ -272,23 +272,24 @@
                         </Grid>
                     </Border>
 
-                    <!-- Table Headers -->
+                    <!-- Table Headers (1:1 synchronized with PayrollRowControl columns & scrollbar width) -->
                     <Border Grid.Row="1" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1,1,1,0" 
-                            CornerRadius="8,8,0,0" Padding="10,10">
+                            CornerRadius="8,8,0,0" Padding="17,10,34,10">
                         <Grid>
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="75"/>
-                                <ColumnDefinition Width="1.2*" MinWidth="130"/>
+                                <ColumnDefinition Width="72"/>
+                                <ColumnDefinition Width="1.2*" MinWidth="120"/>
+                                <ColumnDefinition Width="78"/>
+                                <ColumnDefinition Width="70"/>
+                                <ColumnDefinition Width="60"/>
+                                <ColumnDefinition Width="74"/>
+                                <ColumnDefinition Width="60"/>
+                                <ColumnDefinition Width="74"/>
+                                <ColumnDefinition Width="70"/>
+                                <ColumnDefinition Width="88"/>
                                 <ColumnDefinition Width="80"/>
-                                <ColumnDefinition Width="75"/>
-                                <ColumnDefinition Width="65"/>
-                                <ColumnDefinition Width="80"/>
-                                <ColumnDefinition Width="65"/>
-                                <ColumnDefinition Width="80"/>
-                                <ColumnDefinition Width="75"/>
-                                <ColumnDefinition Width="95"/>
-                                <ColumnDefinition Width="80"/>
-                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="1*" MinWidth="105"/>
+                                <ColumnDefinition Width="96"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="الكود" FontWeight="Bold" FontSize="11.5" Foreground="#475569"/>
                             <TextBlock Grid.Column="1" Text="اسم الموظف / القسم" FontWeight="Bold" FontSize="11.5" Foreground="#475569" Margin="6,0"/>
@@ -301,7 +302,8 @@
                             <TextBlock Grid.Column="8" Text="سلف" FontWeight="Bold" FontSize="11.5" Foreground="#9333EA" TextAlignment="Center"/>
                             <TextBlock Grid.Column="9" Text="صافي الراتب" FontWeight="Bold" FontSize="11.5" Foreground="#047857" TextAlignment="Center"/>
                             <TextBlock Grid.Column="10" Text="حالة الصرف" FontWeight="Bold" FontSize="11.5" Foreground="#475569" TextAlignment="Center"/>
-                            <TextBlock Grid.Column="11" Text="إجراء" FontWeight="Bold" FontSize="11.5" Foreground="#475569" TextAlignment="Center" Margin="4,0,0,0"/>
+                            <TextBlock Grid.Column="11" Text="الملاحظات" FontWeight="Bold" FontSize="11.5" Foreground="#475569" Margin="6,0"/>
+                            <TextBlock Grid.Column="12" Text="إجراء" FontWeight="Bold" FontSize="11.5" Foreground="#475569" TextAlignment="Center"/>
                         </Grid>
                     </Border>
 
@@ -309,7 +311,8 @@
                     <ListBox Grid.Row="2" ItemsSource="{Binding PayrollDetailsList}"
                              BorderBrush="#E2E8F0" BorderThickness="1" Background="#FAFAFA"
                              HorizontalContentAlignment="Stretch" Padding="6,6"
-                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             ScrollViewer.VerticalScrollBarVisibility="Visible">
                         <ListBox.ItemTemplate>
                             <DataTemplate>
                                 <controls:PayrollRowControl IsLocked="{Binding DataContext.IsBatchApproved, RelativeSource={RelativeSource AncestorType=UserControl}}"/>

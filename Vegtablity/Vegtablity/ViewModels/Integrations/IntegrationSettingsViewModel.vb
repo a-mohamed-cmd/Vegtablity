@@ -17,6 +17,8 @@ Namespace ViewModels.Integrations
         Inherits BaseViewModel
 
         Private ReadOnly _integrationService As New IntegrationManagerService()
+        Private ReadOnly _settingsService As New Services.SettingsService()
+        Private _integrationReadinessReport As SetupReadinessReport
 
         Public Property EnabledProviders As New ObservableCollection(Of IntegrationProviderConfig)()
         Public Property AvailableAccounts As New ObservableCollection(Of GatewayAccountOption)()
@@ -275,13 +277,24 @@ Namespace ViewModels.Integrations
             End Get
         End Property
 
-        ' === Commands ===
+        ' === Commands & Readiness ===
+        Public Property IntegrationReadinessReport As SetupReadinessReport
+            Get
+                Return _integrationReadinessReport
+            End Get
+            Set(value As SetupReadinessReport)
+                SetProperty(_integrationReadinessReport, value)
+            End Set
+        End Property
+
         Public Property RefreshProvidersCommand As RelayCommand
         Public Property TestConnectionCommand As RelayCommand
         Public Property SaveProviderConfigCommand As RelayCommand
         Public Property DisconnectProviderCommand As RelayCommand
         Public Property SetSandboxModeCommand As RelayCommand
         Public Property SetLiveModeCommand As RelayCommand
+        Public Property RefreshIntegrationReadinessCommand As RelayCommand
+        Public Property NavigateToMissingIntegrationCommand As RelayCommand
 
         Public Sub New()
             RefreshProvidersCommand = New RelayCommand(AddressOf ExecuteRefreshProviders)
@@ -290,6 +303,8 @@ Namespace ViewModels.Integrations
             DisconnectProviderCommand = New RelayCommand(AddressOf ExecuteDisconnectProvider)
             SetSandboxModeCommand = New RelayCommand(AddressOf ExecuteSetSandboxMode)
             SetLiveModeCommand = New RelayCommand(AddressOf ExecuteSetLiveMode)
+            RefreshIntegrationReadinessCommand = New RelayCommand(AddressOf ExecuteRefreshProviders)
+            NavigateToMissingIntegrationCommand = New RelayCommand(AddressOf ExecuteNavigateToMissingIntegration)
 
             LoadAvailableAccounts()
             LoadEnabledProviders()
@@ -417,9 +432,97 @@ Namespace ViewModels.Integrations
                     SelectedProvider = Nothing
                     GuidanceMessageAr = "لا توجد بوابات مفعلة حالياً في إعدادات الشركة (CompanySettings). يرجى تفعيل البوابات المطلوبة أولاً."
                 End If
+                EvaluateIntegrationReadiness()
             Catch ex As Exception
                 GuidanceMessageAr = "حدث خطأ أثناء تحميل البوابات: " & ex.Message
+                EvaluateIntegrationReadiness()
             End Try
+        End Sub
+
+        ''' <summary>
+        ''' فحص جاهزية بوابات الدفع ومنصات التوصيل المفعلة وربطها مع بيانات الشركة والحسابات.
+        ''' </summary>
+        Public Sub EvaluateIntegrationReadiness()
+            Dim company As Models.CompanyInfo = Nothing
+            Try
+                company = _settingsService.GetCompanyInfo()
+            Catch
+                company = New Models.CompanyInfo()
+            End Try
+
+            Dim hasCompanyCurrency As Boolean = SetupReadinessEvaluator.IsCompanyIdentityReady(company)
+            Dim hasEnabledProviders As Boolean = (EnabledProviders IsNot Nothing AndAlso EnabledProviders.Count > 0)
+            Dim unverifiedProviders = If(EnabledProviders, New ObservableCollection(Of IntegrationProviderConfig)()).
+                                      Where(Function(p) Not SetupReadinessEvaluator.IsProviderConfiguredAndVerified(p)).ToList()
+            Dim allProvidersVerified As Boolean = hasEnabledProviders AndAlso unverifiedProviders.Count = 0
+
+            Dim unlinkedGateways = If(EnabledProviders, New ObservableCollection(Of IntegrationProviderConfig)()).
+                                   Where(Function(p) p.IsPaymentGateway AndAlso (Not p.IsConfigured OrElse (Not p.LinkedAccountID.HasValue AndAlso String.IsNullOrWhiteSpace(p.LinkedAccountCode)))).ToList()
+            Dim allGatewaysLinked As Boolean = hasEnabledProviders AndAlso unlinkedGateways.Count = 0
+
+            Dim firstPendingCode As String = If(unverifiedProviders.FirstOrDefault()?.ProviderCode, unlinkedGateways.FirstOrDefault()?.ProviderCode)
+
+            Dim checks As New List(Of SetupReadinessItem) From {
+                New SetupReadinessItem With {
+                    .Key = "CompanyCurrency",
+                    .Title = "عملة وهوية الشركة",
+                    .Hint = "أكمل اسم الشركة ورمز العملة في بيانات الشركة لاعتمادها في طلبات بوابات الدفع.",
+                    .Weight = 20,
+                    .IsCompleted = hasCompanyCurrency,
+                    .TargetFormName = "Settings",
+                    .TargetTabIndex = 3
+                },
+                New SetupReadinessItem With {
+                    .Key = "EnabledProvidersPresent",
+                    .Title = "تفعيل بوابات الدفع أو التوصيل",
+                    .Hint = "فعّل بوابة دفع أو توصيل واحدة على الأقل في بيانات الشركة ثم أعد الفحص.",
+                    .Weight = 20,
+                    .IsCompleted = hasEnabledProviders,
+                    .TargetFormName = "Settings",
+                    .TargetTabIndex = 3
+                },
+                New SetupReadinessItem With {
+                    .Key = "ProvidersVerified",
+                    .Title = "اختبار الاتصال وحفظ البوابات المفعلة",
+                    .Hint = If(unverifiedProviders.Count > 0,
+                               "بوابات تنتظر اختبار الاتصال والحفظ: " & String.Join("، ", unverifiedProviders.Select(Function(p) p.ProviderNameAr)),
+                               "أدخل المفاتيح واختبر الاتصال ثم احفظ البوابة."),
+                    .Weight = 40,
+                    .IsCompleted = allProvidersVerified,
+                    .TargetProviderCode = firstPendingCode,
+                    .CanNavigate = Not String.IsNullOrWhiteSpace(firstPendingCode)
+                },
+                New SetupReadinessItem With {
+                    .Key = "ProvidersAccounts",
+                    .Title = "ربط الحسابات المحاسبية للبوابات",
+                    .Hint = If(unlinkedGateways.Count > 0,
+                               "بوابات لم يُربط حسابها المحاسبي بعد: " & String.Join("، ", unlinkedGateways.Select(Function(p) p.ProviderNameAr)),
+                               "احفظ البوابة بعد اختبار الاتصال لتوليد أو ربط حسابها في شجرة الحسابات تلقائياً."),
+                    .Weight = 20,
+                    .IsCompleted = allGatewaysLinked,
+                    .TargetProviderCode = unlinkedGateways.FirstOrDefault()?.ProviderCode,
+                    .CanNavigate = unlinkedGateways.Count > 0
+                }
+            }
+
+            IntegrationReadinessReport = SetupReadinessEvaluator.Evaluate(
+                checks,
+                "جميع بوابات الدفع والتوصيل المفعلة جاهزة ومعتمدة",
+                "بعض إعدادات الربط أو البوابات لم تكتمل جاهزيتها بعد",
+                "مطلوب استكمال إعدادات الربط واختبار الاتصال قبل الاعتماد",
+                "أكمل النواقص أدناه؛ سيختفي هذا التنبيه تلقائياً فور نجاح اختبار وحفظ جميع البوابات المفعلة."
+            )
+        End Sub
+
+        Private Sub ExecuteNavigateToMissingIntegration(param As Object)
+            Dim item = TryCast(param, SetupReadinessItem)
+            If item Is Nothing Then Return
+            If Not String.IsNullOrWhiteSpace(item.TargetFormName) Then
+                SetupReadinessHub.RequestNavigation(item.TargetFormName, item.TargetTabIndex)
+            ElseIf Not String.IsNullOrWhiteSpace(item.TargetProviderCode) AndAlso EnabledProviders IsNot Nothing Then
+                Dim match = EnabledProviders.FirstOrDefault(Function(p) String.Equals(p.ProviderCode, item.TargetProviderCode, StringComparison.OrdinalIgnoreCase))
+                If match IsNot Nothing Then SelectedProvider = match
+            End If
         End Sub
 
         Private Sub ExecuteRefreshProviders(obj As Object)

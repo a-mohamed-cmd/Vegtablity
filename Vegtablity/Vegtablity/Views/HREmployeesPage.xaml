@@ -260,26 +260,17 @@
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Grid.Column="0" Margin="0,0,10,0">
                                         <TextBlock Text="الراتب الأساسي *" FontWeight="Bold" Foreground="#334155" Margin="0,0,0,5"/>
-                                        <TextBox Text="{Binding BasicSalary, UpdateSourceTrigger=LostFocus}"
-                                                 Height="38" FontSize="14" FontWeight="Bold" Foreground="#1E293B"
-                                                 VerticalContentAlignment="Center" Padding="8,0"
-                                                 Style="{DynamicResource ModernTextBoxStyle}"
-                                                 helpers:WatermarkHelper.Watermark="0.00"
-                                                 GotFocus="DecimalBox_GotFocus"
-                                                 LostFocus="DecimalBox_LostFocus"
-                                                 PreviewTextInput="DecimalBox_PreviewTextInput"
-                                                 PreviewKeyDown="DecimalBox_PreviewKeyDown"/>
+                                        <controls:NumericMathBox Value="{Binding BasicSalary, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                 Height="38" DecimalPlaces="3" AllowNegative="False"
+                                                                 BoxFontSize="14" BoxFontWeight="Bold" TextForeground="#1E293B"
+                                                                 TextAlignment="Left" Watermark="0.000"/>
                                     </StackPanel>
                                     <StackPanel Grid.Column="1">
                                         <TextBlock Text="بدل السكن" FontWeight="Bold" Foreground="#334155" Margin="0,0,0,5"/>
-                                        <TextBox Text="{Binding HousingAllowance, UpdateSourceTrigger=LostFocus}"
-                                                 Height="38" FontSize="14" VerticalContentAlignment="Center" Padding="8,0"
-                                                 Style="{DynamicResource ModernTextBoxStyle}"
-                                                 helpers:WatermarkHelper.Watermark="0.00"
-                                                 GotFocus="DecimalBox_GotFocus"
-                                                 LostFocus="DecimalBox_LostFocus"
-                                                 PreviewTextInput="DecimalBox_PreviewTextInput"
-                                                 PreviewKeyDown="DecimalBox_PreviewKeyDown"/>
+                                        <controls:NumericMathBox Value="{Binding HousingAllowance, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                 Height="38" DecimalPlaces="3" AllowNegative="False"
+                                                                 BoxFontSize="14" BoxFontWeight="SemiBold" TextForeground="#1E293B"
+                                                                 TextAlignment="Left" Watermark="0.000"/>
                                     </StackPanel>
                                 </Grid>
 
@@ -290,25 +281,17 @@
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Grid.Column="0" Margin="0,0,10,0">
                                         <TextBlock Text="بدل الانتقال / المواصلات" FontWeight="Bold" Foreground="#334155" Margin="0,0,0,5"/>
-                                        <TextBox Text="{Binding TransportAllowance, UpdateSourceTrigger=LostFocus}"
-                                                 Height="38" FontSize="14" VerticalContentAlignment="Center" Padding="8,0"
-                                                 Style="{DynamicResource ModernTextBoxStyle}"
-                                                 helpers:WatermarkHelper.Watermark="0.00"
-                                                 GotFocus="DecimalBox_GotFocus"
-                                                 LostFocus="DecimalBox_LostFocus"
-                                                 PreviewTextInput="DecimalBox_PreviewTextInput"
-                                                 PreviewKeyDown="DecimalBox_PreviewKeyDown"/>
+                                        <controls:NumericMathBox Value="{Binding TransportAllowance, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                 Height="38" DecimalPlaces="3" AllowNegative="False"
+                                                                 BoxFontSize="14" BoxFontWeight="SemiBold" TextForeground="#1E293B"
+                                                                 TextAlignment="Left" Watermark="0.000"/>
                                     </StackPanel>
                                     <StackPanel Grid.Column="1">
                                         <TextBlock Text="بدلات أخرى" FontWeight="Bold" Foreground="#334155" Margin="0,0,0,5"/>
-                                        <TextBox Text="{Binding OtherAllowances, UpdateSourceTrigger=LostFocus}"
-                                                 Height="38" FontSize="14" VerticalContentAlignment="Center" Padding="8,0"
-                                                 Style="{DynamicResource ModernTextBoxStyle}"
-                                                 helpers:WatermarkHelper.Watermark="0.00"
-                                                 GotFocus="DecimalBox_GotFocus"
-                                                 LostFocus="DecimalBox_LostFocus"
-                                                 PreviewTextInput="DecimalBox_PreviewTextInput"
-                                                 PreviewKeyDown="DecimalBox_PreviewKeyDown"/>
+                                        <controls:NumericMathBox Value="{Binding OtherAllowances, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                 Height="38" DecimalPlaces="3" AllowNegative="False"
+                                                                 BoxFontSize="14" BoxFontWeight="SemiBold" TextForeground="#1E293B"
+                                                                 TextAlignment="Left" Watermark="0.000"/>
                                     </StackPanel>
                                 </Grid>
 

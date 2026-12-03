@@ -3,12 +3,16 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="clr-namespace:Vegtablity.ViewModels"
              xmlns:helpers="clr-namespace:Vegtablity.Helpers"
+             xmlns:controls="clr-namespace:Vegtablity.Controls"
              xmlns:lvc="clr-namespace:LiveCharts.Wpf;assembly=LiveCharts.Wpf">
 
     <UserControl.Resources>
         <helpers:AccountingAmountConverter x:Key="AccountConverter"/>
+        <helpers:ProfitLossBadgeTextConverter x:Key="ProfitLossBadgeConverter"/>
+        <helpers:ProfitLossColorConverter x:Key="ProfitLossColorConverter"/>
         <helpers:IntToVisConverter x:Key="IntToVis"/>
         <helpers:IntToBooleanConverter x:Key="IntToBool"/>
+        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
         
         <ControlTemplate x:Key="ReportSectionHeader">
             <Border Background="#f1f5f9" Padding="12,6" CornerRadius="6" Margin="0,10,0,5" BorderBrush="#e2e8f0" BorderThickness="1">
@@ -81,7 +85,10 @@
                 </Grid.ColumnDefinitions>
                 
                 <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="📉 تقرير الأرباح والخسائر والتحليل المالي" FontSize="18" FontWeight="Bold" Foreground="#1e293b" VerticalAlignment="Center" Margin="0,0,15,0"/>
+                    <TextBlock Text="📉 تقرير الأرباح والخسائر والتحليل المالي" FontSize="18" FontWeight="Bold" Foreground="#1e293b" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <Border Background="{Binding NetResultBadgeBgBrush}" CornerRadius="12" Padding="10,3" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding NetResultBadgeText}" Foreground="White" FontWeight="Bold" FontSize="12"/>
+                    </Border>
                 </StackPanel>
 
                 <!-- Tab Toggle Buttons in Header -->
@@ -111,34 +118,58 @@
 
         <!-- Filters Bar -->
         <Border Grid.Row="1" Padding="14,10" Background="White" CornerRadius="10" Margin="0,0,0,10" BorderBrush="#e2e8f0" BorderThickness="1">
-            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <StackPanel Orientation="Horizontal" Margin="0,0,20,5">
-                    <TextBlock Text="من تاريخ:" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,6,0"/>
-                    <TextBox Text="{Binding StartDateText, UpdateSourceTrigger=PropertyChanged}"
-                             LostFocus="StartDate_LostFocus" PreviewKeyDown="Date_PreviewKeyDown"
-                             GotFocus="Date_GotFocus"
-                             Width="110" Height="30" VerticalContentAlignment="Center"
-                             ToolTip="أدخل التاريخ: dd/MM/yyyy أو ddMMyyyy"/>
-                </StackPanel>
-                
-                <StackPanel Orientation="Horizontal" Margin="0,0,20,5">
-                    <TextBlock Text="إلى تاريخ:" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,6,0"/>
-                    <TextBox Text="{Binding EndDateText, UpdateSourceTrigger=PropertyChanged}"
-                             LostFocus="EndDate_LostFocus" PreviewKeyDown="Date_PreviewKeyDown"
-                             GotFocus="Date_GotFocus"
-                             Width="110" Height="30" VerticalContentAlignment="Center"
-                             ToolTip="أدخل التاريخ: dd/MM/yyyy أو ddMMyyyy"/>
-                </StackPanel>
+            <StackPanel>
+                <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Margin="0,0,16,6">
+                        <TextBlock Text="من تاريخ:" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,6,0"/>
+                        <controls:DateBoxControl SelectedDate="{Binding StartDate, Mode=TwoWay}"
+                                                 Width="115" Height="30"
+                                                 ToolTip="أدخل التاريخ: dd/MM/yyyy أو ddMMyyyy"/>
+                    </StackPanel>
 
-                <StackPanel Orientation="Horizontal" Margin="0,0,20,5">
-                    <TextBlock Text="مستوى الحسابات:" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,6,0"/>
-                    <ComboBox ItemsSource="{Binding AvailableLevels}" 
-                              SelectedValue="{Binding SelectedLevel}" 
-                              SelectedValuePath="Value" DisplayMemberPath="Key" Width="160" Height="30" VerticalContentAlignment="Center"/>
-                </StackPanel>
-                
-                <Button Content="🔍 عرض وتحليل التقرير" Command="{Binding SearchCommand}" Style="{StaticResource ModernButtonStyle}" Background="#2563eb" Width="150" Height="32" Margin="0,0,10,5"/>
-            </WrapPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,16,6">
+                        <TextBlock Text="إلى تاريخ:" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,6,0"/>
+                        <controls:DateBoxControl SelectedDate="{Binding EndDate, Mode=TwoWay}"
+                                                 Width="115" Height="30"
+                                                 ToolTip="أدخل التاريخ: dd/MM/yyyy أو ddMMyyyy"/>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" Margin="0,0,16,6">
+                        <TextBlock Text="مستوى الحسابات:" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,6,0"/>
+                        <ComboBox ItemsSource="{Binding AvailableLevels}" 
+                                  SelectedValue="{Binding SelectedLevel}" 
+                                  SelectedValuePath="Value" DisplayMemberPath="Key" Width="155" Height="30" VerticalContentAlignment="Center"/>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" Margin="0,0,16,6">
+                        <TextBlock Text="🔎 بحث حساب:" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,6,0"/>
+                        <TextBox Text="{Binding AccountSearchText, UpdateSourceTrigger=PropertyChanged}"
+                                 helpers:WatermarkHelper.Watermark="كود أو اسم الحساب..."
+                                 Width="165" Height="30" VerticalContentAlignment="Center" Padding="6,2"/>
+                    </StackPanel>
+
+                    <CheckBox Content="إخفاء الأرصدة الصفرية" IsChecked="{Binding HideZeroBalances}"
+                              VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,16,6"/>
+
+                    <Button Content="🔍 عرض وتحليل التقرير" Command="{Binding SearchCommand}" Style="{StaticResource ModernButtonStyle}" Background="#2563eb" Width="145" Height="32" Margin="0,0,8,6"/>
+
+                    <Button Content="{Binding CumulativeChartToggleText}" Command="{Binding ToggleCumulativeChartCommand}"
+                            Visibility="{Binding SelectedTabIndex, Converter={StaticResource IntToVis}, ConverterParameter=0}"
+                            Style="{StaticResource ModernButtonStyle}" Background="#eef2ff" Foreground="#4338ca" BorderBrush="#c7d2fe" BorderThickness="1"
+                            Height="32" Padding="10,0" Margin="0,0,0,6"/>
+                </WrapPanel>
+
+                <!-- Quick Period Preset Chips -->
+                <WrapPanel Orientation="Horizontal" Margin="0,4,0,0">
+                    <TextBlock Text="فترات سريعة:" VerticalAlignment="Center" FontSize="11.5" FontWeight="SemiBold" Foreground="#64748b" Margin="0,0,8,0"/>
+                    <Button Content="هذا الشهر" Command="{Binding ApplyQuickPeriodCommand}" CommandParameter="ThisMonth" Background="#f1f5f9" Foreground="#334155" BorderThickness="0" Padding="9,3" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,6,0" Cursor="Hand"/>
+                    <Button Content="الشهر السابق" Command="{Binding ApplyQuickPeriodCommand}" CommandParameter="LastMonth" Background="#f1f5f9" Foreground="#334155" BorderThickness="0" Padding="9,3" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,6,0" Cursor="Hand"/>
+                    <Button Content="الربع الحالي" Command="{Binding ApplyQuickPeriodCommand}" CommandParameter="Quarter" Background="#f1f5f9" Foreground="#334155" BorderThickness="0" Padding="9,3" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,6,0" Cursor="Hand"/>
+                    <Button Content="هذا العام" Command="{Binding ApplyQuickPeriodCommand}" CommandParameter="ThisYear" Background="#f1f5f9" Foreground="#334155" BorderThickness="0" Padding="9,3" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,6,0" Cursor="Hand"/>
+                    <Button Content="العام السابق" Command="{Binding ApplyQuickPeriodCommand}" CommandParameter="LastYear" Background="#f1f5f9" Foreground="#334155" BorderThickness="0" Padding="9,3" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,12,0" Cursor="Hand"/>
+                    <TextBlock Text="{Binding CumulativeCountsSummary}" VerticalAlignment="Center" FontSize="11.5" Foreground="#64748b" Margin="8,0,0,0"/>
+                </WrapPanel>
+            </StackPanel>
         </Border>
 
         <!-- Main Body (Tab Control) -->
@@ -159,6 +190,62 @@
 
                     <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
                         <StackPanel Margin="2">
+                            <!-- Executive KPI Summary Cards (4 Cards) -->
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+
+                                <Border Grid.Column="0" Background="#f0fdf4" BorderBrush="#86efac" BorderThickness="1" CornerRadius="8" Padding="12,10">
+                                    <StackPanel>
+                                        <TextBlock Text="📈 إجمالي الإيرادات" FontSize="12" FontWeight="SemiBold" Foreground="#166534"/>
+                                        <TextBlock Text="{Binding TotalRevenuesAbs, Converter={StaticResource AccountConverter}}" FontSize="18" FontWeight="Bold" Foreground="#15803d" Margin="0,3,0,2"/>
+                                        <TextBlock Text="100.0 % قاعدة المبيعات" FontSize="11" Foreground="#16a34a"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Grid.Column="2" Background="#fef2f2" BorderBrush="#fca5a5" BorderThickness="1" CornerRadius="8" Padding="12,10">
+                                    <StackPanel>
+                                        <TextBlock Text="📉 إجمالي المصروفات" FontSize="12" FontWeight="SemiBold" Foreground="#991b1b"/>
+                                        <TextBlock Text="{Binding TotalExpensesAbs, Converter={StaticResource AccountConverter}}" FontSize="18" FontWeight="Bold" Foreground="#dc2626" Margin="0,3,0,2"/>
+                                        <TextBlock FontSize="11" Foreground="#b91c1c">
+                                            <Run Text="نسبة الإنفاق: "/>
+                                            <Run Text="{Binding TotalExpensesPercentage, Mode=OneWay}"/>
+                                        </TextBlock>
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Grid.Column="4" Background="#1e293b" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="12,10">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{Binding NetProfitLabel}" FontSize="12" FontWeight="SemiBold" Foreground="#cbd5e1"/>
+                                            <Border Background="{Binding NetResultBadgeBgBrush}" CornerRadius="8" Padding="6,1" Margin="6,0,0,0">
+                                                <TextBlock Text="{Binding NetResultBadgeText}" FontSize="10" FontWeight="Bold" Foreground="White"/>
+                                            </Border>
+                                        </StackPanel>
+                                        <TextBlock Text="{Binding NetProfit, Converter={StaticResource AccountConverter}}" FontSize="18" FontWeight="Bold" Foreground="{Binding NetResultBrush}" Margin="0,3,0,2"/>
+                                        <TextBlock FontSize="11" Foreground="#38bdf8">
+                                            <Run Text="{Binding NetMarginLabel, Mode=OneWay}"/>
+                                            <Run Text="{Binding NetProfitPercentage, Mode=OneWay}"/>
+                                        </TextBlock>
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Grid.Column="6" Background="White" BorderBrush="#cbd5e1" BorderThickness="1" CornerRadius="8" Padding="12,10">
+                                    <StackPanel>
+                                        <TextBlock Text="⚖️ نسبة استهلاك الإيرادات" FontSize="12" FontWeight="SemiBold" Foreground="#334155"/>
+                                        <TextBlock Text="{Binding TotalExpensesPercentage}" FontSize="17" FontWeight="Bold" Foreground="#0f172a" Margin="0,3,0,4"/>
+                                        <ProgressBar Value="{Binding ExpenseRatioNumeric, Mode=OneWay}" Maximum="100" Height="7" Foreground="#ef4444" Background="#dcfce7"/>
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+
                             <!-- Revenues Section -->
                             <ContentControl Template="{StaticResource ReportSectionHeader}">
                                 <Grid>
@@ -180,12 +267,15 @@
                                             </DataTemplate>
                                         </DataGridTemplateColumn.CellTemplate>
                                     </DataGridTemplateColumn>
-                                    <DataGridTemplateColumn Header="% من المبيعات" Width="130">
+                                    <DataGridTemplateColumn Header="% من المبيعات" Width="150">
                                         <DataGridTemplateColumn.CellTemplate>
                                             <DataTemplate>
-                                                <Border Background="#eff6ff" CornerRadius="4" Padding="6,2" HorizontalAlignment="Center">
-                                                    <TextBlock Text="{Binding PercentageOfSalesText}" FontWeight="Bold" Foreground="#2563eb" TextAlignment="Center"/>
-                                                </Border>
+                                                <StackPanel VerticalAlignment="Center" Margin="6,0">
+                                                    <Border Background="#eff6ff" CornerRadius="4" Padding="6,1" HorizontalAlignment="Center">
+                                                        <TextBlock Text="{Binding PercentageOfSalesText}" FontWeight="Bold" Foreground="#2563eb" FontSize="11.5" TextAlignment="Center"/>
+                                                    </Border>
+                                                    <ProgressBar Value="{Binding PercentageOfSales, Mode=OneWay}" Maximum="100" Height="3" Margin="4,2,4,0" Foreground="#3b82f6" Background="#e2e8f0"/>
+                                                </StackPanel>
                                             </DataTemplate>
                                         </DataGridTemplateColumn.CellTemplate>
                                     </DataGridTemplateColumn>
@@ -223,12 +313,15 @@
                                             </DataTemplate>
                                         </DataGridTemplateColumn.CellTemplate>
                                     </DataGridTemplateColumn>
-                                    <DataGridTemplateColumn Header="% من المبيعات" Width="130">
+                                    <DataGridTemplateColumn Header="% من المبيعات" Width="150">
                                         <DataGridTemplateColumn.CellTemplate>
                                             <DataTemplate>
-                                                <Border Background="#fef2f2" CornerRadius="4" Padding="6,2" HorizontalAlignment="Center">
-                                                    <TextBlock Text="{Binding PercentageOfSalesText}" FontWeight="Bold" Foreground="#dc2626" TextAlignment="Center"/>
-                                                </Border>
+                                                <StackPanel VerticalAlignment="Center" Margin="6,0">
+                                                    <Border Background="#fef2f2" CornerRadius="4" Padding="6,1" HorizontalAlignment="Center">
+                                                        <TextBlock Text="{Binding PercentageOfSalesText}" FontWeight="Bold" Foreground="#dc2626" FontSize="11.5" TextAlignment="Center"/>
+                                                    </Border>
+                                                    <ProgressBar Value="{Binding PercentageOfSales, Mode=OneWay}" Maximum="100" Height="3" Margin="4,2,4,0" Foreground="#ef4444" Background="#fee2e2"/>
+                                                </StackPanel>
                                             </DataTemplate>
                                         </DataGridTemplateColumn.CellTemplate>
                                     </DataGridTemplateColumn>
@@ -245,22 +338,62 @@
                                 </Grid>
                             </Border>
 
+                            <!-- Visual Analytics Panel (In-Screen Charts for Cumulative P&L) -->
+                            <Border Background="White" BorderBrush="#e2e8f0" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,6,0,6"
+                                    Visibility="{Binding IsCumulativeChartExpanded, Converter={StaticResource BoolToVis}}">
+                                <Grid Height="240">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="1.15*"/>
+                                        <ColumnDefinition Width="14"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <Grid Grid.Column="0">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="*"/>
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Grid.Row="0" Text="📊 مقارنة الإيرادات والمصروفات وصافي الأرباح / الخسائر" FontWeight="Bold" Foreground="#1e293b" FontSize="13.5" Margin="0,0,0,6"/>
+                                        <lvc:CartesianChart Grid.Row="1" Series="{Binding CumulativeChartSeries}" LegendLocation="None">
+                                            <lvc:CartesianChart.AxisX>
+                                                <lvc:Axis Labels="{Binding CumulativeChartLabels}"/>
+                                            </lvc:CartesianChart.AxisX>
+                                            <lvc:CartesianChart.AxisY>
+                                                <lvc:Axis Title="المبلغ" LabelFormatter="{Binding MonthlyChartFormatter}"/>
+                                            </lvc:CartesianChart.AxisY>
+                                        </lvc:CartesianChart>
+                                    </Grid>
+
+                                    <Grid Grid.Column="2">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="*"/>
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Grid.Row="0" Text="🥧 توزيع أعلى بنود المصروفات" FontWeight="Bold" Foreground="#991b1b" FontSize="13.5" Margin="0,0,0,6"/>
+                                        <lvc:PieChart Grid.Row="1" Series="{Binding TopExpensePieSeries}" LegendLocation="Right" InnerRadius="35"/>
+                                    </Grid>
+                                </Grid>
+                            </Border>
+
                         </StackPanel>
                     </ScrollViewer>
 
-                    <!-- Net Profit Summary Card -->
+                    <!-- Net Profit / Loss Summary Card -->
                     <Border Grid.Row="1" Padding="16,12" Background="#1e293b" CornerRadius="10" Margin="0,10,0,0">
                         <Grid>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
-                                <TextBlock Text="💎" FontSize="20" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="{Binding NetResultIcon}" FontSize="20" Margin="0,0,8,0" VerticalAlignment="Center"/>
                                 <TextBlock Text="{Binding NetProfitLabel}" Foreground="White" FontWeight="Bold" FontSize="17" VerticalAlignment="Center"/>
+                                <Border Background="{Binding NetResultBadgeBgBrush}" CornerRadius="10" Padding="9,2" Margin="10,0,0,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding NetResultBadgeText}" Foreground="White" FontWeight="Bold" FontSize="11.5"/>
+                                </Border>
                             </StackPanel>
                             
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                <TextBlock Text="{Binding NetProfit, Converter={StaticResource AccountConverter}}" Foreground="#34d399" FontWeight="Bold" FontSize="20" VerticalAlignment="Center" Margin="0,0,20,0"/>
+                                <TextBlock Text="{Binding NetProfit, Converter={StaticResource AccountConverter}}" Foreground="{Binding NetResultBrush}" FontWeight="Bold" FontSize="20" VerticalAlignment="Center" Margin="0,0,20,0"/>
                                 <Border Background="#334155" CornerRadius="6" Padding="10,4" VerticalAlignment="Center">
                                     <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="هامش الربح: " Foreground="#94a3b8" FontSize="13" VerticalAlignment="Center"/>
+                                        <TextBlock Text="{Binding NetMarginLabel}" Foreground="#94a3b8" FontSize="13" VerticalAlignment="Center"/>
                                         <TextBlock Text="{Binding NetProfitPercentage}" Foreground="#38bdf8" FontWeight="Bold" FontSize="14" VerticalAlignment="Center"/>
                                     </StackPanel>
                                 </Border>
@@ -286,7 +419,7 @@
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
 
-                            <TextBlock Grid.Row="0" Text="📋 مصفوفة الأداء المالي المقارن مقسمة حسب الأشهر" FontWeight="Bold" Foreground="#334155" FontSize="14" Margin="5,0,0,8"/>
+                            <TextBlock Grid.Row="0" Text="📋 مصفوفة الأداء المالي المقارن مقسمة حسب الأشهر" FontWeight="Bold" Foreground="#334155" FontSize="14" Margin="5,0,0,6"/>
 
                             <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
                                 <StackPanel>
@@ -298,6 +431,10 @@
                                               HeadersVisibility="Column" GridLinesVisibility="All" BorderThickness="0" Background="White" RowHeight="30" FontSize="12">
                                         <!-- Columns generated dynamically in code-behind -->
                                     </DataGrid>
+                                    <DataGrid x:Name="MonthlyRevenueTotalGrid" ItemsSource="{Binding MonthlyRevenueTotalRows}" AutoGenerateColumns="False" IsReadOnly="True"
+                                              HeadersVisibility="None" GridLinesVisibility="All" BorderThickness="0,1,0,1" BorderBrush="#BBF7D0"
+                                              Background="#F0FDF4" RowBackground="#F0FDF4" Foreground="#15803D" RowHeight="32" FontSize="12" FontWeight="Bold"
+                                              CanUserAddRows="False" CanUserDeleteRows="False" CanUserResizeColumns="False"/>
 
                                     <!-- Expenses Matrix Grid -->
                                     <Border Background="#fef2f2" Padding="8,4" CornerRadius="4" Margin="0,12,0,4">
@@ -307,6 +444,31 @@
                                               HeadersVisibility="Column" GridLinesVisibility="All" BorderThickness="0" Background="White" RowHeight="30" FontSize="12">
                                         <!-- Columns generated dynamically in code-behind -->
                                     </DataGrid>
+                                    <DataGrid x:Name="MonthlyExpenseTotalGrid" ItemsSource="{Binding MonthlyExpenseTotalRows}" AutoGenerateColumns="False" IsReadOnly="True"
+                                              HeadersVisibility="None" GridLinesVisibility="All" BorderThickness="0,1,0,1" BorderBrush="#FECACA"
+                                              Background="#FEF2F2" RowBackground="#FEF2F2" Foreground="#B91C1C" RowHeight="32" FontSize="12" FontWeight="Bold"
+                                              CanUserAddRows="False" CanUserDeleteRows="False" CanUserResizeColumns="False"/>
+
+                                    <!-- Per-Month Profit/Loss Summary Row directly under Expenses -->
+                                    <DataGrid x:Name="MonthlySummaryGrid" ItemsSource="{Binding MonthlySummaryRows}" AutoGenerateColumns="False" IsReadOnly="True"
+                                              HeadersVisibility="None" GridLinesVisibility="All" BorderThickness="0,2,0,1" BorderBrush="#CBD5E1"
+                                              Background="#F8FAFC" RowBackground="#F8FAFC" RowHeight="44" FontSize="12" Margin="0,2,0,0"
+                                              CanUserAddRows="False" CanUserDeleteRows="False" CanUserResizeColumns="False">
+                                        <!-- Columns generated dynamically in code-behind to align with each month -->
+                                    </DataGrid>
+
+                                    <!-- Monthly Comparative Dynamic Net Summary Bar -->
+                                    <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="6" Padding="10,7" Margin="0,10,0,0">
+                                        <Grid>
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding MonthlyNetLabel}" FontWeight="Bold" FontSize="13.5" Foreground="{Binding MonthlyNetBrush}" VerticalAlignment="Center"/>
+                                                <Border Background="#E2E8F0" CornerRadius="8" Padding="8,2" Margin="8,0,0,0" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding MonthlyNetBadgeText}" FontWeight="Bold" FontSize="11" Foreground="{Binding MonthlyNetBrush}"/>
+                                                </Border>
+                                            </StackPanel>
+                                            <TextBlock Text="{Binding MonthlyNetValue, Converter={StaticResource AccountConverter}}" FontWeight="Bold" FontSize="15" Foreground="{Binding MonthlyNetBrush}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                        </Grid>
+                                    </Border>
                                 </StackPanel>
                             </ScrollViewer>
                         </Grid>
@@ -320,7 +482,7 @@
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
 
-                            <TextBlock Grid.Row="0" Text="📈 الرسم البياني لمسار الإيرادات والمصروفات وصافي الأرباح شهراً بشهر" FontWeight="Bold" Foreground="#334155" FontSize="14" Margin="5,0,0,8"/>
+                            <TextBlock Grid.Row="0" Text="{Binding MonthlyChartTitle}" FontWeight="Bold" Foreground="#334155" FontSize="14" Margin="5,0,0,8"/>
 
                             <lvc:CartesianChart Grid.Row="1" Series="{Binding MonthlyChartSeries}" LegendLocation="Top">
                                 <lvc:CartesianChart.AxisX>

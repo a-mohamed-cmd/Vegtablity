@@ -41,6 +41,7 @@ Namespace Errors
         Public Property ErrorCode As String = ""
         Public Property SourceName As String = ""
         Public Property OccurredAt As DateTime = DateTime.Now
+        Public Property CustomDurationSeconds As Double? = Nothing
 
         Public ReadOnly Property IsError As Boolean
             Get

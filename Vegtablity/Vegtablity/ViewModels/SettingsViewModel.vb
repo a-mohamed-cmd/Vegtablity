@@ -8,6 +8,8 @@ Namespace ViewModels
         Inherits BaseViewModel
 
         Private ReadOnly _settingsService As New Services.SettingsService()
+        Private ReadOnly _hrService As New Services.HRService()
+        Private ReadOnly _integrationService As New Services.Integrations.IntegrationManagerService()
 
         ' ===== Units =====
         Private _units As ObservableCollection(Of Unit)
@@ -32,8 +34,11 @@ Namespace ViewModels
         Private _isEditingWarehouse As Boolean
         Private _warehouseNameError As String
 
-        ' ===== Status =====
+        ' ===== Status & Readiness =====
         Private _statusMessage As String
+        Private _selectedTabIndex As Integer
+        Private _companyInfo As CompanyInfo
+        Private _readinessReport As Helpers.SetupReadinessReport
 
         Public Sub New()
             LoadData()
@@ -218,7 +223,7 @@ Namespace ViewModels
         End Property
 #End Region
 
-#Region "Properties - Status"
+#Region "Properties - Status & Readiness"
         Public Property StatusMessage As String
             Get
                 Return _statusMessage
@@ -227,6 +232,36 @@ Namespace ViewModels
                 SetProperty(_statusMessage, value)
                 Errors.SnapMessageService.ShowFromStatusMessage(value, "SettingsViewModel")
             End Set
+        End Property
+
+        Public Property SelectedTabIndex As Integer
+            Get
+                Return _selectedTabIndex
+            End Get
+            Set(value As Integer)
+                SetProperty(_selectedTabIndex, value)
+            End Set
+        End Property
+
+        Public Property ReadinessReport As Helpers.SetupReadinessReport
+            Get
+                Return _readinessReport
+            End Get
+            Set(value As Helpers.SetupReadinessReport)
+                SetProperty(_readinessReport, value)
+            End Set
+        End Property
+
+        Public ReadOnly Property RefreshReadinessCommand As ICommand
+            Get
+                Return New Helpers.RelayCommand(Sub(o) RefreshReadiness())
+            End Get
+        End Property
+
+        Public ReadOnly Property NavigateToMissingCommand As ICommand
+            Get
+                Return New Helpers.RelayCommand(AddressOf ExecuteNavigateToMissing)
+            End Get
         End Property
 #End Region
 
@@ -296,10 +331,148 @@ Namespace ViewModels
                 Units = New ObservableCollection(Of Unit)(_settingsService.GetAllUnits())
                 Categories = New ObservableCollection(Of Category)(_settingsService.GetAllCategories())
                 Warehouses = New ObservableCollection(Of Warehouse)(_settingsService.GetAllWarehouses())
+                _companyInfo = _settingsService.GetCompanyInfo()
+                EvaluateReadiness(_companyInfo)
             Catch ex As Exception
                 StatusMessage = "خطأ في تحميل البيانات: " & ex.Message
                 Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.Settings.LoadError, "SettingsViewModel")
+                EvaluateReadiness(If(_companyInfo, New CompanyInfo()))
             End Try
+        End Sub
+
+        ''' <summary>
+        ''' يعيد تحميل حالة الإعدادات العامة وتحديث نسبة الجاهزية وإرشادات النواقص.
+        ''' </summary>
+        Public Sub RefreshReadiness()
+            Try
+                _companyInfo = _settingsService.GetCompanyInfo()
+            Catch
+                If _companyInfo Is Nothing Then _companyInfo = New CompanyInfo()
+            End Try
+            EvaluateReadiness(_companyInfo)
+        End Sub
+
+        ''' <summary>
+        ''' يفحص عناصر الإعدادات الأساسية ويحسب نسبة الجاهزية؛ تختفي الإرشادات عند وصول النسبة إلى 100%.
+        ''' </summary>
+        Public Sub EvaluateReadiness(Optional companyOverride As CompanyInfo = Nothing)
+            Dim company = If(companyOverride, If(_companyInfo, New CompanyInfo()))
+            Dim hasUnits = Units IsNot Nothing AndAlso Units.Count > 0
+            Dim hasCategories = Categories IsNot Nothing AndAlso Categories.Count > 0
+            Dim hasWarehouses = Warehouses IsNot Nothing AndAlso Warehouses.Count > 0
+            Dim hasCompanyIdentity = Helpers.SetupReadinessEvaluator.IsCompanyIdentityReady(company)
+            Dim hasCompanyContact = Helpers.SetupReadinessEvaluator.IsCompanyContactReady(company)
+
+            Dim checks As New List(Of Helpers.SetupReadinessItem) From {
+                New Helpers.SetupReadinessItem With {
+                    .Key = "Units",
+                    .Title = "وحدات القياس",
+                    .Hint = "أضف وحدة قياس واحدة على الأقل (حبة، كرتون، كيلو...) لبدء تعريف الأصناف.",
+                    .Weight = 15,
+                    .IsCompleted = hasUnits,
+                    .TargetTabIndex = 0
+                },
+                New Helpers.SetupReadinessItem With {
+                    .Key = "Categories",
+                    .Title = "تصنيفات الأصناف",
+                    .Hint = "أضف تصنيفاً واحداً على الأقل لتنظيم الأصناف وتقارير المبيعات والمخزون.",
+                    .Weight = 15,
+                    .IsCompleted = hasCategories,
+                    .TargetTabIndex = 1
+                },
+                New Helpers.SetupReadinessItem With {
+                    .Key = "Warehouses",
+                    .Title = "المخازن والمستودعات",
+                    .Hint = "أنشئ مخزناً واحداً على الأقل لضبط الأرصدة وحركات الفواتير.",
+                    .Weight = 15,
+                    .IsCompleted = hasWarehouses,
+                    .TargetTabIndex = 2
+                },
+                New Helpers.SetupReadinessItem With {
+                    .Key = "CompanyIdentity",
+                    .Title = "اسم الشركة والعملة",
+                    .Hint = "أدخل اسم الشركة ورمز العملة/العملة الصغرى في تبويب بيانات الشركة لظهورها بالفواتير والتفقيط.",
+                    .Weight = 25,
+                    .IsCompleted = hasCompanyIdentity,
+                    .TargetTabIndex = 3
+                },
+                New Helpers.SetupReadinessItem With {
+                    .Key = "CompanyContact",
+                    .Title = "رقم التواصل والعنوان الرسمي",
+                    .Hint = "أكمل رقم التواصل والعنوان الرسمي في تبويب بيانات الشركة لاعتمادهما بترويسة المطبوعات.",
+                    .Weight = 15,
+                    .IsCompleted = hasCompanyContact,
+                    .TargetTabIndex = 3
+                }
+            }
+
+            ' الربط الذري مع ضوابط احتساب الرواتب والموارد البشرية عند تفعيلها
+            If company.EnableHR Then
+                Dim hrReady As Boolean = False
+                Try
+                    Dim rules = _hrService.GetPayrollSettings()
+                    Dim leaveCount = _hrService.GetLeaveTypes().Count()
+                    hrReady = Helpers.SetupReadinessEvaluator.IsPayrollFullyReady(rules, leaveCount)
+                Catch
+                    hrReady = False
+                End Try
+
+                checks.Add(New Helpers.SetupReadinessItem With {
+                    .Key = "HRPayrollRules",
+                    .Title = "ضوابط احتساب الرواتب (الموارد البشرية)",
+                    .Hint = "نظام الموارد البشرية مفعّل، وتحتاج ضوابط احتساب الرواتب إلى مراجعة واعتماد في شاشة ضوابط الرواتب.",
+                    .Weight = 15,
+                    .IsCompleted = hrReady,
+                    .TargetFormName = "HRSettings",
+                    .TargetTabIndex = 0
+                })
+            End If
+
+            ' الربط الذري مع إعدادات الربط وبوابات الدفع والتوصيل عند تفعيل أي بوابة
+            If company.HasAnyIntegrationEnabled Then
+                Dim intReady As Boolean = False
+                Dim pendingNames As String = ""
+                Try
+                    Dim enabledProviders = _integrationService.GetProviders(onlyEnabled:=True)
+                    Dim incomplete = enabledProviders.Where(Function(p) Not Helpers.SetupReadinessEvaluator.IsProviderConfiguredAndVerified(p)).ToList()
+                    intReady = (enabledProviders.Count > 0 AndAlso incomplete.Count = 0)
+                    If incomplete.Count > 0 Then
+                        pendingNames = String.Join("، ", incomplete.Select(Function(p) p.ProviderNameAr))
+                    End If
+                Catch
+                    intReady = False
+                End Try
+
+                checks.Add(New Helpers.SetupReadinessItem With {
+                    .Key = "IntegrationGateways",
+                    .Title = "جاهزية بوابات الدفع والربط المفعّلة",
+                    .Hint = If(String.IsNullOrWhiteSpace(pendingNames),
+                               "أكمل مفاتيح الربط واختبر الاتصال واحفظ الإعدادات للبوابات المفعّلة.",
+                               $"بوابات مفعّلة تنتظر اختبار الاتصال والحفظ: {pendingNames}"),
+                    .Weight = 15,
+                    .IsCompleted = intReady,
+                    .TargetFormName = "IntegrationSettings",
+                    .TargetTabIndex = 0
+                })
+            End If
+
+            ReadinessReport = Helpers.SetupReadinessEvaluator.Evaluate(
+                checks,
+                "جميع الإعدادات الأساسية والمربوطة مكتملة وجاهزة لبدء العمل",
+                "الإعدادات العامة والإعدادات المرتبطة غير مكتملة بعد",
+                "مطلوب استكمال الإعدادات التأسيسية قبل بدء التشغيل",
+                "أكمل النواقص الموضحة أدناه أو انتقل مباشرة لإعداداتها للوصول إلى 100%؛ سيختفي هذا التنبيه تلقائياً عند اتمام الجاهزية."
+            )
+        End Sub
+
+        Private Sub ExecuteNavigateToMissing(param As Object)
+            Dim item = TryCast(param, Helpers.SetupReadinessItem)
+            If item Is Nothing Then Return
+            If Not String.IsNullOrWhiteSpace(item.TargetFormName) Then
+                Helpers.SetupReadinessHub.RequestNavigation(item.TargetFormName, item.TargetTabIndex)
+            ElseIf item.TargetTabIndex >= 0 Then
+                SelectedTabIndex = item.TargetTabIndex
+            End If
         End Sub
 
         ' --- Units ---

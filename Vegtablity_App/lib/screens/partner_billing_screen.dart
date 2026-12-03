@@ -11,6 +11,8 @@ import '../services/offline_sync_service.dart';
 import '../viewmodels/sync_viewmodel.dart';
 import '../services/printer_service.dart';
 import '../widgets/product_entry_scanner.dart';
+import '../widgets/delivery_summary_card.dart';
+import '../screens/delivery_info_page.dart';
 import '../core/localization/app_localizations.dart';
 import '../errors/snap_message_service.dart';
 
@@ -56,12 +58,57 @@ class _PartnerBillingScreenState extends State<PartnerBillingScreen> {
   List<Map<String, dynamic>> _accounts = [];
   int? _selectedAccountId;
 
+  final GlobalKey _deliveryCardKey = GlobalKey();
+  String? _tempCustomerName;
+  String? _tempPhone;
+  String? _tempAddress;
+  String? _tempDeliveryDate;
+  String? _tempDeliveryTime;
+  String? _tempNotes;
+
   @override
   void initState() {
     super.initState();
     _filteredAllowedItems = widget.allowedItems;
+    _tempCustomerName = widget.tempCustomerName;
+    _tempPhone = widget.tempPhone;
+    _tempAddress = widget.tempAddress;
+    _tempDeliveryDate = widget.tempDeliveryDate;
+    _tempDeliveryTime = widget.tempDeliveryTime;
+    _tempNotes = widget.tempNotes;
     _focusNode.requestFocus();
     _loadPaymentAccounts();
+  }
+
+  Future<void> _openDeliveryEditor() async {
+    final result = await showDeliveryInfoPage(
+      context: context,
+      sourceKey: _deliveryCardKey,
+      initialCustomerName: initialDeliveryPartnerValue(
+          _tempCustomerName, widget.partner, 'PartnerName'),
+      initialPhone:
+          initialDeliveryPartnerValue(_tempPhone, widget.partner, 'Phone'),
+      initialAddress:
+          initialDeliveryPartnerValue(_tempAddress, widget.partner, 'Address'),
+      initialDeliveryDate: _tempDeliveryDate,
+      initialDeliveryTime: _tempDeliveryTime,
+      initialNotes: _tempNotes,
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      _tempCustomerName = result.customerName;
+      _tempPhone = result.phone;
+      _tempAddress = result.address;
+      _tempDeliveryDate = result.deliveryDate;
+      _tempDeliveryTime = result.deliveryTime;
+      _tempNotes = result.notes;
+    });
+    if (result.cleared) {
+      SnapMessageService.showWarning(
+        context,
+        context.tr('pos_delivery_cleared_msg'),
+      );
+    }
   }
 
   Future<void> _loadPaymentAccounts() async {
@@ -760,6 +807,12 @@ class _PartnerBillingScreenState extends State<PartnerBillingScreen> {
     }).toList();
 
     // Build payload matching InvoiceCreate schema
+    final bool isTempOrderMode =
+        Provider.of<SettingsProvider>(context, listen: false)
+            .isTempOrderDeliveryMode;
+    final bool canUseDelivery = widget.type == 'Sales' && isTempOrderMode;
+    final String? outNotes = canUseDelivery ? _tempNotes : null;
+
     final payload = {
       'InvType': widget.type == 'Sales' ? 'Sales' : 'Purchase',
       'InvDate': DateTime.now().toIso8601String(),
@@ -771,18 +824,18 @@ class _PartnerBillingScreenState extends State<PartnerBillingScreen> {
       'PaidAmount': paid,
       'Remainder': remainder,
       'Notes':
-          '${context.tr('pb_offer_notes')}${widget.quoteId}${widget.tempNotes != null && widget.tempNotes!.isNotEmpty ? " | " + widget.tempNotes! : ""}',
+          '${context.tr('pb_offer_notes')}${widget.quoteId}${outNotes != null && outNotes.isNotEmpty ? " | $outNotes" : ""}',
       'IsPosted': false,
       'Details': details,
       if ((paymentAccountId ?? _selectedAccountId) != null)
         'PaymentAccountID': paymentAccountId ?? _selectedAccountId,
       if (paymentSplits != null && paymentSplits.isNotEmpty)
         'PaymentSplits': paymentSplits,
-      'TempCustomerName': widget.tempCustomerName,
-      'TempPhone': widget.tempPhone,
-      'TempAddress': widget.tempAddress,
-      'TempDeliveryDate': widget.tempDeliveryDate,
-      'TempDeliveryTime': widget.tempDeliveryTime,
+      'TempCustomerName': canUseDelivery ? _tempCustomerName : null,
+      'TempPhone': canUseDelivery ? _tempPhone : null,
+      'TempAddress': canUseDelivery ? _tempAddress : null,
+      'TempDeliveryDate': canUseDelivery ? _tempDeliveryDate : null,
+      'TempDeliveryTime': canUseDelivery ? _tempDeliveryTime : null,
     };
 
     final nav = Navigator.of(context);
@@ -840,11 +893,11 @@ class _PartnerBillingScreenState extends State<PartnerBillingScreen> {
             'PaymentSplits': paymentSplits,
           if (paymentAccountName != null && paymentAccountName.isNotEmpty)
             'PaymentAccountName': paymentAccountName,
-          'temp_customer_name': widget.tempCustomerName,
-          'temp_phone': widget.tempPhone,
-          'temp_address': widget.tempAddress,
-          'temp_delivery_date': widget.tempDeliveryDate,
-          'temp_delivery_time': widget.tempDeliveryTime,
+          'temp_customer_name': canUseDelivery ? _tempCustomerName : null,
+          'temp_phone': canUseDelivery ? _tempPhone : null,
+          'temp_address': canUseDelivery ? _tempAddress : null,
+          'temp_delivery_date': canUseDelivery ? _tempDeliveryDate : null,
+          'temp_delivery_time': canUseDelivery ? _tempDeliveryTime : null,
           'items': _cartItems
               .map((c) => {
                     'name': c['name'],
@@ -1055,6 +1108,19 @@ class _PartnerBillingScreenState extends State<PartnerBillingScreen> {
                           ),
                         ),
                         const SizedBox(height: 6),
+                        if (widget.type == 'Sales' &&
+                            context
+                                .watch<SettingsProvider>()
+                                .isTempOrderDeliveryMode)
+                          DeliverySummaryCard(
+                            cardKey: _deliveryCardKey,
+                            customerName: _tempCustomerName,
+                            phone: _tempPhone,
+                            address: _tempAddress,
+                            deliveryDate: _tempDeliveryDate,
+                            deliveryTime: _tempDeliveryTime,
+                            onTap: _openDeliveryEditor,
+                          ),
                         // Allowed Items List (Tap to add)
                         Expanded(
                           child: _buildMobileCatalogList(),
@@ -1269,6 +1335,18 @@ class _PartnerBillingScreenState extends State<PartnerBillingScreen> {
               ],
             ),
           ),
+          if (widget.type == 'Sales' &&
+              context.watch<SettingsProvider>().isTempOrderDeliveryMode)
+            DeliverySummaryCard(
+              cardKey: _deliveryCardKey,
+              customerName: _tempCustomerName,
+              phone: _tempPhone,
+              address: _tempAddress,
+              deliveryDate: _tempDeliveryDate,
+              deliveryTime: _tempDeliveryTime,
+              onTap: _openDeliveryEditor,
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            ),
           Expanded(
             child: _cartItems.isEmpty
                 ? Center(

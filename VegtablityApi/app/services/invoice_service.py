@@ -285,14 +285,22 @@ class InvoiceService:
 
     @staticmethod
     def _build_details_xml(details) -> str:
+        if not details or len(details) == 0:
+            raise ValueError("لا يمكن حفظ فاتورة بدون أصناف.")
         root = ET.Element("Details")
         for detail in details:
+            product_id = int(detail.ProductID or 0)
+            if product_id <= 0:
+                raise ValueError("يوجد صنف بدون معرف منتج صالح (ProductID).")
+            qty = float(detail.Quantity or 0.0)
+            if qty <= 0:
+                raise ValueError("كمية الصنف يجب أن تكون أكبر من الصفر.")
             ET.SubElement(root, "Item", {
-                "ProductID": str(detail.ProductID),
-                "UnitPrice": f"{detail.UnitPrice:.2f}",
-                "Quantity": f"{detail.Quantity:.2f}",
-                "TotalPrice": f"{detail.TotalPrice:.2f}",
-                "CostPrice": f"{detail.CostPrice:.2f}"
+                "ProductID": str(product_id),
+                "UnitPrice": f"{float(detail.UnitPrice or 0.0):.3f}",
+                "Quantity": f"{qty:.3f}",
+                "TotalPrice": f"{float(detail.TotalPrice or 0.0):.3f}",
+                "CostPrice": f"{float(detail.CostPrice or 0.0):.3f}"
             })
         return ET.tostring(root, encoding='unicode')
 

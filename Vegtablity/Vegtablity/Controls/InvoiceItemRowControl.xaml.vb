@@ -40,6 +40,20 @@ Namespace Controls
             End Set
         End Property
 
+        Public Shared ReadOnly IsArrowNavigationEnabledProperty As DependencyProperty =
+            DependencyProperty.Register(NameOf(IsArrowNavigationEnabled), GetType(Boolean),
+                GetType(InvoiceItemRowControl),
+                New PropertyMetadata(False))
+
+        Public Property IsArrowNavigationEnabled As Boolean
+            Get
+                Return CBool(GetValue(IsArrowNavigationEnabledProperty))
+            End Get
+            Set(value As Boolean)
+                SetValue(IsArrowNavigationEnabledProperty, value)
+            End Set
+        End Property
+
         ' ══════════════════════════════════════════════════════
         '  Events
         ' ══════════════════════════════════════════════════════
@@ -137,6 +151,7 @@ Namespace Controls
         ' ══════════════════════════════════════════════════════
 
         Private Sub BarcodeBox_PreviewKeyDown(sender As Object, e As KeyEventArgs)
+            If TryHandleVerticalArrowKey(0, e) Then Return
             If e.Key = Key.Enter Then
                 Dim code = BarcodeBox.Text.Trim()
                 If Not String.IsNullOrEmpty(code) AndAlso ProductsList IsNot Nothing Then
@@ -168,67 +183,38 @@ Namespace Controls
         '  Quantity & Price Handling & Navigation
         ' ══════════════════════════════════════════════════════
 
-        Private Sub QuantityBox_LostFocus(sender As Object, e As RoutedEventArgs)
-            Dim tb = TryCast(sender, TextBox)
-            If tb Is Nothing Then Return
-            Dim val As Decimal = 0
-            Dim txt = tb.Text.Trim().Replace(",", ".")
-            If Decimal.TryParse(txt, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, val) Then
-                Dim detail = TryCast(Me.DataContext, InvoiceDetail)
-                If detail IsNot Nothing AndAlso detail.Quantity <> val Then
-                    detail.Quantity = val
-                    RaiseEvent AmountChanged(Me, EventArgs.Empty)
-                End If
+        Private Sub AmountBox_ValueChanged(sender As Object, e As EventArgs)
+            RaiseEvent AmountChanged(Me, EventArgs.Empty)
+        End Sub
+
+        Private Sub ProductDropdown_PreviewKeyDown(sender As Object, e As KeyEventArgs)
+            If ProductDropdown IsNot Nothing AndAlso Not ProductDropdown.IsDropdownOpen Then
+                TryHandleVerticalArrowKey(1, e)
             End If
+        End Sub
+
+        Private Sub UnitBox_PreviewKeyDown(sender As Object, e As KeyEventArgs)
+            TryHandleVerticalArrowKey(2, e)
+        End Sub
+
+        Private Sub QuantityBox_EnterCommitted(sender As Object, e As EventArgs)
+            FocusUnitPrice()
         End Sub
 
         Private Sub QuantityBox_PreviewKeyDown(sender As Object, e As KeyEventArgs)
-            If e.Key = Key.Enter Then
-                e.Handled = True
-                Dim val As Decimal = 0
-                Dim txt = QuantityBox.Text.Trim().Replace(",", ".")
-                If Decimal.TryParse(txt, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, val) Then
-                    Dim detail = TryCast(Me.DataContext, InvoiceDetail)
-                    If detail IsNot Nothing AndAlso detail.Quantity <> val Then
-                        detail.Quantity = val
-                        RaiseEvent AmountChanged(Me, EventArgs.Empty)
-                    End If
-                End If
-                FocusUnitPrice()
-            End If
+            TryHandleVerticalArrowKey(3, e)
         End Sub
 
-        Private Sub UnitPriceBox_LostFocus(sender As Object, e As RoutedEventArgs)
-            Dim tb = TryCast(sender, TextBox)
-            If tb Is Nothing Then Return
-            Dim val As Decimal = 0
-            Dim txt = tb.Text.Trim().Replace(",", ".")
-            If Decimal.TryParse(txt, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, val) Then
-                Dim detail = TryCast(Me.DataContext, InvoiceDetail)
-                If detail IsNot Nothing AndAlso detail.UnitPrice <> val Then
-                    detail.UnitPrice = val
-                    RaiseEvent AmountChanged(Me, EventArgs.Empty)
-                End If
-            End If
+        Private Sub UnitPriceBox_EnterCommitted(sender As Object, e As EventArgs)
+            TotalPriceBox.Focus()
         End Sub
 
         Private Sub UnitPriceBox_PreviewKeyDown(sender As Object, e As KeyEventArgs)
-            If e.Key = Key.Enter Then
-                e.Handled = True
-                Dim val As Decimal = 0
-                Dim txt = UnitPriceBox.Text.Trim().Replace(",", ".")
-                If Decimal.TryParse(txt, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, val) Then
-                    Dim detail = TryCast(Me.DataContext, InvoiceDetail)
-                    If detail IsNot Nothing AndAlso detail.UnitPrice <> val Then
-                        detail.UnitPrice = val
-                        RaiseEvent AmountChanged(Me, EventArgs.Empty)
-                    End If
-                End If
-                TotalPriceBox.Focus()
-            End If
+            TryHandleVerticalArrowKey(4, e)
         End Sub
 
         Private Sub TotalPriceBox_PreviewKeyDown(sender As Object, e As KeyEventArgs)
+            If TryHandleVerticalArrowKey(5, e) Then Return
             If e.Key = Key.Enter Then
                 e.Handled = True
                 RaiseEvent RequestAddNewRow(Me, EventArgs.Empty)
@@ -236,14 +222,83 @@ Namespace Controls
         End Sub
 
         ' ══════════════════════════════════════════════════════
-        '  Amount Formatting, Clear on Focus & Validation
+        '  Vertical Arrow-Key Navigation & Validation
         ' ══════════════════════════════════════════════════════
 
-        Private Sub AmountBox_GotFocus(sender As Object, e As RoutedEventArgs)
-            Dim tb = TryCast(sender, TextBox)
-            If tb Is Nothing Then Return
-            tb.SelectAll()
+        Private Function TryHandleVerticalArrowKey(columnIndex As Integer, e As KeyEventArgs) As Boolean
+            If Not IsArrowNavigationEnabled Then Return False
+            If e.Key <> Key.Up AndAlso e.Key <> Key.Down Then Return False
+
+            e.Handled = True
+            Dim delta As Integer = If(e.Key = Key.Up, -1, 1)
+            NavigateToAdjacentRow(columnIndex, delta)
+            Return True
+        End Function
+
+        Private Sub NavigateToAdjacentRow(columnIndex As Integer, delta As Integer)
+            Dim itemsCtrl = FindParentVisual(Of ItemsControl)(Me)
+            If itemsCtrl Is Nothing OrElse itemsCtrl.Items.Count <= 1 Then Return
+
+            Dim myContainer = TryCast(itemsCtrl.ItemContainerGenerator.ContainerFromItem(Me.DataContext), FrameworkElement)
+            If myContainer Is Nothing Then Return
+
+            Dim currentIndex = itemsCtrl.ItemContainerGenerator.IndexFromContainer(myContainer)
+            Dim targetIndex = currentIndex + delta
+            If targetIndex < 0 OrElse targetIndex >= itemsCtrl.Items.Count Then Return
+
+            Dim targetContainer = TryCast(itemsCtrl.ItemContainerGenerator.ContainerFromIndex(targetIndex), FrameworkElement)
+            If targetContainer Is Nothing Then Return
+
+            Dim targetRow = FindChildVisual(Of InvoiceItemRowControl)(targetContainer)
+            If targetRow Is Nothing Then Return
+
+            targetRow.BringIntoView()
+            targetRow.FocusColumn(columnIndex)
         End Sub
+
+        Public Sub FocusColumn(columnIndex As Integer)
+            Dispatcher.BeginInvoke(New Action(Sub()
+                Select Case columnIndex
+                    Case 0
+                        BarcodeBox.Focus()
+                        BarcodeBox.SelectAll()
+                    Case 1
+                        ProductDropdown.FocusSearchBox()
+                    Case 2
+                        UnitBox.Focus()
+                        UnitBox.SelectAll()
+                    Case 3
+                        QuantityBox.Focus()
+                        QuantityBox.SelectAll()
+                    Case 4
+                        UnitPriceBox.Focus()
+                        UnitPriceBox.SelectAll()
+                    Case 5
+                        TotalPriceBox.Focus()
+                        TotalPriceBox.SelectAll()
+                End Select
+            End Sub), Windows.Threading.DispatcherPriority.Input)
+        End Sub
+
+        Private Shared Function FindParentVisual(Of T As DependencyObject)(child As DependencyObject) As T
+            Dim current = VisualTreeHelper.GetParent(child)
+            While current IsNot Nothing
+                Dim match = TryCast(current, T)
+                If match IsNot Nothing Then Return match
+                current = VisualTreeHelper.GetParent(current)
+            End While
+            Return Nothing
+        End Function
+
+        Private Shared Function FindChildVisual(Of T As DependencyObject)(parent As DependencyObject) As T
+            If parent Is Nothing Then Return Nothing
+            If TypeOf parent Is T Then Return DirectCast(parent, T)
+            For i As Integer = 0 To VisualTreeHelper.GetChildrenCount(parent) - 1
+                Dim res = FindChildVisual(Of T)(VisualTreeHelper.GetChild(parent, i))
+                If res IsNot Nothing Then Return res
+            Next
+            Return Nothing
+        End Function
 
         Private Sub AmountBox_PreviewTextInput(sender As Object, e As TextCompositionEventArgs)
             Dim tb = TryCast(sender, TextBox)

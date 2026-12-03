@@ -1656,13 +1656,17 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
+    -- توحيد البحث بالتاريخ فقط (DATE) بدون وقت لضمان شمول كامل حركات اليوم الأخير
+    DECLARE @FromDate DATE = CAST(@StartDate AS DATE);
+    DECLARE @ToDate DATE = CAST(@EndDate AS DATE);
+
     -- 1. Calculate Transactional Totals
     WITH RawTotals AS (
         SELECT 
             AccountID,
-            SUM(CASE WHEN EntryDate < @StartDate THEN (DebitAmount - CreditAmount) ELSE 0 END) as OpeningBalance,
-            SUM(CASE WHEN EntryDate >= @StartDate AND EntryDate <= @EndDate THEN DebitAmount ELSE 0 END) as PeriodDebit,
-            SUM(CASE WHEN EntryDate >= @StartDate AND EntryDate <= @EndDate THEN CreditAmount ELSE 0 END) as PeriodCredit
+            SUM(CASE WHEN CAST(EntryDate AS DATE) < @FromDate THEN (DebitAmount - CreditAmount) ELSE 0 END) as OpeningBalance,
+            SUM(CASE WHEN CAST(EntryDate AS DATE) BETWEEN @FromDate AND @ToDate THEN DebitAmount ELSE 0 END) as PeriodDebit,
+            SUM(CASE WHEN CAST(EntryDate AS DATE) BETWEEN @FromDate AND @ToDate THEN CreditAmount ELSE 0 END) as PeriodCredit
         FROM [Accounting].[JournalEntries]
         GROUP BY AccountID
     ),
@@ -4990,33 +4994,42 @@ IF OBJECT_ID('[Reports].[sp_Report_UnpaidInvoicesAging]', 'P') IS NOT NULL DROP 
 GO
 CREATE PROCEDURE [Reports].[sp_Report_UnpaidInvoicesAging]
     @AsOfDate DATE = NULL,
-    @PartnerID INT = NULL
+    @PartnerID INT = NULL,
+    @StartDate DATE = NULL,
+    @EndDate DATE = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
-    IF @AsOfDate IS NULL SET @AsOfDate = GETDATE();
+    DECLARE @TargetDate DATE = ISNULL(@AsOfDate, ISNULL(@EndDate, CAST(GETDATE() AS DATE)));
 
     SELECT 
         i.InvID,
         i.InvDate,
-        p.PartnerName AS CustomerName,
+        ISNULL(p.PartnerName, N'عميل نقدي') AS CustomerName,
+        ISNULL(p.Phone, N'-') AS Phone,
         i.NetAmount AS InvoiceTotal,
         i.PaidAmount,
         i.Remainder AS UnpaidBalance,
-        DATEDIFF(DAY, i.InvDate, @AsOfDate) AS DaysOverdue,
+        DATEDIFF(DAY, CAST(i.InvDate AS DATE), @TargetDate) AS DaysOverdue,
         CASE 
-            WHEN DATEDIFF(DAY, i.InvDate, @AsOfDate) <= 30 THEN '1_0_to_30_Days'
-            WHEN DATEDIFF(DAY, i.InvDate, @AsOfDate) <= 60 THEN '2_31_to_60_Days'
-            WHEN DATEDIFF(DAY, i.InvDate, @AsOfDate) <= 90 THEN '3_61_to_90_Days'
+            WHEN DATEDIFF(DAY, CAST(i.InvDate AS DATE), @TargetDate) <= 30 THEN '1_0_to_30_Days'
+            WHEN DATEDIFF(DAY, CAST(i.InvDate AS DATE), @TargetDate) <= 60 THEN '2_31_to_60_Days'
+            WHEN DATEDIFF(DAY, CAST(i.InvDate AS DATE), @TargetDate) <= 90 THEN '3_61_to_90_Days'
             ELSE '4_Over_90_Days'
-        END AS AgingBucket
+        END AS AgingBucket,
+        ISNULL(i.Notes, N'') AS Notes
     FROM [Sales].[InvoiceHeader] i
     INNER JOIN [Sales].[Partners] p ON i.PartnerID = p.PartnerID
     WHERE i.Remainder > 0 
       AND i.IsPosted = 1
-      AND CAST(i.InvDate AS DATE) <= @AsOfDate
+      AND (
+            (@StartDate IS NOT NULL AND @EndDate IS NOT NULL AND CAST(i.InvDate AS DATE) BETWEEN @StartDate AND @EndDate)
+         OR (@StartDate IS NOT NULL AND @EndDate IS NULL AND CAST(i.InvDate AS DATE) >= @StartDate)
+         OR (@StartDate IS NULL AND @EndDate IS NOT NULL AND CAST(i.InvDate AS DATE) <= @EndDate)
+         OR (@StartDate IS NULL AND @EndDate IS NULL AND CAST(i.InvDate AS DATE) <= @TargetDate)
+      )
       AND (@PartnerID IS NULL OR @PartnerID = 0 OR i.PartnerID = @PartnerID)
-    ORDER BY DaysOverdue DESC;
+    ORDER BY DaysOverdue DESC, i.InvDate DESC;
 END
 GO
 
@@ -14979,94 +14992,105 @@ BEGIN
 END
 GO
 
--- 4.19. sp_Payroll_GenerateBatch (توليد مسير الرواتب الشهري مع مراعاة الحضور والغياب والإجازات ومباشرة العمل والضوابط المعتمدة)
+-- 4.19. sp_Payroll_GenerateBatch (توليد مسير الرواتب الشهري بالكامل أو لموظف محدد مع مراعاة الحضور والغياب والإجازات ومباشرة العمل والضوابط المعتمدة)
 IF OBJECT_ID('[HR].[sp_Payroll_GenerateBatch]', 'P') IS NOT NULL DROP PROCEDURE [HR].[sp_Payroll_GenerateBatch];
 GO
 CREATE PROCEDURE [HR].[sp_Payroll_GenerateBatch]
     @Month INT,
     @Year INT,
-    @User NVARCHAR(100) = NULL
+    @User NVARCHAR(100) = NULL,
+    @EmployeeID INT = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
-    DECLARE @BatchID INT;
-
-    -- 0. جلب إعدادات وضوابط الرواتب المعتمدة
-    DECLARE @StandardMonthlyDays DECIMAL(5,2) = 30.0;
-    DECLARE @DailyWorkHours DECIMAL(5,2) = 8.0;
-    DECLARE @OvertimeHourMultiplier DECIMAL(5,2) = 1.5;
-    DECLARE @OvertimeDayMultiplier DECIMAL(5,2) = 1.5;
-    DECLARE @CalculationBasis NVARCHAR(50) = 'BasicOnly';
-    DECLARE @EnableDelayDeduction BIT = 1;
-    DECLARE @DelayGracePeriodMinutes INT = 0;
-    DECLARE @AbsenceDayMultiplier DECIMAL(5,2) = 1.0;
-
-    SELECT TOP 1 
-        @StandardMonthlyDays = CAST(ISNULL(StandardMonthlyDays, 30) AS DECIMAL(5,2)),
-        @DailyWorkHours = ISNULL(DailyWorkHours, 8.0),
-        @OvertimeHourMultiplier = ISNULL(OvertimeHourMultiplier, 1.5),
-        @OvertimeDayMultiplier = ISNULL(OvertimeDayMultiplier, 1.5),
-        @CalculationBasis = ISNULL(CalculationBasis, 'BasicOnly'),
-        @EnableDelayDeduction = ISNULL(EnableDelayDeduction, 1),
-        @DelayGracePeriodMinutes = ISNULL(DelayGracePeriodMinutes, 0),
-        @AbsenceDayMultiplier = ISNULL(AbsenceDayMultiplier, 1.0)
-    FROM [HR].[PayrollSettings] WHERE SettingID = 1;
-
-    IF @StandardMonthlyDays <= 0 SET @StandardMonthlyDays = 30.0;
-    IF @DailyWorkHours <= 0 SET @DailyWorkHours = 8.0;
-    IF @AbsenceDayMultiplier <= 0 SET @AbsenceDayMultiplier = 1.0;
-    IF @OvertimeHourMultiplier <= 0 SET @OvertimeHourMultiplier = 1.5;
-    IF @OvertimeDayMultiplier <= 0 SET @OvertimeDayMultiplier = 1.5;
-
-    DECLARE @MonthlyWorkHours DECIMAL(7,2) = @StandardMonthlyDays * @DailyWorkHours;
-    IF @MonthlyWorkHours <= 0 SET @MonthlyWorkHours = 240.0;
-
-    -- نطاق تاريخ الشهر محل المسير
-    DECLARE @MonthStart DATE = DATEFROMPARTS(@Year, @Month, 1);
-    DECLARE @MonthEnd DATE = EOMONTH(@MonthStart);
-    DECLARE @DaysInMonth INT = DAY(@MonthEnd);
-
-    -- 1. التأكد من وجود سجل المسير الرئيسي (PayrollBatch) وفحص حالة الاعتماد
-    DECLARE @ExistingStatus NVARCHAR(50);
-    SELECT @BatchID = BatchID, @ExistingStatus = Status 
-    FROM [HR].[PayrollBatches] 
-    WHERE Month = @Month AND Year = @Year;
-
-    -- منع توليد مسير رواتب جديد لشهر قد تم اعتماد مسير الرواتب له
-    IF @BatchID IS NOT NULL AND @ExistingStatus = 'Approved'
-    BEGIN
-        RAISERROR(N'لا يمكن توليد مسير رواتب جديد لشهر قد تم اعتماد مسير الرواتب له! يجب إلغاء الاعتماد أولاً قبل توليد مسير رواتب جديد لنفس الشهر.', 16, 1);
-        RETURN;
-    END
-
-    IF @BatchID IS NULL
-    BEGIN
-        INSERT INTO [HR].[PayrollBatches] (Month, Year, BatchDate, Status, Notes)
-        VALUES (@Month, @Year, GETDATE(), 'Draft', N'مسير رواتب شهر ' + CAST(@Month AS NVARCHAR) + '/' + CAST(@Year AS NVARCHAR));
-
-        SET @BatchID = SCOPE_IDENTITY();
-    END
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION SP_PayrollGen_Save;
     ELSE
-    BEGIN
-        -- تفريغ التفاصيل السابقة لإعادة التوليد بدقة
-        DELETE FROM [HR].[PayrollDetails] WHERE BatchID = @BatchID;
-    END
+        BEGIN TRANSACTION;
 
-    -- 2. جدول مؤقت لتجميع بيانات الحضور والانصراف لكل موظف خلال هذا الشهر
-    IF OBJECT_ID('tempdb..#AttSummary') IS NOT NULL DROP TABLE #AttSummary;
-    SELECT 
-        EmployeeID,
-        ISNULL(SUM(WorkHours), 0) AS TotWorkHours,
-        ISNULL(SUM(OvertimeHours), 0) AS TotOvertimeHours,
-        ISNULL(SUM(OvertimeDays), 0) AS TotOvertimeDays,
-        ISNULL(SUM(DelayMinutes), 0) AS TotDelayMinutes,
-        ISNULL(SUM(AbsenceDeductionDays), 0) AS TotAbsenceDeductionDays,
-        SUM(CASE WHEN Status = 'Absent' THEN 1 ELSE 0 END) AS CountAbsentDays,
-        SUM(CASE WHEN Status IN ('Present', 'Holiday') OR WorkHours > 0 THEN 1 ELSE 0 END) AS CountPresentDays
-    INTO #AttSummary
-    FROM [HR].[Attendance]
-    WHERE AttendanceDate >= @MonthStart AND AttendanceDate <= @MonthEnd
-    GROUP BY EmployeeID;
+    BEGIN TRY
+        DECLARE @BatchID INT;
+
+        -- 0. جلب إعدادات وضوابط الرواتب المعتمدة
+        DECLARE @StandardMonthlyDays DECIMAL(5,2) = 30.0;
+        DECLARE @DailyWorkHours DECIMAL(5,2) = 8.0;
+        DECLARE @OvertimeHourMultiplier DECIMAL(5,2) = 1.5;
+        DECLARE @OvertimeDayMultiplier DECIMAL(5,2) = 1.5;
+        DECLARE @CalculationBasis NVARCHAR(50) = 'BasicOnly';
+        DECLARE @EnableDelayDeduction BIT = 1;
+        DECLARE @DelayGracePeriodMinutes INT = 0;
+        DECLARE @AbsenceDayMultiplier DECIMAL(5,2) = 1.0;
+
+        SELECT TOP 1 
+            @StandardMonthlyDays = CAST(ISNULL(StandardMonthlyDays, 30) AS DECIMAL(5,2)),
+            @DailyWorkHours = ISNULL(DailyWorkHours, 8.0),
+            @OvertimeHourMultiplier = ISNULL(OvertimeHourMultiplier, 1.5),
+            @OvertimeDayMultiplier = ISNULL(OvertimeDayMultiplier, 1.5),
+            @CalculationBasis = ISNULL(CalculationBasis, 'BasicOnly'),
+            @EnableDelayDeduction = ISNULL(EnableDelayDeduction, 1),
+            @DelayGracePeriodMinutes = ISNULL(DelayGracePeriodMinutes, 0),
+            @AbsenceDayMultiplier = ISNULL(AbsenceDayMultiplier, 1.0)
+        FROM [HR].[PayrollSettings] WHERE SettingID = 1;
+
+        IF @StandardMonthlyDays <= 0 SET @StandardMonthlyDays = 30.0;
+        IF @DailyWorkHours <= 0 SET @DailyWorkHours = 8.0;
+        IF @AbsenceDayMultiplier <= 0 SET @AbsenceDayMultiplier = 1.0;
+        IF @OvertimeHourMultiplier <= 0 SET @OvertimeHourMultiplier = 1.5;
+        IF @OvertimeDayMultiplier <= 0 SET @OvertimeDayMultiplier = 1.5;
+
+        DECLARE @MonthlyWorkHours DECIMAL(7,2) = @StandardMonthlyDays * @DailyWorkHours;
+        IF @MonthlyWorkHours <= 0 SET @MonthlyWorkHours = 240.0;
+
+        -- نطاق تاريخ الشهر محل المسير
+        DECLARE @MonthStart DATE = DATEFROMPARTS(@Year, @Month, 1);
+        DECLARE @MonthEnd DATE = EOMONTH(@MonthStart);
+        DECLARE @DaysInMonth INT = DAY(@MonthEnd);
+
+        -- 1. التأكد من وجود سجل المسير الرئيسي (PayrollBatch) وفحص حالة الاعتماد
+        DECLARE @ExistingStatus NVARCHAR(50);
+        SELECT @BatchID = BatchID, @ExistingStatus = Status 
+        FROM [HR].[PayrollBatches] 
+        WHERE Month = @Month AND Year = @Year;
+
+        -- منع توليد مسير رواتب جديد لشهر قد تم اعتماد مسير الرواتب له
+        IF @BatchID IS NOT NULL AND @ExistingStatus = 'Approved'
+        BEGIN
+            RAISERROR(N'لا يمكن توليد مسير رواتب جديد لشهر قد تم اعتماد مسير الرواتب له! يجب إلغاء الاعتماد أولاً قبل توليد مسير رواتب جديد لنفس الشهر.', 16, 1);
+        END
+
+        IF @BatchID IS NULL
+        BEGIN
+            INSERT INTO [HR].[PayrollBatches] (Month, Year, BatchDate, Status, Notes)
+            VALUES (@Month, @Year, GETDATE(), 'Draft', N'مسير رواتب شهر ' + CAST(@Month AS NVARCHAR) + '/' + CAST(@Year AS NVARCHAR));
+
+            SET @BatchID = SCOPE_IDENTITY();
+        END
+        ELSE
+        BEGIN
+            -- تفريغ التفاصيل السابقة (كامل المسير أو موظف بعينه عند إعادة احتساب راتب موظف محدد)
+            IF @EmployeeID IS NULL OR @EmployeeID <= 0
+                DELETE FROM [HR].[PayrollDetails] WHERE BatchID = @BatchID;
+            ELSE
+                DELETE FROM [HR].[PayrollDetails] WHERE BatchID = @BatchID AND EmployeeID = @EmployeeID;
+        END
+
+        -- 2. جدول مؤقت لتجميع بيانات الحضور والانصراف لكل موظف خلال هذا الشهر
+        IF OBJECT_ID('tempdb..#AttSummary') IS NOT NULL DROP TABLE #AttSummary;
+        SELECT 
+            EmployeeID,
+            ISNULL(SUM(WorkHours), 0) AS TotWorkHours,
+            ISNULL(SUM(OvertimeHours), 0) AS TotOvertimeHours,
+            ISNULL(SUM(OvertimeDays), 0) AS TotOvertimeDays,
+            ISNULL(SUM(DelayMinutes), 0) AS TotDelayMinutes,
+            ISNULL(SUM(AbsenceDeductionDays), 0) AS TotAbsenceDeductionDays,
+            SUM(CASE WHEN Status = 'Absent' THEN 1 ELSE 0 END) AS CountAbsentDays,
+            SUM(CASE WHEN Status IN ('Present', 'Holiday') OR WorkHours > 0 THEN 1 ELSE 0 END) AS CountPresentDays
+        INTO #AttSummary
+        FROM [HR].[Attendance]
+        WHERE AttendanceDate >= @MonthStart AND AttendanceDate <= @MonthEnd
+          AND (@EmployeeID IS NULL OR @EmployeeID <= 0 OR EmployeeID = @EmployeeID)
+        GROUP BY EmployeeID;
 
     -- 3. جدول مؤقت لتحديد وضع الموظفين (إنهاء الخدمة، الإجازات، المباشرة، التعيين الجديد)
     IF OBJECT_ID('tempdb..#EmpMonthState') IS NOT NULL DROP TABLE #EmpMonthState;
@@ -15172,6 +15196,8 @@ BEGIN
         )
     ) TermCalc
     WHERE 
+        (@EmployeeID IS NULL OR @EmployeeID <= 0 OR e.EmployeeID = @EmployeeID)
+        AND
         -- 1. الموظف عُيّن في هذا الشهر أو قبله
         (e.HireDate IS NULL OR e.HireDate <= @MonthEnd)
         AND
@@ -15357,11 +15383,33 @@ BEGIN
         TotalNetSalary = (SELECT ISNULL(SUM(NetSalary), 0) FROM [HR].[PayrollDetails] WHERE BatchID = @BatchID)
     WHERE BatchID = @BatchID;
 
-    -- تنظيف الجداول المؤقتة
-    IF OBJECT_ID('tempdb..#AttSummary') IS NOT NULL DROP TABLE #AttSummary;
-    IF OBJECT_ID('tempdb..#EmpMonthState') IS NOT NULL DROP TABLE #EmpMonthState;
+        -- تنظيف الجداول المؤقتة
+        IF OBJECT_ID('tempdb..#AttSummary') IS NOT NULL DROP TABLE #AttSummary;
+        IF OBJECT_ID('tempdb..#EmpMonthState') IS NOT NULL DROP TABLE #EmpMonthState;
 
-    SELECT @BatchID AS BatchID;
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+
+        SELECT @BatchID AS BatchID;
+    END TRY
+    BEGIN CATCH
+        IF OBJECT_ID('tempdb..#AttSummary') IS NOT NULL DROP TABLE #AttSummary;
+        IF OBJECT_ID('tempdb..#EmpMonthState') IS NOT NULL DROP TABLE #EmpMonthState;
+
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() <> -1
+        BEGIN
+            ROLLBACK TRANSACTION SP_PayrollGen_Save;
+        END
+
+        DECLARE @ErrMsg   NVARCHAR(4000) = ERROR_MESSAGE(),
+                @ErrSev   INT            = ERROR_SEVERITY(),
+                @ErrState INT            = ERROR_STATE();
+        RAISERROR(@ErrMsg, @ErrSev, @ErrState);
+    END CATCH
 END
 GO
 
@@ -16110,17 +16158,17 @@ BEGIN
 END
 GO
 
--- 7. تقرير كبار العملاء
+-- 7. تقرير مبيعات العملاء - كامل العملاء خلال الفترة
 IF OBJECT_ID('[Reports].[sp_Report_TopCustomers]', 'P') IS NOT NULL DROP PROCEDURE [Reports].[sp_Report_TopCustomers];
 GO
 CREATE PROCEDURE [Reports].[sp_Report_TopCustomers]
     @StartDate DATE,
     @EndDate DATE,
-    @TopN INT = 10
+    @TopN INT = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
-    SELECT TOP (@TopN)
+    SELECT TOP (CASE WHEN @TopN IS NOT NULL AND @TopN > 0 THEN @TopN ELSE 2147483647 END)
         ISNULL(p.PartnerID, 0) AS PartnerID,
         ISNULL(p.PartnerName, N'عميل نقدي') AS PartnerName,
         ISNULL(p.Phone, '') AS Phone,
@@ -16130,7 +16178,7 @@ BEGIN
         ISNULL(SUM(i.Remainder), 0) AS TotalCreditBalance
     FROM [Sales].[InvoiceHeader] i
     LEFT JOIN [Sales].[Partners] p ON i.PartnerID = p.PartnerID
-    WHERE CAST(i.InvDate AS DATE) BETWEEN @StartDate AND @EndDate
+    WHERE CAST(i.InvDate AS DATE) BETWEEN CAST(@StartDate AS DATE) AND CAST(@EndDate AS DATE)
       AND (i.InvType = 'Sales' OR i.InvType = 'Sale' OR i.InvType IS NULL OR i.InvType = '' OR i.InvType = N'مبيعات' OR i.InvType NOT LIKE '%Purchase%')
     GROUP BY p.PartnerID, p.PartnerName, p.Phone
     ORDER BY TotalPurchases DESC;
@@ -16989,6 +17037,7 @@ BEGIN
     END CATCH
 END
 GO
+
 
 -- =============================================
 -- 37. تقرير أعمار الديون للعملاء من واقع القيود المحاسبية ([Accounting].[JournalEntries])
@@ -22066,6 +22115,41 @@ BEGIN
                 WHERE IsTransactional = 1;
         END
 
+        -- تحليل تفاصيل الفاتورة والتحقق الذري من وجود الأصناف وصلاحية معرفاتها داخل نفس الـ Transaction قبل الحذف
+        DECLARE @ParsedDetails TABLE (
+            RowOrder   INT IDENTITY(1,1),
+            ProductID  INT NULL,
+            UnitPrice  DECIMAL(18, 3) NULL,
+            Quantity   DECIMAL(18, 3) NULL,
+            TotalPrice DECIMAL(18, 3) NULL,
+            CostPrice  DECIMAL(18, 3) NULL
+        );
+
+        IF @DetailsXml IS NOT NULL
+        BEGIN
+            INSERT INTO @ParsedDetails (ProductID, UnitPrice, Quantity, TotalPrice, CostPrice)
+            SELECT
+                T.Item.value('@ProductID', 'INT'),
+                ISNULL(T.Item.value('@UnitPrice', 'DECIMAL(18,3)'), 0),
+                ISNULL(T.Item.value('@Quantity', 'DECIMAL(18,3)'), 0),
+                ISNULL(T.Item.value('@TotalPrice', 'DECIMAL(18,3)'), 0),
+                ISNULL(T.Item.value('@CostPrice', 'DECIMAL(18,3)'), 0)
+            FROM @DetailsXml.nodes('//Item') AS T(Item);
+        END
+
+        IF NOT EXISTS (SELECT 1 FROM @ParsedDetails)
+            THROW 50013, N'لا يمكن حفظ فاتورة بدون أصناف صالحة.', 1;
+
+        IF EXISTS (SELECT 1 FROM @ParsedDetails WHERE ProductID IS NULL OR ProductID <= 0)
+            THROW 50014, N'يوجد صنف بدون معرف منتج صالح (ProductID) في تفاصيل الفاتورة.', 1;
+
+        IF EXISTS (
+            SELECT 1
+            FROM @ParsedDetails d
+            WHERE NOT EXISTS (SELECT 1 FROM [Inventory].[Products] p WHERE p.ProductID = d.ProductID)
+        )
+            THROW 50015, N'أحد الأصناف المرسلة غير موجود في دليل المنتجات.', 1;
+
         UPDATE [Sales].[InvoiceHeader]
         SET InvType           = @InvType,
             InvDate           = @InvDate,
@@ -22091,12 +22175,13 @@ BEGIN
             (InvID, ProductID, UnitPrice, Quantity, TotalPrice, CostPrice)
         SELECT
             @InvID,
-            T.Item.value('@ProductID', 'INT'),
-            T.Item.value('@UnitPrice', 'DECIMAL(18,3)'),
-            T.Item.value('@Quantity', 'DECIMAL(18,3)'),
-            T.Item.value('@TotalPrice', 'DECIMAL(18,3)'),
-            T.Item.value('@CostPrice', 'DECIMAL(18,3)')
-        FROM @DetailsXml.nodes('//Item') AS T(Item);
+            ProductID,
+            UnitPrice,
+            Quantity,
+            TotalPrice,
+            CostPrice
+        FROM @ParsedDetails
+        ORDER BY RowOrder;
 
         -- التحديث الذري لبيانات التوصيل [Sales].[TempOrderInfo] في نفس الـ Transaction
         IF OBJECT_ID('[Sales].[TempOrderInfo]', 'U') IS NOT NULL
@@ -22136,5 +22221,242 @@ BEGIN
     END CATCH
 END
 GO
+
+-- =============================================
+-- License Support Contact Info Table, Seed & Stored Procedure
+-- Stores software vendor / technical support channels displayed on LicenseWindow
+-- =============================================
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'LicenseSupportContacts' AND schema_id = SCHEMA_ID('Security'))
+BEGIN
+    CREATE TABLE [Security].[LicenseSupportContacts] (
+        ContactID            INT IDENTITY(1,1) PRIMARY KEY,
+        Email                NVARCHAR(150) NULL,
+        Website              NVARCHAR(250) NULL,
+        WhatsApp             NVARCHAR(50)  NULL,
+        SecondaryWhatsApp    NVARCHAR(50)  NULL,
+        ExpiryWarningMessage NVARCHAR(500) NULL,
+        IsActive             BIT NOT NULL DEFAULT 1,
+        UpdatedAt            DATETIME NOT NULL DEFAULT GETDATE()
+    );
+END
+GO
+
+IF OBJECT_ID('[Security].[LicenseSupportContacts]', 'U') IS NOT NULL
+   AND COL_LENGTH('[Security].[LicenseSupportContacts]', 'ExpiryWarningMessage') IS NULL
+BEGIN
+    ALTER TABLE [Security].[LicenseSupportContacts]
+    ADD ExpiryWarningMessage NVARCHAR(500) NULL;
+END
+GO
+
+IF OBJECT_ID('[Security].[LicenseSupportContacts]', 'U') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM [Security].[LicenseSupportContacts])
+BEGIN
+    INSERT INTO [Security].[LicenseSupportContacts]
+        (Email, Website, WhatsApp, SecondaryWhatsApp, ExpiryWarningMessage, IsActive, UpdatedAt)
+    VALUES
+        (
+            N'mohamed.ragab.bohy@gmail.com',
+            NULL,
+            N'55381505',
+            N'01008588201',
+            N'تنبيه: سينتهي اشتراك النظام خلال {DaysRemaining} يوم (بتاريخ {ExpiryDate}). يرجى التواصل مع الدعم الفني لتجديد الاشتراك قبل انتهاء المدة حتى لا تنقطع الخدمة.',
+            1,
+            GETDATE()
+        );
+END
+GO
+
+IF OBJECT_ID('[Security].[LicenseSupportContacts]', 'U') IS NOT NULL
+   AND COL_LENGTH('[Security].[LicenseSupportContacts]', 'ExpiryWarningMessage') IS NOT NULL
+BEGIN
+    UPDATE [Security].[LicenseSupportContacts]
+    SET ExpiryWarningMessage = N'تنبيه: سينتهي اشتراك النظام خلال {DaysRemaining} يوم (بتاريخ {ExpiryDate}). يرجى التواصل مع الدعم الفني لتجديد الاشتراك قبل انتهاء المدة حتى لا تنقطع الخدمة.'
+    WHERE ExpiryWarningMessage IS NULL;
+END
+GO
+
+IF OBJECT_ID('[Security].[sp_LicenseSupportContact_Get]', 'P') IS NOT NULL
+    DROP PROCEDURE [Security].[sp_LicenseSupportContact_Get];
+GO
+
+CREATE PROCEDURE [Security].[sp_LicenseSupportContact_Get]
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT TOP 1
+        ContactID,
+        Email,
+        Website,
+        WhatsApp,
+        SecondaryWhatsApp,
+        ExpiryWarningMessage,
+        UpdatedAt
+    FROM [Security].[LicenseSupportContacts]
+    WHERE IsActive = 1
+    ORDER BY ContactID DESC;
+END
+GO
+
+-- =================================================================================
+-- تحديث [Sales].[sp_Invoice_Save_XML] للتحقق الذري من الأصناف وعدم تعديل الفواتير المرحلة داخل Transaction
+-- =================================================================================
+IF OBJECT_ID('[Sales].[sp_Invoice_Save_XML]', 'P') IS NOT NULL
+    DROP PROCEDURE [Sales].[sp_Invoice_Save_XML];
+GO
+
+CREATE PROCEDURE [Sales].[sp_Invoice_Save_XML]
+    @InvID            INT OUTPUT,
+    @InvType          NVARCHAR(20),
+    @InvDate          DATETIME,
+    @PartnerID        INT,
+    @WarehouseID      INT,
+    @TotalAmount      DECIMAL(18, 3),
+    @Discount         DECIMAL(18, 3),
+    @NetAmount        DECIMAL(18, 3),
+    @PaidAmount       DECIMAL(18, 3),
+    @Remainder        DECIMAL(18, 3),
+    @UserID           INT,
+    @Notes            NVARCHAR(255),
+    @IsPosted         BIT           = 0,
+    @ReferenceNo      NVARCHAR(50)  = NULL,
+    @PaymentAccountID INT           = NULL,
+    @ShiftID          INT           = NULL,
+    @DetailsXml       XML,
+    @TempCustomerName NVARCHAR(150) = NULL,
+    @TempPhone        VARCHAR(20)   = NULL,
+    @TempAddress      NVARCHAR(255) = NULL,
+    @TempDeliveryDate DATE          = NULL,
+    @TempDeliveryTime VARCHAR(50)   = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    BEGIN TRANSACTION;
+
+    BEGIN TRY
+        -- تحليل تفاصيل الفاتورة والتحقق الذري من وجود الأصناف وصلاحية معرفاتها داخل نفس الـ Transaction
+        DECLARE @ParsedDetails TABLE (
+            RowOrder   INT IDENTITY(1,1),
+            ProductID  INT NULL,
+            UnitPrice  DECIMAL(18, 3) NULL,
+            Quantity   DECIMAL(18, 3) NULL,
+            TotalPrice DECIMAL(18, 3) NULL,
+            CostPrice  DECIMAL(18, 3) NULL
+        );
+
+        IF @DetailsXml IS NOT NULL
+        BEGIN
+            INSERT INTO @ParsedDetails (ProductID, UnitPrice, Quantity, TotalPrice, CostPrice)
+            SELECT
+                T.Item.value('@ProductID', 'INT'),
+                ISNULL(T.Item.value('@UnitPrice', 'DECIMAL(18,3)'), 0),
+                ISNULL(T.Item.value('@Quantity', 'DECIMAL(18,3)'), 0),
+                ISNULL(T.Item.value('@TotalPrice', 'DECIMAL(18,3)'), 0),
+                ISNULL(T.Item.value('@CostPrice', 'DECIMAL(18,3)'), 0)
+            FROM @DetailsXml.nodes('//Item') AS T(Item);
+        END
+
+        IF NOT EXISTS (SELECT 1 FROM @ParsedDetails)
+            THROW 50013, N'لا يمكن حفظ فاتورة بدون أصناف صالحة.', 1;
+
+        IF EXISTS (SELECT 1 FROM @ParsedDetails WHERE ProductID IS NULL OR ProductID <= 0)
+            THROW 50014, N'يوجد صنف بدون معرف منتج صالح (ProductID) في تفاصيل الفاتورة.', 1;
+
+        IF EXISTS (
+            SELECT 1
+            FROM @ParsedDetails d
+            WHERE NOT EXISTS (SELECT 1 FROM [Inventory].[Products] p WHERE p.ProductID = d.ProductID)
+        )
+            THROW 50015, N'أحد الأصناف المرسلة غير موجود في دليل المنتجات.', 1;
+
+        IF @InvID IS NULL OR @InvID = 0
+        BEGIN
+            DECLARE @InsertedHeader TABLE (InvID INT);
+
+            INSERT INTO [Sales].[InvoiceHeader]
+                (InvType, InvDate, PartnerID, WarehouseID, TotalAmount, Discount, NetAmount,
+                 PaidAmount, Remainder, UserID, Notes, IsPosted, ReferenceNo, PaymentAccountID, ShiftID)
+            OUTPUT INSERTED.InvID INTO @InsertedHeader(InvID)
+            VALUES
+                (@InvType, @InvDate, @PartnerID, @WarehouseID, @TotalAmount, @Discount, @NetAmount,
+                 @PaidAmount, @Remainder, @UserID, @Notes, @IsPosted, @ReferenceNo, @PaymentAccountID, @ShiftID);
+
+            SELECT TOP 1 @InvID = InvID FROM @InsertedHeader;
+            IF @InvID IS NULL OR @InvID = 0
+                SET @InvID = CAST(SCOPE_IDENTITY() AS INT);
+
+            IF @InvID IS NULL OR @InvID = 0
+                THROW 50001, N'فشل حفظ رأس الفاتورة الجديدة — لم يتم إرجاع InvID صالح.', 1;
+        END
+        ELSE
+        BEGIN
+            IF NOT EXISTS (SELECT 1 FROM [Sales].[InvoiceHeader] WHERE InvID = @InvID)
+                THROW 50002, N'فشل تحديث الفاتورة — لم يُعثر على InvID المطلوب في InvoiceHeader.', 1;
+
+            IF EXISTS (SELECT 1 FROM [Sales].[InvoiceHeader] WHERE InvID = @InvID AND IsPosted = 1)
+                THROW 50012, N'لا يمكن تعديل فاتورة مرحلة؛ يرجى فك الترحيل أولاً.', 1;
+
+            UPDATE [Sales].[InvoiceHeader]
+            SET InvType           = @InvType,
+                InvDate           = @InvDate,
+                PartnerID         = @PartnerID,
+                WarehouseID       = @WarehouseID,
+                TotalAmount       = @TotalAmount,
+                Discount          = @Discount,
+                NetAmount         = @NetAmount,
+                PaidAmount        = @PaidAmount,
+                Remainder         = @Remainder,
+                UserID            = @UserID,
+                Notes             = @Notes,
+                IsPosted          = @IsPosted,
+                ReferenceNo       = @ReferenceNo,
+                PaymentAccountID  = @PaymentAccountID,
+                ShiftID           = ISNULL(ShiftID, @ShiftID)
+            WHERE InvID = @InvID;
+
+            DELETE FROM [Sales].[InvoiceDetails] WHERE InvID = @InvID;
+            DELETE FROM [Sales].[InvoicePaymentSplits] WHERE InvID = @InvID;
+        END
+
+        INSERT INTO [Sales].[InvoiceDetails]
+            (InvID, ProductID, UnitPrice, Quantity, TotalPrice, CostPrice)
+        SELECT
+            @InvID,
+            ProductID,
+            UnitPrice,
+            Quantity,
+            TotalPrice,
+            CostPrice
+        FROM @ParsedDetails
+        ORDER BY RowOrder;
+
+        IF @TempCustomerName IS NOT NULL
+           OR @TempPhone      IS NOT NULL
+           OR @TempAddress    IS NOT NULL
+        BEGIN
+            DELETE FROM [Sales].[TempOrderInfo] WHERE InvID = @InvID;
+
+            INSERT INTO [Sales].[TempOrderInfo]
+                (InvID, CustomerName, Phone, Address, DeliveryDate, DeliveryTime)
+            VALUES
+                (@InvID, @TempCustomerName, @TempPhone, @TempAddress,
+                 @TempDeliveryDate, @TempDeliveryTime);
+        END
+
+        COMMIT TRANSACTION;
+        SELECT CAST(@InvID AS INT) AS InvID;
+    END TRY
+    BEGIN CATCH
+        IF XACT_STATE() <> 0
+            ROLLBACK TRANSACTION;
+
+        THROW;
+    END CATCH
+END
+GO
+
+
 
 

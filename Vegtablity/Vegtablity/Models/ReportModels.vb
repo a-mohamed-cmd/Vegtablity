@@ -134,6 +134,7 @@ Namespace Models
         Public Property UnpaidBalance As Decimal
         Public Property DaysOverdue As Integer
         Public Property AgingBucket As String
+        Public Property Notes As String = ""
 
         Public Property NetAmount As Decimal
             Get

@@ -12,12 +12,13 @@
                 Opacity="0"
                 IsHitTestVisible="True"/>
 
-        <!-- Sequential Bottom-to-Top Floating Snap Cards on the Left Side (next to Sidebar) -->
+        <!-- Single Floating Snap Card on the Left Side (next to Sidebar): new replaces old -->
         <StackPanel x:Name="ToastStackPanel"
                     FlowDirection="RightToLeft"
                     Orientation="Vertical"
                     HorizontalAlignment="Left"
                     VerticalAlignment="Bottom"
+                    Visibility="Collapsed"
                     Margin="12,0,12,14"/>
     </Grid>
 </UserControl>

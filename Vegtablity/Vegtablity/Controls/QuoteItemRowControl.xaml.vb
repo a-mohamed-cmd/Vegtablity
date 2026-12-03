@@ -42,7 +42,6 @@ Namespace Controls
             InitializeComponent()
             AddHandler DataContextChanged, AddressOf OnDataContextChangedHandler
             AddHandler Loaded, AddressOf OnLoadedHandler
-            AddHandler QuotedPriceBox.TextChanged, AddressOf QuotedPriceBox_TextChanged
         End Sub
 
         Private Sub OnLoadedHandler(sender As Object, e As RoutedEventArgs)
@@ -182,100 +181,22 @@ Namespace Controls
         '  Quoted Price Handling & Navigation
         ' ══════════════════════════════════════════════════════
 
-        Private Sub QuotedPriceBox_TextChanged(sender As Object, e As TextChangedEventArgs)
-            Dim tb = TryCast(sender, TextBox)
-            If tb Is Nothing OrElse Not tb.IsKeyboardFocusWithin Then Return
-            Dim val As Decimal = 0
-            Dim txt = tb.Text.Trim().Replace(",", ".")
-            If Decimal.TryParse(txt, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, val) Then
-                Dim qDetail = TryCast(Me.DataContext, QuoteDetail)
-                If qDetail IsNot Nothing AndAlso qDetail.QuotedPrice <> val Then
-                    qDetail.QuotedPrice = val
-                End If
-                Dim pqDetail = TryCast(Me.DataContext, PurchaseQuoteDetail)
-                If pqDetail IsNot Nothing AndAlso pqDetail.UnitPrice <> val Then
-                    pqDetail.UnitPrice = val
-                End If
+        Private Sub QuotedPriceBox_ValueChanged(sender As Object, e As EventArgs)
+            Dim val = QuotedPriceBox.Value
+            Dim qDetail = TryCast(Me.DataContext, QuoteDetail)
+            If qDetail IsNot Nothing AndAlso qDetail.QuotedPrice <> val Then
+                qDetail.QuotedPrice = val
             End If
+            Dim pqDetail = TryCast(Me.DataContext, PurchaseQuoteDetail)
+            If pqDetail IsNot Nothing AndAlso pqDetail.UnitPrice <> val Then
+                pqDetail.UnitPrice = val
+            End If
+            RaiseEvent AmountChanged(Me, EventArgs.Empty)
         End Sub
 
-        Private Sub QuotedPriceBox_LostFocus(sender As Object, e As RoutedEventArgs)
-            Dim tb = TryCast(sender, TextBox)
-            If tb Is Nothing Then Return
-            Dim val As Decimal = 0
-            Dim txt = tb.Text.Trim().Replace(",", ".")
-            If Decimal.TryParse(txt, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, val) Then
-                Dim changed = False
-                Dim qDetail = TryCast(Me.DataContext, QuoteDetail)
-                If qDetail IsNot Nothing AndAlso qDetail.QuotedPrice <> val Then
-                    qDetail.QuotedPrice = val
-                    changed = True
-                End If
-                Dim pqDetail = TryCast(Me.DataContext, PurchaseQuoteDetail)
-                If pqDetail IsNot Nothing AndAlso pqDetail.UnitPrice <> val Then
-                    pqDetail.UnitPrice = val
-                    changed = True
-                End If
-                If changed Then
-                    RaiseEvent AmountChanged(Me, EventArgs.Empty)
-                End If
-            End If
-        End Sub
-
-        Private Sub QuotedPriceBox_PreviewKeyDown(sender As Object, e As KeyEventArgs)
-            If e.Key = Key.Enter Then
-                e.Handled = True
-                Dim val As Decimal = 0
-                Dim txt = QuotedPriceBox.Text.Trim().Replace(",", ".")
-                If Decimal.TryParse(txt, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, val) Then
-                    Dim changed = False
-                    Dim qDetail = TryCast(Me.DataContext, QuoteDetail)
-                    If qDetail IsNot Nothing AndAlso qDetail.QuotedPrice <> val Then
-                        qDetail.QuotedPrice = val
-                        changed = True
-                    End If
-                    Dim pqDetail = TryCast(Me.DataContext, PurchaseQuoteDetail)
-                    If pqDetail IsNot Nothing AndAlso pqDetail.UnitPrice <> val Then
-                        pqDetail.UnitPrice = val
-                        changed = True
-                    End If
-                    If changed Then
-                        RaiseEvent AmountChanged(Me, EventArgs.Empty)
-                    End If
-                End If
-                RaiseEvent RequestAddNewRow(Me, EventArgs.Empty)
-            End If
-        End Sub
-
-        ' ══════════════════════════════════════════════════════
-        '  Amount Formatting & Validation
-        ' ══════════════════════════════════════════════════════
-
-        Private Sub AmountBox_GotFocus(sender As Object, e As RoutedEventArgs)
-            Dim tb = TryCast(sender, TextBox)
-            If tb Is Nothing Then Return
-            tb.SelectAll()
-        End Sub
-
-        Private Sub AmountBox_PreviewTextInput(sender As Object, e As TextCompositionEventArgs)
-            Dim tb = TryCast(sender, TextBox)
-            If tb Is Nothing Then Return
-
-            Dim text = e.Text
-            If text = "." OrElse text = "," Then
-                If tb.Text.Contains(".") OrElse tb.Text.Contains(",") Then
-                    e.Handled = True
-                    Return
-                End If
-                Return
-            End If
-
-            For Each ch In text
-                If Not Char.IsDigit(ch) Then
-                    e.Handled = True
-                    Exit Sub
-                End If
-            Next
+        Private Sub QuotedPriceBox_EnterCommitted(sender As Object, e As EventArgs)
+            QuotedPriceBox_ValueChanged(sender, e)
+            RaiseEvent RequestAddNewRow(Me, EventArgs.Empty)
         End Sub
 
         ' ══════════════════════════════════════════════════════

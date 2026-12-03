@@ -123,9 +123,14 @@ Namespace Errors
 
         Public Shared Sub ShowWarning(message As String,
                                       Optional titleAr As String = "تنبيه",
-                                      Optional details As String = "")
+                                      Optional details As String = "",
+                                      Optional durationSeconds As Double? = Nothing,
+                                      Optional hintAr As String = "")
             If String.IsNullOrWhiteSpace(message) Then Return
-            ShowPayload(UnifiedErrorPayload.CreateWarning(message.Trim(), titleAr, details))
+            Dim payload = UnifiedErrorPayload.CreateWarning(message.Trim(), titleAr, details)
+            payload.CustomDurationSeconds = durationSeconds
+            payload.HintAr = If(hintAr, "")
+            ShowPayload(payload)
         End Sub
 
         Public Shared Sub ShowInfo(message As String, Optional titleAr As String = "معلومة")

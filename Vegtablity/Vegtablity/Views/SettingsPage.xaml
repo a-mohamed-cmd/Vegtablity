@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="clr-namespace:Vegtablity.ViewModels"
              xmlns:helpers="clr-namespace:Vegtablity.Helpers"
+             xmlns:controls="clr-namespace:Vegtablity.Controls"
              xmlns:views="clr-namespace:Vegtablity.Views">
 
     <UserControl.DataContext>
@@ -15,12 +16,20 @@
 
     <Grid>
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
+        <!-- Smart Setup Guidance & Readiness Banner (Auto-hides when 100% ready) -->
+        <controls:SetupReadinessBannerControl Grid.Row="0"
+                                              Margin="10,10,10,0"
+                                              Report="{Binding ReadinessReport}"
+                                              NavigateCommand="{Binding NavigateToMissingCommand}"
+                                              RefreshCommand="{Binding RefreshReadinessCommand}"/>
+
         <!-- Tab Control -->
-        <TabControl Grid.Row="0" BorderThickness="0" Background="Transparent">
+        <TabControl Grid.Row="1" SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}" BorderThickness="0" Background="Transparent">
 
             <!-- ========== TAB 1: الوحدات (Units) ========== -->
             <TabItem Header="  📏 الوحدات  " FontSize="14" FontWeight="SemiBold">
@@ -162,7 +171,7 @@
         </TabControl>
 
         <!-- Status Bar -->
-        <Border Grid.Row="1" CornerRadius="0,0,12,12" Background="#ecf0f1" Padding="15,8">
+        <Border Grid.Row="2" CornerRadius="0,0,12,12" Background="#ecf0f1" Padding="15,8">
             <TextBlock Text="{Binding StatusMessage}" Foreground="#2c3e50" FontSize="13"/>
         </Border>
     </Grid>

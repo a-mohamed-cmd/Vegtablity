@@ -5,6 +5,7 @@
       xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
       xmlns:local="clr-namespace:Vegtablity"
       xmlns:viewmodels="clr-namespace:Vegtablity.ViewModels"
+      xmlns:helpers="clr-namespace:Vegtablity.Helpers"
       xmlns:controls="clr-namespace:Vegtablity.Controls"
       mc:Ignorable="d" 
       d:DesignHeight="750" d:DesignWidth="1050"
@@ -21,19 +22,16 @@
 
     <Grid>
 
-        <!-- Main Content -->
-        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <!-- Main Content (Full Height so Details Grid expands smoothly) -->
         <Grid Background="#F5F7FA" Margin="0">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
-            <!-- Title Bar -->
-            <RowDefinition Height="Auto"/>
-            <!-- Header Controls -->
-            <RowDefinition Height="*"/>
-            <!-- DataGrid for Details -->
-            <RowDefinition Height="Auto"/>
-            <!-- Footer Controls (Totals, Commands) -->
-        </Grid.RowDefinitions>
+                <!-- Title Bar -->
+                <RowDefinition Height="Auto"/>
+                <!-- Combined Side-by-Side Collapsible Header & Totals -->
+                <RowDefinition Height="*"/>
+                <!-- Enlarged Details Grid -->
+            </Grid.RowDefinitions>
 
         <!-- 1. Title/ToolBar -->
         <Border Grid.Row="0" Background="White" BorderBrush="#E0E6ED" BorderThickness="0,0,0,1" Padding="20,15">
@@ -103,93 +101,247 @@
             </Grid>
         </Border>
 
-        <!-- 2. Header Fields -->
-        <Border Grid.Row="1" Background="White" Margin="20,20,20,10" CornerRadius="10" Padding="20">
+        <!-- 2. Collapsible Invoice Header Card -->
+        <Border x:Name="HeaderCard" Grid.Row="1" Background="White" Margin="16,10,16,6" CornerRadius="10" Padding="16,10">
             <Border.Effect>
                 <DropShadowEffect Color="#000000" Opacity="0.04" BlurRadius="10" ShadowDepth="2"/>
             </Border.Effect>
 
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="1*"/>
-                    <ColumnDefinition Width="20"/>
-                    <ColumnDefinition Width="1*"/>
-                    <ColumnDefinition Width="20"/>
-                    <ColumnDefinition Width="1*"/>
-                    <ColumnDefinition Width="20"/>
-                    <ColumnDefinition Width="1*"/>
-                </Grid.ColumnDefinitions>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="15"/>
-                    <RowDefinition Height="Auto"/>
-                </Grid.RowDefinitions>
+            <StackPanel>
+                <!-- Clickable Header Bar (Mark-only toggle, no buttons) -->
+                <Border x:Name="HeaderToggleStrip" Background="Transparent" Cursor="Hand"
+                        Padding="2,2" ToolTip="انقر لفتح أو طي بيانات رأس الفاتورة">
+                    <Border.InputBindings>
+                        <MouseBinding MouseAction="LeftClick" Command="{Binding ToggleHeaderCardCommand}"/>
+                    </Border.InputBindings>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
 
-                <!-- Row 1 -->
-                <!-- Date -->
-                <StackPanel Grid.Row="0" Grid.Column="0">
-                    <TextBlock Text="تاريخ الفاتورة *" Foreground="#64748B" FontSize="13" Margin="0,0,0,5" FontWeight="SemiBold"/>
-                    <TextBox x:Name="TxtInvDate"
-                             Text="{Binding InvDateText, UpdateSourceTrigger=PropertyChanged}"
-                             LostFocus="InvDate_LostFocus" PreviewKeyDown="Date_PreviewKeyDown"
-                             GotFocus="TextBox_GotFocus"
-                             IsEnabled="{Binding IsEditAllowed}"
-                             Style="{DynamicResource ModernTextBoxStyle}"
-                             ToolTip="أدخل التاريخ: dd/MM/yyyy أو ddMMyyyy"/>
-                </StackPanel>
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="📋 بيانات الفاتورة والإجماليات" FontSize="14.5" FontWeight="SemiBold" Foreground="#1E293B" VerticalAlignment="Center"/>
+                            <!-- Summary & Live Totals visible when collapsed (auto-updates as items grow) -->
+                            <StackPanel Orientation="Horizontal" Margin="12,0,0,0" VerticalAlignment="Center">
+                                <StackPanel.Style>
+                                    <Style TargetType="StackPanel">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsHeaderCardExpanded}" Value="False">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </StackPanel.Style>
 
-                <!-- Partner Search (عملاء + موردون) -->
-                <StackPanel Grid.Row="0" Grid.Column="2">
-                    <TextBlock Text="المورد / العميل *" Foreground="#64748B" FontSize="13" Margin="0,0,0,5" FontWeight="SemiBold"/>
-                    <controls:SearchableDropdown
-                        x:Name="PartnerDropdown"
-                        ItemsSource="{Binding FilteredPartners}"
-                        DisplayMemberPath="SearchText"
-                        Watermark="ابحث باسم المورد أو العميل..."
-                        Height="40"
-                        IsEnabled="{Binding IsEditAllowed}"
-                        SearchChanged="PartnerDropdown_SearchChanged"
-                        ItemSelected="PartnerDropdown_ItemSelected"
-                        ConfirmedAndMoveNext="PartnerDropdown_MoveNext"/>
-                </StackPanel>
+                                <Border Padding="10,2" CornerRadius="10" Background="#F1F5F9" Margin="0,0,8,0">
+                                    <TextBlock FontSize="12" Foreground="#475569" FontWeight="SemiBold" VerticalAlignment="Center">
+                                        <Run Text="رقم #"/><Run Text="{Binding CurrentInvoice.InvID, Mode=OneWay}"/>
+                                        <Run Text="   •   التاريخ: "/><Run Text="{Binding InvDateText, Mode=OneWay}"/>
+                                    </TextBlock>
+                                </Border>
 
-                <!-- Warehouse -->
-                <StackPanel Grid.Row="0" Grid.Column="4">
-                    <TextBlock Text="المستودع *" Foreground="#64748B" FontSize="13" Margin="0,0,0,5" FontWeight="SemiBold"/>
-                    <ComboBox ItemsSource="{Binding Warehouses}" 
-                              SelectedValue="{Binding CurrentInvoice.WarehouseID, UpdateSourceTrigger=PropertyChanged}" 
-                              SelectedValuePath="WarehouseID" DisplayMemberPath="WarehouseName"
-                              IsEnabled="{Binding IsEditAllowed}"/>
-                </StackPanel>
+                                <Border Padding="12,2" CornerRadius="10" Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1">
+                                    <TextBlock FontSize="12.5" FontWeight="Bold" Foreground="#1E3A8A" VerticalAlignment="Center">
+                                        <Run Text="الإجمالي: "/><Run Text="{Binding CurrentInvoice.TotalAmount, StringFormat={}{0:N3}, Mode=OneWay}"/>
+                                        <Run Text="   •   الصافي: "/><Run Text="{Binding CurrentInvoice.NetAmount, StringFormat={}{0:N3}, Mode=OneWay}" Foreground="#2563EB"/>
+                                        <Run Text="   •   المتبقي: "/><Run Text="{Binding CurrentInvoice.Remainder, StringFormat={}{0:N3}, Mode=OneWay}" Foreground="#DC2626"/>
+                                    </TextBlock>
+                                </Border>
+                            </StackPanel>
+                        </StackPanel>
 
-                <!-- Inv ID (Readonly) -->
-                <StackPanel Grid.Row="0" Grid.Column="6">
-                    <TextBlock Text="رقم الفاتورة" Foreground="#64748B" FontSize="13" Margin="0,0,0,5" FontWeight="SemiBold"/>
-                    <TextBox Text="{Binding CurrentInvoice.InvID, Mode=OneWay}" 
-                             IsReadOnly="True" Background="#F1F5F9" Foreground="#0F172A"
-                             Style="{DynamicResource ModernTextBoxStyle}" FontWeight="Bold"/>
-                </StackPanel>
+                        <Path Grid.Column="2" Data="M 0 0 L 6 6 L 12 0" Stroke="#475569" StrokeThickness="2"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                              VerticalAlignment="Center" HorizontalAlignment="Center" Margin="6,0"
+                              RenderTransformOrigin="0.5,0.5">
+                            <Path.RenderTransform>
+                                <RotateTransform Angle="180"/>
+                            </Path.RenderTransform>
+                            <Path.Style>
+                                <Style TargetType="Path">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsHeaderCardExpanded}" Value="False">
+                                            <DataTrigger.EnterActions>
+                                                <BeginStoryboard>
+                                                    <Storyboard>
+                                                        <DoubleAnimation Storyboard.TargetProperty="RenderTransform.(RotateTransform.Angle)" To="0" Duration="0:0:0.2">
+                                                            <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                                                        </DoubleAnimation>
+                                                    </Storyboard>
+                                                </BeginStoryboard>
+                                            </DataTrigger.EnterActions>
+                                            <DataTrigger.ExitActions>
+                                                <BeginStoryboard>
+                                                    <Storyboard>
+                                                        <DoubleAnimation Storyboard.TargetProperty="RenderTransform.(RotateTransform.Angle)" To="180" Duration="0:0:0.2">
+                                                            <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                                                        </DoubleAnimation>
+                                                    </Storyboard>
+                                                </BeginStoryboard>
+                                            </DataTrigger.ExitActions>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Path.Style>
+                        </Path>
+                    </Grid>
+                </Border>
 
-                <!-- Row 2 -->
-                <StackPanel Grid.Row="2" Grid.Column="0">
-                    <TextBlock Text="رقم فاتورة المورد" Foreground="#64748B" FontSize="13" Margin="0,0,0,5" FontWeight="SemiBold"/>
-                    <TextBox Text="{Binding CurrentInvoice.ReferenceNo, UpdateSourceTrigger=PropertyChanged}" 
-                             IsEnabled="{Binding IsEditAllowed}"
-                             Style="{DynamicResource ModernTextBoxStyle}"/>
-                </StackPanel>
+                <Border x:Name="HeaderCardBody" Margin="0,10,0,4" ClipToBounds="True">
+                    <Border.LayoutTransform>
+                        <ScaleTransform ScaleY="1"/>
+                    </Border.LayoutTransform>
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="Opacity" Value="1"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsHeaderCardExpanded}" Value="False">
+                                    <DataTrigger.EnterActions>
+                                        <BeginStoryboard>
+                                            <Storyboard>
+                                                <DoubleAnimation Storyboard.TargetProperty="LayoutTransform.(ScaleTransform.ScaleY)" To="0" Duration="0:0:0.2">
+                                                    <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseIn"/></DoubleAnimation.EasingFunction>
+                                                </DoubleAnimation>
+                                                <DoubleAnimation Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.15"/>
+                                            </Storyboard>
+                                        </BeginStoryboard>
+                                    </DataTrigger.EnterActions>
+                                    <DataTrigger.ExitActions>
+                                        <BeginStoryboard>
+                                            <Storyboard>
+                                                <DoubleAnimation Storyboard.TargetProperty="LayoutTransform.(ScaleTransform.ScaleY)" To="1" Duration="0:0:0.22">
+                                                    <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                                                </DoubleAnimation>
+                                                <DoubleAnimation Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.2"/>
+                                            </Storyboard>
+                                        </BeginStoryboard>
+                                    </DataTrigger.ExitActions>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
 
-                <StackPanel Grid.Row="2" Grid.Column="2" Grid.ColumnSpan="5">
-                    <TextBlock Text="ملاحظات" Foreground="#64748B" FontSize="13" Margin="0,0,0,5" FontWeight="SemiBold"/>
-                    <TextBox Text="{Binding CurrentInvoice.Notes, UpdateSourceTrigger=PropertyChanged}" 
-                             IsEnabled="{Binding IsEditAllowed}"
-                             Style="{DynamicResource ModernTextBoxStyle}" Height="40" MaxLength="250"/>
-                </StackPanel>
+                    <!-- Side-by-Side Header Fields & Invoice Totals -->
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.4*"/>
+                            <ColumnDefinition Width="20"/>
+                            <ColumnDefinition Width="1*" MinWidth="390"/>
+                        </Grid.ColumnDefinitions>
 
-            </Grid>
+                        <!-- Left/Right (RTL First): Purchase Header Inputs -->
+                        <Grid Grid.Column="0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="1*"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="1.25*"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="1*"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="0.85*"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="8"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <!-- Date -->
+                            <StackPanel Grid.Row="0" Grid.Column="0">
+                                <TextBlock Text="تاريخ الفاتورة *" Foreground="#64748B" FontSize="12" Margin="0,0,0,3" FontWeight="SemiBold"/>
+                                <TextBox x:Name="TxtInvDate"
+                                         Text="{Binding InvDateText, UpdateSourceTrigger=PropertyChanged}"
+                                         LostFocus="InvDate_LostFocus" PreviewKeyDown="Date_PreviewKeyDown"
+                                         helpers:TextBoxBehavior.SelectAllOnFocus="True"
+                                         IsEnabled="{Binding IsEditAllowed}"
+                                         Style="{DynamicResource ModernTextBoxStyle}" Height="36"
+                                         ToolTip="أدخل التاريخ: dd/MM/yyyy أو ddMMyyyy"/>
+                            </StackPanel>
+
+                            <!-- Partner Search (عملاء + موردون) -->
+                            <StackPanel Grid.Row="0" Grid.Column="2">
+                                <TextBlock Text="المورد / العميل *" Foreground="#64748B" FontSize="12" Margin="0,0,0,3" FontWeight="SemiBold"/>
+                                <controls:SearchableDropdown
+                                    x:Name="PartnerDropdown"
+                                    ItemsSource="{Binding FilteredPartners}"
+                                    DisplayMemberPath="SearchText"
+                                    Watermark="ابحث باسم المورد أو العميل..."
+                                    Height="36"
+                                    IsEnabled="{Binding IsEditAllowed}"
+                                    SearchChanged="PartnerDropdown_SearchChanged"
+                                    ItemSelected="PartnerDropdown_ItemSelected"
+                                    ConfirmedAndMoveNext="PartnerDropdown_MoveNext"/>
+                            </StackPanel>
+
+                            <!-- Warehouse -->
+                            <StackPanel Grid.Row="0" Grid.Column="4">
+                                <TextBlock Text="المستودع *" Foreground="#64748B" FontSize="12" Margin="0,0,0,3" FontWeight="SemiBold"/>
+                                <controls:SearchableDropdown
+                                    x:Name="WarehouseDropdown"
+                                    ItemsSource="{Binding FilteredWarehouses}"
+                                    DisplayMemberPath="WarehouseName"
+                                    Watermark="ابحث عن المستودع أو اختر..."
+                                    Height="36"
+                                    IsEnabled="{Binding IsEditAllowed}"
+                                    SearchChanged="WarehouseDropdown_SearchChanged"
+                                    ItemSelected="WarehouseDropdown_ItemSelected"
+                                    ConfirmedAndMoveNext="WarehouseDropdown_MoveNext"/>
+                            </StackPanel>
+
+                            <!-- Inv ID (Readonly) -->
+                            <StackPanel Grid.Row="0" Grid.Column="6">
+                                <TextBlock Text="رقم الفاتورة" Foreground="#64748B" FontSize="12" Margin="0,0,0,3" FontWeight="SemiBold"/>
+                                <TextBox Text="{Binding CurrentInvoice.InvID, Mode=OneWay}"
+                                         IsReadOnly="True" Background="#F1F5F9" Foreground="#0F172A"
+                                         Style="{DynamicResource ModernTextBoxStyle}" Height="36" FontWeight="Bold"
+                                         helpers:TextBoxBehavior.SelectAllOnFocus="True"/>
+                            </StackPanel>
+
+                            <!-- Supplier Ref -->
+                            <StackPanel Grid.Row="2" Grid.Column="0">
+                                <TextBlock Text="رقم فاتورة المورد" Foreground="#64748B" FontSize="12" Margin="0,0,0,3" FontWeight="SemiBold"/>
+                                <TextBox Text="{Binding CurrentInvoice.ReferenceNo, UpdateSourceTrigger=PropertyChanged}"
+                                         IsEnabled="{Binding IsEditAllowed}"
+                                         Style="{DynamicResource ModernTextBoxStyle}" Height="36"
+                                         helpers:TextBoxBehavior.SelectAllOnFocus="True"/>
+                            </StackPanel>
+
+                            <!-- Notes -->
+                            <StackPanel Grid.Row="2" Grid.Column="2" Grid.ColumnSpan="3">
+                                <TextBlock Text="ملاحظات" Foreground="#64748B" FontSize="12" Margin="0,0,0,3" FontWeight="SemiBold"/>
+                                <TextBox Text="{Binding CurrentInvoice.Notes, UpdateSourceTrigger=PropertyChanged}"
+                                         IsEnabled="{Binding IsEditAllowed}"
+                                         Style="{DynamicResource ModernTextBoxStyle}" Height="36" MaxLength="250"
+                                         helpers:TextBoxBehavior.SelectAllOnFocus="True"/>
+                            </StackPanel>
+
+                            <!-- Arrow Navigation Option inside Header Card -->
+                            <Border Grid.Row="2" Grid.Column="6" VerticalAlignment="Bottom" Height="36"
+                                    Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="6" Padding="8,0">
+                                <CheckBox Content="بالأسهم ↕"
+                                          IsChecked="{Binding IsArrowNavigationEnabled, Mode=TwoWay}"
+                                          VerticalAlignment="Center" FontSize="11.5" FontWeight="SemiBold" Foreground="#334155"
+                                          ToolTip="عند التفعيل يمكنك التنقل عمودياً بين الصفوف في نفس العمود باستخدام سهمي الأعلى والأسفل"/>
+                            </Border>
+                        </Grid>
+
+                        <!-- Vertical Divider -->
+                        <Rectangle Grid.Column="1" Fill="#E2E8F0" Width="1" HorizontalAlignment="Center" Margin="0,2"/>
+
+                        <!-- Side-by-Side Totals Card -->
+                        <controls:InvoiceTotalsCardControl Grid.Column="2"
+                                                           VerticalAlignment="Center"
+                                                           NetAmountLabel="الصافي (الإجمالي):"/>
+                    </Grid>
+                </Border>
+            </StackPanel>
         </Border>
 
-        <!-- 3. Invoice Details Grid -->
-        <Border Grid.Row="2" Background="White" Margin="20,10,20,10" CornerRadius="10" Padding="15">
+        <!-- 3. Enlarged Invoice Details Grid (Uses Full Remaining Height) -->
+        <Border Grid.Row="2" Background="White" Margin="16,4,16,12" CornerRadius="10" Padding="14,10" VerticalAlignment="Stretch">
             <Border.Effect>
                 <DropShadowEffect Color="#000000" Opacity="0.04" BlurRadius="10" ShadowDepth="2"/>
             </Border.Effect>
@@ -202,44 +354,74 @@
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
-                <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,10">
-                    <TextBlock Text="تفاصيل الأصناف" FontSize="18" FontWeight="SemiBold" Foreground="#334155" VerticalAlignment="Center"/>
-                    <Button Content="➕ إضافة صنف" Command="{Binding AddItemCommand}" Click="AddItemButton_Click"
-                            Background="#EEF2FF" Foreground="#4F46E5" BorderBrush="#4F46E5" 
-                            Margin="20,0,0,0" Padding="15,5">
-                        <Button.Style>
-                            <Style TargetType="Button" BasedOn="{StaticResource ModernButtonStyle}">
-                                <Setter Property="IsEnabled" Value="False"/>
-                                <Style.Triggers>
-                                    <MultiDataTrigger>
-                                        <MultiDataTrigger.Conditions>
-                                            <Condition Binding="{Binding IsEditAllowed}" Value="True"/>
-                                            <Condition Binding="{Binding CurrentPermissions.CanEdit}" Value="True"/>
-                                        </MultiDataTrigger.Conditions>
-                                        <Setter Property="IsEnabled" Value="True"/>
-                                    </MultiDataTrigger>
-                                    <MultiDataTrigger>
-                                        <MultiDataTrigger.Conditions>
-                                            <Condition Binding="{Binding IsEditAllowed}" Value="True"/>
-                                            <Condition Binding="{Binding CurrentInvoice.InvID}" Value="0"/>
-                                            <Condition Binding="{Binding CurrentPermissions.CanAdd}" Value="True"/>
-                                        </MultiDataTrigger.Conditions>
-                                        <Setter Property="IsEnabled" Value="True"/>
-                                    </MultiDataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Button.Style>
-                    </Button>
+                <Grid Grid.Row="0" Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
 
-                    <!-- Invoice Details Pagination -->
-                    <StackPanel Orientation="Horizontal" Margin="40,0,0,0" VerticalAlignment="Center">
-                        <Button Content="▶" Command="{Binding PrevDetailsPageCommand}" IsEnabled="{Binding CanGoPrevDetails}"
-                                Style="{StaticResource ModernButtonStyle}" Background="#F1F5F9" Foreground="#475569" Width="30" Padding="0"/>
-                        <TextBlock Text="{Binding DetailsPageLabel}" Margin="15,0" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#64748B"/>
-                        <Button Content="◀" Command="{Binding NextDetailsPageCommand}" IsEnabled="{Binding CanGoNextDetails}"
-                                Style="{StaticResource ModernButtonStyle}" Background="#F1F5F9" Foreground="#475569" Width="30" Padding="0"/>
+                    <StackPanel Grid.Column="0" Orientation="Horizontal">
+                        <TextBlock Text="تفاصيل الأصناف" FontSize="18" FontWeight="SemiBold" Foreground="#334155" VerticalAlignment="Center"/>
+                        <Button Content="➕ إضافة صنف" Command="{Binding AddItemCommand}" Click="AddItemButton_Click"
+                                Background="#EEF2FF" Foreground="#4F46E5" BorderBrush="#4F46E5" 
+                                Margin="16,0,0,0" Padding="14,5">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource ModernButtonStyle}">
+                                    <Setter Property="IsEnabled" Value="False"/>
+                                    <Style.Triggers>
+                                        <MultiDataTrigger>
+                                            <MultiDataTrigger.Conditions>
+                                                <Condition Binding="{Binding IsEditAllowed}" Value="True"/>
+                                                <Condition Binding="{Binding CurrentPermissions.CanEdit}" Value="True"/>
+                                            </MultiDataTrigger.Conditions>
+                                            <Setter Property="IsEnabled" Value="True"/>
+                                        </MultiDataTrigger>
+                                        <MultiDataTrigger>
+                                            <MultiDataTrigger.Conditions>
+                                                <Condition Binding="{Binding IsEditAllowed}" Value="True"/>
+                                                <Condition Binding="{Binding CurrentInvoice.InvID}" Value="0"/>
+                                                <Condition Binding="{Binding CurrentPermissions.CanAdd}" Value="True"/>
+                                            </MultiDataTrigger.Conditions>
+                                            <Setter Property="IsEnabled" Value="True"/>
+                                        </MultiDataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+
+                        <!-- Invoice Details Pagination -->
+                        <StackPanel Orientation="Horizontal" Margin="16,0,0,0" VerticalAlignment="Center">
+                            <Button Content="▶" Command="{Binding PrevDetailsPageCommand}" IsEnabled="{Binding CanGoPrevDetails}"
+                                    Style="{StaticResource ModernButtonStyle}" Background="#F1F5F9" Foreground="#475569" Width="30" Padding="0"/>
+                            <TextBlock Text="{Binding DetailsPageLabel}" Margin="10,0" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#64748B"/>
+                            <Button Content="◀" Command="{Binding NextDetailsPageCommand}" IsEnabled="{Binding CanGoNextDetails}"
+                                    Style="{StaticResource ModernButtonStyle}" Background="#F1F5F9" Foreground="#475569" Width="30" Padding="0"/>
+                        </StackPanel>
                     </StackPanel>
-                </StackPanel>
+
+                    <!-- Detail Search Filter Box -->
+                    <Border Grid.Column="1" Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="6"
+                            Height="34" Padding="8,0" MinWidth="240" MaxWidth="360" HorizontalAlignment="Right" Margin="12,0,0,0">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="🔍" FontSize="12" VerticalAlignment="Center" Margin="2,0,6,0" Foreground="#64748B"/>
+                            <TextBox Grid.Column="1"
+                                     Text="{Binding DetailSearchText, UpdateSourceTrigger=PropertyChanged}"
+                                     helpers:WatermarkHelper.Watermark="بحث في تفاصيل الفاتورة (كود، صنف، كمية، سعر، إجمالي)..."
+                                     helpers:TextBoxBehavior.SelectAllOnFocus="True"
+                                     BorderThickness="0" Background="Transparent" FontSize="12" VerticalContentAlignment="Center" Padding="2,0"/>
+                            <Button Grid.Column="2" Content="✕"
+                                    Command="{Binding ClearDetailSearchCommand}"
+                                    Visibility="{Binding HasDetailSearch, Converter={StaticResource BoolToVis}}"
+                                    Background="Transparent" Foreground="#94A3B8" BorderThickness="0" FontWeight="Bold" FontSize="11"
+                                    Width="22" Height="22" Cursor="Hand" ToolTip="مسح فلتر التفاصيل"/>
+                        </Grid>
+                    </Border>
+                </Grid>
 
                 <!-- Table Column Headers -->
                 <Border Grid.Row="1" Background="#F1F5F9" CornerRadius="8,8,0,0" Padding="8,10" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1">
@@ -271,13 +453,14 @@
                 </Border>
 
                 <!-- Invoice Details Rows ItemsControl -->
-                <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" MinHeight="300">
+                <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" MinHeight="240">
                     <ItemsControl x:Name="DetailsItemsControl" ItemsSource="{Binding CurrentInvoice.Details}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <controls:InvoiceItemRowControl
                                     ProductsList="{Binding DataContext.Products, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                     IsLocked="{Binding DataContext.IsInvoicePosted, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                    IsArrowNavigationEnabled="{Binding DataContext.IsArrowNavigationEnabled, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                     RequestAddNewRow="InvoiceItemRow_RequestAddNewRow"
                                     RequestDeleteRow="InvoiceItemRow_RequestDeleteRow"
                                     AmountChanged="InvoiceItemRow_AmountChanged"/>
@@ -304,87 +487,7 @@
             </Grid>
         </Border>
 
-        <!-- 4. Footer & Totals -->
-        <Border Grid.Row="3" Background="White" Margin="20,10,20,20" CornerRadius="10" Padding="20">
-            <Border.Effect>
-                <DropShadowEffect Color="#000000" Opacity="0.04" BlurRadius="10" ShadowDepth="2"/>
-            </Border.Effect>
-
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="2*"/> <!-- Used for optional summary/words -->
-                    <ColumnDefinition Width="1*"/>
-                </Grid.ColumnDefinitions>
-
-                <StackPanel Grid.Column="1" Margin="20,0,0,0">
-                    
-                    <!-- Subtotal -->
-                    <Grid Margin="0,0,0,10">
-                        <TextBlock Text="الإجمالي قبل الخصم:" Foreground="#64748B" FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                        <TextBlock Text="{Binding CurrentInvoice.TotalAmount, StringFormat={}{0:N3}}" Foreground="#0F172A" FontSize="16" FontWeight="Bold" HorizontalAlignment="Left"/>
-                    </Grid>
-                    
-                    <!-- Discount -->
-                    <Grid Margin="0,0,0,10">
-                        <TextBlock Text="الخصـم:" Foreground="#64748B" FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,120,0"/>
-                        <TextBox Text="{Binding CurrentInvoice.Discount, UpdateSourceTrigger=LostFocus}" 
-                                 Width="100" HorizontalAlignment="Left" TextAlignment="Center"
-                                 IsEnabled="{Binding IsEditAllowed}"
-                                 Style="{DynamicResource ModernTextBoxStyle}" FontWeight="Bold"
-                                 PreviewTextInput="DecimalBox_PreviewTextInput"
-                                 PreviewKeyDown="DecimalBox_PreviewKeyDown"
-                                 DataObject.Pasting="DecimalBox_Pasting"/>
-                    </Grid>
-
-                    <Rectangle Fill="#E2E8F0" Height="1" Margin="0,5,0,10"/>
-
-                    <!-- Net Amount -->
-                    <Grid Margin="0,0,0,10">
-                        <TextBlock Text="الصافي (الإجمالي الكلي):" Foreground="#0F172A" FontSize="16" FontWeight="Bold" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                        <Border Background="#F1F5F9" CornerRadius="8" Padding="10,5" HorizontalAlignment="Left" MinWidth="130">
-                            <TextBlock Text="{Binding CurrentInvoice.NetAmount, StringFormat={}{0:N3}}" Foreground="#2563EB" FontSize="20" FontWeight="Black" TextAlignment="Center"/>
-                        </Border>
-                    </Grid>
-
-                    <!-- Payment Tracker -->
-                    <StackPanel Orientation="Horizontal" Margin="0,15,0,5" HorizontalAlignment="Stretch">
-                        <TextBlock Text="المبلغ المدفوع:" Foreground="#64748B" FontSize="14" FontWeight="SemiBold"
-                                   VerticalAlignment="Center" Width="140" TextAlignment="Right" Margin="0,0,10,0"/>
-                        <TextBox Text="{Binding CurrentInvoice.PaidAmount, UpdateSourceTrigger=LostFocus}" 
-                                 Width="100" TextAlignment="Center"
-                                 IsEnabled="{Binding IsEditAllowed}"
-                                 Style="{DynamicResource ModernTextBoxStyle}" FontWeight="Bold" Foreground="#10B981"
-                                 PreviewTextInput="DecimalBox_PreviewTextInput"
-                                 PreviewKeyDown="DecimalBox_PreviewKeyDown"
-                                 DataObject.Pasting="DecimalBox_Pasting"/>
-                    </StackPanel>
-
-                    <!-- Payment Method -->
-                    <StackPanel Orientation="Horizontal" Margin="0,5,0,10" HorizontalAlignment="Stretch">
-                        <TextBlock Text="طريقة الدفع:" Foreground="#64748B" FontSize="14" FontWeight="SemiBold"
-                                   VerticalAlignment="Center" Width="140" TextAlignment="Right" Margin="0,0,10,0"/>
-                        <ComboBox ItemsSource="{Binding CashAccounts}"
-                                  SelectedValue="{Binding CurrentInvoice.PaymentAccountID, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                  SelectedValuePath="AccountID"
-                                  DisplayMemberPath="AccountName"
-                                  Width="190"
-                                  IsEnabled="{Binding IsPaymentAccountEnabled}"
-                                  Style="{DynamicResource ModernComboBoxStyle}"
-                                  ToolTip="اختر حساب الصندوق/البنك لتسجيل قيد السداد"/>
-                    </StackPanel>
-
-                    <!-- Remainder -->
-                    <Grid Margin="0,0,0,0">
-                        <TextBlock Text="المتبقي (آجل):" Foreground="#EF4444" FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                        <TextBlock Text="{Binding CurrentInvoice.Remainder, StringFormat={}{0:N3}}" Foreground="#EF4444" FontSize="16" FontWeight="Bold" HorizontalAlignment="Left"/>
-                    </Grid>
-
-                </StackPanel>
-            </Grid>
-        </Border>
-
         </Grid>
-        </ScrollViewer>
 
         <!-- Snackbar Notification -->
         <Border x:Name="SnackbarBorder"

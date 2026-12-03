@@ -236,4 +236,36 @@ Namespace Helpers
             Throw New NotImplementedException()
         End Function
     End Class
+
+    Public Class ProfitLossBadgeTextConverter
+        Implements IValueConverter
+
+        Public Function Convert(value As Object, targetType As Type, parameter As Object, culture As CultureInfo) As Object Implements IValueConverter.Convert
+            If value Is Nothing OrElse Not IsNumeric(value) Then Return "متوازن"
+            Dim amount = System.Convert.ToDecimal(value)
+            If amount < 0 Then Return "أرباح"
+            If amount > 0 Then Return "خسائر"
+            Return "متوازن"
+        End Function
+
+        Public Function ConvertBack(value As Object, targetType As Type, parameter As Object, culture As CultureInfo) As Object Implements IValueConverter.ConvertBack
+            Throw New NotImplementedException()
+        End Function
+    End Class
+
+    Public Class ProfitLossColorConverter
+        Implements IValueConverter
+
+        Public Function Convert(value As Object, targetType As Type, parameter As Object, culture As CultureInfo) As Object Implements IValueConverter.Convert
+            If value Is Nothing OrElse Not IsNumeric(value) Then Return New SolidColorBrush(Color.FromRgb(71, 85, 105))
+            Dim amount = System.Convert.ToDecimal(value)
+            If amount < 0 Then Return New SolidColorBrush(Color.FromRgb(21, 128, 61))
+            If amount > 0 Then Return New SolidColorBrush(Color.FromRgb(185, 28, 28))
+            Return New SolidColorBrush(Color.FromRgb(71, 85, 105))
+        End Function
+
+        Public Function ConvertBack(value As Object, targetType As Type, parameter As Object, culture As CultureInfo) As Object Implements IValueConverter.ConvertBack
+            Throw New NotImplementedException()
+        End Function
+    End Class
 End Namespace

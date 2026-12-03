@@ -456,7 +456,7 @@ Namespace ViewModels
             End Get
         End Property
 
-        Private _isReceiptEditorExpanded As Boolean = True
+        Private _isReceiptEditorExpanded As Boolean = False
         Public Property IsReceiptEditorExpanded As Boolean
             Get
                 Return _isReceiptEditorExpanded
@@ -470,13 +470,13 @@ Namespace ViewModels
 
         Public ReadOnly Property ReceiptToggleIconText As String
             Get
-                Return If(IsReceiptEditorExpanded, "◀ طي النموذج", "▶ إضافة / تعديل سند")
+                Return If(IsReceiptEditorExpanded, "إغلاق التفاصيل", "➕ إضافة سند قبض")
             End Get
         End Property
 
         Public ReadOnly Property ReceiptToggleTooltip As String
             Get
-                Return If(IsReceiptEditorExpanded, "طي لوحة إضافة / تعديل السند لتوسيع القائمة", "إظهار لوحة إضافة / تعديل السند")
+                Return If(IsReceiptEditorExpanded, "إغلاق لوحة تفاصيل السند", "إضافة سند قبض جديد وفتح لوحة التفاصيل")
             End Get
         End Property
 
@@ -497,21 +497,28 @@ Namespace ViewModels
             End Get
         End Property
 
-        Private _isReceiptDetailsExpanded As Boolean = True
-        Public Property IsReceiptDetailsExpanded As Boolean
+        Private _receiptFilterVoucherNoDecimal As Decimal?
+        Public Property ReceiptFilterVoucherNoDecimal As Decimal?
             Get
-                Return _isReceiptDetailsExpanded
+                Return _receiptFilterVoucherNoDecimal
             End Get
-            Set(value As Boolean)
-                SetProperty(_isReceiptDetailsExpanded, value)
-                OnPropertyChanged(NameOf(ReceiptDetailsChevronText))
+            Set(value As Decimal?)
+                If SetProperty(_receiptFilterVoucherNoDecimal, value) Then
+                    ReceiptFilterVoucherNo = If(value.HasValue, CLng(Math.Truncate(value.Value)).ToString(), String.Empty)
+                End If
             End Set
         End Property
 
-        Public ReadOnly Property ReceiptDetailsChevronText As String
+        Private _receiptFilterAmountDecimal As Decimal?
+        Public Property ReceiptFilterAmountDecimal As Decimal?
             Get
-                Return If(IsReceiptDetailsExpanded, "▲ طي", "▼ عرض")
+                Return _receiptFilterAmountDecimal
             End Get
+            Set(value As Decimal?)
+                If SetProperty(_receiptFilterAmountDecimal, value) Then
+                    ReceiptFilterAmount = If(value.HasValue, value.Value.ToString(System.Globalization.CultureInfo.InvariantCulture), String.Empty)
+                End If
+            End Set
         End Property
 
         Private _receiptFilterVoucherNo As String
@@ -873,7 +880,7 @@ Namespace ViewModels
             End Get
         End Property
 
-        Private _isPaymentEditorExpanded As Boolean = True
+        Private _isPaymentEditorExpanded As Boolean = False
         Public Property IsPaymentEditorExpanded As Boolean
             Get
                 Return _isPaymentEditorExpanded
@@ -887,13 +894,13 @@ Namespace ViewModels
 
         Public ReadOnly Property PaymentToggleIconText As String
             Get
-                Return If(IsPaymentEditorExpanded, "◀ طي النموذج", "▶ إضافة / تعديل سند")
+                Return If(IsPaymentEditorExpanded, "إغلاق التفاصيل", "➕ إضافة سند صرف")
             End Get
         End Property
 
         Public ReadOnly Property PaymentToggleTooltip As String
             Get
-                Return If(IsPaymentEditorExpanded, "طي لوحة إضافة / تعديل السند لتوسيع القائمة", "إظهار لوحة إضافة / تعديل السند")
+                Return If(IsPaymentEditorExpanded, "إغلاق لوحة تفاصيل السند", "إضافة سند صرف جديد وفتح لوحة التفاصيل")
             End Get
         End Property
 
@@ -914,21 +921,28 @@ Namespace ViewModels
             End Get
         End Property
 
-        Private _isPaymentDetailsExpanded As Boolean = True
-        Public Property IsPaymentDetailsExpanded As Boolean
+        Private _paymentFilterVoucherNoDecimal As Decimal?
+        Public Property PaymentFilterVoucherNoDecimal As Decimal?
             Get
-                Return _isPaymentDetailsExpanded
+                Return _paymentFilterVoucherNoDecimal
             End Get
-            Set(value As Boolean)
-                SetProperty(_isPaymentDetailsExpanded, value)
-                OnPropertyChanged(NameOf(PaymentDetailsChevronText))
+            Set(value As Decimal?)
+                If SetProperty(_paymentFilterVoucherNoDecimal, value) Then
+                    PaymentFilterVoucherNo = If(value.HasValue, CLng(Math.Truncate(value.Value)).ToString(), String.Empty)
+                End If
             End Set
         End Property
 
-        Public ReadOnly Property PaymentDetailsChevronText As String
+        Private _paymentFilterAmountDecimal As Decimal?
+        Public Property PaymentFilterAmountDecimal As Decimal?
             Get
-                Return If(IsPaymentDetailsExpanded, "▲ طي", "▼ عرض")
+                Return _paymentFilterAmountDecimal
             End Get
+            Set(value As Decimal?)
+                If SetProperty(_paymentFilterAmountDecimal, value) Then
+                    PaymentFilterAmount = If(value.HasValue, value.Value.ToString(System.Globalization.CultureInfo.InvariantCulture), String.Empty)
+                End If
+            End Set
         End Property
 
         Private _paymentFilterVoucherNo As String
@@ -1140,7 +1154,10 @@ Namespace ViewModels
         End Property
         Public ReadOnly Property PostReceiptCommand As ICommand
             Get
-                Return New Helpers.RelayCommand(AddressOf ExecutePostReceipt, Function(o) SelectedReceipt IsNot Nothing AndAlso SelectedReceipt.VoucherID > 0 AndAlso Not SelectedReceipt.IsPosted AndAlso ReceiptPermissions IsNot Nothing AndAlso ReceiptPermissions.CanEdit)
+                Return New Helpers.RelayCommand(AddressOf ExecutePostReceipt, Function(o)
+                    Dim target = If(TryCast(o, Voucher), SelectedReceipt)
+                    Return target IsNot Nothing AndAlso target.VoucherID > 0 AndAlso Not target.IsPosted AndAlso ReceiptPermissions IsNot Nothing AndAlso ReceiptPermissions.CanEdit
+                End Function)
             End Get
         End Property
         Public ReadOnly Property UnpostReceiptCommand As ICommand
@@ -1153,14 +1170,28 @@ Namespace ViewModels
                 Return New Helpers.RelayCommand(Sub(o) IsReceiptEditorExpanded = Not IsReceiptEditorExpanded)
             End Get
         End Property
+        Public ReadOnly Property CloseReceiptEditorCommand As ICommand
+            Get
+                Return New Helpers.RelayCommand(Sub(o) IsReceiptEditorExpanded = False)
+            End Get
+        End Property
         Public ReadOnly Property ToggleReceiptFilterCommand As ICommand
             Get
                 Return New Helpers.RelayCommand(Sub(o) IsReceiptFilterExpanded = Not IsReceiptFilterExpanded)
             End Get
         End Property
-        Public ReadOnly Property ToggleReceiptDetailsCommand As ICommand
+        Public ReadOnly Property ToggleReceiptFilterPanelCommand As ICommand
             Get
-                Return New Helpers.RelayCommand(Sub(o) IsReceiptDetailsExpanded = Not IsReceiptDetailsExpanded)
+                Return New Helpers.RelayCommand(Sub(o)
+                    If Not IsReceiptEditorExpanded Then
+                        IsReceiptEditorExpanded = True
+                        IsReceiptFilterExpanded = True
+                    ElseIf Not IsReceiptFilterExpanded Then
+                        IsReceiptFilterExpanded = True
+                    Else
+                        IsReceiptFilterExpanded = False
+                    End If
+                End Sub)
             End Get
         End Property
         Public ReadOnly Property ClearReceiptFiltersCommand As ICommand
@@ -1242,7 +1273,10 @@ Namespace ViewModels
         End Property
         Public ReadOnly Property PostPaymentCommand As ICommand
             Get
-                Return New Helpers.RelayCommand(AddressOf ExecutePostPayment, Function(o) SelectedPayment IsNot Nothing AndAlso SelectedPayment.VoucherID > 0 AndAlso Not SelectedPayment.IsPosted AndAlso PaymentPermissions IsNot Nothing AndAlso PaymentPermissions.CanEdit)
+                Return New Helpers.RelayCommand(AddressOf ExecutePostPayment, Function(o)
+                    Dim target = If(TryCast(o, Voucher), SelectedPayment)
+                    Return target IsNot Nothing AndAlso target.VoucherID > 0 AndAlso Not target.IsPosted AndAlso PaymentPermissions IsNot Nothing AndAlso PaymentPermissions.CanEdit
+                End Function)
             End Get
         End Property
         Public ReadOnly Property UnpostPaymentCommand As ICommand
@@ -1255,14 +1289,28 @@ Namespace ViewModels
                 Return New Helpers.RelayCommand(Sub(o) IsPaymentEditorExpanded = Not IsPaymentEditorExpanded)
             End Get
         End Property
+        Public ReadOnly Property ClosePaymentEditorCommand As ICommand
+            Get
+                Return New Helpers.RelayCommand(Sub(o) IsPaymentEditorExpanded = False)
+            End Get
+        End Property
         Public ReadOnly Property TogglePaymentFilterCommand As ICommand
             Get
                 Return New Helpers.RelayCommand(Sub(o) IsPaymentFilterExpanded = Not IsPaymentFilterExpanded)
             End Get
         End Property
-        Public ReadOnly Property TogglePaymentDetailsCommand As ICommand
+        Public ReadOnly Property TogglePaymentFilterPanelCommand As ICommand
             Get
-                Return New Helpers.RelayCommand(Sub(o) IsPaymentDetailsExpanded = Not IsPaymentDetailsExpanded)
+                Return New Helpers.RelayCommand(Sub(o)
+                    If Not IsPaymentEditorExpanded Then
+                        IsPaymentEditorExpanded = True
+                        IsPaymentFilterExpanded = True
+                    ElseIf Not IsPaymentFilterExpanded Then
+                        IsPaymentFilterExpanded = True
+                    Else
+                        IsPaymentFilterExpanded = False
+                    End If
+                End Sub)
             End Get
         End Property
         Public ReadOnly Property ClearPaymentFiltersCommand As ICommand
@@ -1347,18 +1395,22 @@ Namespace ViewModels
 
         Private Sub ExecuteClearReceiptFilters(obj As Object)
             _receiptFilterVoucherNo = ""
+            _receiptFilterVoucherNoDecimal = Nothing
             _receiptFilterPartnerName = ""
             _receiptFilterAccountName = ""
             _receiptFilterDescription = ""
             _receiptFilterAmount = ""
+            _receiptFilterAmountDecimal = Nothing
             _receiptFilterDateFrom = Nothing
             _receiptFilterDateTo = Nothing
             _receiptSearchText = ""
             OnPropertyChanged(NameOf(ReceiptFilterVoucherNo))
+            OnPropertyChanged(NameOf(ReceiptFilterVoucherNoDecimal))
             OnPropertyChanged(NameOf(ReceiptFilterPartnerName))
             OnPropertyChanged(NameOf(ReceiptFilterAccountName))
             OnPropertyChanged(NameOf(ReceiptFilterDescription))
             OnPropertyChanged(NameOf(ReceiptFilterAmount))
+            OnPropertyChanged(NameOf(ReceiptFilterAmountDecimal))
             OnPropertyChanged(NameOf(ReceiptFilterDateFrom))
             OnPropertyChanged(NameOf(ReceiptFilterDateTo))
             OnPropertyChanged(NameOf(ReceiptSearchText))
@@ -1371,12 +1423,10 @@ Namespace ViewModels
                 SelectedReceipt = target
             End If
             IsReceiptEditorExpanded = True
-            IsReceiptDetailsExpanded = True
         End Sub
 
         Private Sub ExecuteNewReceipt(obj As Object)
             IsReceiptEditorExpanded = True
-            IsReceiptDetailsExpanded = True
             SelectedReceipt = Nothing
             EditReceiptDate = DateTime.Now
             EditReceiptPartnerID = Nothing
@@ -1427,6 +1477,8 @@ Namespace ViewModels
                 LoadReceipts()
                 SelectedReceipt = Receipts.FirstOrDefault(Function(r) r.VoucherID = currentID)
                 NotifyReceiptButtonStates()
+                ' إخفاء لوحة تفاصيل السند تلقائياً بعد الحفظ
+                IsReceiptEditorExpanded = False
             Catch ex As Exception
                 ReceiptStatusMessage = "خطأ: " & ex.Message
                 Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.Vouchers.SaveReceiptError, "VouchersViewModel")
@@ -1441,6 +1493,7 @@ Namespace ViewModels
                     ReceiptStatusMessage = Errors.SystemMessages.Vouchers.DeletedSuccess
                     LoadReceipts()
                     ExecuteNewReceipt(Nothing)
+                    IsReceiptEditorExpanded = False
                 Catch ex As Exception
                     ReceiptStatusMessage = "خطأ: " & ex.Message
                     Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.Vouchers.DeleteReceiptError, "VouchersViewModel")
@@ -1449,16 +1502,19 @@ Namespace ViewModels
         End Sub
 
         Private Sub ExecutePostReceipt(obj As Object)
-            If SelectedReceipt Is Nothing Then Return
+            Dim target = If(TryCast(obj, Voucher), SelectedReceipt)
+            If target Is Nothing OrElse target.VoucherID <= 0 OrElse target.IsPosted Then Return
             If Errors.SnapMessageService.Confirm(Errors.SystemMessages.Vouchers.ConfirmPostMessage,
                                                  Errors.SystemMessages.Vouchers.ConfirmPostTitle, Errors.SnapConfirmIntent.Question, Errors.SystemMessages.Vouchers.ConfirmPostBtn, Errors.SystemMessages.Common.BtnCancel) Then
                 Try
-                    Dim currentID = SelectedReceipt.VoucherID
+                    Dim currentID = target.VoucherID
                     _voucherService.PostVoucher(currentID)
                     ReceiptStatusMessage = Errors.SystemMessages.Vouchers.PostedSuccess
                     LoadReceipts()
-                    ' Re-select the same voucher so user sees unpost button and updated status
-                    SelectedReceipt = Receipts.FirstOrDefault(Function(v) v.VoucherID = currentID)
+                    ' إعادة التحديد دون فتح لوحة التفاصيل في حال تم الترحيل مباشرةً من الصف
+                    If IsReceiptEditorExpanded Then
+                        SelectedReceipt = Receipts.FirstOrDefault(Function(v) v.VoucherID = currentID)
+                    End If
                     NotifyReceiptButtonStates()
                 Catch ex As Exception
                     ReceiptStatusMessage = "خطأ أثناء الترحيل: " & ex.Message
@@ -1519,18 +1575,22 @@ Namespace ViewModels
 
         Private Sub ExecuteClearPaymentFilters(obj As Object)
             _paymentFilterVoucherNo = ""
+            _paymentFilterVoucherNoDecimal = Nothing
             _paymentFilterPartnerName = ""
             _paymentFilterAccountName = ""
             _paymentFilterDescription = ""
             _paymentFilterAmount = ""
+            _paymentFilterAmountDecimal = Nothing
             _paymentFilterDateFrom = Nothing
             _paymentFilterDateTo = Nothing
             _paymentSearchText = ""
             OnPropertyChanged(NameOf(PaymentFilterVoucherNo))
+            OnPropertyChanged(NameOf(PaymentFilterVoucherNoDecimal))
             OnPropertyChanged(NameOf(PaymentFilterPartnerName))
             OnPropertyChanged(NameOf(PaymentFilterAccountName))
             OnPropertyChanged(NameOf(PaymentFilterDescription))
             OnPropertyChanged(NameOf(PaymentFilterAmount))
+            OnPropertyChanged(NameOf(PaymentFilterAmountDecimal))
             OnPropertyChanged(NameOf(PaymentFilterDateFrom))
             OnPropertyChanged(NameOf(PaymentFilterDateTo))
             OnPropertyChanged(NameOf(PaymentSearchText))
@@ -1543,12 +1603,10 @@ Namespace ViewModels
                 SelectedPayment = target
             End If
             IsPaymentEditorExpanded = True
-            IsPaymentDetailsExpanded = True
         End Sub
 
         Private Sub ExecuteNewPayment(obj As Object)
             IsPaymentEditorExpanded = True
-            IsPaymentDetailsExpanded = True
             SelectedPayment = Nothing
             EditPaymentDate = DateTime.Now
             EditPaymentPartnerID = Nothing
@@ -1599,6 +1657,8 @@ Namespace ViewModels
                 LoadPayments()
                 SelectedPayment = Payments.FirstOrDefault(Function(p) p.VoucherID = currentID)
                 NotifyPaymentButtonStates()
+                ' إخفاء لوحة تفاصيل السند تلقائياً بعد الحفظ
+                IsPaymentEditorExpanded = False
             Catch ex As Exception
                 PaymentStatusMessage = "خطأ: " & ex.Message
                 Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.Vouchers.SavePaymentError, "VouchersViewModel")
@@ -1613,6 +1673,7 @@ Namespace ViewModels
                     PaymentStatusMessage = Errors.SystemMessages.Vouchers.DeletedSuccess
                     LoadPayments()
                     ExecuteNewPayment(Nothing)
+                    IsPaymentEditorExpanded = False
                 Catch ex As Exception
                     PaymentStatusMessage = "خطأ: " & ex.Message
                     Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.Vouchers.DeletePaymentError, "VouchersViewModel")
@@ -1621,16 +1682,19 @@ Namespace ViewModels
         End Sub
 
         Private Sub ExecutePostPayment(obj As Object)
-            If SelectedPayment Is Nothing Then Return
+            Dim target = If(TryCast(obj, Voucher), SelectedPayment)
+            If target Is Nothing OrElse target.VoucherID <= 0 OrElse target.IsPosted Then Return
             If Errors.SnapMessageService.Confirm(Errors.SystemMessages.Vouchers.ConfirmPostMessage,
                                                  Errors.SystemMessages.Vouchers.ConfirmPostTitle, Errors.SnapConfirmIntent.Question, Errors.SystemMessages.Vouchers.ConfirmPostBtn, Errors.SystemMessages.Common.BtnCancel) Then
                 Try
-                    Dim currentID = SelectedPayment.VoucherID
+                    Dim currentID = target.VoucherID
                     _voucherService.PostVoucher(currentID)
                     PaymentStatusMessage = Errors.SystemMessages.Vouchers.PostedSuccess
                     LoadPayments()
-                    ' Re-select the same voucher so user sees unpost button and updated status
-                    SelectedPayment = Payments.FirstOrDefault(Function(v) v.VoucherID = currentID)
+                    ' إعادة التحديد دون فتح لوحة التفاصيل في حال تم الترحيل مباشرةً من الصف
+                    If IsPaymentEditorExpanded Then
+                        SelectedPayment = Payments.FirstOrDefault(Function(v) v.VoucherID = currentID)
+                    End If
                     NotifyPaymentButtonStates()
                 Catch ex As Exception
                     PaymentStatusMessage = "خطأ أثناء الترحيل: " & ex.Message

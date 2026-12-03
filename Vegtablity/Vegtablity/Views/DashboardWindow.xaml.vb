@@ -25,6 +25,7 @@ Namespace Views
             AddHandler SnackbarService.SnackbarRequested, AddressOf ShowGlobalSnackbar
             RemoveHandler Errors.SnapMessageService.SnapRequested, AddressOf OnSnapMessageRequested
             AddHandler Errors.SnapMessageService.SnapRequested, AddressOf OnSnapMessageRequested
+            Services.LicenseMonitorService.Instance.FlushPendingExpiryWarning()
             CheckUpdatesAsync()
         End Sub
 
@@ -55,10 +56,34 @@ Namespace Views
                         Dim sb = TryCast(Me.Resources("ExpandSidebar"), System.Windows.Media.Animation.Storyboard)
                         If sb IsNot Nothing Then sb.Begin(Me)
                     Else
+                        vm.ExpandedParentItem = Nothing
                         Dim sb = TryCast(Me.Resources("CollapseSidebar"), System.Windows.Media.Animation.Storyboard)
                         If sb IsNot Nothing Then sb.Begin(Me)
                     End If
                 End If
+            ElseIf e.PropertyName = "ExpandedParentItem" Then
+                Dim vm = TryCast(Me.DataContext, ViewModels.DashboardViewModel)
+                If vm IsNot Nothing AndAlso vm.ExpandedParentItem IsNot Nothing Then
+                    PlaySubMenuEntranceAnimation()
+                End If
+            End If
+        End Sub
+
+        Private Sub PlaySubMenuEntranceAnimation()
+            If FloatingSubMenuCard Is Nothing OrElse FloatingSubMenuTranslate Is Nothing Then Return
+            Dim dur As New Duration(TimeSpan.FromMilliseconds(200))
+            Dim ease As New CubicEase() With {.EasingMode = EasingMode.EaseOut}
+            If ease.CanFreeze Then ease.Freeze()
+
+            FloatingSubMenuCard.BeginAnimation(UIElement.OpacityProperty, New DoubleAnimation(0, 1, dur) With {.EasingFunction = ease})
+            FloatingSubMenuTranslate.BeginAnimation(TranslateTransform.XProperty, New DoubleAnimation(-22, 0, dur) With {.EasingFunction = ease})
+        End Sub
+
+        Private Sub SubMenuBackdrop_MouseDown(sender As Object, e As MouseButtonEventArgs)
+            e.Handled = True
+            Dim vm = TryCast(Me.DataContext, ViewModels.DashboardViewModel)
+            If vm IsNot Nothing Then
+                vm.ExpandedParentItem = Nothing
             End If
         End Sub
 

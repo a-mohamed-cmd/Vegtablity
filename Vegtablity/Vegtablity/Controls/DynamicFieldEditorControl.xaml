@@ -49,11 +49,10 @@
                                  Visibility="{Binding FieldType, Converter={StaticResource StrEqToVis}, ConverterParameter=Text}"/>
 
                         <!-- If Number Field -->
-                        <TextBox Text="{Binding NumericValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged, StringFormat=\{0:N2\}}"
-                                 Height="34" Padding="8,0" FontSize="12"
-                                 VerticalContentAlignment="Center"
-                                 Style="{DynamicResource ModernTextBoxStyle}"
-                                 Visibility="{Binding FieldType, Converter={StaticResource StrEqToVis}, ConverterParameter=Number}"/>
+                        <controls:NumericMathBox NullableValue="{Binding NumericValue, Mode=TwoWay}"
+                                                 DecimalPlaces="2" DisplayFormat="N2" AllowNegative="True"
+                                                 Height="34" BoxFontSize="12" TextAlignment="Left"
+                                                 Visibility="{Binding FieldType, Converter={StaticResource StrEqToVis}, ConverterParameter=Number}"/>
                     </StackPanel>
                 </Border>
             </DataTemplate>

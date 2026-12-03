@@ -2,6 +2,7 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="clr-namespace:Vegtablity.Controls"
+             xmlns:helpers="clr-namespace:Vegtablity.Helpers"
              FontFamily="pack://application:,,,/Resources/Fonts/#Cairo, Cairo">
 
     <Border x:Name="RowBorder" Background="White" BorderBrush="#F1F5F9" BorderThickness="0,0,0,1" Padding="4,4" MinHeight="46">
@@ -28,7 +29,7 @@
                      Text="{Binding Barcode, UpdateSourceTrigger=PropertyChanged}"
                      VerticalContentAlignment="Center"
                      Style="{DynamicResource ModernTextBoxStyle}"
-                     GotFocus="AmountBox_GotFocus"
+                     helpers:TextBoxBehavior.SelectAllOnFocus="True"
                      PreviewKeyDown="BarcodeBox_PreviewKeyDown"/>
 
             <!-- 1: Product SearchableDropdown -->
@@ -57,23 +58,17 @@
                      VerticalContentAlignment="Center"
                      Style="{DynamicResource ModernTextBoxStyle}"/>
 
-            <!-- 3: Quoted Price TextBox -->
-            <TextBox x:Name="QuotedPriceBox"
-                     Grid.Column="3"
-                     Height="38"
-                     Margin="3,2"
-                     Padding="6,0"
-                     Text="{Binding QuotedPrice, UpdateSourceTrigger=LostFocus, StringFormat=\{0:0.###\}}"
-                     FontWeight="Bold"
-                     Foreground="#2563EB"
-                     TextAlignment="Center"
-                     HorizontalContentAlignment="Center"
-                     VerticalContentAlignment="Center"
-                     Style="{DynamicResource ModernTextBoxStyle}"
-                     GotFocus="AmountBox_GotFocus"
-                     LostFocus="QuotedPriceBox_LostFocus"
-                     PreviewTextInput="AmountBox_PreviewTextInput"
-                     PreviewKeyDown="QuotedPriceBox_PreviewKeyDown"/>
+            <!-- 3: Quoted Price NumericMathBox -->
+            <controls:NumericMathBox x:Name="QuotedPriceBox"
+                                     Grid.Column="3"
+                                     Height="38"
+                                     Margin="3,2"
+                                     Value="{Binding QuotedPrice, Mode=TwoWay}"
+                                     DecimalPlaces="3"
+                                     BoxFontWeight="Bold"
+                                     TextForeground="#2563EB"
+                                     ValueChanged="QuotedPriceBox_ValueChanged"
+                                     EnterCommitted="QuotedPriceBox_EnterCommitted"/>
 
             <!-- 4: Delete Button -->
             <Button x:Name="DeleteButton"

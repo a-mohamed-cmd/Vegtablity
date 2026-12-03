@@ -12,6 +12,32 @@ Namespace Views
             InitializeComponent()
         End Sub
 
+        Private Sub IntegrationSettingsPage_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
+            RemoveHandler Helpers.SetupReadinessHub.ReadinessInvalidated, AddressOf OnReadinessInvalidated
+            AddHandler Helpers.SetupReadinessHub.ReadinessInvalidated, AddressOf OnReadinessInvalidated
+            Dim vm = TryCast(Me.DataContext, IntegrationSettingsViewModel)
+            If vm IsNot Nothing Then
+                vm.EvaluateIntegrationReadiness()
+            End If
+        End Sub
+
+        Private Sub IntegrationSettingsPage_Unloaded(sender As Object, e As RoutedEventArgs) Handles Me.Unloaded
+            RemoveHandler Helpers.SetupReadinessHub.ReadinessInvalidated, AddressOf OnReadinessInvalidated
+        End Sub
+
+        Private Sub OnReadinessInvalidated(sender As Object, source As String)
+            Dispatcher.BeginInvoke(New Action(Sub()
+                                                  Dim vm = TryCast(Me.DataContext, IntegrationSettingsViewModel)
+                                                  If vm IsNot Nothing Then
+                                                      If String.Equals(source, "CompanyInfo", StringComparison.OrdinalIgnoreCase) Then
+                                                          vm.LoadEnabledProviders()
+                                                      Else
+                                                          vm.EvaluateIntegrationReadiness()
+                                                      End If
+                                                  End If
+                                              End Sub))
+        End Sub
+
         Private Sub AccountDropdown_SearchChanged(sender As Object, searchText As String)
             Dim dd = TryCast(sender, SearchableDropdown)
             Dim vm = TryCast(Me.DataContext, IntegrationSettingsViewModel)

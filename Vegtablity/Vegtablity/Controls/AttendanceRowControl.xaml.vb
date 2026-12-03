@@ -107,22 +107,6 @@ Namespace Controls
             UpdateRowStyling()
         End Sub
 
-        Private Sub NumericBox_GotFocus(sender As Object, e As RoutedEventArgs)
-            Dim tb = TryCast(sender, TextBox)
-            If tb IsNot Nothing Then tb.SelectAll()
-        End Sub
-
-        Private Sub DecimalBox_PreviewTextInput(sender As Object, e As TextCompositionEventArgs)
-            Dim tb = TryCast(sender, TextBox)
-            If tb Is Nothing Then Return
-            Dim newText = tb.Text.Substring(0, tb.SelectionStart) & e.Text & tb.Text.Substring(tb.SelectionStart + tb.SelectionLength)
-            e.Handled = Not Regex.IsMatch(newText, "^\d*\.?\d*$")
-        End Sub
-
-        Private Sub IntegerBox_PreviewTextInput(sender As Object, e As TextCompositionEventArgs)
-            e.Handled = Not Regex.IsMatch(e.Text, "^\d+$")
-        End Sub
-
         Private Sub SaveRow_Click(sender As Object, e As RoutedEventArgs)
             Dim record = TryCast(Me.DataContext, AttendanceRecord)
             If record Is Nothing Then Return

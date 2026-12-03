@@ -473,6 +473,12 @@ Namespace Controls
         End Sub
 
         ''' <summary>التركيز على مربع النص الخاص بالبحث وتحديد النص</summary>
+        Public ReadOnly Property IsDropdownOpen As Boolean
+            Get
+                Return DropPopup IsNot Nothing AndAlso DropPopup.IsOpen
+            End Get
+        End Property
+
         Public Sub FocusSearchBox()
             If _isInitialized AndAlso SearchBox IsNot Nothing Then
                 SearchBox.Focus()

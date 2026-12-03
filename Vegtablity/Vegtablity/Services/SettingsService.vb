@@ -6,6 +6,11 @@ Namespace Services
     Public Class SettingsService
         Private ReadOnly _dbHelper As New DatabaseHelper()
 
+        ''' <summary>
+        ''' يُطلق عند حفظ بيانات الشركة لتحديث فحص الجاهزية في الشاشات المرتبطة.
+        ''' </summary>
+        Public Shared Event CompanyInfoChanged As EventHandler
+
         Public Function GetCompanyInfo() As CompanyInfo
             Using conn As IDbConnection = _dbHelper.GetConnection()
                 Dim info = conn.Query(Of CompanyInfo)(
@@ -45,6 +50,8 @@ Namespace Services
                     commandType:=CommandType.StoredProcedure
                 )
             End Using
+            RaiseEvent CompanyInfoChanged(Me, EventArgs.Empty)
+            Helpers.SetupReadinessHub.NotifySettingsChanged("CompanyInfo")
         End Sub
 
         ' === Units ===
@@ -58,12 +65,14 @@ Namespace Services
             Using conn As IDbConnection = _dbHelper.GetConnection()
                 conn.Execute(Helpers.StoredProcedures.SP_UNIT_SAVE, New With {.UnitID = u.UnitID, .UnitName = u.UnitName}, commandType:=CommandType.StoredProcedure)
             End Using
+            Helpers.SetupReadinessHub.NotifySettingsChanged("Settings")
         End Sub
 
         Public Sub DeleteUnit(unitID As Integer)
             Using conn As IDbConnection = _dbHelper.GetConnection()
                 conn.Execute(Helpers.StoredProcedures.SP_UNIT_DELETE, New With {.UnitID = unitID}, commandType:=CommandType.StoredProcedure)
             End Using
+            Helpers.SetupReadinessHub.NotifySettingsChanged("Settings")
         End Sub
 
         ' === Categories ===
@@ -77,12 +86,14 @@ Namespace Services
             Using conn As IDbConnection = _dbHelper.GetConnection()
                 conn.Execute(Helpers.StoredProcedures.SP_CATEGORY_SAVE, New With {.CatID = c.CatID, .CatName = c.CatName}, commandType:=CommandType.StoredProcedure)
             End Using
+            Helpers.SetupReadinessHub.NotifySettingsChanged("Settings")
         End Sub
 
         Public Sub DeleteCategory(catID As Integer)
             Using conn As IDbConnection = _dbHelper.GetConnection()
                 conn.Execute(Helpers.StoredProcedures.SP_CATEGORY_DELETE, New With {.CatID = catID}, commandType:=CommandType.StoredProcedure)
             End Using
+            Helpers.SetupReadinessHub.NotifySettingsChanged("Settings")
         End Sub
 
         ' === Warehouses ===
@@ -102,12 +113,14 @@ Namespace Services
                     .AccountID = w.AccountID
                 }, commandType:=CommandType.StoredProcedure)
             End Using
+            Helpers.SetupReadinessHub.NotifySettingsChanged("Settings")
         End Sub
 
         Public Sub DeleteWarehouse(warehouseID As Integer)
             Using conn As IDbConnection = _dbHelper.GetConnection()
                 conn.Execute(Helpers.StoredProcedures.SP_WAREHOUSE_DELETE, New With {.WarehouseID = warehouseID}, commandType:=CommandType.StoredProcedure)
             End Using
+            Helpers.SetupReadinessHub.NotifySettingsChanged("Settings")
         End Sub
 
     End Class

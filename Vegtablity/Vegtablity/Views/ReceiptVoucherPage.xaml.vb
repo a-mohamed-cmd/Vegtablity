@@ -31,7 +31,7 @@ Namespace Views
         Private Sub OnReceiptViewModelPropertyChanged(sender As Object, e As System.ComponentModel.PropertyChangedEventArgs)
             If e.PropertyName = NameOf(ViewModels.VouchersViewModel.IsReceiptEditorExpanded) Then
                 Dim vm = TryCast(sender, ViewModels.VouchersViewModel)
-                If vm IsNot Nothing Then Controls.VoucherRowControl.AnimateSidebarColumn(EditColumn, EditPanelBorder, vm.IsReceiptEditorExpanded)
+                If vm IsNot Nothing Then Controls.VoucherRowControl.AnimateSidebarColumn(EditColumn, EditPanelBorder, vm.IsReceiptEditorExpanded, 395)
             End If
         End Sub
 
@@ -117,7 +117,10 @@ Namespace Views
                 RemoveHandler vm.PropertyChanged, AddressOf OnReceiptViewModelPropertyChanged
                 AddHandler vm.PropertyChanged, AddressOf OnReceiptViewModelPropertyChanged
                 
-                ' تهيئة الحالة الأولية
+                ' تهيئة الحالة الأولية (مطوية عند الدخول وتفتح عند الإضافة أو التعديل)
+                Dim targetWidth As Double = If(vm.IsReceiptEditorExpanded, 395, 0)
+                EditColumn.Width = New GridLength(targetWidth)
+                EditPanelBorder.Width = targetWidth
                 If Not vm.IsEditingReceipt Then
                     AccountDropdown.ClearSelection()
                 End If

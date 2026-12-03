@@ -158,6 +158,7 @@ Namespace ViewModels
         Public Property NextPageCommand As ICommand
         Public Property PreviousPageCommand As ICommand
         Public Property GenerateBatchCommand As ICommand
+        Public Property RegenerateEmployeeCommand As ICommand
         Public Property SaveDetailCommand As ICommand
         Public Property ApproveBatchCommand As ICommand
         Public Property PrintPayslipCommand As ICommand
@@ -197,6 +198,7 @@ Namespace ViewModels
             NextPageCommand = New RelayCommand(AddressOf GoToNextPage, Function() HasNextPage)
             PreviousPageCommand = New RelayCommand(AddressOf GoToPreviousPage, Function() HasPreviousPage)
             GenerateBatchCommand = New RelayCommand(AddressOf GenerateBatch)
+            RegenerateEmployeeCommand = New RelayCommand(AddressOf RegenerateSingleEmployee)
             SaveDetailCommand = New RelayCommand(AddressOf SaveDetail)
             ApproveBatchCommand = New RelayCommand(AddressOf ApproveBatch)
             PrintPayslipCommand = New RelayCommand(AddressOf PrintPayslip)
@@ -339,6 +341,33 @@ Namespace ViewModels
                 Else
                     Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.HR.PayrollGenerateError, "HRPayrollViewModel")
                 End If
+            End Try
+        End Sub
+
+        Public Sub RegenerateSingleEmployee(parameter As Object)
+            If IsBatchApproved Then
+                Errors.SnapMessageService.ShowWarning(
+                    Errors.SystemMessages.HR.PayrollGenerateLocked(SelectedMonth, SelectedYear),
+                    Errors.SystemMessages.HR.PayrollLockedTitle,
+                    "HRPayrollViewModel")
+                Return
+            End If
+
+            Dim detail = TryCast(parameter, PayrollDetail)
+            If detail Is Nothing OrElse detail.EmployeeID <= 0 Then Return
+
+            Try
+                Dim user = If(Session.CurrentUser?.Username, "Admin")
+                Dim batchID = _hrService.GeneratePayrollBatch(SelectedMonth, SelectedYear, user, detail.EmployeeID)
+                LoadBatchDetails(batchID)
+                LoadBatches()
+                Dim refreshed = Batches.FirstOrDefault(Function(b) b.BatchID = batchID)
+                If refreshed IsNot Nothing Then
+                    SelectedBatch = refreshed
+                End If
+                RaiseEvent RequestSnackbar($"✅ تم إعادة احتساب وتوليد راتب الموظف ({detail.EmployeeName}) بنجاح")
+            Catch ex As Exception
+                Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.HR.PayrollGenerateError, "HRPayrollViewModel")
             End Try
         End Sub
 

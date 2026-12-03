@@ -128,7 +128,7 @@
         </Border>
 
         <!-- Report Data -->
-        <Border Grid.Row="1" Margin="0,5" CornerRadius="4" BorderBrush="#eee" BorderThickness="1" Background="White">
+        <Border Grid.Row="1" Margin="0,5" CornerRadius="6" BorderBrush="#E2E8F0" BorderThickness="1" Background="White">
             <Border.Triggers>
                  <EventTrigger RoutedEvent="FrameworkElement.Loaded">
                     <BeginStoryboard>
@@ -139,9 +139,53 @@
                 </EventTrigger>
             </Border.Triggers>
 
-            <DataGrid ItemsSource="{Binding ReportData.Transactions}" AutoGenerateColumns="False" IsReadOnly="True"
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <!-- Inline Full-Table Text Search Filter -->
+                <Border Grid.Row="0" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="12,8" CornerRadius="6,6,0,0">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <Border Grid.Column="0" Background="White" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="6" Height="36" Padding="8,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+
+                                <TextBlock Grid.Column="0" Text="🔍" FontSize="13" VerticalAlignment="Center" Margin="2,0,6,0" Foreground="#64748B"/>
+                                <TextBox Grid.Column="1"
+                                         Text="{Binding TransactionSearchText, UpdateSourceTrigger=PropertyChanged}"
+                                         helpers:WatermarkHelper.Watermark="ابحث في كامل بيانات كشف الحساب (رقم القيد، التاريخ، نوع السند، البيان، مدين، دائن، الرصيد)..."
+                                         BorderThickness="0" Background="Transparent" FontSize="12.5" VerticalContentAlignment="Center" Padding="2,0"
+                                         ToolTip="بحث مباشر في جميع أعمدة وبيانات الحركات المعروضة"/>
+                                <Button Grid.Column="2" Content="✕"
+                                        Command="{Binding ClearTransactionSearchCommand}"
+                                        Visibility="{Binding HasTransactionSearch, Converter={StaticResource BoolToVisConverter}}"
+                                        Background="Transparent" Foreground="#94A3B8" BorderThickness="0" FontWeight="Bold" FontSize="12"
+                                        Width="24" Height="24" Cursor="Hand" ToolTip="مسح البحث"/>
+                            </Grid>
+                        </Border>
+
+                        <TextBlock Grid.Column="1"
+                                   Text="{Binding FilteredCountText, Mode=OneWay}"
+                                   Visibility="{Binding FilteredCountText, Converter={StaticResource StringToVisConverter}}"
+                                   VerticalAlignment="Center" Margin="14,0,4,0" FontSize="12.5" FontWeight="SemiBold" Foreground="#475569"/>
+                    </Grid>
+                </Border>
+
+                <DataGrid x:Name="dgStatement" Grid.Row="1" ItemsSource="{Binding FilteredTransactions}" AutoGenerateColumns="False" IsReadOnly="True"
                       HeadersVisibility="Column" GridLinesVisibility="Horizontal"
-                      BorderThickness="0" RowHeight="32" ColumnHeaderHeight="35"
+                      BorderThickness="0" MinRowHeight="34" ColumnHeaderHeight="35"
+                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                       Background="White" AlternationCount="2">
                 <DataGrid.Resources>
                     <Style TargetType="DataGridColumnHeader">
@@ -150,29 +194,69 @@
                         <Setter Property="Padding" Value="10,0"/>
                         <Setter Property="HorizontalContentAlignment" Value="Center"/>
                     </Style>
+                    <Style TargetType="DataGridRow">
+                        <Setter Property="Background" Value="White"/>
+                        <Setter Property="Foreground" Value="#1E293B"/>
+                        <Style.Triggers>
+                            <Trigger Property="AlternationIndex" Value="1">
+                                <Setter Property="Background" Value="#F8FAFC"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Background" Value="#F1F5F9"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter Property="Background" Value="#FEF2F2"/>
+                                <Setter Property="Foreground" Value="#DC2626"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                        </Style.Triggers>
+                    </Style>
                     <Style TargetType="DataGridCell">
-                         <Setter Property="Padding" Value="5"/>
-                         <Setter Property="Template">
+                        <Setter Property="Padding" Value="5"/>
+                        <Setter Property="Background" Value="Transparent"/>
+                        <Setter Property="BorderBrush" Value="Transparent"/>
+                        <Setter Property="BorderThickness" Value="0"/>
+                        <Setter Property="Template">
                             <Setter.Value>
                                 <ControlTemplate TargetType="DataGridCell">
-                                    <Border Padding="{TemplateBinding Padding}" BorderBrush="Transparent" BorderThickness="0" Background="Transparent" SnapsToDevicePixels="True">
-                                        <ContentPresenter SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"/>
+                                    <Border Padding="{TemplateBinding Padding}" BorderBrush="Transparent" BorderThickness="0" Background="{TemplateBinding Background}" SnapsToDevicePixels="True">
+                                        <ContentPresenter VerticalAlignment="Center" SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"/>
                                     </Border>
                                 </ControlTemplate>
                             </Setter.Value>
                         </Setter>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=DataGridRow}}" Value="True">
+                                <Setter Property="Foreground" Value="#DC2626"/>
+                            </DataTrigger>
+                        </Style.Triggers>
                     </Style>
                 </DataGrid.Resources>
                 <DataGrid.Columns>
                     <DataGridTextColumn Header="#" Binding="{Binding EntryNo}" Width="60"/>
                     <DataGridTextColumn Header="التاريخ" Binding="{Binding EntryDate, StringFormat=yyyy/MM/dd}" Width="100"/>
                     <DataGridTextColumn Header="نوع السند" Binding="{Binding ReferenceType}" Width="100"/>
-                    <DataGridTextColumn Header="البيان" Binding="{Binding Description}" Width="*"/>
+                    <DataGridTextColumn Header="البيان" Binding="{Binding Description}" Width="*">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="TextWrapping" Value="Wrap"/>
+                                <Setter Property="TextTrimming" Value="None"/>
+                                <Setter Property="VerticalAlignment" Value="Center"/>
+                                <Setter Property="Padding" Value="4,3"/>
+                                <Setter Property="LineHeight" Value="20"/>
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
                     <DataGridTextColumn Header="مدين" Binding="{Binding DebitAmountText, Mode=OneWay}" Width="125" KeyboardNavigation.IsTabStop="False">
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock">
                                 <Setter Property="HorizontalAlignment" Value="Right"/>
                                 <Setter Property="Foreground" Value="#c0392b"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=DataGridRow}}" Value="True">
+                                        <Setter Property="Foreground" Value="#DC2626"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
                             </Style>
                         </DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
@@ -181,6 +265,11 @@
                             <Style TargetType="TextBlock">
                                 <Setter Property="HorizontalAlignment" Value="Right"/>
                                 <Setter Property="Foreground" Value="#27ae60"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=DataGridRow}}" Value="True">
+                                        <Setter Property="Foreground" Value="#DC2626"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
                             </Style>
                         </DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
@@ -189,11 +278,17 @@
                             <Style TargetType="TextBlock">
                                 <Setter Property="HorizontalAlignment" Value="Right"/>
                                 <Setter Property="FontWeight" Value="Bold"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=DataGridRow}}" Value="True">
+                                        <Setter Property="Foreground" Value="#DC2626"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
                             </Style>
                         </DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                 </DataGrid.Columns>
             </DataGrid>
+            </Grid>
         </Border>
 
         <!-- Footer / Totals -->

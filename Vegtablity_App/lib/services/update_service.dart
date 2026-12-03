@@ -6,6 +6,13 @@ import 'package:path_provider/path_provider.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'api_service.dart';
+import 'app_permission_service.dart';
+
+enum UpdateInstallResult {
+  success,
+  missingInstallPermission,
+  failed,
+}
 
 class UpdateInfoModel {
   final bool hasUpdate;
@@ -103,13 +110,22 @@ class UpdateService {
     );
   }
 
-  /// تنزيل حزمة التحديث وفتحها للتثبيت
-  Future<bool> downloadAndInstall({
+  /// تنزيل حزمة التحديث وفتحها للتثبيت مع التحقق من صلاحية التثبيت أولاً
+  Future<UpdateInstallResult> downloadAndInstall({
     required UpdateInfoModel updateInfo,
     required Function(double progress) onProgress,
   }) async {
     if (updateInfo.downloadUrl == null || updateInfo.downloadUrl!.isEmpty) {
-      return false;
+      return UpdateInstallResult.failed;
+    }
+
+    final permService = AppPermissionService();
+    if (permService.isAndroid) {
+      final permStatus = await permService.requestSupportAndCheckInstall();
+      if (!permStatus.canRequestPackageInstalls) {
+        await permService.requestInstallPackagesPermission();
+        return UpdateInstallResult.missingInstallPermission;
+      }
     }
 
     String downloadUrl = updateInfo.downloadUrl!;
@@ -144,10 +160,16 @@ class UpdateService {
       );
 
       debugPrint('OpenFilex install result: ${result.type} - ${result.message}');
-      return result.type == ResultType.done;
+      if (result.type == ResultType.permissionDenied) {
+        await permService.requestInstallPackagesPermission();
+        return UpdateInstallResult.missingInstallPermission;
+      }
+      return result.type == ResultType.done
+          ? UpdateInstallResult.success
+          : UpdateInstallResult.failed;
     } catch (e) {
       debugPrint('Error downloading and installing update: $e');
-      return false;
+      return UpdateInstallResult.failed;
     }
   }
 }

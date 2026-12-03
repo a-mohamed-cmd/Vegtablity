@@ -15,6 +15,7 @@ Namespace ViewModels
 
         Private _menuItems As ObservableCollection(Of MenuItem)
         Private _selectedMenuItem As MenuItem
+        Private _expandedParentItem As MenuItem
         Private _currentUserName As String
         Private _currentRoleName As String
         Private _isSidebarExpanded As Boolean = True
@@ -67,6 +68,10 @@ Namespace ViewModels
             If Not System.ComponentModel.DesignerProperties.GetIsInDesignMode(New System.Windows.DependencyObject()) Then
                 LoadMenuItems()
                 LoadDashboardData()
+                RemoveHandler Helpers.SetupReadinessHub.NavigationRequested, AddressOf OnSetupReadinessNavigationRequested
+                AddHandler Helpers.SetupReadinessHub.NavigationRequested, AddressOf OnSetupReadinessNavigationRequested
+                RemoveHandler Helpers.SetupReadinessHub.ReadinessInvalidated, AddressOf OnSetupReadinessInvalidated
+                AddHandler Helpers.SetupReadinessHub.ReadinessInvalidated, AddressOf OnSetupReadinessInvalidated
             End If
         End Sub
 
@@ -90,8 +95,43 @@ Namespace ViewModels
                     _selectedMenuItem.IsSelected = True
                     CurrentPageTitle = _selectedMenuItem.Title
                 End If
+                UpdateParentActiveIndicators()
             End Set
         End Property
+
+        Public Property ExpandedParentItem As MenuItem
+            Get
+                Return _expandedParentItem
+            End Get
+            Set(value As MenuItem)
+                If _expandedParentItem Is value Then Return
+                If _expandedParentItem IsNot Nothing Then
+                    _expandedParentItem.IsExpanded = False
+                End If
+                SetProperty(_expandedParentItem, value)
+                If _expandedParentItem IsNot Nothing Then
+                    _expandedParentItem.IsExpanded = True
+                End If
+                OnPropertyChanged(NameOf(HasExpandedParent))
+            End Set
+        End Property
+
+        Public ReadOnly Property HasExpandedParent As Boolean
+            Get
+                Return _expandedParentItem IsNot Nothing
+            End Get
+        End Property
+
+        Private Sub UpdateParentActiveIndicators()
+            If MenuItems Is Nothing Then Return
+            For Each item In MenuItems
+                If item.IsParent AndAlso item.Children IsNot Nothing Then
+                    item.IsChildActive = item.Children.Any(Function(c) c Is _selectedMenuItem)
+                Else
+                    item.IsChildActive = False
+                End If
+            Next
+        End Sub
 
         Public Property CurrentUserName As String
             Get
@@ -300,6 +340,12 @@ Namespace ViewModels
             End Get
         End Property
 
+        Public ReadOnly Property CloseSubMenuCommand As ICommand
+            Get
+                Return New Helpers.RelayCommand(Sub(o) ExpandedParentItem = Nothing)
+            End Get
+        End Property
+
         Public ReadOnly Property PayCustomerDebtCommand As ICommand
             Get
                 Return New Helpers.RelayCommand(AddressOf ExecutePayCustomerDebt)
@@ -312,7 +358,8 @@ Namespace ViewModels
             End Get
         End Property
 
-        Private Sub LoadMenuItems()
+        Private Sub LoadMenuItems(Optional preserveCurrentState As Boolean = False)
+            Dim previousForm As String = SelectedMenuItem?.FormName
             Dim allItems As New List(Of MenuItem)()
 
             Dim settingsService As New Services.SettingsService()
@@ -442,10 +489,10 @@ Namespace ViewModels
             ' === قسم الإعدادات (قابل للتوسيع) ===
             Dim settingsChildren As New ObservableCollection(Of MenuItem)()
             settingsChildren.Add(New MenuItem With {.Title = "إعدادات عامة", .Icon = "⚙", .FormName = "Settings", .IsVisible = True})
-            settingsChildren.Add(New MenuItem With {.Title = "بيانات الشركة", .Icon = "🏢", .FormName = "CompanySettings", .IsVisible = True})
             If hasAnyIntegration Then
                 settingsChildren.Add(New MenuItem With {.Title = "إعدادات الربط وبوابات الدفع", .Icon = "🔗", .FormName = "IntegrationSettings", .IsVisible = True})
             End If
+            settingsChildren.Add(New MenuItem With {.Title = "إدارة المستخدمين", .Icon = "🔐", .FormName = "UserManagement", .IsVisible = True})
             settingsChildren.Add(New MenuItem With {.Title = "تحديث قاعدة البيانات", .Icon = "🛠️", .FormName = "DbUpdater", .IsVisible = True})
 
             allItems.Add(New MenuItem With {
@@ -457,8 +504,6 @@ Namespace ViewModels
                 .IsExpanded = False,
                 .Children = settingsChildren
             })
-
-            allItems.Add(New MenuItem With {.Title = "إدارة المستخدمين", .Icon = "🔐", .FormName = "UserManagement", .IsVisible = True})
 
             ' Filter by permissions
             Dim visibleItems As New ObservableCollection(Of MenuItem)()
@@ -509,10 +554,98 @@ Namespace ViewModels
 
             MenuItems = visibleItems
 
-            ' Select first item (Dashboard)
-            If MenuItems.Count > 0 Then
+            ' Restore or select initial menu item
+            If preserveCurrentState AndAlso Not String.IsNullOrWhiteSpace(previousForm) Then
+                Dim found = FindMenuItemByFormName(MenuItems, previousForm)
+                If found IsNot Nothing Then
+                    SelectedMenuItem = found
+                End If
+            ElseIf MenuItems.Count > 0 Then
                 SelectedMenuItem = MenuItems(0)
             End If
+        End Sub
+
+        Private Function FindMenuItemByFormName(items As IEnumerable(Of MenuItem), formName As String) As MenuItem
+            If items Is Nothing OrElse String.IsNullOrWhiteSpace(formName) Then Return Nothing
+            For Each m In items
+                If String.Equals(m.FormName, formName, StringComparison.OrdinalIgnoreCase) Then Return m
+                If m.Children IsNot Nothing Then
+                    Dim childMatch = FindMenuItemByFormName(m.Children, formName)
+                    If childMatch IsNot Nothing Then Return childMatch
+                End If
+            Next
+            Return Nothing
+        End Function
+
+        Private Sub OnSetupReadinessInvalidated(sender As Object, source As String)
+            If Not String.Equals(source, "CompanyInfo", StringComparison.OrdinalIgnoreCase) AndAlso
+               Not String.Equals(source, "Integration", StringComparison.OrdinalIgnoreCase) Then
+                Return
+            End If
+            Dim refreshAction As Action = Sub()
+                                              Try
+                                                  Dim settingsSvc As New Services.SettingsService()
+                                                  Dim comp = settingsSvc.GetCompanyInfo()
+                                                  If comp IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(comp.CurrencySymbol) Then
+                                                      CurrencySymbol = If(comp.CurrencySymbol.Contains("/"), comp.CurrencySymbol.Split("/"c)(0).Trim(), comp.CurrencySymbol.Trim())
+                                                  End If
+                                                  LoadMenuItems(preserveCurrentState:=True)
+                                              Catch
+                                              End Try
+                                          End Sub
+            If Application.Current IsNot Nothing AndAlso Application.Current.Dispatcher IsNot Nothing Then
+                Application.Current.Dispatcher.BeginInvoke(refreshAction)
+            Else
+                refreshAction()
+            End If
+        End Sub
+
+        Private Sub OnSetupReadinessNavigationRequested(formName As String, tabIndex As Integer)
+            If String.IsNullOrWhiteSpace(formName) Then Return
+            Dim navAction As Action = Sub() NavigateToTargetForm(formName, tabIndex)
+            If Application.Current IsNot Nothing AndAlso Application.Current.Dispatcher IsNot Nothing Then
+                Application.Current.Dispatcher.BeginInvoke(navAction)
+            Else
+                navAction()
+            End If
+        End Sub
+
+        Private Sub NavigateToTargetForm(formName As String, tabIndex As Integer)
+            If Services.Session.CurrentUser IsNot Nothing Then
+                Try
+                    If Not _permissionService.CanViewForm(Services.Session.CurrentUser.RoleID, formName) Then
+                        Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.SystemAndNavigation.NoViewFormPermission, Errors.SystemMessages.SystemAndNavigation.SystemMessageTitle, "DashboardViewModel")
+                        Return
+                    End If
+                Catch
+                End Try
+            End If
+
+            ExpandedParentItem = Nothing
+            Dim menuMatch = FindMenuItemByFormName(MenuItems, formName)
+            If menuMatch IsNot Nothing Then SelectedMenuItem = menuMatch
+
+            Select Case formName
+                Case "Settings"
+                    Dim page As New Views.SettingsPage()
+                    Dim vm = TryCast(page.DataContext, SettingsViewModel)
+                    If vm IsNot Nothing AndAlso tabIndex >= 0 Then vm.SelectedTabIndex = tabIndex
+                    CurrentPage = page
+                    IsHomePage = False
+
+                Case "HRSettings"
+                    Dim page As New Views.HRSettingsPage(Math.Max(0, tabIndex))
+                    CurrentPage = page
+                    IsHomePage = False
+
+                Case "IntegrationSettings"
+                    CurrentPage = New Views.IntegrationSettingsPage()
+                    IsHomePage = False
+
+                Case "UserManagement"
+                    CurrentPage = New Views.UserManagementPage()
+                    IsHomePage = False
+            End Select
         End Sub
 
         Private Sub LoadDashboardData()
@@ -574,19 +707,28 @@ Namespace ViewModels
         Private Sub ExecuteToggleExpand(parameter As Object)
             Dim item = TryCast(parameter, MenuItem)
             If item IsNot Nothing AndAlso item.IsParent Then
-                item.IsExpanded = Not item.IsExpanded
+                If ExpandedParentItem Is item Then
+                    ExpandedParentItem = Nothing
+                Else
+                    ExpandedParentItem = item
+                End If
             End If
         End Sub
 
         Private Sub ExecuteNavigate(parameter As Object)
             Dim item = TryCast(parameter, MenuItem)
             If item IsNot Nothing Then
-                ' If it's a parent item, toggle expand instead of navigate
+                ' If it's a parent item, toggle floating sub-menu instead of navigate
                 If item.IsParent Then
-                    item.IsExpanded = Not item.IsExpanded
+                    If ExpandedParentItem Is item Then
+                        ExpandedParentItem = Nothing
+                    Else
+                        ExpandedParentItem = item
+                    End If
                     Return
                 End If
 
+                ExpandedParentItem = Nothing
                 SelectedMenuItem = item
 
                 ' Check permissions right before navigation

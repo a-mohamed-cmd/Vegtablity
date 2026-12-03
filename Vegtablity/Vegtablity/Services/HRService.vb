@@ -282,12 +282,13 @@ Namespace Services
             End Using
         End Function
 
-        Public Function GeneratePayrollBatch(month As Integer, year As Integer, Optional user As String = Nothing) As Integer
+        Public Function GeneratePayrollBatch(month As Integer, year As Integer, Optional user As String = Nothing, Optional employeeID As Integer? = Nothing) As Integer
             Using conn As IDbConnection = _dbHelper.GetConnection()
                 Dim p As New DynamicParameters()
                 p.Add("@Month", month)
                 p.Add("@Year", year)
                 p.Add("@User", user)
+                p.Add("@EmployeeID", employeeID)
 
                 Return conn.ExecuteScalar(Of Integer)(Helpers.StoredProcedures.SP_HR_PAYROLL_GENERATEBATCH, p, commandType:=CommandType.StoredProcedure)
             End Using
@@ -404,6 +405,7 @@ Namespace Services
 
                 conn.Execute(Helpers.StoredProcedures.SP_HR_PAYROLLSETTINGS_SAVE, p, commandType:=CommandType.StoredProcedure)
             End Using
+            Helpers.SetupReadinessHub.NotifySettingsChanged("HRSettings")
         End Sub
 
     End Class

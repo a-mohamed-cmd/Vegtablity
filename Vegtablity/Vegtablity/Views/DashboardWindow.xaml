@@ -50,58 +50,261 @@
             </DoubleAnimation>
         </Storyboard>
 
-        <!-- Sidebar Expand Storyboard -->
+        <!-- Floating Sidebar Rail Show/Hide Storyboards -->
         <Storyboard x:Key="ExpandSidebar">
-            <DoubleAnimation Storyboard.TargetName="SidebarBorder"
-                             Storyboard.TargetProperty="Width"
-                             To="260" Duration="0:0:0.4">
+            <DoubleAnimation Storyboard.TargetName="FloatingSidebarHost"
+                             Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)"
+                             To="0" Duration="0:0:0.24">
                 <DoubleAnimation.EasingFunction>
                     <CubicEase EasingMode="EaseOut"/>
                 </DoubleAnimation.EasingFunction>
             </DoubleAnimation>
+            <DoubleAnimation Storyboard.TargetName="FloatingSidebarHost"
+                             Storyboard.TargetProperty="Opacity"
+                             To="1" Duration="0:0:0.20"/>
         </Storyboard>
 
-        <!-- Sidebar Collapse Storyboard -->
         <Storyboard x:Key="CollapseSidebar">
-            <DoubleAnimation Storyboard.TargetName="SidebarBorder"
-                             Storyboard.TargetProperty="Width"
-                             To="80" Duration="0:0:0.4">
+            <DoubleAnimation Storyboard.TargetName="FloatingSidebarHost"
+                             Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)"
+                             To="-72" Duration="0:0:0.22">
                 <DoubleAnimation.EasingFunction>
-                    <CubicEase EasingMode="EaseOut"/>
+                    <CubicEase EasingMode="EaseIn"/>
                 </DoubleAnimation.EasingFunction>
             </DoubleAnimation>
+            <DoubleAnimation Storyboard.TargetName="FloatingSidebarHost"
+                             Storyboard.TargetProperty="Opacity"
+                             To="0" Duration="0:0:0.18"/>
         </Storyboard>
 
-        <!-- Sidebar Button Style -->
+        <!-- Click-Through ScrollViewer for Floating Rail -->
+        <Style x:Key="FloatingRailScrollViewerStyle" TargetType="ScrollViewer">
+            <Setter Property="Background" Value="{x:Null}"/>
+            <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
+            <Setter Property="HorizontalScrollBarVisibility" Value="Disabled"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollViewer">
+                        <ScrollContentPresenter x:Name="PART_ScrollContentPresenter"
+                                                CanContentScroll="{TemplateBinding CanContentScroll}"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Morphing Circular-to-Rectangle Main Rail Button Style -->
+        <Style x:Key="FloatingCircleMenuButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="#EB1E293B"/>
+            <Setter Property="BorderBrush" Value="#475569"/>
+            <Setter Property="Foreground" Value="#F1F5F9"/>
+            <Setter Property="HorizontalAlignment" Value="Left"/>
+            <Setter Property="Margin" Value="0,3"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="btnBorder"
+                                Width="42"
+                                Height="42"
+                                CornerRadius="21"
+                                ClipToBounds="True"
+                                HorizontalAlignment="Left"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="1.2">
+                            <Grid Width="212" Height="42" HorizontalAlignment="Left" FlowDirection="LeftToRight">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="40"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+
+                                <!-- Centered Icon (Always Anchored) -->
+                                <TextBlock Grid.Column="0"
+                                           Text="{Binding Icon}"
+                                           FontSize="17"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"/>
+
+                                <!-- Title + Submenu Arrow (Revealed Smoothly on Hover) -->
+                                <Grid x:Name="LabelHost"
+                                      Grid.Column="1"
+                                      Opacity="0"
+                                      FlowDirection="RightToLeft"
+                                      Margin="4,0,12,0"
+                                      VerticalAlignment="Center">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <TextBlock x:Name="ParentArrow"
+                                               Grid.Column="0"
+                                               Text="◂"
+                                               FontSize="12"
+                                               FontWeight="Bold"
+                                               Foreground="#38BDF8"
+                                               VerticalAlignment="Center"
+                                               Margin="0,0,6,0"
+                                               Visibility="{Binding IsParent, Converter={StaticResource BoolToVis}}"/>
+
+                                    <TextBlock Grid.Column="1"
+                                               Text="{Binding Title}"
+                                               FontSize="13"
+                                               FontWeight="SemiBold"
+                                               Foreground="{TemplateBinding Foreground}"
+                                               TextTrimming="CharacterEllipsis"
+                                               VerticalAlignment="Center"/>
+                                </Grid>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <DataTrigger Binding="{Binding IsChildActive}" Value="True">
+                                <Setter TargetName="btnBorder" Property="Background">
+                                    <Setter.Value>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                            <GradientStop Color="#10B981" Offset="0"/>
+                                            <GradientStop Color="#059669" Offset="1"/>
+                                        </LinearGradientBrush>
+                                    </Setter.Value>
+                                </Setter>
+                                <Setter TargetName="btnBorder" Property="BorderBrush" Value="#6EE7B7"/>
+                                <Setter Property="Foreground" Value="White"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                <Setter TargetName="btnBorder" Property="Background">
+                                    <Setter.Value>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                            <GradientStop Color="#10B981" Offset="0"/>
+                                            <GradientStop Color="#059669" Offset="1"/>
+                                        </LinearGradientBrush>
+                                    </Setter.Value>
+                                </Setter>
+                                <Setter TargetName="btnBorder" Property="BorderBrush" Value="#6EE7B7"/>
+                                <Setter Property="Foreground" Value="White"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding IsExpanded}" Value="True">
+                                <Setter TargetName="btnBorder" Property="Background" Value="#0F766E"/>
+                                <Setter TargetName="btnBorder" Property="BorderBrush" Value="#38BDF8"/>
+                                <Setter TargetName="ParentArrow" Property="Text" Value="▾"/>
+                            </DataTrigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="btnBorder" Property="BorderBrush" Value="#38BDF8"/>
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="btnBorder"
+                                                             Storyboard.TargetProperty="Width"
+                                                             To="212" Duration="0:0:0.22">
+                                                <DoubleAnimation.EasingFunction>
+                                                    <CubicEase EasingMode="EaseOut"/>
+                                                </DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                            <ObjectAnimationUsingKeyFrames Storyboard.TargetName="btnBorder"
+                                                                           Storyboard.TargetProperty="CornerRadius">
+                                                <DiscreteObjectKeyFrame KeyTime="0:0:0.04">
+                                                    <DiscreteObjectKeyFrame.Value>
+                                                        <CornerRadius>12</CornerRadius>
+                                                    </DiscreteObjectKeyFrame.Value>
+                                                </DiscreteObjectKeyFrame>
+                                            </ObjectAnimationUsingKeyFrames>
+                                            <DoubleAnimation Storyboard.TargetName="LabelHost"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="1" BeginTime="0:0:0.05" Duration="0:0:0.16"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="LabelHost"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="0" Duration="0:0:0.10"/>
+                                            <DoubleAnimation Storyboard.TargetName="btnBorder"
+                                                             Storyboard.TargetProperty="Width"
+                                                             To="42" Duration="0:0:0.20">
+                                                <DoubleAnimation.EasingFunction>
+                                                    <CubicEase EasingMode="EaseOut"/>
+                                                </DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                            <ObjectAnimationUsingKeyFrames Storyboard.TargetName="btnBorder"
+                                                                           Storyboard.TargetProperty="CornerRadius">
+                                                <DiscreteObjectKeyFrame KeyTime="0:0:0.14">
+                                                    <DiscreteObjectKeyFrame.Value>
+                                                        <CornerRadius>21</CornerRadius>
+                                                    </DiscreteObjectKeyFrame.Value>
+                                                </DiscreteObjectKeyFrame>
+                                            </ObjectAnimationUsingKeyFrames>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Sub-Menu Child Button Style (inside Floating Flyout Panel) -->
+        <Style x:Key="FloatingSubMenuButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="#E2E8F0"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Padding" Value="10,9"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Margin" Value="0,2"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="subBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="Transparent"
+                                BorderThickness="1"
+                                CornerRadius="9"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="subBorder" Property="Background" Value="#334155"/>
+                                <Setter TargetName="subBorder" Property="BorderBrush" Value="#38BDF8"/>
+                            </Trigger>
+                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                <Setter TargetName="subBorder" Property="Background">
+                                    <Setter.Value>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                            <GradientStop Color="#10B981" Offset="0"/>
+                                            <GradientStop Color="#059669" Offset="1"/>
+                                        </LinearGradientBrush>
+                                    </Setter.Value>
+                                </Setter>
+                                <Setter TargetName="subBorder" Property="BorderBrush" Value="#6EE7B7"/>
+                                <Setter Property="Foreground" Value="White"/>
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Simple TopBar Toggle Button Style -->
         <Style x:Key="SidebarButtonStyle" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Foreground" Value="#dcdde1"/>
-            <Setter Property="FontSize" Value="14"/>
-            <Setter Property="HorizontalContentAlignment" Value="Left"/>
-            <Setter Property="Padding" Value="15,12"/>
+            <Setter Property="Foreground" Value="#2c3e50"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="btnBorder" Background="{TemplateBinding Background}" CornerRadius="8" Margin="8,2" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+                        <Border x:Name="btnBorder" Background="{TemplateBinding Background}" CornerRadius="10" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="btnBorder" Property="Background" Value="#34495e"/>
+                                <Setter TargetName="btnBorder" Property="Background" Value="#E2E8F0"/>
                             </Trigger>
-                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                                <Setter TargetName="btnBorder" Property="Background">
-                                    <Setter.Value>
-                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                                            <GradientStop Color="#2ecc71" Offset="0"/>
-                                            <GradientStop Color="#27ae60" Offset="1"/>
-                                        </LinearGradientBrush>
-                                    </Setter.Value>
-                                </Setter>
-                                <Setter Property="Foreground" Value="White"/>
-                            </DataTrigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
@@ -113,246 +316,87 @@
         <Border.Effect>
             <DropShadowEffect BlurRadius="25" ShadowDepth="0" Opacity="0.25" Color="Black"/>
         </Border.Effect>
-        
+
+        <!-- FULL-WIDTH WORKSPACE (0px reserved for Sidebar) -->
         <Grid>
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="*"/>
-            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
 
-            <!-- ====================== SIDEBAR ====================== -->
-            <Border x:Name="SidebarBorder" Grid.Column="0" Width="260" CornerRadius="15,0,0,15">
-                <Border.Background>
-                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                        <GradientStop Color="#2c3e50" Offset="0"/>
-                        <GradientStop Color="#1a252f" Offset="1"/>
-                    </LinearGradientBrush>
-                </Border.Background>
-                <Border.Triggers>
-                    <EventTrigger RoutedEvent="FrameworkElement.Loaded">
-                        <BeginStoryboard>
-                            <Storyboard>
-                                <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)" From="-260" To="0" Duration="0:0:0.5">
-                                    <DoubleAnimation.EasingFunction>
-                                        <CubicEase EasingMode="EaseOut"/>
-                                    </DoubleAnimation.EasingFunction>
-                                </DoubleAnimation>
-                            </Storyboard>
-                        </BeginStoryboard>
-                    </EventTrigger>
-                </Border.Triggers>
-                <Border.RenderTransform>
-                    <TranslateTransform/>
-                </Border.RenderTransform>
-
+            <!-- Top Bar -->
+            <Border Grid.Row="0" Padding="20,12" Background="White" CornerRadius="15,15,0,0">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="8" ShadowDepth="1" Opacity="0.06" Color="Black" Direction="270"/>
+                </Border.Effect>
                 <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                        <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
 
-                    <!-- App Logo -->
-                    <StackPanel Grid.Row="0" Margin="10,25,10,10" HorizontalAlignment="Center">
-                        <TextBlock Text="🥬" FontSize="42" HorizontalAlignment="Center"/>
-                        <StackPanel Visibility="{Binding IsSidebarExpanded, Converter={StaticResource BoolToVis}}">
-                            <TextBlock Text="Vegtablity" FontSize="20" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" Margin="0,5,0,0"/>
-                            <TextBlock Text="نظام إدارة متكامل" FontSize="10" Foreground="#95a5a6" HorizontalAlignment="Center" Margin="0,3,0,0"/>
-                        </StackPanel>
+                    <!-- Brand + Rail Toggle + Page Title + Stats Toggle -->
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="ToggleSidebarBtn"
+                                Command="{Binding ToggleSidebarCommand}"
+                                Style="{StaticResource SidebarButtonStyle}"
+                                Width="40" Height="40" Padding="0" Margin="0,0,10,0"
+                                ToolTip="إظهار / إخفاء شريط الأيقونات العائم"
+                                VerticalAlignment="Center">
+                            <TextBlock Text="≡" FontSize="22" FontWeight="Bold" Foreground="#2c3e50"/>
+                        </Button>
+
+                        <TextBlock Text="🥬" FontSize="22" VerticalAlignment="Center" Margin="0,0,10,0"/>
+
+                        <TextBlock Text="{Binding CurrentPageTitle}" FontSize="21" FontWeight="Bold" Foreground="#2c3e50" VerticalAlignment="Center"/>
+
+                        <!-- Stats Toggle Button (only on Home) -->
+                        <Border Margin="18,0,0,0" VerticalAlignment="Center"
+                                Visibility="{Binding IsHomePage, Converter={StaticResource BoolToVis}}">
+                            <Button x:Name="ToggleStatsBtn"
+                                    Click="ToggleStatsBtn_Click"
+                                    Cursor="Hand"
+                                    BorderThickness="1" BorderBrush="#dde3ed"
+                                    Background="White" Padding="14,7"
+                                    ToolTip="إظهار / إخفاء الإحصائيات">
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border x:Name="btnBg"
+                                                Background="{TemplateBinding Background}"
+                                                BorderBrush="{TemplateBinding BorderBrush}"
+                                                BorderThickness="{TemplateBinding BorderThickness}"
+                                                CornerRadius="20" Padding="{TemplateBinding Padding}">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="📊" FontSize="15" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                                <TextBlock x:Name="StatsBtnLabel" Text="إظهار الإحصائيات" FontSize="13" FontWeight="SemiBold"
+                                                           Foreground="#2c3e50" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="btnBg" Property="Background" Value="#f0f4ff"/>
+                                                <Setter TargetName="btnBg" Property="BorderBrush" Value="#3498db"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Button.Template>
+                            </Button>
+                        </Border>
                     </StackPanel>
 
-                    <!-- Separator -->
-                    <Border Grid.Row="1" Height="1" Background="#34495e" Margin="20,5,20,10"/>
-
-                    <!-- Menu Items -->
-                    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Margin="0,5">
-                        <ItemsControl ItemsSource="{Binding MenuItems}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <StackPanel>
-                                        <!-- === Main Menu Button === -->
-                                        <Button Style="{StaticResource SidebarButtonStyle}"
-                                                Command="{Binding DataContext.NavigateCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                CommandParameter="{Binding}">
-                                            <Button.Triggers>
-                                                <EventTrigger RoutedEvent="FrameworkElement.Loaded">
-                                                    <BeginStoryboard>
-                                                        <Storyboard>
-                                                            <DoubleAnimation Storyboard.TargetProperty="Opacity" From="0" To="1" Duration="0:0:0.4"/>
-                                                        </Storyboard>
-                                                    </BeginStoryboard>
-                                                </EventTrigger>
-                                            </Button.Triggers>
-                                            <Grid Width="210">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto"/>
-                                                    <ColumnDefinition Width="*"/>
-                                                    <ColumnDefinition Width="Auto"/>
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Grid.Column="0" Text="{Binding Icon}" FontSize="20" VerticalAlignment="Center" HorizontalAlignment="Center" Width="40" Margin="0,0,5,0"/>
-                                                <TextBlock Grid.Column="1" Text="{Binding Title}" VerticalAlignment="Center" FontSize="14"
-                                                           Visibility="{Binding DataContext.IsSidebarExpanded, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}"/>
-                                                <!-- Arrow for expandable parents -->
-                                                <TextBlock Grid.Column="2" VerticalAlignment="Center" FontSize="11" Foreground="#95a5a6"
-                                                           Visibility="{Binding DataContext.IsSidebarExpanded, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}">
-                                                    <TextBlock.Style>
-                                                        <Style TargetType="TextBlock">
-                                                            <Setter Property="Visibility" Value="Collapsed"/>
-                                                            <Setter Property="Text" Value="▶"/>
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding IsParent}" Value="True">
-                                                                    <Setter Property="Visibility" Value="Visible"/>
-                                                                </DataTrigger>
-                                                                <DataTrigger Binding="{Binding IsExpanded}" Value="True">
-                                                                    <Setter Property="Text" Value="▼"/>
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </TextBlock.Style>
-                                                </TextBlock>
-                                            </Grid>
-                                        </Button>
-
-                                        <!-- === Children Sub-Menu (visible when expanded) === -->
-                                        <ItemsControl ItemsSource="{Binding Children}"
-                                                      Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVis}}">
-                                            <ItemsControl.ItemTemplate>
-                                                <DataTemplate>
-                                                    <Button Style="{StaticResource SidebarButtonStyle}"
-                                                            Command="{Binding DataContext.NavigateCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                            CommandParameter="{Binding}"
-                                                            Margin="20,0,0,0">
-                                                        <Button.Triggers>
-                                                            <EventTrigger RoutedEvent="FrameworkElement.Loaded">
-                                                                <BeginStoryboard>
-                                                                    <Storyboard>
-                                                                        <DoubleAnimation Storyboard.TargetProperty="Opacity" From="0" To="1" Duration="0:0:0.3"/>
-                                                                        <ThicknessAnimation Storyboard.TargetProperty="Margin" From="20,-10,0,0" To="20,0,0,0" Duration="0:0:0.3">
-                                                                            <ThicknessAnimation.EasingFunction>
-                                                                                <CubicEase EasingMode="EaseOut"/>
-                                                                            </ThicknessAnimation.EasingFunction>
-                                                                        </ThicknessAnimation>
-                                                                    </Storyboard>
-                                                                </BeginStoryboard>
-                                                            </EventTrigger>
-                                                        </Button.Triggers>
-                                                        <StackPanel Orientation="Horizontal">
-                                                            <TextBlock Text="{Binding Icon}" FontSize="16" VerticalAlignment="Center" HorizontalAlignment="Center" Width="30" Margin="0,0,10,0"/>
-                                                            <TextBlock Text="{Binding Title}" VerticalAlignment="Center" FontSize="13"
-                                                                       Visibility="{Binding DataContext.IsSidebarExpanded, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}"/>
-                                                        </StackPanel>
-                                                    </Button>
-                                                </DataTemplate>
-                                            </ItemsControl.ItemTemplate>
-                                        </ItemsControl>
-                                    </StackPanel>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </ScrollViewer>
-
-                    <!-- User Info / Logout -->
-                    <Border Grid.Row="3" Margin="10,5,10,15" Padding="10" CornerRadius="10" Background="#34495e">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <Border Grid.Column="0" Width="38" Height="38" CornerRadius="19" Background="#2ecc71" Margin="0,0,10,0">
-                                <TextBlock Text="👤" FontSize="18" VerticalAlignment="Center" HorizontalAlignment="Center"/>
-                            </Border>
-                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Visibility="{Binding IsSidebarExpanded, Converter={StaticResource BoolToVis}}">
-                                <TextBlock Text="{Binding CurrentUserName}" Foreground="White" FontSize="13" FontWeight="SemiBold"/>
-                                <TextBlock Text="{Binding CurrentRoleName}" Foreground="#95a5a6" FontSize="11"/>
-                            </StackPanel>
-                            <Button Grid.Column="2" Content="🚪" FontSize="18" VerticalAlignment="Center"
-                                    Visibility="{Binding IsSidebarExpanded, Converter={StaticResource BoolToVis}}"
-                                    Background="Transparent" BorderThickness="0" Foreground="#e74c3c" Cursor="Hand"
-                                    Command="{Binding LogoutCommand}" ToolTip="تسجيل خروج"/>
-                        </Grid>
-                    </Border>
+                    <!-- Window Controls -->
+                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                        <Button Content="─" FontSize="14" Width="35" Height="35" Background="Transparent" BorderThickness="0" Foreground="#7f8c8d" Cursor="Hand" Click="MinimizeBtn_Click"/>
+                        <Button Content="□" FontSize="14" Width="35" Height="35" Background="Transparent" BorderThickness="0" Foreground="#7f8c8d" Cursor="Hand" Click="MaximizeBtn_Click" Margin="5,0"/>
+                        <Button Content="✕" FontSize="14" Width="35" Height="35" Background="Transparent" BorderThickness="0" Foreground="#e74c3c" Cursor="Hand" Click="CloseBtn_Click"/>
+                    </StackPanel>
                 </Grid>
             </Border>
 
-            <!-- ====================== MAIN CONTENT ====================== -->
-            <Grid Grid.Column="1">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
-                </Grid.RowDefinitions>
-
-                <!-- Top Bar -->
-                <Border Grid.Row="0" Padding="25,15" Background="White" CornerRadius="0,15,0,0">
-                    <Border.Effect>
-                        <DropShadowEffect BlurRadius="8" ShadowDepth="1" Opacity="0.06" Color="Black" Direction="270"/>
-                    </Border.Effect>
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-
-                        <!-- Page Title + Stats Toggle -->
-                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                            <!-- Sidebar Toggle Button -->
-                            <Button x:Name="ToggleSidebarBtn" 
-                                    Command="{Binding ToggleSidebarCommand}"
-                                    Style="{StaticResource SidebarButtonStyle}" 
-                                    Width="45" Height="45" Padding="0" Margin="0,0,15,0"
-                                    VerticalAlignment="Center">
-                                <TextBlock Text="≡" FontSize="24" FontWeight="Bold" Foreground="#2c3e50" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            </Button>
-
-                            <TextBlock Text="{Binding CurrentPageTitle}" FontSize="22" FontWeight="Bold" Foreground="#2c3e50" VerticalAlignment="Center"/>
-
-                            <!-- Stats Toggle Button (only on Home) -->
-                            <Border Margin="18,0,0,0" VerticalAlignment="Center"
-                                    Visibility="{Binding IsHomePage, Converter={StaticResource BoolToVis}}">
-                                <Button x:Name="ToggleStatsBtn"
-                                        Click="ToggleStatsBtn_Click"
-                                        Cursor="Hand"
-                                        BorderThickness="1" BorderBrush="#dde3ed"
-                                        Background="White" Padding="14,7"
-                                        ToolTip="إظهار / إخفاء الإحصائيات">
-                                    <Button.Template>
-                                        <ControlTemplate TargetType="Button">
-                                            <Border x:Name="btnBg"
-                                                    Background="{TemplateBinding Background}"
-                                                    BorderBrush="{TemplateBinding BorderBrush}"
-                                                    BorderThickness="{TemplateBinding BorderThickness}"
-                                                    CornerRadius="20" Padding="{TemplateBinding Padding}">
-                                                <StackPanel Orientation="Horizontal">
-                                                    <TextBlock Text="📊" FontSize="15" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                                    <TextBlock x:Name="StatsBtnLabel" Text="إظهار الإحصائيات" FontSize="13" FontWeight="SemiBold"
-                                                               Foreground="#2c3e50" VerticalAlignment="Center"/>
-                                                </StackPanel>
-                                            </Border>
-                                            <ControlTemplate.Triggers>
-                                                <Trigger Property="IsMouseOver" Value="True">
-                                                    <Setter TargetName="btnBg" Property="Background" Value="#f0f4ff"/>
-                                                    <Setter TargetName="btnBg" Property="BorderBrush" Value="#3498db"/>
-                                                </Trigger>
-                                            </ControlTemplate.Triggers>
-                                        </ControlTemplate>
-                                    </Button.Template>
-                                </Button>
-                            </Border>
-                        </StackPanel>
-
-                        <!-- Window Controls -->
-                        <StackPanel Grid.Column="1" Orientation="Horizontal">
-                            <Button Content="─" FontSize="14" Width="35" Height="35" Background="Transparent" BorderThickness="0" Foreground="#7f8c8d" Cursor="Hand" Click="MinimizeBtn_Click"/>
-                            <Button Content="□" FontSize="14" Width="35" Height="35" Background="Transparent" BorderThickness="0" Foreground="#7f8c8d" Cursor="Hand" Click="MaximizeBtn_Click" Margin="5,0"/>
-                            <Button Content="✕" FontSize="14" Width="35" Height="35" Background="Transparent" BorderThickness="0" Foreground="#e74c3c" Cursor="Hand" Click="CloseBtn_Click"/>
-                        </StackPanel>
-                    </Grid>
-                </Border>
-
-                <!-- Content Area -->
-
-                <Grid Grid.Row="1" Margin="20">
+            <!-- Content + Floating Overlays Area -->
+            <Grid Grid.Row="1">
+                <!-- Full-Width Open Page Host (No Space Reserved by Sidebar) -->
+                <Grid Margin="14">
                     
                     <!-- HOME PAGE: Dashboard Cards (visible only when IsHomePage = True) -->
                     <Border CornerRadius="12" Background="White" Padding="25" 
@@ -720,36 +764,291 @@
 
                     <!-- EMBEDDED PAGES: Shown when a page is selected (CurrentPage != null) -->
                     <ContentControl Content="{Binding CurrentPage}" />
-
-                    <!-- GLOBAL UNIFIED SNAP MESSAGE OVERLAY (عرض الأخطاء بالتفاصيل والنسخ + إشعارات النجاح والتحذير) -->
-                    <errors:SnapMessageHostControl x:Name="GlobalSnapHost" Panel.ZIndex="10000"/>
-
-                    <!-- GLOBAL SNAP MESSAGE OVERLAY (عرض أخطاء قاعدة البيانات والإشعارات بشكل غير معطّل للواجهة) -->
-                    <Border x:Name="GlobalSnackbarBorder"
-                            Background="#1E293B" BorderBrush="#334155" BorderThickness="1.5"
-                            CornerRadius="12" Padding="18,12"
-                            HorizontalAlignment="Center" VerticalAlignment="Bottom"
-                            Margin="24,0,24,26" MaxWidth="760"
-                            Visibility="Collapsed" Opacity="0" Panel.ZIndex="9999">
-                        <Border.Effect>
-                            <DropShadowEffect BlurRadius="22" ShadowDepth="4" Opacity="0.38" Color="#0F172A"/>
-                        </Border.Effect>
-                        <Border.RenderTransform>
-                            <TranslateTransform x:Name="GlobalSnackbarTranslate" Y="24"/>
-                        </Border.RenderTransform>
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock x:Name="GlobalSnackbarIcon" Text="⚠️" FontSize="17" Margin="0,0,10,0" VerticalAlignment="Center"/>
-                            <TextBlock x:Name="GlobalSnackbarText" Text=""
-                                       Foreground="White" FontWeight="SemiBold" FontSize="13.5"
-                                       TextWrapping="Wrap" MaxWidth="650" VerticalAlignment="Center"/>
-                            <Button Content="✕" Click="BtnCloseGlobalSnackbar_Click"
-                                    Background="Transparent" BorderThickness="0" Foreground="#E2E8F0"
-                                    FontWeight="Bold" FontSize="13" Margin="14,0,0,0" Cursor="Hand"
-                                    VerticalAlignment="Center" ToolTip="إغلاق الإشعار"/>
-                        </StackPanel>
-                    </Border>
-                    
                 </Grid>
+
+                <!-- FLOATING CIRCULAR SIDEBAR RAIL (0px Space Reserved — Floats Over Left Edge) -->
+                <Grid x:Name="FloatingSidebarHost"
+                      HorizontalAlignment="Left"
+                      VerticalAlignment="Stretch"
+                      Margin="10,12,0,12"
+                      Panel.ZIndex="9000"
+                      Background="{x:Null}">
+                    <Grid.Style>
+                        <Style TargetType="Grid">
+                            <Setter Property="IsHitTestVisible" Value="True"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsSidebarExpanded}" Value="False">
+                                    <Setter Property="IsHitTestVisible" Value="False"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Grid.Style>
+                    <Grid.RenderTransform>
+                        <TranslateTransform X="0"/>
+                    </Grid.RenderTransform>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Main Menu Circular Morphing Icons -->
+                    <ScrollViewer Grid.Row="0"
+                                  Style="{StaticResource FloatingRailScrollViewerStyle}"
+                                  HorizontalAlignment="Left"
+                                  VerticalAlignment="Top">
+                        <ItemsControl ItemsSource="{Binding MenuItems}"
+                                      HorizontalAlignment="Left"
+                                      Background="{x:Null}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Style="{StaticResource FloatingCircleMenuButtonStyle}"
+                                            Command="{Binding DataContext.NavigateCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                            CommandParameter="{Binding}"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+
+                    <!-- Floating User Profile & Logout Pill (Circle -> Morphs to User Card + Logout on Hover) -->
+                    <Border Grid.Row="1"
+                            x:Name="UserFloatingBorder"
+                            Width="42"
+                            Height="42"
+                            CornerRadius="21"
+                            ClipToBounds="True"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Bottom"
+                            Margin="0,8,0,0"
+                            Background="#EB0F172A"
+                            BorderBrush="#10B981"
+                            BorderThickness="1.4"
+                            Cursor="Hand">
+                        <Border.Triggers>
+                            <EventTrigger RoutedEvent="MouseEnter">
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="UserFloatingBorder"
+                                                         Storyboard.TargetProperty="Width"
+                                                         To="228" Duration="0:0:0.22">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                        <ObjectAnimationUsingKeyFrames Storyboard.TargetName="UserFloatingBorder"
+                                                                       Storyboard.TargetProperty="CornerRadius">
+                                            <DiscreteObjectKeyFrame KeyTime="0:0:0.04">
+                                                <DiscreteObjectKeyFrame.Value>
+                                                    <CornerRadius>12</CornerRadius>
+                                                </DiscreteObjectKeyFrame.Value>
+                                            </DiscreteObjectKeyFrame>
+                                        </ObjectAnimationUsingKeyFrames>
+                                        <DoubleAnimation Storyboard.TargetName="UserLabelHost"
+                                                         Storyboard.TargetProperty="Opacity"
+                                                         To="1" BeginTime="0:0:0.05" Duration="0:0:0.16"/>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </EventTrigger>
+                            <EventTrigger RoutedEvent="MouseLeave">
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="UserLabelHost"
+                                                         Storyboard.TargetProperty="Opacity"
+                                                         To="0" Duration="0:0:0.10"/>
+                                        <DoubleAnimation Storyboard.TargetName="UserFloatingBorder"
+                                                         Storyboard.TargetProperty="Width"
+                                                         To="42" Duration="0:0:0.20">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                        <ObjectAnimationUsingKeyFrames Storyboard.TargetName="UserFloatingBorder"
+                                                                       Storyboard.TargetProperty="CornerRadius">
+                                            <DiscreteObjectKeyFrame KeyTime="0:0:0.14">
+                                                <DiscreteObjectKeyFrame.Value>
+                                                    <CornerRadius>21</CornerRadius>
+                                                </DiscreteObjectKeyFrame.Value>
+                                            </DiscreteObjectKeyFrame>
+                                        </ObjectAnimationUsingKeyFrames>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </EventTrigger>
+                        </Border.Triggers>
+
+                        <Grid Width="228" Height="42" HorizontalAlignment="Left" FlowDirection="LeftToRight">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="40"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+
+                            <Border Grid.Column="0" Width="28" Height="28" CornerRadius="14" Background="#10B981"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <TextBlock Text="👤" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+
+                            <Grid x:Name="UserLabelHost"
+                                  Grid.Column="1"
+                                  Opacity="0"
+                                  FlowDirection="RightToLeft"
+                                  Margin="6,0,8,0"
+                                  VerticalAlignment="Center">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding CurrentUserName}" Foreground="White" FontSize="12" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding CurrentRoleName}" Foreground="#94A3B8" FontSize="10.5" TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+
+                                <Button Grid.Column="1"
+                                        Content="🚪"
+                                        FontSize="16"
+                                        Background="Transparent"
+                                        BorderThickness="0"
+                                        Foreground="#F87171"
+                                        Cursor="Hand"
+                                        Padding="6,2"
+                                        VerticalAlignment="Center"
+                                        Command="{Binding LogoutCommand}"
+                                        ToolTip="تسجيل خروج"/>
+                            </Grid>
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <!-- FLOATING SUB-MENU FLYOUT CARD (Animates Smoothly Over Open Page When Parent Button Clicked) -->
+                <Grid x:Name="FloatingSubMenuHost"
+                      Panel.ZIndex="9500"
+                      Visibility="{Binding HasExpandedParent, Converter={StaticResource BoolToVis}}">
+                    <!-- Click-outside transparent backdrop -->
+                    <Border Background="#01000000"
+                            MouseLeftButtonDown="SubMenuBackdrop_MouseDown"/>
+
+                    <Border x:Name="FloatingSubMenuCard"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Center"
+                            Margin="64,16,16,16"
+                            Width="258"
+                            MaxHeight="560"
+                            Background="#F21E293B"
+                            BorderBrush="#38BDF8"
+                            BorderThickness="1.3"
+                            CornerRadius="14"
+                            Padding="12"
+                            FlowDirection="RightToLeft"
+                            Opacity="0">
+                        <Border.RenderTransform>
+                            <TranslateTransform x:Name="FloatingSubMenuTranslate" X="-22"/>
+                        </Border.RenderTransform>
+
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+
+                            <!-- Sub-Menu Header -->
+                            <Grid Grid.Row="0" Margin="2,2,2,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+
+                                <Border Grid.Column="0" Width="32" Height="32" CornerRadius="9" Background="#0F766E" Margin="0,0,10,0">
+                                    <TextBlock Text="{Binding ExpandedParentItem.Icon}" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+
+                                <TextBlock Grid.Column="1"
+                                           Text="{Binding ExpandedParentItem.Title}"
+                                           Foreground="White"
+                                           FontSize="15"
+                                           FontWeight="Bold"
+                                           VerticalAlignment="Center"/>
+
+                                <Button Grid.Column="2"
+                                        Content="✕"
+                                        Command="{Binding CloseSubMenuCommand}"
+                                        Background="Transparent"
+                                        BorderThickness="0"
+                                        Foreground="#94A3B8"
+                                        FontSize="14"
+                                        FontWeight="Bold"
+                                        Cursor="Hand"
+                                        Padding="6,2"
+                                        ToolTip="إغلاق القائمة"/>
+                            </Grid>
+
+                            <Border Grid.Row="1" Height="1" Background="#334155" Margin="0,0,0,8"/>
+
+                            <!-- Children Buttons -->
+                            <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                <ItemsControl ItemsSource="{Binding ExpandedParentItem.Children}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Style="{StaticResource FloatingSubMenuButtonStyle}"
+                                                    Command="{Binding DataContext.NavigateCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}">
+                                                <Button.RenderTransform>
+                                                    <TranslateTransform/>
+                                                </Button.RenderTransform>
+                                                <Button.Triggers>
+                                                    <EventTrigger RoutedEvent="FrameworkElement.Loaded">
+                                                        <BeginStoryboard>
+                                                            <Storyboard>
+                                                                <DoubleAnimation Storyboard.TargetProperty="Opacity" From="0" To="1" Duration="0:0:0.18"/>
+                                                                <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)" From="14" To="0" Duration="0:0:0.18">
+                                                                    <DoubleAnimation.EasingFunction>
+                                                                        <CubicEase EasingMode="EaseOut"/>
+                                                                    </DoubleAnimation.EasingFunction>
+                                                                </DoubleAnimation>
+                                                            </Storyboard>
+                                                        </BeginStoryboard>
+                                                    </EventTrigger>
+                                                </Button.Triggers>
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding Icon}" FontSize="16" Width="28" TextAlignment="Center" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                                    <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <!-- GLOBAL UNIFIED SNAP MESSAGE OVERLAY (عرض الأخطاء بالتفاصيل والنسخ + إشعارات النجاح والتحذير) -->
+                <errors:SnapMessageHostControl x:Name="GlobalSnapHost" Panel.ZIndex="10000"/>
+
+                <!-- GLOBAL SNAP MESSAGE OVERLAY (عرض أخطاء قاعدة البيانات والإشعارات بشكل غير معطّل للواجهة) -->
+                <Border x:Name="GlobalSnackbarBorder"
+                        Background="#1E293B" BorderBrush="#334155" BorderThickness="1.5"
+                        CornerRadius="12" Padding="18,12"
+                        HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                        Margin="24,0,24,26" MaxWidth="760"
+                        Visibility="Collapsed" Opacity="0" Panel.ZIndex="9999">
+                    <Border.Effect>
+                        <DropShadowEffect BlurRadius="22" ShadowDepth="4" Opacity="0.38" Color="#0F172A"/>
+                    </Border.Effect>
+                    <Border.RenderTransform>
+                        <TranslateTransform x:Name="GlobalSnackbarTranslate" Y="24"/>
+                    </Border.RenderTransform>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock x:Name="GlobalSnackbarIcon" Text="⚠️" FontSize="17" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="GlobalSnackbarText" Text=""
+                                   Foreground="White" FontWeight="SemiBold" FontSize="13.5"
+                                   TextWrapping="Wrap" MaxWidth="650" VerticalAlignment="Center"/>
+                        <Button Content="✕" Click="BtnCloseGlobalSnackbar_Click"
+                                Background="Transparent" BorderThickness="0" Foreground="#E2E8F0"
+                                FontWeight="Bold" FontSize="13" Margin="14,0,0,0" Cursor="Hand"
+                                VerticalAlignment="Center" ToolTip="إغلاق الإشعار"/>
+                    </StackPanel>
+                </Border>
+
             </Grid>
         </Grid>
     </Border>

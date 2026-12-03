@@ -1,4 +1,6 @@
 Imports System.Collections.ObjectModel
+Imports System.ComponentModel
+Imports System.Runtime.CompilerServices
 
 Namespace Models
     Public Class ProductDiscount
@@ -38,6 +40,12 @@ Namespace Models
     End Class
 
     Public Class ProductDiscountItemBinding
+        Implements INotifyPropertyChanged
+
+        Private _isSelected As Boolean
+
+        Public Event PropertyChanged As PropertyChangedEventHandler Implements INotifyPropertyChanged.PropertyChanged
+
         Public Property ProductID As Integer
         Public Property ProductName As String
         Public Property Barcode As String
@@ -45,7 +53,25 @@ Namespace Models
         Public Property SalePrice As Decimal
         Public Property PurchasePrice As Decimal
         Public Property UnitName As String
+
         Public Property IsSelected As Boolean
+            Get
+                Return _isSelected
+            End Get
+            Set(value As Boolean)
+                If _isSelected <> value Then
+                    _isSelected = value
+                    OnPropertyChanged()
+                    OnPropertyChanged(NameOf(SelectionStatusText))
+                End If
+            End Set
+        End Property
+
+        Public ReadOnly Property SelectionStatusText As String
+            Get
+                Return If(IsSelected, "محدد", "غير محدد")
+            End Get
+        End Property
 
         Public ReadOnly Property ProductTypeFormatted As String
             Get
@@ -56,5 +82,9 @@ Namespace Models
                 End If
             End Get
         End Property
+
+        Protected Sub OnPropertyChanged(<CallerMemberName> Optional propName As String = Nothing)
+            RaiseEvent PropertyChanged(Me, New PropertyChangedEventArgs(propName))
+        End Sub
     End Class
 End Namespace

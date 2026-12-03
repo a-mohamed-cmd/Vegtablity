@@ -43,6 +43,7 @@
         </helpers:BooleanToBrushConverter>
 
         <helpers:BooleanToTextConverter x:Key="PostedBadgeTextConverter" TrueText="✓ مرحّل" FalseText="⏳ قيد الانتظار"/>
+        <helpers:BooleanToVisibilityConverter x:Key="BoolToVisConverter"/>
 
         <Style x:Key="BorderlessActionButtonStyle" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
@@ -96,9 +97,11 @@
                 <ColumnDefinition Width="95"/>
                 <!-- 7: البيان / الوصف -->
                 <ColumnDefinition Width="*" MinWidth="90"/>
-                <!-- 8: زر التعديل (رمز القلم بدون حدود) -->
+                <!-- 8: زر الترحيل المباشر (علامة بدون حدود) -->
                 <ColumnDefinition Width="34"/>
-                <!-- 9: زر الطباعة -->
+                <!-- 9: زر التعديل (رمز القلم بدون حدود) -->
+                <ColumnDefinition Width="34"/>
+                <!-- 10: زر الطباعة -->
                 <ColumnDefinition Width="36"/>
             </Grid.ColumnDefinitions>
 
@@ -152,8 +155,19 @@
                        TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="6,0"
                        ToolTip="{Binding Description}"/>
 
-            <!-- 8: رمز القلم للتعديل (بدون حدود) -->
-            <Button Grid.Column="8" Click="EditButton_Click"
+            <!-- 8: زر الترحيل المباشر بدون فتح التفاصيل (يظهر للسندات غير المرحلة فقط) -->
+            <Button Grid.Column="8" Click="PostButton_Click"
+                    Style="{StaticResource BorderlessActionButtonStyle}"
+                    Width="30" Height="30"
+                    Visibility="{Binding IsPosted, Converter={StaticResource BoolToVisConverter}, ConverterParameter=Inverse}"
+                    VerticalAlignment="Center" HorizontalAlignment="Center"
+                    ToolTip="ترحيل هذا السند مباشرة بدون فتح التفاصيل">
+                <Path Data="M12,2C6.48,2 2,6.48 2,12C2,17.52 6.48,22 12,22C17.52,22 22,17.52 22,12C22,6.48 17.52,2 12,2ZM10,17L5,12L6.41,10.59L10,14.17L17.59,6.58L19,8L10,17Z"
+                      Fill="#16A34A" Width="16" Height="16" Stretch="Uniform"/>
+            </Button>
+
+            <!-- 9: رمز القلم للتعديل (بدون حدود) -->
+            <Button Grid.Column="9" Click="EditButton_Click"
                     Style="{StaticResource BorderlessActionButtonStyle}"
                     Width="30" Height="30"
                     VerticalAlignment="Center" HorizontalAlignment="Center"
@@ -162,8 +176,8 @@
                       Fill="#0F766E" Width="15" Height="15" Stretch="Uniform"/>
             </Button>
 
-            <!-- 9: زر الطباعة السريع -->
-            <Button Grid.Column="9" Content="🖨️" Click="PrintButton_Click"
+            <!-- 10: زر الطباعة السريع -->
+            <Button Grid.Column="10" Content="🖨️" Click="PrintButton_Click"
                     Style="{StaticResource BorderlessActionButtonStyle}"
                     Width="32" Height="30" FontSize="13" Foreground="#475569"
                     VerticalAlignment="Center" HorizontalAlignment="Center"

@@ -11,13 +11,91 @@ Imports ClosedXML.Excel
 
 Namespace Helpers
     Public Class ReportExporter
-        Private Shared ReadOnly fontBold As New XFont("Arial", 11, XFontStyle.Bold)
-        Private Shared ReadOnly fontReg As New XFont("Arial", 9, XFontStyle.Regular)
-        Private Shared ReadOnly fontSmall As New XFont("Arial", 8, XFontStyle.Regular)
-        Private Shared ReadOnly fontLarge As New XFont("Arial", 18, XFontStyle.Bold)
-        Private Shared ReadOnly _fontTitle As New XFont("Arial", 16, XFontStyle.Bold)
-        Private Shared ReadOnly headerFont As New XFont("Arial", 11, XFontStyle.Bold)
-        Private Shared ReadOnly fontTable As New XFont("Arial", 9, XFontStyle.Regular)
+        Private Shared ReadOnly _cairoLock As New Object()
+        Private Shared _cairoPfc As Global.System.Drawing.Text.PrivateFontCollection
+        Private Shared _cairoFontFamily As Global.System.Drawing.FontFamily
+        Private Shared _cairoFontBufferPtr As IntPtr = IntPtr.Zero
+
+        ''' <summary>
+        ''' تحميل عائلة خط Cairo المضمنة في موارد المشروع لاستخدامها في تقارير PDF بدون الاعتماد على تثبيتها في النظام.
+        ''' </summary>
+        Private Shared Function GetCairoFontFamily() As Global.System.Drawing.FontFamily
+            If _cairoFontFamily IsNot Nothing Then Return _cairoFontFamily
+
+            SyncLock _cairoLock
+                If _cairoFontFamily IsNot Nothing Then Return _cairoFontFamily
+
+                Try
+                    Dim pfc As New Global.System.Drawing.Text.PrivateFontCollection()
+                    Dim loaded As Boolean = False
+
+                    ' 1. التحميل من موارد WPF المدمجة (pack://application:,,,/Resources/Fonts/Cairo.ttf)
+                    Try
+                        Dim resUri As New Uri("pack://application:,,,/Resources/Fonts/Cairo.ttf", UriKind.Absolute)
+                        Dim resInfo = Global.System.Windows.Application.GetResourceStream(resUri)
+                        If resInfo IsNot Nothing AndAlso resInfo.Stream IsNot Nothing Then
+                            Using resStream = resInfo.Stream
+                                Using ms As New MemoryStream()
+                                    resStream.CopyTo(ms)
+                                    Dim fontBytes = ms.ToArray()
+                                    If fontBytes.Length > 0 Then
+                                        _cairoFontBufferPtr = Global.System.Runtime.InteropServices.Marshal.AllocCoTaskMem(fontBytes.Length)
+                                        Global.System.Runtime.InteropServices.Marshal.Copy(fontBytes, 0, _cairoFontBufferPtr, fontBytes.Length)
+                                        pfc.AddMemoryFont(_cairoFontBufferPtr, fontBytes.Length)
+                                        loaded = (pfc.Families.Length > 0)
+                                    End If
+                                End Using
+                            End Using
+                        End If
+                    Catch
+                    End Try
+
+                    ' 2. مسار احتياطي من مجلد التشغيل بجانب التطبيق
+                    If Not loaded Then
+                        Dim diskPath = Global.System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Resources", "Fonts", "Cairo.ttf")
+                        If Global.System.IO.File.Exists(diskPath) Then
+                            pfc.AddFontFile(diskPath)
+                            loaded = (pfc.Families.Length > 0)
+                        End If
+                    End If
+
+                    If loaded AndAlso pfc.Families.Length > 0 Then
+                        _cairoPfc = pfc
+                        Dim matched = pfc.Families.FirstOrDefault(Function(f) f.Name.Equals("Cairo", StringComparison.OrdinalIgnoreCase))
+                        _cairoFontFamily = If(matched, pfc.Families(0))
+                    End If
+                Catch
+                    _cairoFontFamily = Nothing
+                End Try
+            End SyncLock
+
+            Return _cairoFontFamily
+        End Function
+
+        Private Shared Function CreateReportPdfFont(size As Double, style As XFontStyle) As XFont
+            Dim unicodeOpts As New XPdfFontOptions(PdfFontEncoding.Unicode)
+            Dim effectiveStyle As XFontStyle = If(style = XFontStyle.Regular, XFontStyle.Bold, style)
+            Dim calibratedSize As Double = If(size >= 14.0, Math.Max(11.5, Math.Round(size * 0.82, 1)),
+                                           If(size >= 11.0, Math.Max(9.5, Math.Round(size * 0.86, 1)),
+                                           Math.Max(7.5, Math.Round(size * 0.9, 1))))
+            Try
+                Return New XFont("Times New Roman", calibratedSize, effectiveStyle, unicodeOpts)
+            Catch
+                Return New XFont("Arial", calibratedSize, effectiveStyle, unicodeOpts)
+            End Try
+        End Function
+
+        Private Shared Function CreateCairoPdfFont(size As Double, style As XFontStyle) As XFont
+            Return CreateReportPdfFont(size, style)
+        End Function
+
+        Private Shared ReadOnly fontBold As XFont = CreateReportPdfFont(11, XFontStyle.Bold)
+        Private Shared ReadOnly fontReg As XFont = CreateReportPdfFont(10, XFontStyle.Bold)
+        Private Shared ReadOnly fontSmall As XFont = CreateReportPdfFont(9, XFontStyle.Bold)
+        Private Shared ReadOnly fontLarge As XFont = CreateReportPdfFont(17, XFontStyle.Bold)
+        Private Shared ReadOnly _fontTitle As XFont = CreateReportPdfFont(15, XFontStyle.Bold)
+        Private Shared ReadOnly headerFont As XFont = CreateReportPdfFont(11, XFontStyle.Bold)
+        Private Shared ReadOnly fontTable As XFont = CreateReportPdfFont(10, XFontStyle.Bold)
 
         ''' <summary>
         ''' تقسيم النص الطويل على عدة أسطر منطقية متوافقة مع عرض العمود قبل تمريره لمشكّل الحروف العربية (ArabicTextHelper).
@@ -303,13 +381,13 @@ Namespace Helpers
                             text = ArabicTextHelper.Fix(text)
 
                             ' Cell Border and Text
-                            Dim rect As New XRect(currentX - columnWidth, currentY, columnWidth, 20)
+                            Dim rect As New XRect(currentX - columnWidth, currentY, columnWidth, 26)
                             gfx.DrawRectangle(XPens.LightGray, rect)
                             gfx.DrawString(text, fontReg, XBrushes.Black, rect, XStringFormats.Center)
 
                             currentX -= columnWidth
                         Next
-                        currentY += 20
+                        currentY += 26
                     Next
 
                     document.Save(dlg.FileName)
@@ -461,7 +539,7 @@ Namespace Helpers
 
                     Dim drawTableHeaders = Sub()
                         Dim cx As Double = page.Width.Point - margin
-                        Dim seqRect As New XRect(cx - seqColWidth, currentY, seqColWidth, 24)
+                        Dim seqRect As New XRect(cx - seqColWidth, currentY, seqColWidth, 28)
                         gfx.DrawRectangle(XPens.DarkGray, headerBgBrush, seqRect)
                         gfx.DrawString("#", headerFont, XBrushes.Black, seqRect, XStringFormats.Center)
                         cx -= seqColWidth
@@ -469,12 +547,12 @@ Namespace Helpers
                         For i As Integer = 0 To headers.Count - 1
                             Dim cw = colWidths(i)
                             Dim text = ArabicTextHelper.Fix(If(headers(i).Title, ""))
-                            Dim rect As New XRect(cx - cw, currentY, cw, 24)
+                            Dim rect As New XRect(cx - cw, currentY, cw, 28)
                             gfx.DrawRectangle(XPens.DarkGray, headerBgBrush, rect)
                             gfx.DrawString(text, headerFont, XBrushes.Black, rect, XStringFormats.Center)
                             cx -= cw
                         Next
-                        currentY += 24
+                        currentY += 28
                     End Sub
 
                     drawTableHeaders()
@@ -493,8 +571,8 @@ Namespace Helpers
                             If cellLines.Count > maxCellLines Then maxCellLines = cellLines.Count
                         Next
 
-                        Dim rowLineHeight As Double = 13.0
-                        Dim dynamicRowHeight As Double = Math.Max(20.0, (maxCellLines * rowLineHeight) + 6.0)
+                        Dim rowLineHeight As Double = 16.5
+                        Dim dynamicRowHeight As Double = Math.Max(28.0, (maxCellLines * rowLineHeight) + 10.0)
 
                         If currentY + dynamicRowHeight > page.Height.Point - 55 Then
                             gfx = createPageWithHeader()
@@ -617,6 +695,14 @@ Namespace Helpers
             End Try
         End Sub
 
+        Private Shared Function FormatStatementBalancePdf(amt As Decimal) As String
+            Dim truncated = AccountStatementReport.TruncateTo3Decimals(amt)
+            If truncated < 0D Then
+                Return "(" & AccountStatementReport.FormatExact3Decimals(Math.Abs(truncated)) & ")"
+            End If
+            Return AccountStatementReport.FormatExact3Decimals(truncated)
+        End Function
+
         ' ===================================================
         ' Export to PDF using PdfSharp
         ' ===================================================
@@ -635,155 +721,9 @@ Namespace Helpers
 
                 If dlg.ShowDialog() <> True Then Return
 
-                Dim doc As New PdfDocument()
                 Dim settingsSvc As New SettingsService()
                 Dim company = settingsSvc.GetCompanyInfo()
-
-                doc.Info.Title = "كشف حساب - " & accountName
-                doc.Info.Author = "Vegtablity ERP"
-
-                Dim fontBold = New XFont("Arial", 11, XFontStyle.Bold)
-                Dim fontReg = New XFont("Arial", 9, XFontStyle.Regular)
-                Dim fontSmall = New XFont("Arial", 8, XFontStyle.Regular)
-                Dim fontLarge = New XFont("Arial", 18, XFontStyle.Bold)
-
-                Dim margin = 30.0
-                Dim pageCount = 0
-
-                Dim drawHeaderFunc = Function(ByRef p As PdfPage) As XGraphics
-                                         Dim g = XGraphics.FromPdfPage(p)
-                                         Dim currentY = margin
-                                         Dim pWidth = p.Width.Point - margin * 2
-                                         pageCount += 1
-
-                                         DrawReportHeader(g, company, p, currentY, margin, pWidth, pageCount)
-                                         Return g
-                                     End Function
-
-                ' Initial Page
-                Dim page = doc.AddPage()
-                page.Size = PdfSharp.PageSize.A4
-                page.Orientation = PdfSharp.PageOrientation.Landscape
-                Dim gfx = drawHeaderFunc(page)
-                Dim pageWidth = page.Width.Point - margin * 2
-                Dim y = margin + 80 ' Header height + buffer
-
-                ' Title
-                gfx.DrawString(ArabicTextHelper.Fix("Account Statement: " & accountName), New XFont("Arial", 14, XFontStyle.Bold),
-                               XBrushes.Black, New XRect(margin, y, pageWidth, 20), XStringFormats.TopLeft)
-                y += 22
-
-                gfx.DrawString(ArabicTextHelper.Fix("Period: " & startDate.ToString("yyyy/MM/dd") & " - " & endDate.ToString("yyyy/MM/dd")),
-                               fontReg, XBrushes.DarkGray, margin, y)
-                y += 16
-                gfx.DrawString(ArabicTextHelper.Fix("Opening Balance: " & report.OpeningBalanceText),
-                               fontBold, XBrushes.Black, margin, y)
-                y += 20
-
-                ' Table header (توسيع عمود البيان ليملأ عرض الصفحة مع تفعيل التفاف الأسطر التلقائي داخله)
-                Dim fixedColsWidth As Double = 45 + 78 + 90 + 85 + 85 + 95
-                Dim descColWidth As Double = Math.Max(240.0, pageWidth - fixedColsWidth)
-                Dim cols() As Double = {45, 78, 90, descColWidth, 85, 85, 95}
-                Dim headers() As String = {"No.", "Date", "Ref. Type", "Description", "Debit", "Credit", "Balance"}
-                Dim headerBrush As New XSolidBrush(XColor.FromArgb(41, 128, 185))
-
-                Dim drawAccHeader = Sub()
-                                        Dim hx As Double = margin
-                                        For hi = 0 To headers.Length - 1
-                                            gfx.DrawRectangle(headerBrush, hx, y, cols(hi), 18)
-                                            gfx.DrawString(ArabicTextHelper.Fix(headers(hi)), fontBold, XBrushes.White, New XRect(hx + 2, y + 2, cols(hi) - 4, 16), XStringFormats.TopLeft)
-                                            hx += cols(hi)
-                                        Next
-                                        y += 18
-                                    End Sub
-                drawAccHeader()
-
-                ' Table rows
-                Dim altBrush As New XSolidBrush(XColor.FromArgb(248, 249, 250))
-                Dim debitBrush As New XSolidBrush(XColor.FromArgb(192, 57, 43))
-                Dim creditBrush As New XSolidBrush(XColor.FromArgb(39, 174, 96))
-                Dim balanceBrush As New XSolidBrush(XColor.FromArgb(41, 128, 185))
-                Dim fontBalanceBold As New XFont("Arial", 9, XFontStyle.Bold)
-                Dim descLineHeight As Double = 12.0
-                Dim rowIndex = 0
-                Dim x As Double
-
-                For Each item In report.Transactions
-                    Dim rawDesc = If(item.Description, "").Trim()
-                    Dim descLines = WrapTextLinesForPdf(gfx, rawDesc, fontSmall, cols(3) - 8)
-                    Dim rowHeight As Double = Math.Max(18.0, (descLines.Count * descLineHeight) + 6.0)
-
-                    ' Check if we need a new page before drawing row so tall multi-line rows never clip
-                    If y + rowHeight > doc.Pages(pageCount - 1).Height.Point - margin - 45 Then
-                        Dim newPage = doc.AddPage()
-                        newPage.Size = PdfSharp.PageSize.A4
-                        newPage.Orientation = PdfSharp.PageOrientation.Landscape
-                        gfx = drawHeaderFunc(newPage)
-                        y = margin + 80
-                        drawAccHeader()
-                    End If
-
-                    If rowIndex Mod 2 = 0 Then
-                        gfx.DrawRectangle(altBrush, margin, y, pageWidth, rowHeight)
-                    End If
-
-                    x = margin
-                    Dim rowData() As String = {
-                        item.EntryNo.ToString(),
-                        item.EntryDate.ToString("yyyy/MM/dd"),
-                        If(item.ReferenceType, ""),
-                        rawDesc,
-                        item.DebitAmountText,
-                        item.CreditAmountText,
-                        item.BalanceText
-                    }
-
-                    For i = 0 To rowData.Length - 1
-                        Dim brush As XBrush = If(i = 4, debitBrush,
-                                                 If(i = 5, creditBrush,
-                                                 If(i = 6, balanceBrush, XBrushes.Black)))
-                        Dim textFont = If(i = 6, fontBalanceBold, fontSmall)
-
-                        If i = 3 Then
-                            Dim isArabicDesc As Boolean = Global.System.Text.RegularExpressions.Regex.IsMatch(rawDesc, "[\u0600-\u06FF]")
-                            Dim descFormat = If(isArabicDesc, XStringFormats.TopRight, XStringFormats.TopLeft)
-                            For lineIdx = 0 To descLines.Count - 1
-                                Dim lineRect As New XRect(x + 4, y + 3 + (lineIdx * descLineHeight), cols(i) - 8, descLineHeight)
-                                gfx.DrawString(ArabicTextHelper.Fix(descLines(lineIdx)), fontSmall, XBrushes.Black, lineRect, descFormat)
-                            Next
-                        Else
-                            gfx.DrawString(ArabicTextHelper.Fix(rowData(i)), textFont, brush, New XRect(x + 2, y + 3, cols(i) - 4, rowHeight - 4), XStringFormats.TopLeft)
-                        End If
-
-                        If i > 0 Then
-                            gfx.DrawLine(XPens.Gainsboro, x, y, x, y + rowHeight)
-                        End If
-                        x += cols(i)
-                    Next
-
-                    gfx.DrawRectangle(XPens.LightGray, margin, y, pageWidth, rowHeight)
-                    y += rowHeight
-                    rowIndex += 1
-                Next
-
-                ' Totals row
-                y += 5
-                If y > doc.Pages(pageCount - 1).Height.Point - margin - 30 Then
-                    Dim newPage = doc.AddPage()
-                    newPage.Size = PdfSharp.PageSize.A4
-                    newPage.Orientation = PdfSharp.PageOrientation.Landscape
-                    gfx = drawHeaderFunc(newPage)
-                    y = margin + 80
-                End If
-
-                Dim totalBrush As New XSolidBrush(XColor.FromArgb(44, 62, 80))
-                gfx.DrawRectangle(totalBrush, margin, y, pageWidth, 20)
-                x = margin
-                Dim totals() As String = {"", "", "", "TOTAL", report.TotalDebitText, report.TotalCreditText, report.EndingBalanceText}
-                For i = 0 To totals.Length - 1
-                    gfx.DrawString(ArabicTextHelper.Fix(totals(i)), fontBold, XBrushes.White, New XRect(x + 2, y + 3, cols(i) - 4, 16), XStringFormats.TopLeft)
-                    x += cols(i)
-                Next
+                Dim doc = BuildAccountStatementPdfDocument(report, accountName, startDate, endDate, company)
 
                 doc.Save(dlg.FileName)
 
@@ -797,6 +737,204 @@ Namespace Helpers
                 Errors.SnapMessageService.ShowError(ex, "حدث خطأ أثناء تصدير ملف PDF", "ReportExporter.ExportToPdf")
             End Try
         End Sub
+
+        Public Shared Function BuildAccountStatementPdfDocument(report As AccountStatementReport,
+                                                                accountName As String,
+                                                                startDate As Date,
+                                                                endDate As Date,
+                                                                Optional company As CompanyInfo = Nothing) As PdfDocument
+            Dim doc As New PdfDocument()
+            doc.Info.Title = "كشف حساب - " & accountName
+            doc.Info.Author = "Vegtablity ERP"
+
+            ' خطوط Cairo بأحجام واضحة ومريحة للقراءة في الطباعة
+            Dim fontHeaderTitle = CreateCairoPdfFont(17, XFontStyle.Bold)
+            Dim fontHeaderReg = CreateCairoPdfFont(10.5, XFontStyle.Regular)
+            Dim fontHeaderSmall = CreateCairoPdfFont(9.5, XFontStyle.Regular)
+
+            Dim fontTitle = CreateCairoPdfFont(16, XFontStyle.Bold)
+            Dim fontBold = CreateCairoPdfFont(12, XFontStyle.Bold)
+            Dim fontReg = CreateCairoPdfFont(10.5, XFontStyle.Regular)
+            Dim fontTableHeader = CreateCairoPdfFont(11.5, XFontStyle.Bold)
+            Dim fontTableRow = CreateCairoPdfFont(10.5, XFontStyle.Regular)
+            Dim fontBalanceBold = CreateCairoPdfFont(10.5, XFontStyle.Bold)
+            Dim fontTotal = CreateCairoPdfFont(11.5, XFontStyle.Bold)
+
+            Dim margin = 30.0
+            Dim pageCount = 0
+
+            Dim createStatementPage = Function() As (Page As PdfPage, Gfx As XGraphics, StartY As Double)
+                                          Dim p = doc.AddPage()
+                                          p.Size = PdfSharp.PageSize.A4
+                                          p.Orientation = PdfSharp.PageOrientation.Landscape
+                                          Dim g = XGraphics.FromPdfPage(p)
+                                          Dim currentY = margin
+                                          Dim pWidth = p.Width.Point - margin * 2
+                                          pageCount += 1
+
+                                          DrawReportHeader(g, company, p, currentY, margin, pWidth, pageCount, fontHeaderTitle, fontHeaderReg, fontHeaderSmall)
+                                          Return (p, g, currentY + 4.0)
+                                      End Function
+
+            ' Initial Page
+            Dim firstPageInfo = createStatementPage()
+            Dim page = firstPageInfo.Page
+            Dim gfx = firstPageInfo.Gfx
+            Dim pageWidth = page.Width.Point - margin * 2
+            Dim y = firstPageInfo.StartY
+
+            ' Title & Opening Balance
+            gfx.DrawString(ArabicTextHelper.Fix("Account Statement: " & accountName), fontTitle,
+                           XBrushes.Black, New XRect(margin, y, pageWidth, 24), XStringFormats.TopLeft)
+            y += 24
+            gfx.DrawString(ArabicTextHelper.Fix("Opening Balance: " & FormatStatementBalancePdf(report.OpeningBalance)),
+                           fontBold, XBrushes.Black, margin, y)
+            y += 22
+
+            ' Report Date Range centered directly above the table in Black
+            Dim periodLine = $"من تاريخ: {startDate:yyyy/MM/dd}   إلى تاريخ: {endDate:yyyy/MM/dd}"
+            gfx.DrawString(ArabicTextHelper.Fix(periodLine),
+                           fontBold, XBrushes.Black, New XRect(margin, y, pageWidth, 20), XStringFormats.TopCenter)
+            y += 24
+
+            ' Measure dynamic auto-fit widths for No. and Balance columns from actual row data so numbers never clip
+            Dim maxNoW As Double = gfx.MeasureString(ArabicTextHelper.Fix("No."), fontTableHeader).Width
+            Dim maxBalW As Double = gfx.MeasureString(ArabicTextHelper.Fix("Balance"), fontTableHeader).Width
+            maxBalW = Math.Max(maxBalW, gfx.MeasureString(FormatStatementBalancePdf(report.EndingBalance), fontTotal).Width)
+            If report.Transactions IsNot Nothing Then
+                For Each item In report.Transactions
+                    Dim noW = gfx.MeasureString(item.EntryNo.ToString(), fontTableRow).Width
+                    If noW > maxNoW Then maxNoW = noW
+                    Dim balW = gfx.MeasureString(FormatStatementBalancePdf(item.Balance), fontBalanceBold).Width
+                    If balW > maxBalW Then maxBalW = balW
+                Next
+            End If
+
+            Dim noColWidth As Double = Math.Ceiling(Math.Max(54.0, maxNoW + 16.0))
+            Dim balColWidth As Double = Math.Ceiling(Math.Max(105.0, maxBalW + 16.0))
+
+            ' Table header (توسيع عمود البيان لملء العرض المتاح وتوسيع عمود No و Balance ديناميكياً)
+            Dim fixedColsWidth As Double = noColWidth + 85 + 96 + 90 + 90 + balColWidth
+            Dim descColWidth As Double = Math.Max(200.0, pageWidth - fixedColsWidth)
+            Dim cols() As Double = {noColWidth, 85, 96, descColWidth, 90, 90, balColWidth}
+            Dim headers() As String = {"No.", "Date", "Ref. Type", "Description", "Debit", "Credit", "Balance"}
+            Dim headerHeight As Double = 28.0
+            ' لون احترافي متناسق لرأس الجدول (كحلي عميق مع فاصل علوي/سفلي أنيق)
+            Dim headerBrush As New XSolidBrush(XColor.FromArgb(30, 58, 95))
+            Dim headerDividerPen As New XPen(XColor.FromArgb(51, 88, 128), 0.75)
+            Dim headerAccentPen As New XPen(XColor.FromArgb(14, 165, 233), 1.75)
+
+            Dim drawAccHeader = Sub()
+                                    Dim hx As Double = margin
+                                    gfx.DrawRectangle(headerBrush, margin, y, pageWidth, headerHeight)
+                                    For hi = 0 To headers.Length - 1
+                                        If hi > 0 Then
+                                            gfx.DrawLine(headerDividerPen, hx, y + 4, hx, y + headerHeight - 4)
+                                        End If
+                                        gfx.DrawString(ArabicTextHelper.Fix(headers(hi)), fontTableHeader, XBrushes.White, New XRect(hx + 5, y, cols(hi) - 10, headerHeight), XStringFormats.CenterLeft)
+                                        hx += cols(hi)
+                                    Next
+                                    gfx.DrawLine(headerAccentPen, margin, y + headerHeight, margin + pageWidth, y + headerHeight)
+                                    y += headerHeight
+                                End Sub
+            drawAccHeader()
+
+            ' Table rows
+            Dim altBrush As New XSolidBrush(XColor.FromArgb(248, 250, 252))
+            Dim debitBrush As New XSolidBrush(XColor.FromArgb(192, 57, 43))
+            Dim creditBrush As New XSolidBrush(XColor.FromArgb(39, 174, 96))
+            Dim balanceBrush As New XSolidBrush(XColor.FromArgb(30, 58, 95))
+            Dim negBalanceBrush As New XSolidBrush(XColor.FromArgb(220, 38, 38))
+            Dim totalsNegBrush As New XSolidBrush(XColor.FromArgb(252, 165, 165))
+            Dim descLineHeight As Double = 16.5
+            Dim minRowHeight As Double = 28.0
+            Dim rowIndex = 0
+            Dim x As Double
+
+            If report.Transactions IsNot Nothing Then
+                For Each item In report.Transactions
+                    Dim rawDesc = If(item.Description, "").Trim()
+                    Dim descLines = WrapTextLinesForPdf(gfx, rawDesc, fontTableRow, cols(3) - 10)
+                    Dim rowHeight As Double = Math.Max(minRowHeight, (descLines.Count * descLineHeight) + 10.0)
+
+                    ' Check if we need a new page before drawing row so tall multi-line rows never clip
+                    If y + rowHeight > page.Height.Point - margin - 45 Then
+                        Dim nextInfo = createStatementPage()
+                        page = nextInfo.Page
+                        gfx = nextInfo.Gfx
+                        y = nextInfo.StartY
+                        drawAccHeader()
+                    End If
+
+                    If rowIndex Mod 2 = 0 Then
+                        gfx.DrawRectangle(altBrush, margin, y, pageWidth, rowHeight)
+                    End If
+
+                    x = margin
+                    Dim balFormatted As String = FormatStatementBalancePdf(item.Balance)
+                    Dim rowData() As String = {
+                        item.EntryNo.ToString(),
+                        item.EntryDate.ToString("yyyy/MM/dd"),
+                        If(item.ReferenceType, ""),
+                        rawDesc,
+                        item.DebitAmountText,
+                        item.CreditAmountText,
+                        balFormatted
+                    }
+
+                    For i = 0 To rowData.Length - 1
+                        Dim brush As XBrush = If(i = 4, debitBrush,
+                                                 If(i = 5, creditBrush,
+                                                 If(i = 6, If(item.Balance < 0D, negBalanceBrush, balanceBrush), XBrushes.Black)))
+                        Dim textFont = If(i = 6, fontBalanceBold, fontTableRow)
+
+                        If i = 3 Then
+                            Dim isArabicDesc As Boolean = Global.System.Text.RegularExpressions.Regex.IsMatch(rawDesc, "[\u0600-\u06FF]")
+                            Dim descFormat = If(isArabicDesc, XStringFormats.TopRight, XStringFormats.TopLeft)
+                            Dim descBlockTop As Double = y + Math.Max(5.0, (rowHeight - (descLines.Count * descLineHeight)) / 2.0)
+                            For lineIdx = 0 To descLines.Count - 1
+                                Dim lineRect As New XRect(x + 5, descBlockTop + (lineIdx * descLineHeight), cols(i) - 10, descLineHeight)
+                                gfx.DrawString(ArabicTextHelper.Fix(descLines(lineIdx)), fontTableRow, XBrushes.Black, lineRect, descFormat)
+                            Next
+                        Else
+                            gfx.DrawString(ArabicTextHelper.Fix(rowData(i)), textFont, brush, New XRect(x + 5, y, cols(i) - 10, rowHeight), XStringFormats.CenterLeft)
+                        End If
+
+                        If i > 0 Then
+                            gfx.DrawLine(XPens.Gainsboro, x, y, x, y + rowHeight)
+                        End If
+                        x += cols(i)
+                    Next
+
+                    gfx.DrawRectangle(XPens.LightGray, margin, y, pageWidth, rowHeight)
+                    y += rowHeight
+                    rowIndex += 1
+                Next
+            End If
+
+            ' Totals row
+            y += 6
+            Dim totalHeight As Double = 28.0
+            If y + totalHeight > page.Height.Point - margin - 20 Then
+                Dim nextInfo = createStatementPage()
+                page = nextInfo.Page
+                gfx = nextInfo.Gfx
+                y = nextInfo.StartY
+            End If
+
+            Dim totalBrush As New XSolidBrush(XColor.FromArgb(30, 41, 59))
+            gfx.DrawRectangle(totalBrush, margin, y, pageWidth, totalHeight)
+            x = margin
+            Dim endingBalFormatted As String = FormatStatementBalancePdf(report.EndingBalance)
+            Dim totals() As String = {"", "", "", "TOTAL", report.TotalDebitText, report.TotalCreditText, endingBalFormatted}
+            For i = 0 To totals.Length - 1
+                Dim totBrush As XBrush = If(i = 6 AndAlso report.EndingBalance < 0D, totalsNegBrush, XBrushes.White)
+                gfx.DrawString(ArabicTextHelper.Fix(totals(i)), fontTotal, totBrush, New XRect(x + 5, y, cols(i) - 10, totalHeight), XStringFormats.CenterLeft)
+                x += cols(i)
+            Next
+
+            Return doc
+        End Function
 
         ' ===================================================
         ' Export Single Journal to PDF
@@ -818,9 +956,9 @@ Namespace Helpers
 
                 doc.Info.Title = "قيد يومية رقم - " & journal.JournalNo
 
-                Dim fontBold = New XFont("Arial", 11, XFontStyle.Bold)
-                Dim fontReg = New XFont("Arial", 9, XFontStyle.Regular)
-                Dim fontLarge = New XFont("Arial", 16, XFontStyle.Bold)
+                Dim fontBold = CreateCairoPdfFont(11, XFontStyle.Bold)
+                Dim fontReg = CreateCairoPdfFont(9, XFontStyle.Regular)
+                Dim fontLarge = CreateCairoPdfFont(16, XFontStyle.Bold)
 
                 Dim page = doc.AddPage()
                 page.Size = PdfSharp.PageSize.A4
@@ -991,9 +1129,9 @@ Namespace Helpers
                 page.Orientation = PdfSharp.PageOrientation.Landscape
                 Dim gfx = XGraphics.FromPdfPage(page)
 
-                Dim fontBold = New XFont("Arial", 11, XFontStyle.Bold)
-                Dim fontReg = New XFont("Arial", 9, XFontStyle.Regular)
-                Dim _fontTitle = New XFont("Arial", 16, XFontStyle.Bold)
+                Dim fontBold = CreateCairoPdfFont(11, XFontStyle.Bold)
+                Dim fontReg = CreateCairoPdfFont(9, XFontStyle.Regular)
+                Dim _fontTitle = CreateCairoPdfFont(16, XFontStyle.Bold)
 
                 Dim margin = 30.0
                 Dim width = page.Width.Point - margin * 2
@@ -1029,36 +1167,36 @@ Namespace Helpers
                 headers.Add("رصيد آخر")
 
                 Dim x = margin
-                gfx.DrawRectangle(XBrushes.LightGray, margin, y, width, 20)
+                gfx.DrawRectangle(XBrushes.LightGray, margin, y, width, 26)
                 For idx = 0 To headers.Count - 1
-                    gfx.DrawString(ArabicTextHelper.Fix(headers(idx)), fontBold, XBrushes.Black, New XRect(x + 5, y + 3, cols(idx) - 10, 16), XStringFormats.TopLeft)
+                    gfx.DrawString(ArabicTextHelper.Fix(headers(idx)), fontBold, XBrushes.Black, New XRect(x + 5, y, cols(idx) - 10, 26), XStringFormats.CenterLeft)
                     x += cols(idx)
                 Next
-                y += 20
+                y += 26
 
                 ' --- Table Body ---
                 For Each item In report.Items
                     x = margin
-                    gfx.DrawString(item.AccountCode, fontReg, XBrushes.Black, New XRect(x + 5, y + 3, cols(0) - 10, 16), XStringFormats.TopLeft)
+                    gfx.DrawString(item.AccountCode, fontReg, XBrushes.Black, New XRect(x + 5, y, cols(0) - 10, 24), XStringFormats.CenterLeft)
                     x += cols(0)
-                    gfx.DrawString(ArabicTextHelper.Fix(item.AccountName), fontReg, XBrushes.Black, New XRect(x + 5, y + 3, cols(1) - 10, 16), XStringFormats.TopLeft)
+                    gfx.DrawString(ArabicTextHelper.Fix(item.AccountName), fontReg, XBrushes.Black, New XRect(x + 5, y, cols(1) - 10, 24), XStringFormats.CenterLeft)
                     x += cols(1)
-                    gfx.DrawString(FormatAmount(item.OpeningBalance), fontReg, XBrushes.Black, New XRect(x + 5, y + 3, cols(2) - 10, 16), XStringFormats.TopRight)
+                    gfx.DrawString(FormatAmount(item.OpeningBalance), fontReg, XBrushes.Black, New XRect(x + 5, y, cols(2) - 10, 24), XStringFormats.CenterRight)
                     x += cols(2)
 
                     Dim curPos = 3
                     If isDetailed Then
-                        gfx.DrawString(FormatAmount(item.PeriodDebit), fontReg, XBrushes.Black, New XRect(x + 5, y + 3, cols(curPos) - 10, 16), XStringFormats.TopRight)
+                        gfx.DrawString(FormatAmount(item.PeriodDebit), fontReg, XBrushes.Black, New XRect(x + 5, y, cols(curPos) - 10, 24), XStringFormats.CenterRight)
                         x += cols(curPos)
                         curPos += 1
-                        gfx.DrawString(FormatAmount(item.PeriodCredit), fontReg, XBrushes.Black, New XRect(x + 5, y + 3, cols(curPos) - 10, 16), XStringFormats.TopRight)
+                        gfx.DrawString(FormatAmount(item.PeriodCredit), fontReg, XBrushes.Black, New XRect(x + 5, y, cols(curPos) - 10, 24), XStringFormats.CenterRight)
                         x += cols(curPos)
                         curPos += 1
                     End If
 
-                    gfx.DrawString(FormatAmount(item.EndingBalance), fontBold, XBrushes.DarkBlue, New XRect(x + 5, y + 3, cols(headers.Count - 1) - 10, 16), XStringFormats.TopRight)
+                    gfx.DrawString(FormatAmount(item.EndingBalance), fontBold, XBrushes.DarkBlue, New XRect(x + 5, y, cols(headers.Count - 1) - 10, 24), XStringFormats.CenterRight)
 
-                    y += 18
+                    y += 24
                     gfx.DrawLine(XPens.LightGray, margin, y, margin + width, y)
 
                     ' Page overflow check
@@ -1123,8 +1261,8 @@ Namespace Helpers
                 Dim company = settingsSvc.GetCompanyInfo()
                 DrawReportHeader(gfx, company, page, currentY, margin, width, 1)
 
-                Dim labelFont = New XFont("Arial", 10, XFontStyle.Bold)
-                Dim valueFont = New XFont("Arial", 11, XFontStyle.Regular)
+                Dim labelFont = CreateCairoPdfFont(10, XFontStyle.Bold)
+                Dim valueFont = CreateCairoPdfFont(11, XFontStyle.Regular)
 
                 ' 2. Voucher Title & Status
                 currentY += 10
@@ -1226,8 +1364,8 @@ Namespace Helpers
                 Dim company = settingsSvc.GetCompanyInfo()
                 DrawReportHeader(gfx, company, page, currentY, margin, width, 1)
 
-                Dim labelFont = New XFont("Arial", 10, XFontStyle.Bold)
-                Dim valueFont = New XFont("Arial", 11, XFontStyle.Regular)
+                Dim labelFont = CreateCairoPdfFont(10, XFontStyle.Bold)
+                Dim valueFont = CreateCairoPdfFont(11, XFontStyle.Regular)
 
                 ' 2. Voucher Title & Status
                 currentY += 10
@@ -1306,6 +1444,24 @@ Namespace Helpers
         ' Financial Reports PDF Export
         ' ===================================================
 
+        Private Shared Function GetProfitLossDescriptor(amount As Decimal, Optional includePeriodSuffix As Boolean = False) As String
+            Dim baseText As String
+            If amount < 0 Then
+                baseText = "صافي الأرباح"
+            ElseIf amount > 0 Then
+                baseText = "صافي الخسائر"
+            Else
+                baseText = "النتيجة الصافية (متوازن)"
+            End If
+            Return If(includePeriodSuffix AndAlso amount <> 0, baseText & " للفترة", baseText)
+        End Function
+
+        Private Shared Function GetProfitLossMarginDescriptor(amount As Decimal) As String
+            If amount < 0 Then Return "هامش الأرباح: "
+            If amount > 0 Then Return "نسبة الخسائر: "
+            Return "الهامش الصافي: "
+        End Function
+
         Public Shared Sub ExportProfitLossToPdf(report As FinancialReport, startDate As Date, endDate As Date)
             Try
                 Dim dlg As New SaveFileDialog() With {
@@ -1350,19 +1506,21 @@ Namespace Helpers
 
                 ' Net Result Block
                 currentY += 20
-                Dim netBgBrush As XBrush = If(report.TotalBalance < 0, New XSolidBrush(XColor.FromArgb(240, 253, 244)), New XSolidBrush(XColor.FromArgb(254, 242, 242)))
-                Dim netBorderPen As XPen = If(report.TotalBalance < 0, New XPen(XColor.FromArgb(34, 197, 94), 1.5), New XPen(XColor.FromArgb(239, 68, 68), 1.5))
+                Dim isProfit As Boolean = (report.TotalBalance < 0)
+                Dim isLoss As Boolean = (report.TotalBalance > 0)
+                Dim netBgBrush As XBrush = If(isProfit, New XSolidBrush(XColor.FromArgb(240, 253, 244)), If(isLoss, New XSolidBrush(XColor.FromArgb(254, 242, 242)), New XSolidBrush(XColor.FromArgb(241, 245, 249))))
+                Dim netBorderPen As XPen = If(isProfit, New XPen(XColor.FromArgb(34, 197, 94), 1.5), If(isLoss, New XPen(XColor.FromArgb(239, 68, 68), 1.5), New XPen(XColor.FromArgb(148, 163, 184), 1.5)))
                 
                 gfx1.DrawRoundedRectangle(netBgBrush, margin, currentY, width, 38, 5, 5)
                 gfx1.DrawRoundedRectangle(netBorderPen, margin, currentY, width, 38, 5, 5)
 
-                Dim netLabel As String = If(report.TotalBalance < 0, "صافي الربح للفترة:", "صافي الخسارة للفترة:")
+                Dim netLabel As String = GetProfitLossDescriptor(report.TotalBalance, includePeriodSuffix:=True) & ":"
                 Dim netPercent As Decimal = If(Math.Abs(totalRev) > 0, Math.Round((Math.Abs(report.TotalBalance) / Math.Abs(totalRev)) * 100D, 1), 0)
                 
                 gfx1.DrawString(ArabicTextHelper.Fix(netLabel), fontLarge, XBrushes.Black, New XRect(margin + 12, currentY + 9, width, 25), XStringFormats.TopLeft)
                 
-                Dim netText = FormatAmount(Math.Abs(report.TotalBalance)) & "  (" & netPercent.ToString("F1") & " %)"
-                Dim amountBrush As XBrush = If(report.TotalBalance < 0, New XSolidBrush(XColor.FromArgb(21, 128, 61)), New XSolidBrush(XColor.FromArgb(185, 28, 28)))
+                Dim netText = FormatAmount(report.TotalBalance) & "  (" & netPercent.ToString("F1") & " %)"
+                Dim amountBrush As XBrush = If(isProfit, New XSolidBrush(XColor.FromArgb(21, 128, 61)), If(isLoss, New XSolidBrush(XColor.FromArgb(185, 28, 28)), XBrushes.DarkSlateGray))
                 gfx1.DrawString(ArabicTextHelper.Fix(netText), fontLarge, amountBrush, New XRect(margin, currentY + 9, width - 12, 25), XStringFormats.TopRight)
 
                 ' ============================================================
@@ -1396,27 +1554,27 @@ Namespace Helpers
 
             ' Table Headers
             Dim thBg = New XSolidBrush(XColor.FromArgb(241, 245, 249))
-            gfx.DrawRectangle(thBg, margin, currentY, width, 20)
-            gfx.DrawRectangle(XPens.LightGray, margin, currentY, width, 20)
+            gfx.DrawRectangle(thBg, margin, currentY, width, 24)
+            gfx.DrawRectangle(XPens.LightGray, margin, currentY, width, 24)
 
-            gfx.DrawString(ArabicTextHelper.Fix("الكود"), fontBold, XBrushes.DarkSlateGray, New XRect(margin, currentY + 3, colCodeW, 18), XStringFormats.TopCenter)
-            gfx.DrawString(ArabicTextHelper.Fix("اسم الحساب"), fontBold, XBrushes.DarkSlateGray, New XRect(margin + colCodeW + 5, currentY + 3, colNameW - 10, 18), XStringFormats.TopLeft)
-            gfx.DrawString(ArabicTextHelper.Fix("المبلغ"), fontBold, XBrushes.DarkSlateGray, New XRect(margin + colCodeW + colNameW, currentY + 3, colAmountW - 5, 18), XStringFormats.TopRight)
-            gfx.DrawString(ArabicTextHelper.Fix("% من المبيعات"), fontBold, XBrushes.DarkSlateGray, New XRect(margin + width - colPercentW, currentY + 3, colPercentW, 18), XStringFormats.TopCenter)
-            currentY += 20
+            gfx.DrawString(ArabicTextHelper.Fix("الكود"), fontBold, XBrushes.DarkSlateGray, New XRect(margin, currentY, colCodeW, 24), XStringFormats.Center)
+            gfx.DrawString(ArabicTextHelper.Fix("اسم الحساب"), fontBold, XBrushes.DarkSlateGray, New XRect(margin + colCodeW + 5, currentY, colNameW - 10, 24), XStringFormats.CenterLeft)
+            gfx.DrawString(ArabicTextHelper.Fix("المبلغ"), fontBold, XBrushes.DarkSlateGray, New XRect(margin + colCodeW + colNameW, currentY, colAmountW - 5, 24), XStringFormats.CenterRight)
+            gfx.DrawString(ArabicTextHelper.Fix("% من المبيعات"), fontBold, XBrushes.DarkSlateGray, New XRect(margin + width - colPercentW, currentY, colPercentW, 24), XStringFormats.Center)
+            currentY += 24
 
             ' Items Rows
             Dim total As Decimal = 0
             For Each itm In items
                 Dim percent = If(Math.Abs(baseSalesTotal) > 0, (Math.Abs(itm.Balance) / Math.Abs(baseSalesTotal)) * 100D, 0)
                 
-                gfx.DrawString(itm.AccountCode, fontReg, XBrushes.Black, New XRect(margin, currentY + 3, colCodeW, 18), XStringFormats.TopCenter)
-                gfx.DrawString(ArabicTextHelper.Fix(itm.AccountName), fontReg, XBrushes.Black, New XRect(margin + colCodeW + 5, currentY + 3, colNameW - 10, 18), XStringFormats.TopLeft)
-                gfx.DrawString(FormatAmount(Math.Abs(itm.Balance)), fontReg, XBrushes.Black, New XRect(margin + colCodeW + colNameW, currentY + 3, colAmountW - 5, 18), XStringFormats.TopRight)
-                gfx.DrawString(percent.ToString("F1") & " %", fontReg, XBrushes.DarkBlue, New XRect(margin + width - colPercentW, currentY + 3, colPercentW, 18), XStringFormats.TopCenter)
+                gfx.DrawString(itm.AccountCode, fontReg, XBrushes.Black, New XRect(margin, currentY, colCodeW, 24), XStringFormats.Center)
+                gfx.DrawString(ArabicTextHelper.Fix(itm.AccountName), fontReg, XBrushes.Black, New XRect(margin + colCodeW + 5, currentY, colNameW - 10, 24), XStringFormats.CenterLeft)
+                gfx.DrawString(FormatAmount(Math.Abs(itm.Balance)), fontReg, XBrushes.Black, New XRect(margin + colCodeW + colNameW, currentY, colAmountW - 5, 24), XStringFormats.CenterRight)
+                gfx.DrawString(percent.ToString("F1") & " %", fontReg, XBrushes.DarkBlue, New XRect(margin + width - colPercentW, currentY, colPercentW, 24), XStringFormats.Center)
 
-                gfx.DrawLine(XPens.LightGray, margin, currentY + 20, margin + width, currentY + 20)
-                currentY += 20
+                gfx.DrawLine(XPens.LightGray, margin, currentY + 24, margin + width, currentY + 24)
+                currentY += 24
                 total += itm.Balance
             Next
 
@@ -1461,23 +1619,25 @@ Namespace Helpers
             ' Card 2: Total Expenses
             DrawKpiCard(gfx, margin + cardW + 10, currentY, cardW, cardH, "إجمالي المصروفات", FormatAmount(totalExp), expRatio.ToString("F1") & " % من المبيعات", XColor.FromArgb(254, 242, 242), XColor.FromArgb(239, 68, 68), XColor.FromArgb(185, 28, 28))
 
-            ' Card 3: Net Profit / Margin
-            Dim netTitle = If(netProfit < 0, "صافي الربح", "صافي الخسارة")
-            Dim netCardBg = If(netProfit < 0, XColor.FromArgb(238, 242, 255), XColor.FromArgb(255, 241, 242))
-            Dim netCardBorder = If(netProfit < 0, XColor.FromArgb(99, 102, 241), XColor.FromArgb(244, 63, 94))
-            Dim netCardText = If(netProfit < 0, XColor.FromArgb(67, 56, 202), XColor.FromArgb(190, 18, 60))
-            DrawKpiCard(gfx, margin + (cardW + 10) * 2, currentY, cardW, cardH, netTitle, FormatAmount(netAbs), "الهامش: " & netMargin.ToString("F1") & " %", netCardBg, netCardBorder, netCardText)
+            ' Card 3: Net Profit / Loss
+            Dim isProfit As Boolean = (netProfit < 0)
+            Dim isLoss As Boolean = (netProfit > 0)
+            Dim netTitle = GetProfitLossDescriptor(netProfit)
+            Dim netCardBg = If(isProfit, XColor.FromArgb(240, 253, 244), If(isLoss, XColor.FromArgb(255, 241, 242), XColor.FromArgb(241, 245, 249)))
+            Dim netCardBorder = If(isProfit, XColor.FromArgb(34, 197, 94), If(isLoss, XColor.FromArgb(244, 63, 94), XColor.FromArgb(148, 163, 184)))
+            Dim netCardText = If(isProfit, XColor.FromArgb(21, 128, 61), If(isLoss, XColor.FromArgb(190, 18, 60), XColor.FromArgb(71, 85, 105)))
+            DrawKpiCard(gfx, margin + (cardW + 10) * 2, currentY, cardW, cardH, netTitle, FormatAmount(netProfit), GetProfitLossMarginDescriptor(netProfit) & netMargin.ToString("F1") & " %", netCardBg, netCardBorder, netCardText)
 
             currentY += cardH + 25
 
-            ' 2. Bar Chart: Revenues vs Expenses vs Net Profit
+            ' 2. Bar Chart: Revenues vs Expenses vs Net Result
             Dim chartBoxW As Double = (width - 15) / 2
             Dim chartBoxH As Double = 230
 
             ' Draw Left Box: Bar Chart
             gfx.DrawRoundedRectangle(New XSolidBrush(XColor.FromArgb(248, 250, 252)), margin, currentY, chartBoxW, chartBoxH, 6, 6)
             gfx.DrawRoundedRectangle(New XPen(XColor.FromArgb(226, 232, 240)), margin, currentY, chartBoxW, chartBoxH, 6, 6)
-            gfx.DrawString(ArabicTextHelper.Fix("مقارنة الإيرادات بالمصروفات وصافي الربح"), fontBold, XBrushes.DarkSlateBlue, New XRect(margin + 10, currentY + 10, chartBoxW - 20, 20), XStringFormats.TopLeft)
+            gfx.DrawString(ArabicTextHelper.Fix("مقارنة الإيرادات بالمصروفات و" & netTitle), fontBold, XBrushes.DarkSlateBlue, New XRect(margin + 10, currentY + 10, chartBoxW - 20, 20), XStringFormats.TopLeft)
 
             Dim maxVal = Math.Max(totalRev, Math.Max(totalExp, netAbs))
             If maxVal <= 0 Then maxVal = 1
@@ -1503,14 +1663,14 @@ Namespace Helpers
             gfx.DrawString(FormatAmount(totalExp), fontSmall, XBrushes.Black, New XRect(expX - 5, expY - 14, barColW, 14), XStringFormats.TopCenter)
             gfx.DrawString(ArabicTextHelper.Fix("المصروفات"), fontSmall, XBrushes.DarkSlateGray, New XRect(expX - 5, barAreaY + barMaxH + 5, barColW, 14), XStringFormats.TopCenter)
 
-            ' Bar 3: Net Profit
+            ' Bar 3: Net Profit / Loss
             Dim netH = (netAbs / maxVal) * barMaxH
             Dim netX = expX + barColW + 5
             Dim netY = barAreaY + (barMaxH - netH)
-            Dim netBarColor = If(netProfit < 0, XColor.FromArgb(79, 70, 229), XColor.FromArgb(249, 115, 22))
+            Dim netBarColor = If(isProfit, XColor.FromArgb(22, 163, 74), If(isLoss, XColor.FromArgb(220, 38, 38), XColor.FromArgb(100, 116, 139)))
             gfx.DrawRectangle(New XSolidBrush(netBarColor), netX, netY, barColW - 10, netH)
-            gfx.DrawString(FormatAmount(netAbs), fontSmall, XBrushes.Black, New XRect(netX - 5, netY - 14, barColW, 14), XStringFormats.TopCenter)
-            gfx.DrawString(ArabicTextHelper.Fix("صافي الربح"), fontSmall, XBrushes.DarkSlateGray, New XRect(netX - 5, barAreaY + barMaxH + 5, barColW, 14), XStringFormats.TopCenter)
+            gfx.DrawString(FormatAmount(netProfit), fontSmall, XBrushes.Black, New XRect(netX - 5, netY - 14, barColW, 14), XStringFormats.TopCenter)
+            gfx.DrawString(ArabicTextHelper.Fix(netTitle), fontSmall, XBrushes.DarkSlateGray, New XRect(netX - 5, barAreaY + barMaxH + 5, barColW, 14), XStringFormats.TopCenter)
 
             ' Base line
             gfx.DrawLine(XPens.DarkGray, barAreaX, barAreaY + barMaxH, barAreaX + chartBoxW - 30, barAreaY + barMaxH)
@@ -1661,12 +1821,12 @@ Namespace Helpers
                     sw.WriteLine()
 
                     ' 3. Net Profit / Loss
-                    Dim netLabel = If(report.TotalBalance < 0, "صافي الربح للفترة", "صافي الخسارة للفترة")
+                    Dim netLabel = GetProfitLossDescriptor(report.TotalBalance, includePeriodSuffix:=True)
                     Dim netRatio = If(baseSales > 0, ((Math.Abs(report.TotalBalance) / baseSales) * 100D).ToString("F1") & " %", "0.0 %")
                     sw.WriteLine(String.Join(",", {
                         "",
                         EscapeCsv(netLabel),
-                        Math.Abs(report.TotalBalance).ToString("F3"),
+                        report.TotalBalance.ToString("F3"),
                         EscapeCsv(netRatio)
                     }))
                 End Using
@@ -1712,65 +1872,68 @@ Namespace Helpers
                 currentY += 25
 
                 ' Calculate Dynamic Columns Width
-                Dim colCodeW As Double = 60
-                Dim colTotalW As Double = 85
+                Dim colCodeW As Double = 62
+                Dim colTotalW As Double = 90
                 Dim colPercentW As Double = 65
                 Dim numMonths = Math.Max(1, report.Months.Count)
-                Dim colMonthW = Math.Min(75.0, (width - colCodeW - colTotalW - colPercentW - 140) / numMonths)
-                Dim colNameW = width - (colCodeW + colTotalW + colPercentW + (colMonthW * numMonths))
+                Dim colMonthW = Math.Min(80.0, Math.Max(58.0, (width - colCodeW - colTotalW - colPercentW - 140) / numMonths))
+                Dim colNameW = Math.Max(110.0, width - (colCodeW + colTotalW + colPercentW + (colMonthW * numMonths)))
 
                 ' Matrix Table Header
                 Dim thBg = New XSolidBrush(XColor.FromArgb(241, 245, 249))
-                gfx1.DrawRectangle(thBg, margin, currentY, width, 22)
-                gfx1.DrawRectangle(XPens.LightGray, margin, currentY, width, 22)
+                gfx1.DrawRectangle(thBg, margin, currentY, width, 24)
+                gfx1.DrawRectangle(XPens.LightGray, margin, currentY, width, 24)
 
                 Dim curX = margin
-                gfx1.DrawString(ArabicTextHelper.Fix("الكود"), fontBold, XBrushes.DarkSlateGray, New XRect(curX, currentY + 4, colCodeW, 16), XStringFormats.TopCenter)
+                gfx1.DrawString(ArabicTextHelper.Fix("الكود"), fontBold, XBrushes.DarkSlateGray, New XRect(curX, currentY + 4, colCodeW, 18), XStringFormats.TopCenter)
                 curX += colCodeW
-                gfx1.DrawString(ArabicTextHelper.Fix("اسم الحساب"), fontBold, XBrushes.DarkSlateGray, New XRect(curX + 5, currentY + 4, colNameW - 10, 16), XStringFormats.TopLeft)
+                gfx1.DrawString(ArabicTextHelper.Fix("اسم الحساب"), fontBold, XBrushes.DarkSlateGray, New XRect(curX + 5, currentY + 4, colNameW - 10, 18), XStringFormats.TopLeft)
                 curX += colNameW
 
                 For Each m In report.Months
-                    gfx1.DrawString(ArabicTextHelper.Fix(m.MonthName), fontBold, XBrushes.DarkSlateGray, New XRect(curX, currentY + 4, colMonthW, 16), XStringFormats.TopCenter)
+                    gfx1.DrawString(ArabicTextHelper.Fix(m.MonthName), fontBold, XBrushes.DarkSlateGray, New XRect(curX, currentY + 4, colMonthW, 18), XStringFormats.TopCenter)
                     curX += colMonthW
                 Next
 
-                gfx1.DrawString(ArabicTextHelper.Fix("إجمالي الفترة"), fontBold, XBrushes.DarkSlateGray, New XRect(curX, currentY + 4, colTotalW, 16), XStringFormats.TopCenter)
+                gfx1.DrawString(ArabicTextHelper.Fix("إجمالي الفترة"), fontBold, XBrushes.DarkSlateGray, New XRect(curX, currentY + 4, colTotalW, 18), XStringFormats.TopCenter)
                 curX += colTotalW
-                gfx1.DrawString(ArabicTextHelper.Fix("% المبيعات"), fontBold, XBrushes.DarkSlateGray, New XRect(curX, currentY + 4, colPercentW, 16), XStringFormats.TopCenter)
-                currentY += 22
+                gfx1.DrawString(ArabicTextHelper.Fix("% المبيعات"), fontBold, XBrushes.DarkSlateGray, New XRect(curX, currentY + 4, colPercentW, 18), XStringFormats.TopCenter)
+                currentY += 24
 
                 ' Section 1: Revenues
-                gfx1.DrawRoundedRectangle(New XSolidBrush(XColor.FromArgb(239, 246, 255)), margin, currentY, width, 18, 2, 2)
-                gfx1.DrawString(ArabicTextHelper.Fix("الإيرادات والمبيعات"), fontBold, New XSolidBrush(XColor.FromArgb(30, 64, 175)), New XRect(margin + 5, currentY + 2, width, 16), XStringFormats.TopLeft)
-                currentY += 18
+                gfx1.DrawRoundedRectangle(New XSolidBrush(XColor.FromArgb(239, 246, 255)), margin, currentY, width, 20, 2, 2)
+                gfx1.DrawString(ArabicTextHelper.Fix("الإيرادات والمبيعات"), fontBold, New XSolidBrush(XColor.FromArgb(30, 64, 175)), New XRect(margin + 5, currentY + 2, width, 18), XStringFormats.TopLeft)
+                currentY += 20
 
                 For Each r In report.RevenueRows
                     DrawMonthlyRow(gfx1, r, report.Months, currentY, margin, width, colCodeW, colNameW, colMonthW, colTotalW, colPercentW)
-                    currentY += 18
+                    currentY += 20
                 Next
 
                 ' Total Revenues Row
                 DrawMonthlySummaryRow(gfx1, "إجمالي الإيرادات", report.MonthlyRevenuesTotal, report.TotalRevenues, 100D, report.Months, currentY, margin, width, colCodeW, colNameW, colMonthW, colTotalW, colPercentW, XColor.FromArgb(240, 253, 244), XColor.FromArgb(21, 128, 61))
-                currentY += 22
+                currentY += 24
 
                 ' Section 2: Expenses
-                gfx1.DrawRoundedRectangle(New XSolidBrush(XColor.FromArgb(254, 242, 242)), margin, currentY, width, 18, 2, 2)
-                gfx1.DrawString(ArabicTextHelper.Fix("المصروفات التشغيلية والعمومية"), fontBold, New XSolidBrush(XColor.FromArgb(153, 27, 27)), New XRect(margin + 5, currentY + 2, width, 16), XStringFormats.TopLeft)
-                currentY += 18
+                gfx1.DrawRoundedRectangle(New XSolidBrush(XColor.FromArgb(254, 242, 242)), margin, currentY, width, 20, 2, 2)
+                gfx1.DrawString(ArabicTextHelper.Fix("المصروفات التشغيلية والعمومية"), fontBold, New XSolidBrush(XColor.FromArgb(153, 27, 27)), New XRect(margin + 5, currentY + 2, width, 18), XStringFormats.TopLeft)
+                currentY += 20
 
                 For Each r In report.ExpenseRows
                     DrawMonthlyRow(gfx1, r, report.Months, currentY, margin, width, colCodeW, colNameW, colMonthW, colTotalW, colPercentW)
-                    currentY += 18
+                    currentY += 20
                 Next
 
                 ' Total Expenses Row
                 Dim expRatio = If(Math.Abs(report.TotalRevenues) > 0, (Math.Abs(report.TotalExpenses) / Math.Abs(report.TotalRevenues)) * 100D, 0)
                 DrawMonthlySummaryRow(gfx1, "إجمالي المصروفات", report.MonthlyExpensesTotal, report.TotalExpenses, expRatio, report.Months, currentY, margin, width, colCodeW, colNameW, colMonthW, colTotalW, colPercentW, XColor.FromArgb(254, 242, 242), XColor.FromArgb(185, 28, 28))
-                currentY += 22
+                currentY += 24
 
-                ' Net Profit Monthly Row
-                DrawMonthlySummaryRow(gfx1, "صافي الربح / (الخسارة)", report.MonthlyNetProfit, report.TotalNetProfit, report.NetProfitPercentageOfSales, report.Months, currentY, margin, width, colCodeW, colNameW, colMonthW, colTotalW, colPercentW, XColor.FromArgb(238, 242, 255), XColor.FromArgb(67, 56, 202))
+                ' Net Profit / Loss Monthly Row
+                Dim monthlyNetTitle = GetProfitLossDescriptor(report.TotalNetProfit)
+                Dim mNetBg = If(report.TotalNetProfit < 0, XColor.FromArgb(240, 253, 244), If(report.TotalNetProfit > 0, XColor.FromArgb(254, 242, 242), XColor.FromArgb(241, 245, 249)))
+                Dim mNetFg = If(report.TotalNetProfit < 0, XColor.FromArgb(21, 128, 61), If(report.TotalNetProfit > 0, XColor.FromArgb(185, 28, 28), XColor.FromArgb(71, 85, 105)))
+                DrawMonthlySummaryRow(gfx1, monthlyNetTitle, report.MonthlyNetProfit, report.TotalNetProfit, report.NetProfitPercentageOfSales, report.Months, currentY, margin, width, colCodeW, colNameW, colMonthW, colTotalW, colPercentW, mNetBg, mNetFg, preserveSign:=True)
 
                 ' Landscape Page 2: Monthly Trends & Performance Charts
                 Dim page2 = doc.AddPage()
@@ -1800,16 +1963,16 @@ Namespace Helpers
                 curX += colMonthW
             Next
 
-            gfx.DrawString(FormatAmount(Math.Abs(row.TotalBalance)), fontBold, XBrushes.Black, New XRect(curX, y + 2, colTotalW - 3, 16), XStringFormats.TopRight)
+            gfx.DrawString(FormatAmount(Math.Abs(row.TotalBalance)), fontBold, XBrushes.Black, New XRect(curX, y + 3, colTotalW - 3, 18), XStringFormats.TopRight)
             curX += colTotalW
-            gfx.DrawString(row.PercentageOfSalesText, fontReg, XBrushes.DarkSlateBlue, New XRect(curX, y + 2, colPercentW, 16), XStringFormats.TopCenter)
+            gfx.DrawString(row.PercentageOfSalesText, fontReg, XBrushes.DarkSlateBlue, New XRect(curX, y + 3, colPercentW, 18), XStringFormats.TopCenter)
 
-            gfx.DrawLine(XPens.LightGray, margin, y + 17, margin + width, y + 17)
+            gfx.DrawLine(XPens.LightGray, margin, y + 19, margin + width, y + 19)
         End Sub
 
-        Private Shared Sub DrawMonthlySummaryRow(gfx As XGraphics, title As String, monthlyDict As Dictionary(Of String, Decimal), totalVal As Decimal, percentVal As Decimal, months As List(Of MonthlyPeriodHeader), y As Double, margin As Double, width As Double, colCodeW As Double, colNameW As Double, colMonthW As Double, colTotalW As Double, colPercentW As Double, bgCol As XColor, textCol As XColor)
-            gfx.DrawRectangle(New XSolidBrush(bgCol), margin, y, width, 20)
-            gfx.DrawRectangle(XPens.LightGray, margin, y, width, 20)
+        Private Shared Sub DrawMonthlySummaryRow(gfx As XGraphics, title As String, monthlyDict As Dictionary(Of String, Decimal), totalVal As Decimal, percentVal As Decimal, months As List(Of MonthlyPeriodHeader), y As Double, margin As Double, width As Double, colCodeW As Double, colNameW As Double, colMonthW As Double, colTotalW As Double, colPercentW As Double, bgCol As XColor, textCol As XColor, Optional preserveSign As Boolean = False)
+            gfx.DrawRectangle(New XSolidBrush(bgCol), margin, y, width, 22)
+            gfx.DrawRectangle(XPens.LightGray, margin, y, width, 22)
 
             Dim curX = margin
             curX += colCodeW
@@ -1819,12 +1982,16 @@ Namespace Helpers
             For Each m In months
                 Dim val As Decimal = 0
                 If monthlyDict.ContainsKey(m.MonthKey) Then val = monthlyDict(m.MonthKey)
-                Dim valText = FormatAmount(Math.Abs(val))
-                gfx.DrawString(valText, fontBold, New XSolidBrush(textCol), New XRect(curX, y + 3, colMonthW - 3, 16), XStringFormats.TopRight)
+                Dim valText = If(preserveSign, FormatAmount(val), FormatAmount(Math.Abs(val)))
+                Dim cellBrush As XBrush = If(preserveSign,
+                                             If(val < 0, New XSolidBrush(XColor.FromArgb(21, 128, 61)), If(val > 0, New XSolidBrush(XColor.FromArgb(185, 28, 28)), XBrushes.DarkSlateGray)),
+                                             New XSolidBrush(textCol))
+                gfx.DrawString(valText, fontBold, cellBrush, New XRect(curX, y + 3, colMonthW - 3, 16), XStringFormats.TopRight)
                 curX += colMonthW
             Next
 
-            gfx.DrawString(FormatAmount(Math.Abs(totalVal)), fontBold, New XSolidBrush(textCol), New XRect(curX, y + 3, colTotalW - 3, 16), XStringFormats.TopRight)
+            Dim totalDisplay = If(preserveSign, FormatAmount(totalVal), FormatAmount(Math.Abs(totalVal)))
+            gfx.DrawString(totalDisplay, fontBold, New XSolidBrush(textCol), New XRect(curX, y + 3, colTotalW - 3, 16), XStringFormats.TopRight)
             curX += colTotalW
             gfx.DrawString(percentVal.ToString("F1") & " %", fontBold, New XSolidBrush(textCol), New XRect(curX, y + 3, colPercentW, 16), XStringFormats.TopCenter)
         End Sub
@@ -1846,7 +2013,10 @@ Namespace Helpers
             gfx.DrawRoundedRectangle(New XSolidBrush(XColor.FromArgb(248, 250, 252)), margin, currentY, width, chartH, 6, 6)
             gfx.DrawRoundedRectangle(New XPen(XColor.FromArgb(226, 232, 240)), margin, currentY, width, chartH, 6, 6)
 
-            gfx.DrawString(ArabicTextHelper.Fix("مقارنة الإيرادات والمصروفات وصافي الأرباح شهراً بشهر"), fontBold, XBrushes.DarkSlateBlue, New XRect(margin + 15, currentY + 12, width - 30, 20), XStringFormats.TopLeft)
+            Dim monthlyNetChartLabel = GetProfitLossDescriptor(report.TotalNetProfit)
+            Dim monthlyNetLegendCol = If(report.TotalNetProfit < 0, XColor.FromArgb(22, 163, 74), If(report.TotalNetProfit > 0, XColor.FromArgb(220, 38, 38), XColor.FromArgb(79, 70, 229)))
+
+            gfx.DrawString(ArabicTextHelper.Fix("مقارنة الإيرادات والمصروفات و" & monthlyNetChartLabel & " شهراً بشهر"), fontBold, XBrushes.DarkSlateBlue, New XRect(margin + 15, currentY + 12, width - 30, 20), XStringFormats.TopLeft)
 
             ' Legend on top right
             Dim legX = margin + width - 280
@@ -1857,8 +2027,8 @@ Namespace Helpers
             gfx.DrawRectangle(New XSolidBrush(XColor.FromArgb(239, 68, 68)), legX + 70, legY + 2, 10, 10)
             gfx.DrawString(ArabicTextHelper.Fix("المصروفات"), fontSmall, XBrushes.DarkSlateGray, New XRect(legX + 84, legY, 55, 14), XStringFormats.TopLeft)
 
-            gfx.DrawRectangle(New XSolidBrush(XColor.FromArgb(79, 70, 229)), legX + 150, legY + 2, 10, 10)
-            gfx.DrawString(ArabicTextHelper.Fix("صافي الربح"), fontSmall, XBrushes.DarkSlateGray, New XRect(legX + 164, legY, 60, 14), XStringFormats.TopLeft)
+            gfx.DrawRectangle(New XSolidBrush(monthlyNetLegendCol), legX + 150, legY + 2, 10, 10)
+            gfx.DrawString(ArabicTextHelper.Fix(monthlyNetChartLabel), fontSmall, XBrushes.DarkSlateGray, New XRect(legX + 164, legY, 80, 14), XStringFormats.TopLeft)
 
             ' Calculate Max Val across all months
             Dim maxMonthVal As Decimal = 1
@@ -1885,7 +2055,7 @@ Namespace Helpers
                 
                 Dim rVal = If(report.MonthlyRevenuesTotal.ContainsKey(m.MonthKey), Math.Abs(report.MonthlyRevenuesTotal(m.MonthKey)), 0)
                 Dim eVal = If(report.MonthlyExpensesTotal.ContainsKey(m.MonthKey), Math.Abs(report.MonthlyExpensesTotal(m.MonthKey)), 0)
-                Dim nVal = If(report.MonthlyNetProfit.ContainsKey(m.MonthKey), Math.Abs(report.MonthlyNetProfit(m.MonthKey)), 0)
+                Dim nVal = If(report.MonthlyNetProfit.ContainsKey(m.MonthKey), report.MonthlyNetProfit(m.MonthKey), 0)
 
                 Dim barW = Math.Min(22.0, (monthSlotW - 20) / 3)
 
@@ -1901,12 +2071,12 @@ Namespace Helpers
                 Dim eY = chartAreaY + (chartMaxH - eH)
                 gfx.DrawRectangle(New XSolidBrush(XColor.FromArgb(239, 68, 68)), eX, eY, barW, eH)
 
-                ' Net Profit Bar
+                ' Net Profit / Loss Bar
                 Dim nAbs = Math.Abs(nVal)
                 Dim nH = (nAbs / maxMonthVal) * chartMaxH
                 Dim nX = eX + barW + 2
                 Dim nY = chartAreaY + (chartMaxH - nH)
-                Dim nColor = If(nVal < 0, XColor.FromArgb(79, 70, 229), XColor.FromArgb(249, 115, 22))
+                Dim nColor = If(nVal < 0, XColor.FromArgb(22, 163, 74), If(nVal > 0, XColor.FromArgb(220, 38, 38), XColor.FromArgb(100, 116, 139)))
                 gfx.DrawRectangle(New XSolidBrush(nColor), nX, nY, barW, nH)
 
                 ' Month Label below axis
@@ -2008,17 +2178,17 @@ Namespace Helpers
                     sw.WriteLine(String.Join(",", totalExpCells))
                     sw.WriteLine()
 
-                    ' 3. Net Profit Row
-                    Dim netLabel = If(report.TotalNetProfit < 0, "صافي الأرباح", "صافي الخسائر")
+                    ' 3. Net Profit / Loss Row
+                    Dim netLabel = GetProfitLossDescriptor(report.TotalNetProfit)
                     Dim netCells As New List(Of String) From {
                         "",
                         EscapeCsv(netLabel)
                     }
                     For Each m In report.Months
-                        Dim v = If(report.MonthlyNetProfit.ContainsKey(m.MonthKey), Math.Abs(report.MonthlyNetProfit(m.MonthKey)), 0)
+                        Dim v = If(report.MonthlyNetProfit.ContainsKey(m.MonthKey), report.MonthlyNetProfit(m.MonthKey), 0)
                         netCells.Add(v.ToString("F3"))
                     Next
-                    netCells.Add(Math.Abs(report.TotalNetProfit).ToString("F3"))
+                    netCells.Add(report.TotalNetProfit.ToString("F3"))
                     Dim netRatio = If(baseSales > 0, ((Math.Abs(report.TotalNetProfit) / baseSales) * 100D).ToString("F1") & " %", "0.0 %")
                     netCells.Add(EscapeCsv(netRatio))
                     sw.WriteLine(String.Join(",", netCells))
@@ -2137,7 +2307,10 @@ Namespace Helpers
                     Next
 
                     sw.WriteLine()
-                    sw.WriteLine("الإجمالي:," & report.TotalBalance.ToString("F3"))
+                    Dim totalPrefix As String = If(report.Title IsNot Nothing AndAlso (report.Title.Contains("الأرباح") OrElse report.Title.Contains("Profit")),
+                                                   GetProfitLossDescriptor(report.TotalBalance, includePeriodSuffix:=True) & ":",
+                                                   "الإجمالي:")
+                    sw.WriteLine(totalPrefix & "," & report.TotalBalance.ToString("F3"))
                 End Using
                 Process.Start(New Diagnostics.ProcessStartInfo(dlg.FileName) With {.UseShellExecute = True})
             Catch ex As Exception
@@ -2148,27 +2321,55 @@ Namespace Helpers
         ' ===================================================
         ' PDF Branding Helper
         ' ===================================================
-        Private Shared Sub DrawReportHeader(gfx As XGraphics, company As CompanyInfo, page As PdfPage, ByRef currentY As Double, margin As Double, pWidth As Double, pageIndex As Integer)
+        Private Shared Sub DrawReportHeader(gfx As XGraphics, company As CompanyInfo, page As PdfPage, ByRef currentY As Double, margin As Double, pWidth As Double, pageIndex As Integer, Optional titleFont As XFont = Nothing, Optional regFont As XFont = Nothing, Optional smallFont As XFont = Nothing)
+            Dim hdrTitleFont = If(titleFont, fontLarge)
+            Dim hdrRegFont = If(regFont, fontReg)
+            Dim hdrSmallFont = If(smallFont, fontSmall)
+
+            Dim logoDrawW As Double = 0.0
+            Dim logoDrawH As Double = 0.0
+            Dim textBottomY As Double = currentY
+
             If company IsNot Nothing Then
-                ' 1. Draw Logo
+                ' 1. Draw Logo proportionally without distorting or overlapping adjacent text
                 If company.Logo IsNot Nothing AndAlso company.Logo.Length > 0 Then
                     Try
                         Using ms As New MemoryStream(company.Logo)
                             Dim img = XImage.FromStream(ms)
-                            gfx.DrawImage(img, margin, currentY, 60, 60)
+                            Dim ratio = If(img.PixelHeight > 0, img.PixelWidth / CDbl(img.PixelHeight), 1.0)
+                            logoDrawH = 58.0
+                            logoDrawW = Math.Min(120.0, Math.Max(48.0, logoDrawH * ratio))
+                            gfx.DrawImage(img, margin, currentY, logoDrawW, logoDrawH)
                         End Using
                     Catch
+                        logoDrawW = 0.0
+                        logoDrawH = 0.0
                     End Try
                 End If
 
-                ' 2. Company Info (Left Aligned)
-                Dim textX = margin + 70
-                gfx.DrawString(ArabicTextHelper.Fix(company.CompanyName), fontLarge, XBrushes.Black, New XRect(textX, currentY, pWidth - 70, 25), XStringFormats.TopLeft)
+                ' 2. Dynamic Company Name + Info placed strictly outside logo bounds and wrapped across lines if needed
+                Dim hasLogo As Boolean = (logoDrawW > 0.0)
+                Dim textX As Double = margin + If(hasLogo, logoDrawW + 14.0, 0.0)
+                Dim pageNumReserve As Double = 85.0
+                Dim availTextW As Double = Math.Max(160.0, pWidth - (textX - margin) - pageNumReserve)
 
-                Dim subTextY = currentY + 25
-                If Not String.IsNullOrEmpty(company.Address) Then
-                    gfx.DrawString(ArabicTextHelper.Fix(company.Address), fontReg, XBrushes.Gray, New XRect(textX, subTextY, pWidth - 70, 15), XStringFormats.TopLeft)
-                    subTextY += 15
+                Dim rawCompanyName = If(company.CompanyName, "").Trim()
+                Dim nameLines = WrapTextLinesForPdf(gfx, rawCompanyName, hdrTitleFont, availTextW)
+                If nameLines.Count = 0 AndAlso Not String.IsNullOrEmpty(rawCompanyName) Then nameLines.Add(rawCompanyName)
+
+                Dim nameLineH As Double = Math.Ceiling(hdrTitleFont.Size * 1.35)
+                Dim subTextY As Double = currentY
+                For Each lineTxt In nameLines
+                    gfx.DrawString(ArabicTextHelper.Fix(lineTxt), hdrTitleFont, XBrushes.Black, New XRect(textX, subTextY, availTextW, nameLineH), XStringFormats.TopLeft)
+                    subTextY += nameLineH
+                Next
+
+                If Not String.IsNullOrWhiteSpace(company.Address) Then
+                    Dim addrLines = WrapTextLinesForPdf(gfx, company.Address.Trim(), hdrRegFont, availTextW)
+                    For Each addrLine In addrLines
+                        gfx.DrawString(ArabicTextHelper.Fix(addrLine), hdrRegFont, XBrushes.Gray, New XRect(textX, subTextY, availTextW, 16), XStringFormats.TopLeft)
+                        subTextY += 16
+                    Next
                 End If
 
                 Dim contactInfo = ""
@@ -2176,17 +2377,25 @@ Namespace Helpers
                 If Not String.IsNullOrEmpty(company.Email) Then contactInfo &= "Email: " & company.Email
 
                 If Not String.IsNullOrEmpty(contactInfo) Then
-                    gfx.DrawString(ArabicTextHelper.Fix(contactInfo), fontSmall, XBrushes.Gray, New XRect(textX, subTextY, pWidth - 70, 15), XStringFormats.TopLeft)
+                    Dim contactLines = WrapTextLinesForPdf(gfx, contactInfo.Trim(), hdrSmallFont, availTextW)
+                    For Each cLine In contactLines
+                        gfx.DrawString(ArabicTextHelper.Fix(cLine), hdrSmallFont, XBrushes.Gray, New XRect(textX, subTextY, availTextW, 15), XStringFormats.TopLeft)
+                        subTextY += 15
+                    Next
                 End If
+
+                textBottomY = subTextY
             End If
 
-            ' 3. Page Number (Bottom Right of Header)
-            gfx.DrawString(ArabicTextHelper.Fix("صفحة: " & pageIndex), fontReg, XBrushes.Black, New XRect(margin, currentY + 45, pWidth, 15), XStringFormats.TopRight)
+            Dim contentBottom As Double = Math.Max(Math.Max(currentY + logoDrawH, textBottomY), currentY + 58.0)
 
-            ' 4. Separator Line
-            currentY += 65
+            ' 3. Page Number (Bottom Right of Header)
+            gfx.DrawString(ArabicTextHelper.Fix("صفحة: " & pageIndex), hdrRegFont, XBrushes.Black, New XRect(margin, contentBottom - 18.0, pWidth, 16), XStringFormats.TopRight)
+
+            ' 4. Dynamic Separator Line
+            currentY = contentBottom + 7.0
             gfx.DrawLine(New XPen(XColors.DarkGray, 1.5), margin, currentY, margin + pWidth, currentY)
-            currentY += 10
+            currentY += 10.0
         End Sub
 
         ' ===================================================
@@ -2294,14 +2503,14 @@ Namespace Helpers
                 Dim y = margin + 80
 
                 ' Title
-                gfx.DrawString(ArabicTextHelper.Fix("تقرير حركات الصنف: " & productName), New XFont("Arial", 16, XFontStyle.Bold),
+                gfx.DrawString(ArabicTextHelper.Fix("تقرير حركات الصنف: " & productName), CreateCairoPdfFont(16, XFontStyle.Bold),
                                XBrushes.Black, New XRect(margin, y, pageWidth, 25), XStringFormats.TopCenter)
                 y += 35
 
                 ' --- Product Summary Section ---
                 If summary IsNot Nothing Then
-                    Dim summaryFont = New XFont("Arial", 10, XFontStyle.Bold)
-                    Dim valueFont = New XFont("Arial", 10, XFontStyle.Regular)
+                    Dim summaryFont = CreateCairoPdfFont(10, XFontStyle.Bold)
+                    Dim valueFont = CreateCairoPdfFont(10, XFontStyle.Regular)
 
                     ' Row 1: Barcode & Avg Cost
                     gfx.DrawString(ArabicTextHelper.Fix("الباركود:   " & If(summary.Barcode, "-")), summaryFont, XBrushes.DarkSlateGray, margin, y)
@@ -2317,14 +2526,14 @@ Namespace Helpers
 
                 ' --- Warehouse Stocks Section ---
                 If warehouses IsNot Nothing AndAlso warehouses.Count > 0 Then
-                    Dim whFont = New XFont("Arial", 9, XFontStyle.Bold)
+                    Dim whFont = CreateCairoPdfFont(9, XFontStyle.Bold)
                     gfx.DrawString(ArabicTextHelper.Fix("رصيد المستودعات:"), whFont, XBrushes.Black, margin, y)
                     y += 15
 
                     Dim whX = margin
                     For Each wh In warehouses
                         Dim whText = wh.WarehouseName & ": " & wh.CurrentQty.ToString("N2")
-                        gfx.DrawString(ArabicTextHelper.Fix(whText), New XFont("Arial", 9, XFontStyle.Regular), XBrushes.DarkSlateGray, whX, y)
+                        gfx.DrawString(ArabicTextHelper.Fix(whText), CreateCairoPdfFont(9, XFontStyle.Regular), XBrushes.DarkSlateGray, whX, y)
                         whX += 130
                         If whX > pageWidth - 100 Then
                             whX = margin
@@ -2501,7 +2710,7 @@ Namespace Helpers
                 Dim y As Double = currentY
 
                 ' ── Quote title ──
-                Dim titleFont = New XFont("Arial", 16, XFontStyle.Bold)
+                Dim titleFont = CreateCairoPdfFont(16, XFontStyle.Bold)
                 gfx.DrawString(ArabicTextHelper.Fix("عرض أسعار"), titleFont, XBrushes.Black,
                                New XRect(margin, y, pageWidth, 25), XStringFormats.TopCenter)
                 y += 30
@@ -2511,14 +2720,14 @@ Namespace Helpers
                 gfx.DrawRectangle(New XSolidBrush(XColor.FromArgb(241, 245, 249)), margin, y, pageWidth, infoH)
                 gfx.DrawRectangle(XPens.LightGray, margin, y, pageWidth, infoH)
 
-                Dim lbf = New XFont("Arial", 9, XFontStyle.Bold)
-                Dim lvf = New XFont("Arial", 9, XFontStyle.Regular)
+                Dim lbf = CreateCairoPdfFont(9, XFontStyle.Bold)
+                Dim lvf = CreateCairoPdfFont(9, XFontStyle.Regular)
                 Dim col1 As Double = margin + 5
                 Dim col2 As Double = margin + pageWidth / 2 + 5
 
                 ' Row 1
                 gfx.DrawString(ArabicTextHelper.Fix("العميل:"), lbf, XBrushes.DarkGray, col1, y + 8)
-                gfx.DrawString(ArabicTextHelper.Fix(customerName), New XFont("Arial", 9, XFontStyle.Bold), XBrushes.Black, col1 + 35, y + 8)
+                gfx.DrawString(ArabicTextHelper.Fix(customerName), CreateCairoPdfFont(9, XFontStyle.Bold), XBrushes.Black, col1 + 35, y + 8)
 
                 gfx.DrawString(ArabicTextHelper.Fix("تاريخ العرض:"), lbf, XBrushes.DarkGray, col2, y + 8)
                 gfx.DrawString(quote.QuoteDate.ToString("dd/MM/yyyy"), lvf, XBrushes.Black, col2 + 55, y + 8)
@@ -2530,7 +2739,7 @@ Namespace Helpers
 
                 gfx.DrawString(ArabicTextHelper.Fix("الحالة:"), lbf, XBrushes.DarkGray, col2, y + 22)
                 Dim statusBrush = If(quote.IsActive, New XSolidBrush(XColor.FromArgb(22, 163, 74)), XBrushes.Gray)
-                gfx.DrawString(ArabicTextHelper.Fix(If(quote.IsActive, "فعال", "غير فعال")), New XFont("Arial", 9, XFontStyle.Bold), statusBrush, col2 + 35, y + 22)
+                gfx.DrawString(ArabicTextHelper.Fix(If(quote.IsActive, "فعال", "غير فعال")), CreateCairoPdfFont(9, XFontStyle.Bold), statusBrush, col2 + 35, y + 22)
 
                 ' Row 3 - notes
                 If Not String.IsNullOrWhiteSpace(quote.Notes) Then
@@ -2660,7 +2869,7 @@ Namespace Helpers
                 Dim y As Double = currentY
 
                 ' ── Title ──
-                Dim titleFont = New XFont("Arial", 16, XFontStyle.Bold)
+                Dim titleFont = CreateCairoPdfFont(16, XFontStyle.Bold)
                 gfx.DrawString(ArabicTextHelper.Fix(titleText), titleFont, XBrushes.Black,
                                New XRect(margin, y, pageWidth, 25), XStringFormats.TopCenter)
                 y += 30
@@ -2670,14 +2879,14 @@ Namespace Helpers
                 gfx.DrawRectangle(New XSolidBrush(XColor.FromArgb(241, 245, 249)), margin, y, pageWidth, infoH)
                 gfx.DrawRectangle(XPens.LightGray, margin, y, pageWidth, infoH)
 
-                Dim lbf = New XFont("Arial", 9, XFontStyle.Bold)
-                Dim lvf = New XFont("Arial", 9, XFontStyle.Regular)
+                Dim lbf = CreateCairoPdfFont(9, XFontStyle.Bold)
+                Dim lvf = CreateCairoPdfFont(9, XFontStyle.Regular)
                 Dim col1 As Double = margin + 5
                 Dim col2 As Double = margin + pageWidth / 2 + 5
 
                 ' Row 1
                 gfx.DrawString(ArabicTextHelper.Fix(partnerLabel & ":"), lbf, XBrushes.DarkGray, col1, y + 8)
-                gfx.DrawString(ArabicTextHelper.Fix(partnerName), New XFont("Arial", 9, XFontStyle.Bold), XBrushes.Black, col1 + 45, y + 8)
+                gfx.DrawString(ArabicTextHelper.Fix(partnerName), CreateCairoPdfFont(9, XFontStyle.Bold), XBrushes.Black, col1 + 45, y + 8)
 
                 gfx.DrawString(ArabicTextHelper.Fix("رقم الفاتورة:"), lbf, XBrushes.DarkGray, col2, y + 8)
                 gfx.DrawString(reportData.Header.InvID.ToString(), lvf, XBrushes.Black, col2 + 65, y + 8)
@@ -2779,9 +2988,9 @@ Namespace Helpers
                 Dim tafqeet As String = CurrencyToLetters.Convert(reportData.Header.TotalAmount, currencySym, "", 3)
                 Dim tafqeetText As String = $"فقط {tafqeet} لا غير"
 
-                gfx.DrawString(ArabicTextHelper.Fix(netText), New XFont("Arial", 10, XFontStyle.Bold), XBrushes.Black,
+                gfx.DrawString(ArabicTextHelper.Fix(netText), CreateCairoPdfFont(10, XFontStyle.Bold), XBrushes.Black,
                                New XRect(margin + 10, y + 5, pageWidth - 20, 12), XStringFormats.TopRight)
-                gfx.DrawString(ArabicTextHelper.Fix(tafqeetText), New XFont("Arial", 9, XFontStyle.Regular), XBrushes.DarkGray,
+                gfx.DrawString(ArabicTextHelper.Fix(tafqeetText), CreateCairoPdfFont(9, XFontStyle.Regular), XBrushes.DarkGray,
                                New XRect(margin + 10, y + 17, pageWidth - 20, 12), XStringFormats.TopRight)
 
                 y += 35
@@ -3109,7 +3318,7 @@ Namespace Helpers
                 DrawReportHeader(gfx, company, page, currentY, margin, pageWidth, pageCount)
                 Dim y As Double = currentY
 
-                Dim titleFont = New XFont("Arial", 16, XFontStyle.Bold)
+                Dim titleFont = CreateCairoPdfFont(16, XFontStyle.Bold)
                 gfx.DrawString(ArabicTextHelper.Fix("عرض أسعار مشتريات"), titleFont, XBrushes.Black,
                                New XRect(margin, y, pageWidth, 25), XStringFormats.TopCenter)
                 y += 30
@@ -3118,13 +3327,13 @@ Namespace Helpers
                 gfx.DrawRectangle(New XSolidBrush(XColor.FromArgb(241, 245, 249)), margin, y, pageWidth, infoH)
                 gfx.DrawRectangle(XPens.LightGray, margin, y, pageWidth, infoH)
 
-                Dim lbf = New XFont("Arial", 9, XFontStyle.Bold)
-                Dim lvf = New XFont("Arial", 9, XFontStyle.Regular)
+                Dim lbf = CreateCairoPdfFont(9, XFontStyle.Bold)
+                Dim lvf = CreateCairoPdfFont(9, XFontStyle.Regular)
                 Dim col1 As Double = margin + 5
                 Dim col2 As Double = margin + pageWidth / 2 + 5
 
                 gfx.DrawString(ArabicTextHelper.Fix("المورد:"), lbf, XBrushes.DarkGray, col1, y + 8)
-                gfx.DrawString(ArabicTextHelper.Fix(supplierName), New XFont("Arial", 9, XFontStyle.Bold), XBrushes.Black, col1 + 35, y + 8)
+                gfx.DrawString(ArabicTextHelper.Fix(supplierName), CreateCairoPdfFont(9, XFontStyle.Bold), XBrushes.Black, col1 + 35, y + 8)
 
                 gfx.DrawString(ArabicTextHelper.Fix("تاريخ العرض:"), lbf, XBrushes.DarkGray, col2, y + 8)
                 gfx.DrawString(quote.QuoteDate.ToString("dd/MM/yyyy"), lvf, XBrushes.Black, col2 + 55, y + 8)
@@ -3401,7 +3610,7 @@ Namespace Helpers
                 ' --- Document Title ---
                 y += 8
                 Dim titleTxt = ArabicTextHelper.Fix("مستند هالك / توالف بضاعة")
-                gfx.DrawString(titleTxt, New XFont("Arial", 15, XFontStyle.Bold), XBrushes.DarkRed,
+                gfx.DrawString(titleTxt, CreateCairoPdfFont(15, XFontStyle.Bold), XBrushes.DarkRed,
                                New XRect(margin, y, pageW, 25), XStringFormats.TopCenter)
                 y += 30
 
@@ -3410,11 +3619,11 @@ Namespace Helpers
                 Dim stampTxt = If(header.IsPosted, ArabicTextHelper.Fix("مرحّل ✔"), ArabicTextHelper.Fix("مسودة"))
                 Dim stampRect As New XRect(margin + pageW - 100, y - 28, 95, 22)
                 gfx.DrawRectangle(stampBrush, stampRect)
-                gfx.DrawString(stampTxt, New XFont("Arial", 9, XFontStyle.Bold), XBrushes.White, stampRect, XStringFormats.Center)
+                gfx.DrawString(stampTxt, CreateCairoPdfFont(9, XFontStyle.Bold), XBrushes.White, stampRect, XStringFormats.Center)
 
                 ' --- Header Info Grid ---
-                Dim labelFont = New XFont("Arial", 9, XFontStyle.Bold)
-                Dim valueFont = New XFont("Arial", 9, XFontStyle.Regular)
+                Dim labelFont = CreateCairoPdfFont(9, XFontStyle.Bold)
+                Dim valueFont = CreateCairoPdfFont(9, XFontStyle.Regular)
                 Dim col1X = margin
                 Dim col2X = margin + pageW / 2
 
@@ -3445,7 +3654,7 @@ Namespace Helpers
                 Dim x = margin
                 gfx.DrawRectangle(headerBrush, margin, y, pageW, 20)
                 For i = 0 To colHeaders.Length - 1
-                    gfx.DrawString(ArabicTextHelper.Fix(colHeaders(i)), New XFont("Arial", 8, XFontStyle.Bold), XBrushes.White,
+                    gfx.DrawString(ArabicTextHelper.Fix(colHeaders(i)), CreateCairoPdfFont(8, XFontStyle.Bold), XBrushes.White,
                                    New XRect(x + 2, y + 3, colWidths(i) - 4, 16), XStringFormats.Center)
                     x += colWidths(i)
                 Next
@@ -3469,7 +3678,7 @@ Namespace Helpers
                     }
                     For i = 0 To rowData.Length - 1
                         Dim brush = If(i = 4, New XSolidBrush(XColor.FromArgb(192, 57, 43)), XBrushes.Black)
-                        gfx.DrawString(ArabicTextHelper.Fix(rowData(i)), New XFont("Arial", 8, XFontStyle.Regular), brush,
+                        gfx.DrawString(ArabicTextHelper.Fix(rowData(i)), CreateCairoPdfFont(8, XFontStyle.Regular), brush,
                                        New XRect(x + 3, y + 2, colWidths(i) - 6, 14),
                                        If(i = 0 OrElse i >= 2, XStringFormats.Center, XStringFormats.TopLeft))
                         x += colWidths(i)
@@ -3489,9 +3698,9 @@ Namespace Helpers
                 y += 5
                 Dim totalBrush As New XSolidBrush(XColor.FromArgb(44, 62, 80))
                 gfx.DrawRectangle(totalBrush, margin, y, pageW, 22)
-                gfx.DrawString(ArabicTextHelper.Fix("إجمالي قيمة الهالك:"), New XFont("Arial", 9, XFontStyle.Bold), XBrushes.White,
+                gfx.DrawString(ArabicTextHelper.Fix("إجمالي قيمة الهالك:"), CreateCairoPdfFont(9, XFontStyle.Bold), XBrushes.White,
                                New XRect(margin + 5, y + 4, pageW * 0.6, 16), XStringFormats.TopLeft)
-                gfx.DrawString(totalValue.ToString("N3"), New XFont("Arial", 10, XFontStyle.Bold), XBrushes.Yellow,
+                gfx.DrawString(totalValue.ToString("N3"), CreateCairoPdfFont(10, XFontStyle.Bold), XBrushes.Yellow,
                                New XRect(margin + pageW - 120, y + 4, 115, 16), XStringFormats.TopRight)
                 y += 40
 
@@ -3542,7 +3751,7 @@ Namespace Helpers
                 ' --- Document Title ---
                 y += 8
                 Dim titleTxt = ArabicTextHelper.Fix("سند جرد وتسوية مخزون")
-                gfx.DrawString(titleTxt, New XFont("Arial", 15, XFontStyle.Bold), XBrushes.DarkSlateGray,
+                gfx.DrawString(titleTxt, CreateCairoPdfFont(15, XFontStyle.Bold), XBrushes.DarkSlateGray,
                                New XRect(margin, y, pageW, 25), XStringFormats.TopCenter)
                 y += 30
 
@@ -3552,11 +3761,11 @@ Namespace Helpers
                 Dim stampTxt = If(isApproved, ArabicTextHelper.Fix("معتمد ✔"), ArabicTextHelper.Fix("مسودة"))
                 Dim stampRect As New XRect(margin + pageW - 100, y - 28, 95, 22)
                 gfx.DrawRectangle(stampBrush, stampRect)
-                gfx.DrawString(stampTxt, New XFont("Arial", 9, XFontStyle.Bold), XBrushes.White, stampRect, XStringFormats.Center)
+                gfx.DrawString(stampTxt, CreateCairoPdfFont(9, XFontStyle.Bold), XBrushes.White, stampRect, XStringFormats.Center)
 
                 ' --- Header Info Grid ---
-                Dim labelFont = New XFont("Arial", 9, XFontStyle.Bold)
-                Dim valueFont = New XFont("Arial", 9, XFontStyle.Regular)
+                Dim labelFont = CreateCairoPdfFont(9, XFontStyle.Bold)
+                Dim valueFont = CreateCairoPdfFont(9, XFontStyle.Regular)
                 Dim col1X = margin
                 Dim col2X = margin + pageW / 2
 
@@ -3587,7 +3796,7 @@ Namespace Helpers
                 Dim x = margin
                 gfx.DrawRectangle(headerBrush, margin, y, pageW, 20)
                 For i = 0 To colHeaders.Length - 1
-                    gfx.DrawString(ArabicTextHelper.Fix(colHeaders(i)), New XFont("Arial", 8, XFontStyle.Bold), XBrushes.White,
+                    gfx.DrawString(ArabicTextHelper.Fix(colHeaders(i)), CreateCairoPdfFont(8, XFontStyle.Bold), XBrushes.White,
                                    New XRect(x + 2, y + 3, colWidths(i) - 4, 16), XStringFormats.Center)
                     x += colWidths(i)
                 Next
@@ -3619,7 +3828,7 @@ Namespace Helpers
                                 brush = If(d.DifferenceValue < 0, New XSolidBrush(XColor.FromArgb(192, 57, 43)), New XSolidBrush(XColor.FromArgb(39, 174, 96)))
                             End If
 
-                            gfx.DrawString(ArabicTextHelper.Fix(rowData(i)), New XFont("Arial", 8, XFontStyle.Regular), brush,
+                            gfx.DrawString(ArabicTextHelper.Fix(rowData(i)), CreateCairoPdfFont(8, XFontStyle.Regular), brush,
                                            New XRect(x + 3, y + 2, colWidths(i) - 6, 14),
                                            If(i = 0 OrElse i >= 2, XStringFormats.Center, XStringFormats.TopLeft))
                             x += colWidths(i)
@@ -3640,9 +3849,9 @@ Namespace Helpers
                 y += 5
                 Dim totalBrush As New XSolidBrush(XColor.FromArgb(44, 62, 80))
                 gfx.DrawRectangle(totalBrush, margin, y, pageW, 22)
-                gfx.DrawString(ArabicTextHelper.Fix("إجمالي الفروقات المالية:"), New XFont("Arial", 9, XFontStyle.Bold), XBrushes.White,
+                gfx.DrawString(ArabicTextHelper.Fix("إجمالي الفروقات المالية:"), CreateCairoPdfFont(9, XFontStyle.Bold), XBrushes.White,
                                New XRect(margin + 5, y + 4, pageW * 0.6, 16), XStringFormats.TopLeft)
-                gfx.DrawString(totalDiffVal.ToString("N3"), New XFont("Arial", 10, XFontStyle.Bold), XBrushes.Yellow,
+                gfx.DrawString(totalDiffVal.ToString("N3"), CreateCairoPdfFont(10, XFontStyle.Bold), XBrushes.Yellow,
                                New XRect(margin + pageW - 120, y + 4, 115, 16), XStringFormats.TopRight)
                 y += 40
 
@@ -3713,7 +3922,7 @@ Namespace Helpers
                 Dim x = margin
                 gfx.DrawRectangle(hdrBrush, margin, y, pageW, 22)
                 For i = 0 To heads.Length - 1
-                    gfx.DrawString(ArabicTextHelper.Fix(heads(i)), New XFont("Arial", 8, XFontStyle.Bold), XBrushes.White,
+                    gfx.DrawString(ArabicTextHelper.Fix(heads(i)), CreateCairoPdfFont(8, XFontStyle.Bold), XBrushes.White,
                                    New XRect(x + 2, y + 4, cols(i) - 4, 16), XStringFormats.Center)
                     x += cols(i)
                 Next
@@ -3731,7 +3940,7 @@ Namespace Helpers
                         x = margin
                         gfx.DrawRectangle(hdrBrush, margin, y, pageW, 22)
                         For i = 0 To heads.Length - 1
-                            gfx.DrawString(ArabicTextHelper.Fix(heads(i)), New XFont("Arial", 8, XFontStyle.Bold), XBrushes.White,
+                            gfx.DrawString(ArabicTextHelper.Fix(heads(i)), CreateCairoPdfFont(8, XFontStyle.Bold), XBrushes.White,
                                            New XRect(x + 2, y + 4, cols(i) - 4, 16), XStringFormats.Center)
                             x += cols(i)
                         Next
@@ -3754,7 +3963,7 @@ Namespace Helpers
                     x = margin
                     For i = 0 To rowData.Length - 1
                         Dim br = If(i = 7, New XSolidBrush(XColor.FromArgb(192, 57, 43)), XBrushes.Black)
-                        gfx.DrawString(ArabicTextHelper.Fix(rowData(i)), New XFont("Arial", 7.5, XFontStyle.Regular), br,
+                        gfx.DrawString(ArabicTextHelper.Fix(rowData(i)), CreateCairoPdfFont(7.5, XFontStyle.Regular), br,
                                        New XRect(x + 2, y + 2, cols(i) - 4, 14), XStringFormats.Center)
                         x += cols(i)
                     Next
@@ -3767,9 +3976,9 @@ Namespace Helpers
                 y += 5
                 Dim totalBr As New XSolidBrush(XColor.FromArgb(44, 62, 80))
                 gfx.DrawRectangle(totalBr, margin, y, pageW, 22)
-                gfx.DrawString(ArabicTextHelper.Fix("إجمالي الهالك:"), New XFont("Arial", 9, XFontStyle.Bold), XBrushes.White,
+                gfx.DrawString(ArabicTextHelper.Fix("إجمالي الهالك:"), CreateCairoPdfFont(9, XFontStyle.Bold), XBrushes.White,
                                New XRect(margin + 5, y + 4, pageW * 0.7, 16), XStringFormats.TopLeft)
-                gfx.DrawString(grandTotal.ToString("N3"), New XFont("Arial", 10, XFontStyle.Bold), XBrushes.Yellow,
+                gfx.DrawString(grandTotal.ToString("N3"), CreateCairoPdfFont(10, XFontStyle.Bold), XBrushes.Yellow,
                                New XRect(margin + pageW - 120, y + 4, 115, 16), XStringFormats.TopRight)
 
                 doc.Save(dlg.FileName)
@@ -3871,13 +4080,13 @@ Namespace Helpers
                 ' --- Document Title ---
                 y += 8
                 Dim titleTxt = ArabicTextHelper.Fix("بطاقة وصفة ومكونات صنف مصنع")
-                gfx.DrawString(titleTxt, New XFont("Arial", 15, XFontStyle.Bold), XBrushes.DarkBlue,
+                gfx.DrawString(titleTxt, CreateCairoPdfFont(15, XFontStyle.Bold), XBrushes.DarkBlue,
                                New XRect(margin, y, pageW, 25), XStringFormats.TopCenter)
                 y += 30
 
                 ' --- Header Info Grid ---
-                Dim labelFont = New XFont("Arial", 9, XFontStyle.Bold)
-                Dim valueFont = New XFont("Arial", 9, XFontStyle.Regular)
+                Dim labelFont = CreateCairoPdfFont(9, XFontStyle.Bold)
+                Dim valueFont = CreateCairoPdfFont(9, XFontStyle.Regular)
                 Dim col1X = margin
                 Dim col2X = margin + pageW / 2
 
@@ -3908,7 +4117,7 @@ Namespace Helpers
                 Dim x = margin
                 gfx.DrawRectangle(headerBrush, margin, y, pageW, 20)
                 For i = 0 To colHeaders.Length - 1
-                    gfx.DrawString(ArabicTextHelper.Fix(colHeaders(i)), New XFont("Arial", 8, XFontStyle.Bold), XBrushes.White,
+                    gfx.DrawString(ArabicTextHelper.Fix(colHeaders(i)), CreateCairoPdfFont(8, XFontStyle.Bold), XBrushes.White,
                                    New XRect(x + 2, y + 3, colWidths(i) - 4, 16), XStringFormats.Center)
                     x += colWidths(i)
                 Next
@@ -3940,7 +4149,7 @@ Namespace Helpers
                         }
                         For i = 0 To rowData.Length - 1
                             Dim brush = If(i = 5, New XSolidBrush(XColor.FromArgb(22, 163, 74)), XBrushes.Black)
-                            gfx.DrawString(ArabicTextHelper.Fix(rowData(i)), New XFont("Arial", 8, XFontStyle.Regular), brush,
+                            gfx.DrawString(ArabicTextHelper.Fix(rowData(i)), CreateCairoPdfFont(8, XFontStyle.Regular), brush,
                                            New XRect(x + 3, y + 2, colWidths(i) - 6, 14),
                                            If(i = 1, XStringFormats.TopLeft, XStringFormats.Center))
                             x += colWidths(i)
@@ -3961,11 +4170,11 @@ Namespace Helpers
                 y += 5
                 Dim totalBrush As New XSolidBrush(XColor.FromArgb(15, 23, 42))
                 gfx.DrawRectangle(totalBrush, margin, y, pageW, 22)
-                gfx.DrawString(ArabicTextHelper.Fix("التكلفة الإجمالية للوصفة:"), New XFont("Arial", 9, XFontStyle.Bold), XBrushes.White,
+                gfx.DrawString(ArabicTextHelper.Fix("التكلفة الإجمالية للوصفة:"), CreateCairoPdfFont(9, XFontStyle.Bold), XBrushes.White,
                                New XRect(margin + 10, y + 4, pageW * 0.6, 16), XStringFormats.TopLeft)
                 
                 Dim finalTotal = If(recipe.TotalCost > 0, recipe.TotalCost, totalValue)
-                gfx.DrawString(finalTotal.ToString("N2"), New XFont("Arial", 10, XFontStyle.Bold), XBrushes.Yellow,
+                gfx.DrawString(finalTotal.ToString("N2"), CreateCairoPdfFont(10, XFontStyle.Bold), XBrushes.Yellow,
                                New XRect(margin + pageW - 130, y + 4, 120, 16), XStringFormats.TopRight)
                 y += 40
 

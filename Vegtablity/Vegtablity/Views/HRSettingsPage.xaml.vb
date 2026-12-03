@@ -39,11 +39,27 @@ Namespace Views
         End Sub
 
         Private Sub HRSettingsPage_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
+            RemoveHandler Helpers.SetupReadinessHub.ReadinessInvalidated, AddressOf OnReadinessInvalidated
+            AddHandler Helpers.SetupReadinessHub.ReadinessInvalidated, AddressOf OnReadinessInvalidated
             Dim vm = TryCast(Me.DataContext, HRSettingsViewModel)
             If vm IsNot Nothing Then
                 RemoveHandler vm.RequestSnackbar, AddressOf ShowSnackbar
                 AddHandler vm.RequestSnackbar, AddressOf ShowSnackbar
+                vm.EvaluatePayrollReadiness()
             End If
+        End Sub
+
+        Private Sub HRSettingsPage_Unloaded(sender As Object, e As RoutedEventArgs) Handles Me.Unloaded
+            RemoveHandler Helpers.SetupReadinessHub.ReadinessInvalidated, AddressOf OnReadinessInvalidated
+        End Sub
+
+        Private Sub OnReadinessInvalidated(sender As Object, source As String)
+            Dispatcher.BeginInvoke(New Action(Sub()
+                                                  Dim vm = TryCast(Me.DataContext, HRSettingsViewModel)
+                                                  If vm IsNot Nothing Then
+                                                      vm.EvaluatePayrollReadiness()
+                                                  End If
+                                              End Sub))
         End Sub
 
         ' ══════════════════════════════════════════════════════

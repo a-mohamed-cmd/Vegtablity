@@ -17,7 +17,7 @@ Namespace ViewModels
                 Return _startDate
             End Get
             Set(value As Date)
-                _startDate = value
+                _startDate = value.Date
                 OnPropertyChanged()
             End Set
         End Property
@@ -33,13 +33,13 @@ Namespace ViewModels
             End Set
         End Property
 
-        Private _endDate As Date = Now
+        Private _endDate As Date = DateTime.Today
         Public Property EndDate As Date
             Get
                 Return _endDate
             End Get
             Set(value As Date)
-                _endDate = value
+                _endDate = value.Date
                 OnPropertyChanged()
             End Set
         End Property
@@ -63,25 +63,55 @@ Namespace ViewModels
             Set(value As TrialBalanceReport)
                 _reportData = value
                 OnPropertyChanged()
-                
-                ' Update FilteredItems directly when report data changes
-                If value IsNot Nothing Then
-                    FilteredItems = New ObservableCollection(Of TrialBalanceItem)(value.Items)
-                Else
-                    FilteredItems = New ObservableCollection(Of TrialBalanceItem)()
-                End If
+                ApplyResultFilter()
             End Set
         End Property
 
-        Private _filteredItems As ObservableCollection(Of TrialBalanceItem)
+        Private _resultSearchText As String = String.Empty
+        Public Property ResultSearchText As String
+            Get
+                Return _resultSearchText
+            End Get
+            Set(value As String)
+                Dim nextValue = If(value, String.Empty)
+                If String.Equals(_resultSearchText, nextValue, StringComparison.Ordinal) Then Return
+                _resultSearchText = nextValue
+                OnPropertyChanged()
+                OnPropertyChanged(NameOf(HasResultSearch))
+                ApplyResultFilter()
+            End Set
+        End Property
+
+        Public ReadOnly Property HasResultSearch As Boolean
+            Get
+                Return Not String.IsNullOrWhiteSpace(_resultSearchText)
+            End Get
+        End Property
+
+        Private _filteredItems As New ObservableCollection(Of TrialBalanceItem)()
         Public Property FilteredItems As ObservableCollection(Of TrialBalanceItem)
             Get
                 Return _filteredItems
             End Get
             Set(value As ObservableCollection(Of TrialBalanceItem))
-                _filteredItems = value
+                _filteredItems = If(value, New ObservableCollection(Of TrialBalanceItem)())
                 OnPropertyChanged()
+                OnPropertyChanged(NameOf(FilteredCountText))
             End Set
+        End Property
+
+        Public ReadOnly Property FilteredCountText As String
+            Get
+                If ReportData Is Nothing OrElse ReportData.Items Is Nothing OrElse ReportData.Items.Count = 0 Then
+                    Return String.Empty
+                End If
+                Dim totalCount = ReportData.Items.Count
+                Dim visibleCount = If(_filteredItems Is Nothing, 0, _filteredItems.Count)
+                If HasResultSearch Then
+                    Return $"{visibleCount} من {totalCount} حساب"
+                End If
+                Return $"{totalCount} حساب"
+            End Get
         End Property
 
 
@@ -112,24 +142,68 @@ Namespace ViewModels
                 Return _isDetailedReport
             End Get
             Set(value As Boolean)
-                _isDetailedReport = value
-                OnPropertyChanged()
+                If _isDetailedReport <> value Then
+                    _isDetailedReport = value
+                    OnPropertyChanged()
+                    ApplyResultFilter()
+                End If
             End Set
         End Property
 
         ' === Commands ===
         Public Property SearchCommand As RelayCommand
+        Public Property ClearResultSearchCommand As RelayCommand
         Public Property ExportCsvCommand As RelayCommand
         Public Property ExportPdfCommand As RelayCommand
 
         Public Sub New()
             SearchCommand = New RelayCommand(AddressOf ExecuteSearch)
+            ClearResultSearchCommand = New RelayCommand(AddressOf ExecuteClearResultSearch)
             ExportCsvCommand = New RelayCommand(AddressOf ExecuteExportCsv, AddressOf CanExport)
             ExportPdfCommand = New RelayCommand(AddressOf ExecuteExportPdf, AddressOf CanExport)
             
             ' Initial load
             ExecuteSearch(Nothing)
         End Sub
+
+        Private Sub ExecuteClearResultSearch(obj As Object)
+            ResultSearchText = String.Empty
+        End Sub
+
+        Private Sub ApplyResultFilter()
+            If ReportData Is Nothing OrElse ReportData.Items Is Nothing Then
+                FilteredItems = New ObservableCollection(Of TrialBalanceItem)()
+                Return
+            End If
+
+            Dim source = ReportData.Items
+            Dim terms = SearchFilterHelper.ParseSearchTerms(_resultSearchText)
+            If terms.Length = 0 Then
+                FilteredItems = New ObservableCollection(Of TrialBalanceItem)(source)
+                Return
+            End If
+
+            FilteredItems = New ObservableCollection(Of TrialBalanceItem)(
+                source.Where(Function(item) MatchesTrialBalanceFilter(item, terms, _isDetailedReport))
+            )
+        End Sub
+
+        Private Shared Function MatchesTrialBalanceFilter(item As TrialBalanceItem, terms As String(), includeMovements As Boolean) As Boolean
+            If item Is Nothing Then Return False
+
+            Dim values As New List(Of String) From {
+                If(item.AccountCode, String.Empty),
+                If(item.AccountName, String.Empty)
+            }
+            SearchFilterHelper.AppendSearchableAmount(values, item.OpeningBalance)
+            If includeMovements Then
+                SearchFilterHelper.AppendSearchableAmount(values, item.PeriodDebit)
+                SearchFilterHelper.AppendSearchableAmount(values, item.PeriodCredit)
+            End If
+            SearchFilterHelper.AppendSearchableAmount(values, item.EndingBalance)
+
+            Return SearchFilterHelper.MatchesSearchTerms(terms, values.ToArray())
+        End Function
 
         Private Sub ExecuteSearch(obj As Object)
             Try

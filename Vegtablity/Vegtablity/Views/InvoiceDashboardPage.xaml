@@ -16,6 +16,53 @@
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
 
+        <!-- Borderless icon-only action button style for DataGrid rows -->
+        <Style x:Key="RowIconButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="Width" Value="34"/>
+            <Setter Property="Height" Value="34"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="FontSize" Value="16"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="IconBg"
+                                Background="{TemplateBinding Background}"
+                                BorderThickness="0"
+                                CornerRadius="8"
+                                RenderTransformOrigin="0.5,0.5">
+                            <Border.RenderTransform>
+                                <ScaleTransform ScaleX="1" ScaleY="1"/>
+                            </Border.RenderTransform>
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="IconBg" Property="Background" Value="#E2E8F0"/>
+                                <Setter TargetName="IconBg" Property="RenderTransform">
+                                    <Setter.Value>
+                                        <ScaleTransform ScaleX="1.12" ScaleY="1.12"/>
+                                    </Setter.Value>
+                                </Setter>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="IconBg" Property="RenderTransform">
+                                    <Setter.Value>
+                                        <ScaleTransform ScaleX="0.95" ScaleY="0.95"/>
+                                    </Setter.Value>
+                                </Setter>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- Fade-in animation -->
         <Storyboard x:Key="FadeIn">
             <DoubleAnimation Storyboard.TargetProperty="Opacity"
@@ -572,33 +619,46 @@
                             </DataGridTextColumn.ElementStyle>
                         </DataGridTextColumn>
 
-                        <!-- Actions -->
-                        <DataGridTemplateColumn Header="إجراءات" Width="230">
+                        <!-- Actions (Borderless Expressive Icons Only) -->
+                        <DataGridTemplateColumn Header="إجراءات" Width="165">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
-                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="16,0,0,0">
-                                        <!-- Open invoice button -->
-                                        <Button Content="🔍 فتح" Tag="{Binding}"
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="12,0,0,0">
+                                        <!-- Open invoice icon -->
+                                        <Button Content="👁️" Tag="{Binding}"
                                                 Click="OpenInvoiceBtn_Click"
-                                                Style="{DynamicResource ModernButtonStyle}"
-                                                Background="#E2E8F0" Foreground="#334155" FontSize="12" FontWeight="Bold"
-                                                Padding="12,6" Margin="0,0,6,0"/>
-                                        <!-- Add payment button (only for posted with remainder) -->
-                                        <Button Content="💰 سداد" Tag="{Binding}"
+                                                Style="{StaticResource RowIconButtonStyle}"
+                                                Foreground="#334155"
+                                                ToolTip="فتح وعرض الفاتورة"
+                                                Margin="0,0,4,0"/>
+                                        <!-- Direct Print invoice icon (uses shared invoice printer design) -->
+                                        <Button Content="🖨️" Tag="{Binding}"
+                                                Click="PrintInvoiceBtn_Click"
+                                                Style="{StaticResource RowIconButtonStyle}"
+                                                Foreground="#1E40AF"
+                                                ToolTip="طباعة الفاتورة مباشرة"
+                                                Margin="0,0,4,0">
+                                            <Button.Visibility>
+                                                <Binding Path="CanPrintInvoice" Converter="{StaticResource BoolToVis}"/>
+                                            </Button.Visibility>
+                                        </Button>
+                                        <!-- Add payment icon (only for posted with remainder) -->
+                                        <Button Content="💳" Tag="{Binding}"
                                                 Click="AddPaymentBtn_Click"
-                                                Style="{DynamicResource ModernButtonStyle}"
-                                                Background="#10B981" FontSize="12" FontWeight="Bold"
-                                                Padding="12,6" Margin="0,0,6,0">
+                                                Style="{StaticResource RowIconButtonStyle}"
+                                                Foreground="#059669"
+                                                ToolTip="سداد دفعة للفاتورة"
+                                                Margin="0,0,4,0">
                                             <Button.Visibility>
                                                 <Binding Path="CanAddPayment" Converter="{StaticResource BoolToVis}"/>
                                             </Button.Visibility>
                                         </Button>
-                                        <!-- Delete button (only when unposted and authorized) -->
-                                        <Button Content="🗑 حذف" Tag="{Binding}"
+                                        <!-- Delete icon (only when unposted and authorized) -->
+                                        <Button Content="🗑️" Tag="{Binding}"
                                                 Click="DeleteInvoiceBtn_Click"
-                                                Style="{DynamicResource ModernButtonStyle}"
-                                                Background="#DC2626" Foreground="White" FontSize="12" FontWeight="Bold"
-                                                Padding="10,6">
+                                                Style="{StaticResource RowIconButtonStyle}"
+                                                Foreground="#DC2626"
+                                                ToolTip="حذف الفاتورة غير المرحّلة">
                                             <Button.Visibility>
                                                 <Binding Path="CanDeleteUnposted" Converter="{StaticResource BoolToVis}"/>
                                             </Button.Visibility>

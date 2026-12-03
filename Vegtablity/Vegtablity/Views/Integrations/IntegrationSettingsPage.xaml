@@ -21,6 +21,7 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
@@ -68,8 +69,14 @@
             </Grid>
         </Border>
 
-        <!-- 2. Dynamic Connection Status & Step-by-Step Guidance Banner -->
-        <Border Grid.Row="1" Background="#EFF6FF" BorderBrush="#93C5FD" BorderThickness="1.5" CornerRadius="10" Padding="14,10" Margin="0,0,0,12">
+        <!-- 2. Smart Overall Integrations Readiness Banner (Auto-hides when 100% ready) -->
+        <controls:SetupReadinessBannerControl Grid.Row="1"
+                                              Report="{Binding IntegrationReadinessReport}"
+                                              NavigateCommand="{Binding NavigateToMissingIntegrationCommand}"
+                                              RefreshCommand="{Binding RefreshIntegrationReadinessCommand}"/>
+
+        <!-- 3. Dynamic Connection Status & Step-by-Step Guidance Banner -->
+        <Border Grid.Row="2" Background="#EFF6FF" BorderBrush="#93C5FD" BorderThickness="1.5" CornerRadius="10" Padding="14,10" Margin="0,0,0,12">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
@@ -89,8 +96,8 @@
             </Grid>
         </Border>
 
-        <!-- 3. Main Content Area: Sidebar List of Enabled Gateways + Configuration Panels -->
-        <Grid Grid.Row="2">
+        <!-- 4. Main Content Area: Sidebar List of Enabled Gateways + Configuration Panels -->
+        <Grid Grid.Row="3">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="270"/>
                 <ColumnDefinition Width="14"/>

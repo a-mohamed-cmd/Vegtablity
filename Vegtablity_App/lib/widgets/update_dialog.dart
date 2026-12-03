@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/app_permission_service.dart';
 import '../services/update_service.dart';
 import '../core/localization/app_localizations.dart';
 import '../errors/snap_message_service.dart';
@@ -30,20 +31,79 @@ class UpdateDialog extends StatefulWidget {
   State<UpdateDialog> createState() => _UpdateDialogState();
 }
 
-class _UpdateDialogState extends State<UpdateDialog> {
+class _UpdateDialogState extends State<UpdateDialog> with WidgetsBindingObserver {
   final UpdateService _updateService = UpdateService();
+  final AppPermissionService _permissionService = AppPermissionService();
   bool _isDownloading = false;
   double _downloadProgress = 0.0;
   String _statusText = '';
+  AppInstallPermissionStatus _permStatus = AppInstallPermissionStatus.readyFallback();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _refreshPermissions();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _refreshPermissions();
+    }
+  }
+
+  Future<void> _refreshPermissions() async {
+    final status = await _permissionService.getStatus();
+    if (mounted) {
+      setState(() => _permStatus = status);
+    }
+  }
+
+  Future<void> _grantInstallPermission() async {
+    await _permissionService.requestInstallPackagesPermission();
+    await _refreshPermissions();
+  }
+
+  Future<void> _grantRuntimePermissions() async {
+    final updated = await _permissionService.requestSupportAndCheckInstall();
+    if (mounted) {
+      setState(() => _permStatus = updated);
+    }
+  }
 
   Future<void> _startDownload() async {
+    // التحقق من الصلاحيات وطلبها داخل التطبيق قبل تحميل الحزمة
+    if (_permissionService.isAndroid) {
+      final checked = await _permissionService.requestSupportAndCheckInstall();
+      if (mounted) {
+        setState(() => _permStatus = checked);
+      }
+      if (!checked.canRequestPackageInstalls) {
+        await _permissionService.requestInstallPackagesPermission();
+        if (mounted) {
+          SnapMessageService.showWarning(
+            context,
+            context.tr('update_install_permission_warn'),
+          );
+        }
+        return;
+      }
+    }
+
     setState(() {
       _isDownloading = true;
       _downloadProgress = 0.0;
       _statusText = context.tr('update_downloading_connecting');
     });
 
-    final success = await _updateService.downloadAndInstall(
+    final result = await _updateService.downloadAndInstall(
       updateInfo: widget.updateInfo,
       onProgress: (progress) {
         if (mounted) {
@@ -59,28 +119,166 @@ class _UpdateDialogState extends State<UpdateDialog> {
       },
     );
 
-    if (mounted) {
-      if (success) {
-        setState(() {
-          _isDownloading = false;
-          _statusText = context.tr('update_installer_opened');
-        });
-        Future.delayed(const Duration(milliseconds: 1500), () {
-          if (mounted) {
-            Navigator.of(context).pop();
-          }
-        });
-      } else {
-        setState(() {
-          _isDownloading = false;
-          _statusText = context.tr('update_install_failed');
-        });
-        SnapMessageService.showWarning(
-          context,
-          context.tr('update_install_permission_warn'),
-        );
-      }
+    if (!mounted) return;
+
+    if (result == UpdateInstallResult.success) {
+      setState(() {
+        _isDownloading = false;
+        _statusText = context.tr('update_installer_opened');
+      });
+      Future.delayed(const Duration(milliseconds: 1500), () {
+        if (mounted) {
+          Navigator.of(context).pop();
+        }
+      });
+    } else if (result == UpdateInstallResult.missingInstallPermission) {
+      await _refreshPermissions();
+      if (!mounted) return;
+      setState(() {
+        _isDownloading = false;
+        _statusText = context.tr('update_install_permission_warn');
+      });
+      SnapMessageService.showWarning(
+        context,
+        context.tr('update_install_permission_warn'),
+      );
+    } else {
+      setState(() {
+        _isDownloading = false;
+        _statusText = context.tr('update_install_failed');
+      });
+      SnapMessageService.showWarning(
+        context,
+        context.tr('update_install_permission_warn'),
+      );
     }
+  }
+
+  Widget _buildPermissionsTrustCard(BuildContext context) {
+    if (!_permissionService.isAndroid) return const SizedBox.shrink();
+
+    final installGranted = _permStatus.canRequestPackageInstalls;
+    final runtimeReady = !_permStatus.needsRuntimePermissions;
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      margin: const EdgeInsets.only(bottom: 14),
+      decoration: BoxDecoration(
+        color: installGranted
+            ? const Color(0xFF064E3B).withValues(alpha: 0.35)
+            : const Color(0xFF78350F).withValues(alpha: 0.4),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: installGranted ? const Color(0xFF10B981) : const Color(0xFFF59E0B),
+          width: 1.2,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                installGranted ? Icons.verified_user_rounded : Icons.security_rounded,
+                color: installGranted ? const Color(0xFF34D399) : const Color(0xFFFBBF24),
+                size: 18,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  context.tr('update_perm_card_title'),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Icon(
+                installGranted ? Icons.check_circle_rounded : Icons.warning_amber_rounded,
+                color: installGranted ? const Color(0xFF34D399) : const Color(0xFFFBBF24),
+                size: 16,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      context.tr('update_perm_install_source'),
+                      style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                    Text(
+                      installGranted ? context.tr('update_perm_granted') : context.tr('update_perm_required'),
+                      style: TextStyle(
+                        color: installGranted ? const Color(0xFFA7F3D0) : const Color(0xFFFDE68A),
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (!installGranted)
+                TextButton(
+                  onPressed: _grantInstallPermission,
+                  style: TextButton.styleFrom(
+                    backgroundColor: const Color(0xFFF59E0B),
+                    foregroundColor: Colors.black87,
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: Text(
+                    context.tr('update_perm_grant_btn'),
+                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                  ),
+                ),
+            ],
+          ),
+          if (!runtimeReady) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                const Icon(Icons.notifications_active_rounded, color: Color(0xFFFBBF24), size: 16),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    context.tr('update_perm_runtime'),
+                    style: const TextStyle(color: Colors.white70, fontSize: 11.5),
+                  ),
+                ),
+                TextButton(
+                  onPressed: _grantRuntimePermissions,
+                  style: TextButton.styleFrom(
+                    backgroundColor: Colors.white12,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: Text(
+                    context.tr('update_perm_runtime_grant'),
+                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ],
+            ),
+          ],
+          if (_permStatus.isDebugSigned) ...[
+            const SizedBox(height: 8),
+            Text(
+              context.tr('update_perm_debug_sign_note'),
+              style: const TextStyle(color: Colors.white70, fontSize: 10.5, height: 1.35),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 
   @override
@@ -93,7 +291,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
       ),
       child: Container(
         padding: const EdgeInsets.all(22),
-        constraints: const BoxConstraints(maxWidth: 440),
+        constraints: const BoxConstraints(maxWidth: 460),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -134,6 +332,9 @@ class _UpdateDialogState extends State<UpdateDialog> {
             ),
             const SizedBox(height: 16),
 
+            // Permissions & Install Trust Readiness Card (Android)
+            _buildPermissionsTrustCard(context),
+
             // Release Notes
             Text(
               context.tr('update_whats_new'),
@@ -141,7 +342,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
             ),
             const SizedBox(height: 8),
             Container(
-              constraints: const BoxConstraints(maxHeight: 140),
+              constraints: const BoxConstraints(maxHeight: 130),
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
                 color: const Color(0xFF0F172A),

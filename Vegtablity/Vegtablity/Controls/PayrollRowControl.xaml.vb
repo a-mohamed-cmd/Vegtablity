@@ -1,5 +1,4 @@
 Imports System
-Imports System.Text.RegularExpressions
 Imports System.Windows
 Imports System.Windows.Controls
 Imports System.Windows.Data
@@ -40,34 +39,50 @@ Namespace Controls
         Public Sub ApplyLockState(locked As Boolean)
             If TxtBasicSalary Is Nothing Then Return
 
-            TxtBasicSalary.IsReadOnly = locked
-            TxtOvertimeHours.IsReadOnly = locked
-            TxtOvertimeAmount.IsReadOnly = locked
-            TxtDeductionDays.IsReadOnly = locked
-            TxtDeductionAmount.IsReadOnly = locked
-            TxtAdvancesDeductions.IsReadOnly = locked
+            Dim numBoxes = New NumericMathBox() {
+                TxtBasicSalary, TxtOvertimeHours, TxtOvertimeAmount,
+                TxtDeductionDays, TxtDeductionAmount, TxtAdvancesDeductions
+            }
+            Dim readOnlyBg As New SolidColorBrush(Color.FromRgb(248, 250, 252))
+            Dim currentBg As Brush = If(locked, readOnlyBg, Brushes.White)
+
+            For Each nb In numBoxes
+                nb.IsReadOnly = locked
+                nb.BoxBackground = currentBg
+            Next
+
+            If TxtNotes IsNot Nothing Then
+                TxtNotes.IsReadOnly = locked
+                TxtNotes.Background = currentBg
+            End If
 
             CmbPaymentStatus.IsEnabled = Not locked
             BtnSaveRow.IsEnabled = Not locked
             BtnSaveRow.Opacity = If(locked, 0.35, 1.0)
             BtnSaveRow.ToolTip = If(locked, "المسير معتمد - لا يمكن تعديل هذا السطر", "حفظ تعديلات هذا الموظف (Enter)")
 
-            Dim readOnlyBg As New SolidColorBrush(Color.FromRgb(248, 250, 252))
-            Dim editBg As Brush = Brushes.White
-            Dim currentBg = If(locked, readOnlyBg, editBg)
+            If BtnRegenerateRow IsNot Nothing Then
+                BtnRegenerateRow.IsEnabled = Not locked
+                BtnRegenerateRow.Opacity = If(locked, 0.35, 1.0)
+                BtnRegenerateRow.ToolTip = If(locked, "المسير معتمد - لا يمكن إعادة الاحتساب", "إعادة احتساب وتوليد راتب هذا الموظف فقط")
+            End If
+        End Sub
 
-            TxtBasicSalary.Background = currentBg
-            TxtOvertimeHours.Background = currentBg
-            TxtOvertimeAmount.Background = currentBg
-            TxtDeductionDays.Background = currentBg
-            TxtDeductionAmount.Background = currentBg
-            TxtAdvancesDeductions.Background = currentBg
+        Private Sub RegenerateRow_Click(sender As Object, e As RoutedEventArgs)
+            If IsLocked Then Return
+            Dim detail = TryCast(Me.DataContext, PayrollDetail)
+            If detail Is Nothing Then Return
+
+            Dim vm = FindParentViewModel()
+            If vm IsNot Nothing AndAlso vm.RegenerateEmployeeCommand IsNot Nothing Then
+                vm.RegenerateEmployeeCommand.Execute(detail)
+            End If
         End Sub
 
         Private Sub SaveRow_Click(sender As Object, e As RoutedEventArgs)
             If IsLocked Then Return
 
-            CommitActiveTextBox()
+            CommitActiveInputs()
             Dim detail = TryCast(Me.DataContext, PayrollDetail)
             If detail Is Nothing Then Return
 
@@ -100,39 +115,43 @@ Namespace Controls
             Return Nothing
         End Function
 
-        Private Sub NumericBox_GotFocus(sender As Object, e As RoutedEventArgs)
-            Dim tb = TryCast(sender, TextBox)
-            If tb IsNot Nothing Then tb.SelectAll()
-        End Sub
-
-        Private Sub DecimalBox_PreviewTextInput(sender As Object, e As TextCompositionEventArgs)
-            If IsLocked Then
-                e.Handled = True
-                Return
-            End If
-
-            Dim tb = TryCast(sender, TextBox)
-            If tb Is Nothing Then Return
-            Dim newText = tb.Text.Substring(0, tb.SelectionStart) & e.Text & tb.Text.Substring(tb.SelectionStart + tb.SelectionLength)
-            e.Handled = Not Regex.IsMatch(newText, "^\d*\.?\d*$")
-        End Sub
-
         ' ══════════════════════════════════════════════════════
         '  Enter Key Navigation
         ' ══════════════════════════════════════════════════════
+
+        Private Sub InputBox_EnterCommitted(sender As Object, e As EventArgs)
+            If IsLocked Then
+                Dim currentEl = TryCast(sender, UIElement)
+                If currentEl IsNot Nothing Then
+                    currentEl.MoveFocus(New TraversalRequest(FocusNavigationDirection.Next))
+                End If
+                Return
+            End If
+
+            If sender Is TxtBasicSalary Then
+                TxtOvertimeHours.Focus()
+            ElseIf sender Is TxtOvertimeHours Then
+                TxtOvertimeAmount.Focus()
+            ElseIf sender Is TxtOvertimeAmount Then
+                TxtDeductionDays.Focus()
+            ElseIf sender Is TxtDeductionDays Then
+                TxtDeductionAmount.Focus()
+            ElseIf sender Is TxtDeductionAmount Then
+                TxtAdvancesDeductions.Focus()
+            ElseIf sender Is TxtAdvancesDeductions Then
+                CmbPaymentStatus.Focus()
+            End If
+        End Sub
 
         Private Sub InputBox_PreviewKeyDown(sender As Object, e As KeyEventArgs)
             If e.Key = Key.Enter OrElse e.Key = Key.Return Then
                 e.Handled = True
 
-                ' Commit current binding
-                Dim tb = TryCast(sender, TextBox)
-                If tb IsNot Nothing Then
-                    Dim be = BindingOperations.GetBindingExpression(tb, TextBox.TextProperty)
+                If sender Is TxtNotes Then
+                    Dim be = BindingOperations.GetBindingExpression(TxtNotes, TextBox.TextProperty)
                     If be IsNot Nothing Then be.UpdateSource()
                 End If
 
-                ' If locked, do not allow trigger save
                 If IsLocked Then
                     Dim currentEl = TryCast(sender, UIElement)
                     If currentEl IsNot Nothing Then
@@ -141,42 +160,23 @@ Namespace Controls
                     Return
                 End If
 
-                ' Navigate to next logical cell in row
-                If sender Is TxtBasicSalary Then
-                    TxtOvertimeHours.Focus()
-                    TxtOvertimeHours.SelectAll()
-                ElseIf sender Is TxtOvertimeHours Then
-                    TxtOvertimeAmount.Focus()
-                    TxtOvertimeAmount.SelectAll()
-                ElseIf sender Is TxtOvertimeAmount Then
-                    TxtDeductionDays.Focus()
-                    TxtDeductionDays.SelectAll()
-                ElseIf sender Is TxtDeductionDays Then
-                    TxtDeductionAmount.Focus()
-                    TxtDeductionAmount.SelectAll()
-                ElseIf sender Is TxtDeductionAmount Then
-                    TxtAdvancesDeductions.Focus()
-                    TxtAdvancesDeductions.SelectAll()
-                ElseIf sender Is TxtAdvancesDeductions Then
-                    CmbPaymentStatus.Focus()
-                ElseIf sender Is CmbPaymentStatus Then
-                    BtnSaveRow.Focus()
-                ElseIf sender Is BtnSaveRow Then
+                If sender Is CmbPaymentStatus Then
+                    TxtNotes.Focus()
+                ElseIf sender Is TxtNotes OrElse sender Is BtnSaveRow Then
                     SaveRow_Click(sender, New RoutedEventArgs())
-                Else
-                    ' Fallback standard forward traversal
-                    Dim current = TryCast(sender, UIElement)
-                    If current IsNot Nothing Then
-                        current.MoveFocus(New TraversalRequest(FocusNavigationDirection.Next))
-                    End If
                 End If
             End If
         End Sub
 
-        Private Sub CommitActiveTextBox()
-            Dim focused = TryCast(Keyboard.FocusedElement, TextBox)
-            If focused IsNot Nothing Then
-                Dim be = BindingOperations.GetBindingExpression(focused, TextBox.TextProperty)
+        Private Sub CommitActiveInputs()
+            For Each nb In New NumericMathBox() {
+                TxtBasicSalary, TxtOvertimeHours, TxtOvertimeAmount,
+                TxtDeductionDays, TxtDeductionAmount, TxtAdvancesDeductions
+            }
+                If nb IsNot Nothing Then nb.CommitCurrentText()
+            Next
+            If TxtNotes IsNot Nothing Then
+                Dim be = BindingOperations.GetBindingExpression(TxtNotes, TextBox.TextProperty)
                 If be IsNot Nothing Then be.UpdateSource()
             End If
         End Sub

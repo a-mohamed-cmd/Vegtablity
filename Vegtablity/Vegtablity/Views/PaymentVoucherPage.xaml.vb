@@ -31,7 +31,7 @@ Namespace Views
         Private Sub OnPaymentViewModelPropertyChanged(sender As Object, e As System.ComponentModel.PropertyChangedEventArgs)
             If e.PropertyName = NameOf(ViewModels.VouchersViewModel.IsPaymentEditorExpanded) Then
                 Dim vm = TryCast(sender, ViewModels.VouchersViewModel)
-                If vm IsNot Nothing Then Controls.VoucherRowControl.AnimateSidebarColumn(EditColumn, EditPanelBorder, vm.IsPaymentEditorExpanded)
+                If vm IsNot Nothing Then Controls.VoucherRowControl.AnimateSidebarColumn(EditColumn, EditPanelBorder, vm.IsPaymentEditorExpanded, 395)
             End If
         End Sub
 
@@ -125,7 +125,10 @@ Namespace Views
                 RemoveHandler vm.PropertyChanged, AddressOf OnPaymentViewModelPropertyChanged
                 AddHandler vm.PropertyChanged, AddressOf OnPaymentViewModelPropertyChanged
                 
-                ' تهيئة الحالة الأولية
+                ' تهيئة الحالة الأولية (مطوية عند الدخول وتفتح عند الإضافة أو التعديل)
+                Dim targetWidth As Double = If(vm.IsPaymentEditorExpanded, 395, 0)
+                EditColumn.Width = New GridLength(targetWidth)
+                EditPanelBorder.Width = targetWidth
                 If Not vm.IsEditingPayment Then
                     AccountDropdown.ClearSelection()
                 End If

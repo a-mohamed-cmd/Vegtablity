@@ -19,21 +19,36 @@ Namespace Errors
             InitializeComponent()
             _payload = payload
             _onDismissed = onDismissed
-            _durationSeconds = If(payload.Severity = SnapMessageSeverity.[Error], 8.0,
-                                  If(payload.Severity = SnapMessageSeverity.Warning, 2.75, 1.9))
+            If payload.CustomDurationSeconds.HasValue AndAlso payload.CustomDurationSeconds.Value > 0 Then
+                _durationSeconds = payload.CustomDurationSeconds.Value
+            Else
+                _durationSeconds = If(payload.Severity = SnapMessageSeverity.[Error], 8.0,
+                                      If(payload.Severity = SnapMessageSeverity.Warning, 2.75, 1.9))
+            End If
             BindPayload()
             AddHandler Me.Loaded, AddressOf Card_Loaded
         End Sub
+
+        Private Shared Function CreateFrozenBrush(hex As String) As Brush
+            Dim obj = ColorConverter.ConvertFromString(hex)
+            If obj Is Nothing Then Return Nothing
+            Dim brush As New SolidColorBrush(DirectCast(obj, Color))
+            If brush.CanFreeze Then brush.Freeze()
+            Return brush
+        End Function
 
         Private Sub BindPayload()
             If _payload Is Nothing Then Return
 
             Try
-                Dim bc As New BrushConverter()
-                CardBorder.Background = DirectCast(bc.ConvertFromString(_payload.BackgroundHex), Brush)
-                CardBorder.BorderBrush = DirectCast(bc.ConvertFromString(_payload.AccentHex), Brush)
-                AccentStrip.Background = DirectCast(bc.ConvertFromString(_payload.AccentHex), Brush)
-                ProgressBarFill.Background = DirectCast(bc.ConvertFromString(_payload.AccentHex), Brush)
+                Dim bg = CreateFrozenBrush(_payload.BackgroundHex)
+                Dim accent = CreateFrozenBrush(_payload.AccentHex)
+                If bg IsNot Nothing Then CardBorder.Background = bg
+                If accent IsNot Nothing Then
+                    CardBorder.BorderBrush = accent
+                    AccentStrip.Background = accent
+                    ProgressBarFill.Background = accent
+                End If
             Catch
             End Try
 
@@ -42,7 +57,8 @@ Namespace Errors
             TimeTextBlock.Text = _payload.OccurredAt.ToString("HH:mm:ss")
             MessageTextBlock.Text = _payload.FriendlyMessage
 
-            If _payload.IsError AndAlso Not String.IsNullOrWhiteSpace(_payload.HintAr) Then
+            If (_payload.IsError OrElse _payload.Severity = SnapMessageSeverity.Warning) AndAlso
+               Not String.IsNullOrWhiteSpace(_payload.HintAr) Then
                 HintTextBlock.Text = "💡 " & _payload.HintAr
                 HintTextBlock.Visibility = Visibility.Visible
             End If
@@ -57,13 +73,17 @@ Namespace Errors
         End Sub
 
         Private Sub PlayEntranceAnimation()
-            Dim dur As New Duration(TimeSpan.FromMilliseconds(260))
+            Dim dur As New Duration(TimeSpan.FromMilliseconds(140))
             Dim ease As New CubicEase() With {.EasingMode = EasingMode.EaseOut}
+            If ease.CanFreeze Then ease.Freeze()
 
-            CardBorder.BeginAnimation(UIElement.OpacityProperty, New DoubleAnimation(0, 1, dur) With {.EasingFunction = ease})
-            CardTranslate.BeginAnimation(TranslateTransform.YProperty, New DoubleAnimation(44, 0, dur) With {.EasingFunction = ease})
-            CardScale.BeginAnimation(ScaleTransform.ScaleXProperty, New DoubleAnimation(0.94, 1.0, dur) With {.EasingFunction = ease})
-            CardScale.BeginAnimation(ScaleTransform.ScaleYProperty, New DoubleAnimation(0.94, 1.0, dur) With {.EasingFunction = ease})
+            Dim fadeIn As New DoubleAnimation(0, 1, dur) With {.EasingFunction = ease}
+            Dim slideIn As New DoubleAnimation(14, 0, dur) With {.EasingFunction = ease}
+            Timeline.SetDesiredFrameRate(fadeIn, 30)
+            Timeline.SetDesiredFrameRate(slideIn, 30)
+
+            CardBorder.BeginAnimation(UIElement.OpacityProperty, fadeIn)
+            CardTranslate.BeginAnimation(TranslateTransform.YProperty, slideIn)
         End Sub
 
         Private Sub StartCountdown(seconds As Double)
@@ -80,9 +100,20 @@ Namespace Errors
             _timer.Stop()
             _timer.Interval = TimeSpan.FromSeconds(seconds)
             _timer.Start()
+        End Sub
 
-            ProgressScale.BeginAnimation(ScaleTransform.ScaleXProperty,
-                                         New DoubleAnimation(1.0, 0.0, New Duration(TimeSpan.FromSeconds(seconds))))
+        Public Sub ForceClose()
+            If _isClosing Then
+                If _timer IsNot Nothing Then _timer.Stop()
+                CardBorder.BeginAnimation(UIElement.OpacityProperty, Nothing)
+                CardTranslate.BeginAnimation(TranslateTransform.YProperty, Nothing)
+                Return
+            End If
+
+            _isClosing = True
+            If _timer IsNot Nothing Then _timer.Stop()
+            CardBorder.BeginAnimation(UIElement.OpacityProperty, Nothing)
+            CardTranslate.BeginAnimation(TranslateTransform.YProperty, Nothing)
         End Sub
 
         Public Sub Dismiss()
@@ -90,10 +121,15 @@ Namespace Errors
             _isClosing = True
             If _timer IsNot Nothing Then _timer.Stop()
 
-            Dim dur As New Duration(TimeSpan.FromMilliseconds(200))
+            Dim dur As New Duration(TimeSpan.FromMilliseconds(120))
             Dim ease As New CubicEase() With {.EasingMode = EasingMode.EaseIn}
+            If ease.CanFreeze Then ease.Freeze()
 
             Dim fadeOut As New DoubleAnimation(0, dur) With {.EasingFunction = ease}
+            Dim slideOut As New DoubleAnimation(0, 10, dur) With {.EasingFunction = ease}
+            Timeline.SetDesiredFrameRate(fadeOut, 30)
+            Timeline.SetDesiredFrameRate(slideOut, 30)
+
             AddHandler fadeOut.Completed, Sub(s, ev)
                                               If _onDismissed IsNot Nothing Then
                                                   _onDismissed(Me)
@@ -101,8 +137,7 @@ Namespace Errors
                                           End Sub
 
             CardBorder.BeginAnimation(UIElement.OpacityProperty, fadeOut)
-            CardTranslate.BeginAnimation(TranslateTransform.YProperty, New DoubleAnimation(0, 22, dur) With {.EasingFunction = ease})
-            CardScale.BeginAnimation(ScaleTransform.ScaleYProperty, New DoubleAnimation(1.0, 0.92, dur) With {.EasingFunction = ease})
+            CardTranslate.BeginAnimation(TranslateTransform.YProperty, slideOut)
         End Sub
 
         Private Sub BtnShowDetails_Click(sender As Object, e As RoutedEventArgs)
@@ -139,8 +174,6 @@ Namespace Errors
         Private Sub CardBorder_MouseEnter(sender As Object, e As MouseEventArgs)
             If _isClosing Then Return
             If _timer IsNot Nothing Then _timer.Stop()
-            ProgressScale.BeginAnimation(ScaleTransform.ScaleXProperty, Nothing)
-            ProgressScale.ScaleX = 1.0
         End Sub
 
         Private Sub CardBorder_MouseLeave(sender As Object, e As MouseEventArgs)

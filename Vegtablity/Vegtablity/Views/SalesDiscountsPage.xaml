@@ -4,6 +4,8 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:vm="clr-namespace:Vegtablity.ViewModels"
+             xmlns:controls="clr-namespace:Vegtablity.Controls"
+             xmlns:helpers="clr-namespace:Vegtablity.Helpers"
              mc:Ignorable="d" 
              d:DesignHeight="700" d:DesignWidth="1100"
              FlowDirection="RightToLeft">
@@ -33,6 +35,7 @@
         </Style>
 
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+        <helpers:StringToVisibilityConverter x:Key="StringToVisConverter"/>
     </UserControl.Resources>
 
     <Grid Background="#F8FAFC" Margin="16">
@@ -168,7 +171,14 @@
 
                             <StackPanel Grid.Column="2">
                                 <TextBlock Text="قيمة الخصم:" FontSize="12" Foreground="#475569" Margin="0,0,0,4"/>
-                                <TextBox Text="{Binding EditDiscountValue, UpdateSourceTrigger=PropertyChanged}" Padding="8" FontSize="14"/>
+                                <controls:NumericMathBox x:Name="DiscountValueBox"
+                                                         Value="{Binding EditDiscountValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                         DecimalPlaces="3"
+                                                         AllowNegative="False"
+                                                         Watermark="0.000"
+                                                         Height="38"
+                                                         BoxFontSize="14"
+                                                         BoxFontWeight="SemiBold"/>
                             </StackPanel>
                         </Grid>
 
@@ -206,47 +216,147 @@
                 </Border>
             </Grid>
 
-            <!-- RIGHT PANEL: Products Selection DataGrid -->
+            <!-- RIGHT PANEL: Products Selection Smart Rows -->
             <Border Grid.Column="2" Style="{StaticResource ModernCard}" Margin="0">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
 
-                    <!-- Title & Count -->
-                    <Grid Grid.Row="0" Margin="0,0,0,12">
+                    <!-- Title & Compact Lens Search & Select All -->
+                    <Grid Grid.Row="0" Margin="0,0,0,10">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
 
-                        <StackPanel Grid.Column="0">
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
                             <TextBlock Text="الأصناف المشمولة بالخصم (أنواع 1 و 2)" FontWeight="Bold" FontSize="16" Foreground="#1E293B"/>
                             <TextBlock Text="حدد الأصناف والمنتجات المصنعة والعادية التي يطبق عليها هذا الخصم" FontSize="12" Foreground="#64748B"/>
                         </StackPanel>
 
-                        <Button Grid.Column="1" Command="{Binding ToggleSelectAllCommand}" Content="تحديد / إلغاء الكل 🔘" Background="#E0E7FF" Foreground="#4338CA" FontWeight="Bold" Padding="12,6" BorderThickness="0"/>
+                        <!-- Compact Lens Search Box (Searches across all columns) -->
+                        <Border Grid.Column="1"
+                                Background="#F8FAFC"
+                                BorderBrush="#CBD5E1"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Height="34"
+                                Width="255"
+                                Padding="8,2"
+                                Margin="0,0,10,0"
+                                VerticalAlignment="Center"
+                                ToolTip="ابحث في كامل بيانات الجدول وأي عمود (الاسم، الكود، الباركود، النوع، السعر، الوحدة)">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+
+                                <TextBlock Grid.Column="0"
+                                           Text="🔍"
+                                           FontSize="13"
+                                           Foreground="#64748B"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,6,0"/>
+
+                                <TextBox Grid.Column="1"
+                                         Text="{Binding SearchProductText, UpdateSourceTrigger=PropertyChanged}"
+                                         helpers:WatermarkHelper.Watermark="بحث شامل في كل الأعمدة..."
+                                         helpers:TextBoxBehavior.SelectAllOnFocus="True"
+                                         BorderThickness="0"
+                                         Background="Transparent"
+                                         FontSize="12.5"
+                                         VerticalContentAlignment="Center"
+                                         Padding="0"/>
+
+                                <Button Grid.Column="2"
+                                        Content="✕"
+                                        Command="{Binding ClearSearchCommand}"
+                                        Background="Transparent"
+                                        BorderThickness="0"
+                                        Foreground="#94A3B8"
+                                        FontSize="11"
+                                        FontWeight="Bold"
+                                        Padding="4,0"
+                                        Cursor="Hand"
+                                        ToolTip="مسح البحث"
+                                        Visibility="{Binding SearchProductText, Converter={StaticResource StringToVisConverter}}"/>
+                            </Grid>
+                        </Border>
+
+                        <Button Grid.Column="2" Command="{Binding ToggleSelectAllCommand}" Content="تحديد / إلغاء الكل 🔘"
+                                Background="#E0E7FF" Foreground="#4338CA" FontWeight="Bold" Padding="12,0" Height="34"
+                                BorderThickness="0" Cursor="Hand" VerticalAlignment="Center">
+                            <Button.Resources>
+                                <Style TargetType="Border">
+                                    <Setter Property="CornerRadius" Value="8"/>
+                                </Style>
+                            </Button.Resources>
+                        </Button>
                     </Grid>
 
-                    <!-- Search Bar -->
-                    <TextBox Grid.Row="1" Text="{Binding SearchProductText, UpdateSourceTrigger=PropertyChanged}"
-                             Padding="8" FontSize="14" Margin="0,0,0,12"/>
+                    <!-- Selection & Filter Summary Pill -->
+                    <Border Grid.Row="1" Background="#F1F5F9" CornerRadius="6" Padding="10,4" Margin="0,0,0,8" HorizontalAlignment="Left">
+                        <TextBlock Text="{Binding SelectionSummaryText}" FontSize="11.5" FontWeight="SemiBold" Foreground="#475569"/>
+                    </Border>
 
-                    <!-- Products DataGrid -->
-                    <DataGrid Grid.Row="2" ItemsSource="{Binding FilteredProducts}" AutoGenerateColumns="False"
-                              CanUserAddRows="False" GridLinesVisibility="Horizontal" HeadersVisibility="Column"
-                              Background="Transparent" RowHeaderWidth="0" BorderThickness="0">
-                        <DataGrid.Columns>
-                            <DataGridCheckBoxColumn Header="تحديد" Binding="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}" Width="70"/>
-                            <DataGridTextColumn Header="اسم الصنف / المنتج" Binding="{Binding ProductName}" Width="*"/>
-                            <DataGridTextColumn Header="الباركود" Binding="{Binding Barcode}" Width="120"/>
-                            <DataGridTextColumn Header="نوع الصنف" Binding="{Binding ProductTypeFormatted}" Width="100"/>
-                            <DataGridTextColumn Header="سعر البيع" Binding="{Binding SalePrice, StringFormat='{}{0:N3}'}" Width="100"/>
-                            <DataGridTextColumn Header="الوحدة" Binding="{Binding UnitName}" Width="80"/>
-                        </DataGrid.Columns>
-                    </DataGrid>
+                    <!-- Column Header Bar -->
+                    <Border Grid.Row="2" Background="#F1F5F9" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,6">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="56"/>
+                                <ColumnDefinition Width="2*" MinWidth="170"/>
+                                <ColumnDefinition Width="130"/>
+                                <ColumnDefinition Width="110"/>
+                                <ColumnDefinition Width="110"/>
+                                <ColumnDefinition Width="95"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="تحديد" FontWeight="Bold" FontSize="12" Foreground="#334155" HorizontalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Text="اسم الصنف / المنتج" FontWeight="Bold" FontSize="12" Foreground="#334155" Margin="6,0"/>
+                            <TextBlock Grid.Column="2" Text="الباركود" FontWeight="Bold" FontSize="12" Foreground="#334155" HorizontalAlignment="Center"/>
+                            <TextBlock Grid.Column="3" Text="نوع الصنف" FontWeight="Bold" FontSize="12" Foreground="#334155" HorizontalAlignment="Center"/>
+                            <TextBlock Grid.Column="4" Text="سعر البيع" FontWeight="Bold" FontSize="12" Foreground="#0F766E" HorizontalAlignment="Center"/>
+                            <TextBlock Grid.Column="5" Text="الوحدة" FontWeight="Bold" FontSize="12" Foreground="#334155" HorizontalAlignment="Center"/>
+                        </Grid>
+                    </Border>
+
+                    <!-- Virtualized Rows ListBox using SalesDiscountProductRowControl -->
+                    <ListBox Grid.Row="3"
+                             ItemsSource="{Binding FilteredProducts}"
+                             BorderThickness="0"
+                             Background="Transparent"
+                             HorizontalContentAlignment="Stretch"
+                             Padding="0,2"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             VirtualizingStackPanel.IsVirtualizing="True"
+                             VirtualizingStackPanel.VirtualizationMode="Recycling">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <controls:SalesDiscountProductRowControl/>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                <Setter Property="Padding" Value="0"/>
+                                <Setter Property="Margin" Value="0"/>
+                                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem">
+                                            <ContentPresenter/>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                    </ListBox>
                 </Grid>
             </Border>
         </Grid>

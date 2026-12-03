@@ -38,7 +38,7 @@
                      VerticalContentAlignment="Center"
                      Style="{DynamicResource ModernTextBoxStyle}"
                      IsEnabled="{Binding IsLocked, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToInvertedConverter}}"
-                     GotFocus="AmountBox_GotFocus"
+                     helpers:TextBoxBehavior.SelectAllOnFocus="True"
                      PreviewKeyDown="BarcodeBox_PreviewKeyDown"/>
 
             <!-- 1: Product SearchableDropdown -->
@@ -68,43 +68,31 @@
                      VerticalContentAlignment="Center"
                      Style="{DynamicResource ModernTextBoxStyle}"/>
 
-            <!-- 3: Quantity TextBox -->
-            <TextBox x:Name="QuantityBox"
-                     Grid.Column="3"
-                     Height="38"
-                     Margin="3,2"
-                     Padding="6,0"
-                     Text="{Binding Qty, UpdateSourceTrigger=LostFocus, StringFormat=\{0:0.###\}}"
-                     FontWeight="SemiBold"
-                     Foreground="#0F172A"
-                     TextAlignment="Center"
-                     HorizontalContentAlignment="Center"
-                     VerticalContentAlignment="Center"
-                     Style="{DynamicResource ModernTextBoxStyle}"
-                     IsEnabled="{Binding IsLocked, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToInvertedConverter}}"
-                     GotFocus="AmountBox_GotFocus"
-                     LostFocus="QuantityBox_LostFocus"
-                     PreviewTextInput="AmountBox_PreviewTextInput"
-                     PreviewKeyDown="QuantityBox_PreviewKeyDown"/>
+            <!-- 3: Quantity NumericMathBox -->
+            <controls:NumericMathBox x:Name="QuantityBox"
+                                     Grid.Column="3"
+                                     Height="38"
+                                     Margin="3,2"
+                                     Value="{Binding Qty, Mode=TwoWay}"
+                                     DecimalPlaces="3"
+                                     BoxFontWeight="SemiBold"
+                                     TextForeground="#0F172A"
+                                     IsEnabled="{Binding IsLocked, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToInvertedConverter}}"
+                                     ValueChanged="AmountBox_ValueChanged"
+                                     EnterCommitted="QuantityBox_EnterCommitted"/>
 
-            <!-- 4: Unit Cost TextBox -->
-            <TextBox x:Name="UnitCostBox"
-                     Grid.Column="4"
-                     Height="38"
-                     Margin="3,2"
-                     Padding="6,0"
-                     Text="{Binding UnitCost, UpdateSourceTrigger=LostFocus, StringFormat=\{0:0.###\}}"
-                     FontWeight="SemiBold"
-                     Foreground="#0284C7"
-                     TextAlignment="Center"
-                     HorizontalContentAlignment="Center"
-                     VerticalContentAlignment="Center"
-                     Style="{DynamicResource ModernTextBoxStyle}"
-                     IsEnabled="{Binding IsLocked, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToInvertedConverter}}"
-                     GotFocus="AmountBox_GotFocus"
-                     LostFocus="UnitCostBox_LostFocus"
-                     PreviewTextInput="AmountBox_PreviewTextInput"
-                     PreviewKeyDown="UnitCostBox_PreviewKeyDown"/>
+            <!-- 4: Unit Cost NumericMathBox -->
+            <controls:NumericMathBox x:Name="UnitCostBox"
+                                     Grid.Column="4"
+                                     Height="38"
+                                     Margin="3,2"
+                                     Value="{Binding UnitCost, Mode=TwoWay}"
+                                     DecimalPlaces="3"
+                                     BoxFontWeight="SemiBold"
+                                     TextForeground="#0284C7"
+                                     IsEnabled="{Binding IsLocked, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToInvertedConverter}}"
+                                     ValueChanged="AmountBox_ValueChanged"
+                                     EnterCommitted="UnitCostBox_EnterCommitted"/>
 
             <!-- 5: Total Cost TextBox (Read-Only) -->
             <TextBox x:Name="TotalPriceBox"

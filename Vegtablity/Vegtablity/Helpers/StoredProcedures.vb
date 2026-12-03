@@ -40,6 +40,8 @@ Namespace Helpers
         ' Security Schema - Licensing
         ' =============================================
         Public Const SP_LICENSE_CHECK As String = "[Security].[sp_License_Check]"
+        Public Const SP_LICENSE_GETALL_CTRL As String = "[Security].[sp_License_GetAll_Ctrl]"
+        Public Const SP_LICENSE_SUPPORTCONTACT_GET As String = "[Security].[sp_LicenseSupportContact_Get]"
 
         ' =============================================
         ' Sales Schema - Shifts

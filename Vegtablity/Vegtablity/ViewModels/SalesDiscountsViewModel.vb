@@ -1,4 +1,6 @@
 Imports System.Collections.ObjectModel
+Imports System.ComponentModel
+Imports System.Globalization
 Imports System.Windows
 Imports System.Windows.Input
 Imports Vegtablity.Models
@@ -61,9 +63,47 @@ Namespace ViewModels
                 Return _allProducts
             End Get
             Set(value As List(Of ProductDiscountItemBinding))
-                SetProperty(_allProducts, value)
+                If _allProducts IsNot Nothing Then
+                    For Each oldItem In _allProducts
+                        RemoveHandler oldItem.PropertyChanged, AddressOf OnProductItemPropertyChanged
+                    Next
+                End If
+                If SetProperty(_allProducts, value) Then
+                    If _allProducts IsNot Nothing Then
+                        For Each item In _allProducts
+                            AddHandler item.PropertyChanged, AddressOf OnProductItemPropertyChanged
+                        Next
+                    End If
+                    NotifySelectionSummaryChanged()
+                End If
             End Set
         End Property
+
+        Public ReadOnly Property SelectedProductsCount As Integer
+            Get
+                If AllProducts Is Nothing Then Return 0
+                Return AllProducts.Where(Function(p) p.IsSelected).Count()
+            End Get
+        End Property
+
+        Public ReadOnly Property SelectionSummaryText As String
+            Get
+                Dim shown = If(FilteredProducts IsNot Nothing, FilteredProducts.Count, 0)
+                Dim total = If(AllProducts IsNot Nothing, AllProducts.Count, 0)
+                Return String.Format("عرض {0} من {1}  •  محدد: {2}", shown, total, SelectedProductsCount)
+            End Get
+        End Property
+
+        Private Sub OnProductItemPropertyChanged(sender As Object, e As PropertyChangedEventArgs)
+            If e.PropertyName = NameOf(ProductDiscountItemBinding.IsSelected) Then
+                NotifySelectionSummaryChanged()
+            End If
+        End Sub
+
+        Private Sub NotifySelectionSummaryChanged()
+            OnPropertyChanged(NameOf(SelectedProductsCount))
+            OnPropertyChanged(NameOf(SelectionSummaryText))
+        End Sub
 
         Public Property FilteredProducts As ObservableCollection(Of ProductDiscountItemBinding)
             Get
@@ -196,6 +236,12 @@ Namespace ViewModels
                 Return New Helpers.RelayCommand(AddressOf ExecuteToggleSelectAll)
             End Get
         End Property
+
+        Public ReadOnly Property ClearSearchCommand As ICommand
+            Get
+                Return New Helpers.RelayCommand(Sub(o) SearchProductText = "")
+            End Get
+        End Property
 #End Region
 
 #Region "Methods"
@@ -221,13 +267,40 @@ Namespace ViewModels
 
             Dim query = AllProducts.AsEnumerable()
             If Not String.IsNullOrWhiteSpace(SearchProductText) Then
-                Dim term = SearchProductText.Trim().ToLower()
-                query = query.Where(Function(p) (p.ProductName IsNot Nothing AndAlso p.ProductName.ToLower().Contains(term)) OrElse
-                                                (p.Barcode IsNot Nothing AndAlso p.Barcode.ToLower().Contains(term)))
+                Dim terms = SearchProductText.Trim().Split(New Char() {" "c}, StringSplitOptions.RemoveEmptyEntries)
+                query = query.Where(Function(p) MatchesAllSearchTerms(p, terms))
             End If
 
             FilteredProducts = New ObservableCollection(Of ProductDiscountItemBinding)(query)
+            NotifySelectionSummaryChanged()
         End Sub
+
+        Private Shared Function MatchesAllSearchTerms(p As ProductDiscountItemBinding, terms As String()) As Boolean
+            If p Is Nothing Then Return False
+            Dim priceN3 = p.SalePrice.ToString("N3", CultureInfo.InvariantCulture)
+            Dim priceTrim = p.SalePrice.ToString("0.###", CultureInfo.InvariantCulture)
+            Dim idStr = p.ProductID.ToString(CultureInfo.InvariantCulture)
+            Dim typeNum = p.ProductType.ToString(CultureInfo.InvariantCulture)
+
+            For Each rawTerm In terms
+                Dim term = rawTerm.Trim()
+                If String.IsNullOrEmpty(term) Then Continue For
+
+                Dim matched As Boolean =
+                    idStr.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0 OrElse
+                    (p.ProductName IsNot Nothing AndAlso p.ProductName.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0) OrElse
+                    (p.Barcode IsNot Nothing AndAlso p.Barcode.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0) OrElse
+                    (p.ProductTypeFormatted IsNot Nothing AndAlso p.ProductTypeFormatted.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0) OrElse
+                    typeNum.Equals(term, StringComparison.Ordinal) OrElse
+                    priceN3.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0 OrElse
+                    priceTrim.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0 OrElse
+                    (p.UnitName IsNot Nothing AndAlso p.UnitName.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0) OrElse
+                    (p.SelectionStatusText IsNot Nothing AndAlso p.SelectionStatusText.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0)
+
+                If Not matched Then Return False
+            Next
+            Return True
+        End Function
 
         Private Sub LoadDiscountForEdit(disc As ProductDiscount)
             If disc Is Nothing Then

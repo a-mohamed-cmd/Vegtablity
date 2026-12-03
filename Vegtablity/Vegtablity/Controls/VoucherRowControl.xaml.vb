@@ -9,6 +9,7 @@ Namespace Controls
 
         Public Event RequestPrint As EventHandler(Of Voucher)
         Public Event RequestEdit As EventHandler(Of Voucher)
+        Public Event RequestPost As EventHandler(Of Voucher)
 
         Public Sub New()
             InitializeComponent()
@@ -21,6 +22,24 @@ Namespace Controls
             End If
             Return Nothing
         End Function
+
+        Private Sub PostButton_Click(sender As Object, e As RoutedEventArgs)
+            e.Handled = True
+            Dim voucher = TryCast(Me.DataContext, Voucher)
+            If voucher Is Nothing Then Return
+
+            Dim vm = GetParentViewModel()
+            Dim isPayment = String.Equals(voucher.VoucherType, "Payment", StringComparison.OrdinalIgnoreCase)
+
+            If vm IsNot Nothing Then
+                Dim cmd = If(isPayment, vm.PostPaymentCommand, vm.PostReceiptCommand)
+                If cmd IsNot Nothing AndAlso cmd.CanExecute(voucher) Then
+                    cmd.Execute(voucher)
+                End If
+            End If
+
+            RaiseEvent RequestPost(Me, voucher)
+        End Sub
 
         Private Sub EditButton_Click(sender As Object, e As RoutedEventArgs)
             e.Handled = True

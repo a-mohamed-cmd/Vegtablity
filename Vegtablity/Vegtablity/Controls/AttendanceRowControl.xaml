@@ -1,6 +1,7 @@
 <UserControl x:Class="Controls.AttendanceRowControl"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:Vegtablity.Controls"
              xmlns:helpers="clr-namespace:Vegtablity.Helpers"
              FontFamily="pack://application:,,,/Resources/Fonts/#Cairo, Cairo"
              HorizontalAlignment="Stretch">
@@ -95,29 +96,24 @@
             </ComboBox>
 
             <!-- 3: Work Hours -->
-            <TextBox Grid.Column="3" Text="{Binding WorkHours, UpdateSourceTrigger=LostFocus, StringFormat=\{0:0.#\}}"
-                     FontWeight="SemiBold" Foreground="#1E293B" Style="{StaticResource RowInputBoxStyle}"
-                     GotFocus="NumericBox_GotFocus" PreviewTextInput="DecimalBox_PreviewTextInput"/>
+            <controls:NumericMathBox Grid.Column="3" Value="{Binding WorkHours, Mode=TwoWay}" DecimalPlaces="1" DisplayFormat="0.#"
+                                     Height="32" Margin="3,0" BoxFontSize="12.5" BoxFontWeight="SemiBold" TextForeground="#1E293B"/>
 
             <!-- 4: Overtime Hours -->
-            <TextBox Grid.Column="4" Text="{Binding OvertimeHours, UpdateSourceTrigger=LostFocus, StringFormat=\{0:0.#\}}"
-                     FontWeight="Bold" Foreground="#0284C7" Style="{StaticResource RowInputBoxStyle}"
-                     GotFocus="NumericBox_GotFocus" PreviewTextInput="DecimalBox_PreviewTextInput"/>
+            <controls:NumericMathBox Grid.Column="4" Value="{Binding OvertimeHours, Mode=TwoWay}" DecimalPlaces="1" DisplayFormat="0.#"
+                                     Height="32" Margin="3,0" BoxFontSize="12.5" BoxFontWeight="Bold" TextForeground="#0284C7"/>
 
             <!-- 5: Overtime Days -->
-            <TextBox Grid.Column="5" Text="{Binding OvertimeDays, UpdateSourceTrigger=LostFocus, StringFormat=\{0:0.#\}}"
-                     FontWeight="Bold" Foreground="#4F46E5" Style="{StaticResource RowInputBoxStyle}"
-                     GotFocus="NumericBox_GotFocus" PreviewTextInput="DecimalBox_PreviewTextInput"/>
+            <controls:NumericMathBox Grid.Column="5" Value="{Binding OvertimeDays, Mode=TwoWay}" DecimalPlaces="1" DisplayFormat="0.#"
+                                     Height="32" Margin="3,0" BoxFontSize="12.5" BoxFontWeight="Bold" TextForeground="#4F46E5"/>
 
             <!-- 6: Delay Minutes -->
-            <TextBox Grid.Column="6" Text="{Binding DelayMinutes, UpdateSourceTrigger=LostFocus}"
-                     FontWeight="Bold" Foreground="#D97706" Style="{StaticResource RowInputBoxStyle}"
-                     GotFocus="NumericBox_GotFocus" PreviewTextInput="IntegerBox_PreviewTextInput"/>
+            <controls:NumericMathBox Grid.Column="6" IntValue="{Binding DelayMinutes, Mode=TwoWay}" DecimalPlaces="0" DisplayFormat="0"
+                                     Height="32" Margin="3,0" BoxFontSize="12.5" BoxFontWeight="Bold" TextForeground="#D97706"/>
 
             <!-- 7: Absence Deduction -->
-            <TextBox Grid.Column="7" Text="{Binding AbsenceDeductionDays, UpdateSourceTrigger=LostFocus, StringFormat=\{0:0.#\}}"
-                     FontWeight="Bold" Foreground="#DC2626" Style="{StaticResource RowInputBoxStyle}"
-                     GotFocus="NumericBox_GotFocus" PreviewTextInput="DecimalBox_PreviewTextInput"/>
+            <controls:NumericMathBox Grid.Column="7" Value="{Binding AbsenceDeductionDays, Mode=TwoWay}" DecimalPlaces="1" DisplayFormat="0.#"
+                                     Height="32" Margin="3,0" BoxFontSize="12.5" BoxFontWeight="Bold" TextForeground="#DC2626"/>
 
             <!-- 8: Notes -->
             <TextBox Grid.Column="8" Text="{Binding Notes, UpdateSourceTrigger=PropertyChanged}"

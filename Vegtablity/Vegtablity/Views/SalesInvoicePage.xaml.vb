@@ -24,6 +24,7 @@ Namespace Views
             If vm Is Nothing Then Return
             TxtInvDate.Text = vm.InvDateText
             PartnerDropdown.ClearSelection()  ' فاتورة جديدة — بدون شريك
+            SyncWarehouseDropdown()
         End Sub
 
         Private Sub ShowSnackbar(message As String)
@@ -67,13 +68,6 @@ Namespace Views
 
         Private Sub AddItemButton_Click(sender As Object, e As RoutedEventArgs)
             FocusLastRowBarcode()
-        End Sub
-
-        Private Sub TextBox_GotFocus(sender As Object, e As RoutedEventArgs)
-            Dim tb = TryCast(sender, TextBox)
-            If tb IsNot Nothing Then
-                tb.SelectAll()
-            End If
         End Sub
 
         ' ══════════════════════════════════════════════════
@@ -204,7 +198,7 @@ Namespace Views
             TxtInvDate.Text = vm.InvDateText
             TxtInvDate.Foreground = System.Windows.Media.Brushes.Black
 
-            ' تحديث اسم الشريك بعد اكتمال كل تحديثات الـ UI
+            ' تحديث اسم الشريك والمستودع بعد اكتمال كل تحديثات الـ UI
             Dim capturedName = partnerName
             Dim capturedID = partnerID
             Dispatcher.BeginInvoke(New Action(Sub()
@@ -213,7 +207,24 @@ Namespace Views
                 Else
                     PartnerDropdown.ClearSelection()
                 End If
+                SyncWarehouseDropdown()
             End Sub), System.Windows.Threading.DispatcherPriority.Loaded)
+        End Sub
+
+        Private Sub SyncWarehouseDropdown()
+            If WarehouseDropdown Is Nothing Then Return
+            Dim vm = TryCast(Me.DataContext, SalesInvoiceViewModel)
+            If vm Is Nothing Then Return
+            vm.ApplyWarehouseFilter("")
+            Dim selectedWh As Models.Warehouse = Nothing
+            If vm.CurrentInvoice IsNot Nothing AndAlso vm.CurrentInvoice.WarehouseID.HasValue AndAlso vm.Warehouses IsNot Nothing Then
+                selectedWh = vm.Warehouses.FirstOrDefault(Function(w) w.WarehouseID = vm.CurrentInvoice.WarehouseID.Value)
+            End If
+            If selectedWh IsNot Nothing Then
+                WarehouseDropdown.SelectedItem = selectedWh
+            Else
+                WarehouseDropdown.ClearSelection()
+            End If
         End Sub
 
         ' ══════════════════════════════════════════════════
@@ -240,6 +251,32 @@ Namespace Views
             Dim req As New System.Windows.Input.TraversalRequest(System.Windows.Input.FocusNavigationDirection.Next)
             Dim ctrl = TryCast(sender, Vegtablity.Controls.SearchableDropdown)
             If ctrl IsNot Nothing Then ctrl.MoveFocus(req)
+        End Sub
+
+        ' ══════════════════════════════════════════════════════
+        '  Warehouse SearchableDropdown — فاتورة المبيعات
+        ' ══════════════════════════════════════════════════════
+
+        Private Sub WarehouseDropdown_SearchChanged(sender As Object, e As String)
+            Dim vm = TryCast(Me.DataContext, SalesInvoiceViewModel)
+            If vm Is Nothing Then Return
+            vm.ApplyWarehouseFilter(e)
+            If WarehouseDropdown.SelectedItem Is Nothing AndAlso vm.CurrentInvoice IsNot Nothing Then
+                vm.CurrentInvoice.WarehouseID = Nothing
+            End If
+        End Sub
+
+        Private Sub WarehouseDropdown_ItemSelected(sender As Object, e As Object)
+            Dim selected = TryCast(e, Models.Warehouse)
+            If selected Is Nothing Then Return
+            Dim vm = TryCast(Me.DataContext, SalesInvoiceViewModel)
+            If vm IsNot Nothing AndAlso vm.CurrentInvoice IsNot Nothing Then
+                vm.CurrentInvoice.WarehouseID = selected.WarehouseID
+            End If
+        End Sub
+
+        Private Sub WarehouseDropdown_MoveNext(sender As Object, e As EventArgs)
+            PartnerDropdown_MoveNext(sender, e)
         End Sub
 
 

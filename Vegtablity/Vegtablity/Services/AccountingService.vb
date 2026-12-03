@@ -1,4 +1,4 @@
-﻿Imports System.Data
+Imports System.Data
 Imports Dapper
 Imports Vegtablity.Models
 
@@ -209,11 +209,13 @@ Namespace Services
         End Sub
 
         Public Function GetTrialBalance(startDate As Date, endDate As Date, Optional reportLevel As Integer = 0) As TrialBalanceReport
-            Dim report As New TrialBalanceReport() With {.StartDate = startDate, .EndDate = endDate}
+            Dim fromDate = startDate.Date
+            Dim toDate = endDate.Date
+            Dim report As New TrialBalanceReport() With {.StartDate = fromDate, .EndDate = toDate}
             Using conn As IDbConnection = _dbHelper.GetConnection()
                 Dim results = conn.Query(Of TrialBalanceItem)(
                     Helpers.StoredProcedures.SP_REPORT_TRIALBALANCE,
-                    New With {.StartDate = startDate, .EndDate = endDate, .ReportLevel = reportLevel},
+                    New With {.StartDate = fromDate, .EndDate = toDate, .ReportLevel = reportLevel},
                     commandType:=CommandType.StoredProcedure)
                 report.Items = results.ToList()
 
@@ -326,7 +328,8 @@ Namespace Services
 
                 report.MonthlyRevenuesTotal(m.MonthKey) = mRevTotal
                 report.MonthlyExpensesTotal(m.MonthKey) = mExpTotal
-                report.MonthlyNetProfit(m.MonthKey) = Math.Abs(mRevTotal) - Math.Abs(mExpTotal)
+                ' السالب يعني أرباح (فائض الإيرادات)، والموجب يعني خسائر (فائض المصروفات)
+                report.MonthlyNetProfit(m.MonthKey) = Math.Abs(mExpTotal) - Math.Abs(mRevTotal)
             Next
 
             ' 3. Calculate period totals and percentages for each row
@@ -345,7 +348,8 @@ Namespace Services
 
             report.TotalRevenues = grandTotalRev
             report.TotalExpenses = grandTotalExp
-            report.TotalNetProfit = Math.Abs(grandTotalRev) - Math.Abs(grandTotalExp)
+            ' السالب يعني أرباح، والموجب يعني خسائر
+            report.TotalNetProfit = Math.Abs(grandTotalExp) - Math.Abs(grandTotalRev)
 
             Dim baseSales = Math.Abs(grandTotalRev)
 

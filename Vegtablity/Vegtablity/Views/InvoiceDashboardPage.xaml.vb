@@ -141,11 +141,19 @@ Namespace Views
         End Sub
 
         ' ── Invoice actions ──
-        Private Sub OpenInvoiceBtn_Click(sender As Object, e As RoutedEventArgs)
+        Private Shared Sub ExecuteRowCommand(sender As Object, command As Input.ICommand)
             Dim btn = TryCast(sender, Button)
-            If btn IsNot Nothing Then
-                VM?.OpenInvoiceCommand.Execute(btn.Tag)
+            If btn IsNot Nothing AndAlso command IsNot Nothing AndAlso command.CanExecute(btn.Tag) Then
+                command.Execute(btn.Tag)
             End If
+        End Sub
+
+        Private Sub OpenInvoiceBtn_Click(sender As Object, e As RoutedEventArgs)
+            ExecuteRowCommand(sender, VM?.OpenInvoiceCommand)
+        End Sub
+
+        Private Sub PrintInvoiceBtn_Click(sender As Object, e As RoutedEventArgs)
+            ExecuteRowCommand(sender, VM?.PrintInvoiceCommand)
         End Sub
 
         Private Sub NewSalesInvoice_Click(sender As Object, e As RoutedEventArgs)
@@ -163,17 +171,11 @@ Namespace Views
         End Sub
 
         Private Sub AddPaymentBtn_Click(sender As Object, e As RoutedEventArgs)
-            Dim btn = TryCast(sender, Button)
-            If btn IsNot Nothing Then
-                VM?.ShowPaymentPanelCommand.Execute(btn.Tag)
-            End If
+            ExecuteRowCommand(sender, VM?.ShowPaymentPanelCommand)
         End Sub
 
         Private Sub DeleteInvoiceBtn_Click(sender As Object, e As RoutedEventArgs)
-            Dim btn = TryCast(sender, Button)
-            If btn IsNot Nothing Then
-                VM?.DeleteInvoiceCommand.Execute(btn.Tag)
-            End If
+            ExecuteRowCommand(sender, VM?.DeleteInvoiceCommand)
         End Sub
 
         Private Sub ClosePaymentPanel_Click(sender As Object, e As RoutedEventArgs)

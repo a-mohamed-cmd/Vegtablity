@@ -701,11 +701,11 @@ Namespace ViewModels
                 Return
             End If
 
-            If String.IsNullOrWhiteSpace(ReportQuickSearch) Then
+            Dim terms = Helpers.SearchFilterHelper.ParseSearchTerms(ReportQuickSearch)
+            If terms.Length = 0 Then
                 _filteredConvertedRows = _allConvertedRows.ToList()
             Else
-                Dim q As String = ReportQuickSearch.Trim().ToLowerInvariant()
-                _filteredConvertedRows = _allConvertedRows.Where(Function(r) r.SearchableText IsNot Nothing AndAlso r.SearchableText.ToLowerInvariant().Contains(q)).ToList()
+                _filteredConvertedRows = _allConvertedRows.Where(Function(r) Helpers.SearchFilterHelper.MatchesSearchTerms(terms, r.SearchableText)).ToList()
             End If
 
             ' Renumber filtered rows
@@ -877,9 +877,9 @@ Namespace ViewModels
 
                     Case 4 ' أعمار الديون
                         CurrentReportTitle = "⏳ تقرير أعمار الديون والفواتير المتأخرة"
-                        CurrentReportSubtitle = $"متابعة الذمم والمديونيات المستحقة حسب فترة التأخير"
+                        CurrentReportSubtitle = $"متابعة الذمم والمديونيات المستحقة للفواتير المنشأة من {SelectedStartDate:yyyy/MM/dd} إلى {SelectedEndDate:yyyy/MM/dd}"
                         Dim partnerIdParam As Integer? = If(SelectedPartnerID > 0, CType(SelectedPartnerID, Integer?), Nothing)
-                        Dim data = _reportService.GetUnpaidInvoicesAging(DateTime.Now, partnerIdParam)
+                        Dim data = _reportService.GetUnpaidInvoicesAging(SelectedEndDate.Date, partnerIdParam, SelectedStartDate.Date, SelectedEndDate.Date)
                         For Each item In data
                             _allReportData.Add(item)
                         Next
@@ -1309,7 +1309,7 @@ Namespace ViewModels
 
                     Dim idx As Integer = 1
                     For Each item In _allReportData.OfType(Of ReportTopCustomer)()
-                        Dim row As New ReportRowItem() With {.RowNumber = idx, .IsEvenRow = (idx Mod 2 = 0), .RawItem = item, .SearchableText = $"{item.PartnerName} {item.Phone}"}
+                        Dim row As New ReportRowItem() With {.RowNumber = idx, .IsEvenRow = (idx Mod 2 = 0), .RawItem = item, .SearchableText = $"{item.PartnerName} {item.Phone} {item.TotalInvoices} {item.TotalPurchases:N2} {item.TotalPaid:N2} {item.TotalRemainder:N2}"}
                         row.Cells.Add(CreateCell(item.PartnerName, 2.0, "#0F172A", True))
                         row.Cells.Add(CreateCell(If(String.IsNullOrEmpty(item.Phone), "-", item.Phone), 1.2, "#475569"))
                         row.Cells.Add(CreateBadgeCell($"{item.TotalInvoices} فاتورة", 1.0, "#1E40AF", "#EFF6FF", "#BFDBFE"))
@@ -1323,26 +1323,28 @@ Namespace ViewModels
                 Case 4 ' أعمار الديون
                     AddHeader("رقم الفاتورة", 0.9)
                     AddHeader("التاريخ", 1.1)
-                    AddHeader("اسم العميل", 1.8)
-                    AddHeader("الهاتف", 1.1)
-                    AddHeader("أصل الفاتورة", 1.1)
-                    AddHeader("المدفوع", 1.1)
-                    AddHeader("الدين المتبقي", 1.2, True, "#E11D48")
-                    AddHeader("أيام التأخير", 1.0)
-                    AddHeader("الفئة العمرية", 1.3)
+                    AddHeader("اسم العميل", 1.7)
+                    AddHeader("الهاتف", 1.0)
+                    AddHeader("أصل الفاتورة", 1.0)
+                    AddHeader("المدفوع", 1.0)
+                    AddHeader("الدين المتبقي", 1.1, True, "#E11D48")
+                    AddHeader("أيام التأخير", 0.9)
+                    AddHeader("الفئة العمرية", 1.2)
+                    AddHeader("الملاحظات", 1.8)
 
                     Dim idx As Integer = 1
                     For Each item In _allReportData.OfType(Of ReportUnpaidInvoice)()
-                        Dim row As New ReportRowItem() With {.RowNumber = idx, .IsEvenRow = (idx Mod 2 = 0), .RawItem = item, .SearchableText = $"{item.InvID} {item.CustomerName} {item.Phone} {item.AgingCategory}"}
+                        Dim row As New ReportRowItem() With {.RowNumber = idx, .IsEvenRow = (idx Mod 2 = 0), .RawItem = item, .SearchableText = $"{item.InvID} {item.InvDate:yyyy/MM/dd} {item.CustomerName} {item.Phone} {item.AgingCategory} {item.Notes} {item.UnpaidBalance:N2}"}
                         row.Cells.Add(CreateBadgeCell($"#{item.InvID}", 0.9, "#1E40AF", "#DBEAFE", "#BFDBFE"))
                         row.Cells.Add(CreateCell(item.InvDate.ToString("yyyy/MM/dd"), 1.1, "#475569"))
-                        row.Cells.Add(CreateCell(item.CustomerName, 1.8, "#0F172A", True))
-                        row.Cells.Add(CreateCell(If(String.IsNullOrEmpty(item.Phone), "-", item.Phone), 1.1, "#475569"))
-                        row.Cells.Add(CreateCell(item.NetAmount.ToString("N2"), 1.1, "#334155"))
-                        row.Cells.Add(CreateCell(item.PaidAmount.ToString("N2"), 1.1, "#10B981"))
-                        row.Cells.Add(CreateBadgeCell(item.UnpaidBalance.ToString("N2"), 1.2, "#BE123C", "#FFF1F2", "#FECDD3"))
-                        row.Cells.Add(CreateCell($"{item.DaysOverdue} يوم", 1.0, "#D97706", True, "Center"))
-                        row.Cells.Add(CreateBadgeCell(item.AgingCategory, 1.3, "#9A3412", "#FFEDD5", "#FED7AA"))
+                        row.Cells.Add(CreateCell(item.CustomerName, 1.7, "#0F172A", True))
+                        row.Cells.Add(CreateCell(If(String.IsNullOrEmpty(item.Phone), "-", item.Phone), 1.0, "#475569"))
+                        row.Cells.Add(CreateCell(item.NetAmount.ToString("N2"), 1.0, "#334155"))
+                        row.Cells.Add(CreateCell(item.PaidAmount.ToString("N2"), 1.0, "#10B981"))
+                        row.Cells.Add(CreateBadgeCell(item.UnpaidBalance.ToString("N2"), 1.1, "#BE123C", "#FFF1F2", "#FECDD3"))
+                        row.Cells.Add(CreateCell($"{item.DaysOverdue} يوم", 0.9, "#D97706", True, "Center"))
+                        row.Cells.Add(CreateBadgeCell(item.AgingCategory, 1.2, "#9A3412", "#FFEDD5", "#FED7AA"))
+                        row.Cells.Add(CreateCell(If(String.IsNullOrWhiteSpace(item.Notes), "-", item.Notes), 1.8, "#475569"))
                         _allConvertedRows.Add(row)
                         idx += 1
                     Next

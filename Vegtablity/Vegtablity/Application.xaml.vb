@@ -3,25 +3,30 @@ Class Application
         MyBase.OnStartup(e)
 
         Try
-            ' Create license service to check status quietly
+            ' الفحص الأولي عند تشغيل النظام باستخدام الإجراء المخزن [Security].[sp_License_Check]
             Dim licenseService As New Services.LicenseService()
-            Dim hwid As String = licenseService.GetHardwareID()
-            
-            If licenseService.IsLicensed(hwid) Then
-                ' License is valid, show LoginWindow directly
+            Dim checkResult = licenseService.CheckLicenseDetailed()
+
+            If checkResult IsNot Nothing AndAlso checkResult.IsValid Then
                 Dim loginWin As New Views.LoginWindow()
-                ' Set as MainWindow
                 Me.MainWindow = loginWin
                 loginWin.Show()
+                ' بدء المراقبة اليومية في الخلفية لمنع تجاوز الاشتراك عند ترك البرنامج مفتوحاً
+                Services.LicenseMonitorService.Instance.Start(DateTime.Today)
+                Services.LicenseMonitorService.Instance.NotifyExpiryWarningIfNeeded(checkResult)
             Else
-                ' License is invalid, show LicenseWindow
-                Dim licenseWin As New Views.LicenseWindow()
+                Dim licenseWin As New Views.LicenseWindow(checkResult, isSessionLocked:=False)
                 Me.MainWindow = licenseWin
                 licenseWin.Show()
             End If
         Catch ex As Exception
-            ' If something goes wrong, fallback to LicenseWindow
-            Dim licenseWin As New Views.LicenseWindow()
+            Dim fallbackResult As New Models.LicenseCheckResult() With {
+                .IsValid = False,
+                .State = Models.LicenseValidationState.ErrorState,
+                .Title = "تعذر التحقق من الترخيص",
+                .Message = "حدث خطأ أثناء التحقق الأولي من الاشتراك: " & ex.Message
+            }
+            Dim licenseWin As New Views.LicenseWindow(fallbackResult, isSessionLocked:=False)
             Me.MainWindow = licenseWin
             licenseWin.Show()
         End Try

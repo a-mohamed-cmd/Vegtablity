@@ -1,9 +1,6 @@
 Imports System
-Imports System.Globalization
-Imports System.Text.RegularExpressions
 Imports System.Windows
 Imports System.Windows.Controls
-Imports System.Windows.Input
 Imports System.Windows.Media.Animation
 Imports System.Windows.Threading
 Imports Vegtablity.ViewModels
@@ -83,93 +80,6 @@ Namespace Views
             SidePanelBorder.BeginAnimation(FrameworkElement.WidthProperty, anim)
             _isSidePanelCollapsed = Not _isSidePanelCollapsed
             BtnToggleSidePanel.Content = If(_isSidePanelCollapsed, "▶ فتح القائمة", "◀ طي القائمة")
-        End Sub
-
-        ' ══════════════════════════════════════════════════════
-        '  Decimal and Financial Inputs Handlers
-        ' ══════════════════════════════════════════════════════
-
-        Private Sub DecimalBox_GotFocus(sender As Object, e As RoutedEventArgs)
-            Dim tb = TryCast(sender, TextBox)
-            If tb IsNot Nothing Then
-                tb.SelectAll()
-            End If
-        End Sub
-
-        Private Sub DecimalBox_PreviewTextInput(sender As Object, e As TextCompositionEventArgs)
-            Dim tb = TryCast(sender, TextBox)
-            If tb Is Nothing Then Return
-
-            ' Treat comma as dot
-            Dim inputChar = e.Text.Replace(",", ".")
-
-            Dim currentText = tb.Text
-            Dim selStart = tb.SelectionStart
-            Dim selLen = tb.SelectionLength
-
-            Dim newText = currentText.Substring(0, selStart) & inputChar & currentText.Substring(selStart + selLen)
-
-            ' Allow only valid positive decimal format (digits and at most one decimal dot)
-            Dim isValid = Regex.IsMatch(newText, "^\d*\.?\d*$")
-            If Not isValid Then
-                e.Handled = True
-            End If
-        End Sub
-
-        Private Sub DecimalBox_PreviewKeyDown(sender As Object, e As KeyEventArgs)
-            Dim tb = TryCast(sender, TextBox)
-            If tb Is Nothing Then Return
-
-            If e.Key = Key.Enter Then
-                e.Handled = True
-                Dim req As New TraversalRequest(FocusNavigationDirection.Next)
-                tb.MoveFocus(req)
-                Return
-            End If
-
-            ' Handle dot/comma keys
-            Dim isDotKey = (e.Key = Key.OemPeriod OrElse e.Key = Key.Decimal OrElse e.Key = Key.OemComma)
-            If isDotKey Then
-                Dim text = tb.Text
-                Dim selStart = tb.SelectionStart
-                Dim selLen = tb.SelectionLength
-                Dim textWithoutSelection = text.Remove(selStart, selLen)
-
-                ' Prevent duplicate dot
-                If textWithoutSelection.Contains(".") Then
-                    e.Handled = True
-                Else
-                    tb.Text = textWithoutSelection.Insert(selStart, ".")
-                    tb.SelectionStart = selStart + 1
-                    e.Handled = True
-                End If
-            End If
-        End Sub
-
-        Private Sub DecimalBox_LostFocus(sender As Object, e As RoutedEventArgs)
-            Dim tb = TryCast(sender, TextBox)
-            If tb Is Nothing Then Return
-
-            Dim raw = tb.Text.Trim().Replace(",", ".")
-            Dim parsedVal As Decimal = 0
-
-            If String.IsNullOrWhiteSpace(raw) Then
-                parsedVal = 0
-                tb.Text = "0"
-            ElseIf Decimal.TryParse(raw, NumberStyles.Any, CultureInfo.InvariantCulture, parsedVal) OrElse
-                   Decimal.TryParse(raw, NumberStyles.Any, CultureInfo.CurrentCulture, parsedVal) Then
-                If parsedVal < 0 Then parsedVal = 0
-                ' Keep the exact entered number without unnecessary trailing zeros or mutating input
-                tb.Text = parsedVal.ToString("G29", CultureInfo.InvariantCulture)
-            Else
-                parsedVal = 0
-                tb.Text = "0"
-            End If
-
-            Dim be = tb.GetBindingExpression(TextBox.TextProperty)
-            If be IsNot Nothing Then
-                be.UpdateSource()
-            End If
         End Sub
 
         Private Sub IBANBox_LostFocus(sender As Object, e As RoutedEventArgs)

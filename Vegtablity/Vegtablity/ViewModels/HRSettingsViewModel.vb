@@ -1,5 +1,6 @@
 Imports System
 Imports System.Collections.ObjectModel
+Imports System.ComponentModel
 Imports System.Windows
 Imports System.Windows.Input
 Imports Vegtablity.Helpers
@@ -11,6 +12,7 @@ Namespace ViewModels
         Inherits BaseViewModel
 
         Private ReadOnly _hrService As New HRService()
+        Private ReadOnly _settingsService As New SettingsService()
 
         Public Property CustomFields As ObservableCollection(Of CustomFieldDefinition)
         Public Property LeaveTypesList As ObservableCollection(Of LeaveType)
@@ -42,14 +44,35 @@ Namespace ViewModels
             End Get
         End Property
 
-        ' === Payroll Rules Settings ===
+        ' === Payroll Rules Settings & Readiness ===
         Private _payrollRules As PayrollSettings
+        Private _payrollReadinessReport As SetupReadinessReport
+        Private _hasSavedPayrollInSession As Boolean = False
+
         Public Property PayrollRules As PayrollSettings
             Get
                 Return _payrollRules
             End Get
             Set(value As PayrollSettings)
-                SetProperty(_payrollRules, value)
+                If Object.ReferenceEquals(_payrollRules, value) Then Return
+                If _payrollRules IsNot Nothing Then
+                    RemoveHandler _payrollRules.PropertyChanged, AddressOf OnPayrollRulesPropertyChanged
+                End If
+                If SetProperty(_payrollRules, value) Then
+                    If _payrollRules IsNot Nothing Then
+                        AddHandler _payrollRules.PropertyChanged, AddressOf OnPayrollRulesPropertyChanged
+                    End If
+                    EvaluatePayrollReadiness()
+                End If
+            End Set
+        End Property
+
+        Public Property PayrollReadinessReport As SetupReadinessReport
+            Get
+                Return _payrollReadinessReport
+            End Get
+            Set(value As SetupReadinessReport)
+                SetProperty(_payrollReadinessReport, value)
             End Set
         End Property
 
@@ -99,6 +122,8 @@ Namespace ViewModels
         Public Property SelectCustomFieldsTabCommand As ICommand
         Public Property SavePayrollSettingsCommand As ICommand
         Public Property ResetPayrollSettingsCommand As ICommand
+        Public Property RefreshPayrollReadinessCommand As ICommand
+        Public Property NavigateToMissingPayrollCommand As ICommand
 
         Public Sub New()
             CustomFields = New ObservableCollection(Of CustomFieldDefinition)()
@@ -116,6 +141,16 @@ Namespace ViewModels
                                                                LoadData()
                                                                RaiseEvent RequestSnackbar("🔄 تم التراجع واستعادة الضوابط الحالية من قاعدة البيانات")
                                                            End Sub)
+            RefreshPayrollReadinessCommand = New RelayCommand(Sub() LoadData())
+            NavigateToMissingPayrollCommand = New RelayCommand(Sub(param)
+                                                                   Dim item = TryCast(param, SetupReadinessItem)
+                                                                   If item Is Nothing Then Return
+                                                                   If Not String.IsNullOrWhiteSpace(item.TargetFormName) Then
+                                                                       SetupReadinessHub.RequestNavigation(item.TargetFormName, item.TargetTabIndex)
+                                                                   ElseIf item.TargetTabIndex >= 0 Then
+                                                                       SelectedTabIndex = item.TargetTabIndex
+                                                                   End If
+                                                               End Sub)
 
             LoadPermissions("HRSettings")
             NewCustomField(Nothing)
@@ -140,9 +175,97 @@ Namespace ViewModels
                 For Each lt In lTypes
                     LeaveTypesList.Add(lt)
                 Next
+
+                EvaluatePayrollReadiness()
             Catch ex As Exception
                 Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.HR.SettingsLoadError)
+                EvaluatePayrollReadiness()
             End Try
+        End Sub
+
+        Private Sub OnPayrollRulesPropertyChanged(sender As Object, e As PropertyChangedEventArgs)
+            EvaluatePayrollReadiness()
+        End Sub
+
+        ''' <summary>
+        ''' فحص جاهزية ضوابط ومعايير احتساب الرواتب وإصدار نسبة الجاهزية والإرشادات.
+        ''' </summary>
+        Public Sub EvaluatePayrollReadiness()
+            Dim rules = If(PayrollRules, New PayrollSettings())
+
+            Dim isHrEnabledInCompany As Boolean = False
+            Try
+                Dim comp = _settingsService.GetCompanyInfo()
+                isHrEnabledInCompany = (comp IsNot Nothing AndAlso comp.EnableHR)
+            Catch
+                isHrEnabledInCompany = False
+            End Try
+
+            Dim hasWorkSchedule As Boolean = SetupReadinessEvaluator.IsWorkScheduleValid(rules)
+            Dim hasOvertimeMultipliers As Boolean = SetupReadinessEvaluator.AreOvertimeMultipliersValid(rules)
+            Dim hasCalcAndAbsence As Boolean = SetupReadinessEvaluator.IsCalculationAndAbsenceValid(rules)
+            Dim isApproved As Boolean = SetupReadinessEvaluator.IsPayrollApproved(rules, _hasSavedPayrollInSession)
+            Dim hasLeaveTypes As Boolean = LeaveTypesList IsNot Nothing AndAlso LeaveTypesList.Count > 0
+
+            Dim checks As New List(Of SetupReadinessItem) From {
+                New SetupReadinessItem With {
+                    .Key = "HREnabledInCompany",
+                    .Title = "تفعيل الموارد البشرية في بيانات الشركة",
+                    .Hint = "فعّل خيار نظام الموارد البشرية في شاشة بيانات الشركة لتظهر شاشات الرواتب والحضور للجميع.",
+                    .Weight = 15,
+                    .IsCompleted = isHrEnabledInCompany,
+                    .TargetFormName = "Settings",
+                    .TargetTabIndex = 3
+                },
+                New SetupReadinessItem With {
+                    .Key = "WorkSchedule",
+                    .Title = "أيام وساعات العمل الرسمية",
+                    .Hint = "حدّد عدد أيام العمل الشهرية (1–31 يوم) وساعات العمل اليومية (1–24 ساعة).",
+                    .Weight = 25,
+                    .IsCompleted = hasWorkSchedule,
+                    .TargetTabIndex = 0
+                },
+                New SetupReadinessItem With {
+                    .Key = "OvertimeMultipliers",
+                    .Title = "معاملات العمل الإضافي",
+                    .Hint = "تحقق من مضاعف ساعة ويوم العمل الإضافي بحيث لا يقل عن 1.0x.",
+                    .Weight = 15,
+                    .IsCompleted = hasOvertimeMultipliers,
+                    .TargetTabIndex = 0
+                },
+                New SetupReadinessItem With {
+                    .Key = "CalcAndAbsence",
+                    .Title = "وعاء الاحتساب وسياسة الغياب والتأخير",
+                    .Hint = "اختر وعاء الاحتساب (الأساسي أو الإجمالي) وتأكد من صحة معامل الغياب وفترة السماح.",
+                    .Weight = 15,
+                    .IsCompleted = hasCalcAndAbsence,
+                    .TargetTabIndex = 0
+                },
+                New SetupReadinessItem With {
+                    .Key = "PayrollApproval",
+                    .Title = "مراجعة واعتماد الضوابط",
+                    .Hint = "الضوابط ما زالت على الإعداد الافتراضي — راجع القيم واضغط «حفظ واعتماد الضوابط» لتفعيلها رسمياً.",
+                    .Weight = 20,
+                    .IsCompleted = isApproved,
+                    .TargetTabIndex = 0
+                },
+                New SetupReadinessItem With {
+                    .Key = "LeaveTypesReady",
+                    .Title = "أنواع الإجازات المرتبطة بالرواتب",
+                    .Hint = "تأكد من وجود أنواع إجازات معرّفة بالنظام لربط الإجازات والخصومات بمسير الرواتب.",
+                    .Weight = 10,
+                    .IsCompleted = hasLeaveTypes,
+                    .TargetTabIndex = 0
+                }
+            }
+
+            PayrollReadinessReport = SetupReadinessEvaluator.Evaluate(
+                checks,
+                "ضوابط ومعايير احتساب الرواتب مكتملة وجاهزة للعمل",
+                "ضوابط احتساب الرواتب تحتاج إلى مراجعة أو اعتماد",
+                "إعدادات وضوابط الرواتب غير جاهزة بعد",
+                "أكمل أو عدّل الضوابط الناقصة أدناه ثم اضغط حفظ؛ سيختفي هذا التنبيه تلقائياً فور اتمام الجاهزية."
+            )
         End Sub
 
         Private Sub SavePayrollSettings(parameter As Object)
@@ -154,10 +277,20 @@ Namespace ViewModels
             If PayrollRules Is Nothing Then Return
 
             Try
-                Dim user = If(Services.Session.CurrentUser IsNot Nothing, Services.Session.CurrentUser.Username, "System")
-                _hrService.SavePayrollSettings(PayrollRules, user)
+                Dim user As String = Nothing
+                If Services.Session.CurrentUser IsNot Nothing Then
+                    user = If(Not String.IsNullOrWhiteSpace(Services.Session.CurrentUser.Username),
+                              Services.Session.CurrentUser.Username,
+                              Services.Session.CurrentUser.FullName)
+                End If
+                If String.IsNullOrWhiteSpace(user) OrElse user.Equals("System", StringComparison.OrdinalIgnoreCase) Then
+                    user = "Admin"
+                End If
+                _hrService.SavePayrollSettings(PayrollRules, user.Trim())
+                _hasSavedPayrollInSession = True
                 RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.SettingsSavedSuccess)
                 LoadData()
+                Helpers.SetupReadinessHub.NotifySettingsChanged("HRSettings")
             Catch ex As Exception
                 Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.HR.SettingsSaveError)
             End Try

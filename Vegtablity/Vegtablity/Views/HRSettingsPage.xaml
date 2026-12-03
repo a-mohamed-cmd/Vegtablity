@@ -21,6 +21,7 @@
     <Grid Background="#F8FAFC" Margin="15">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
@@ -122,8 +123,14 @@
             </Grid>
         </Border>
 
+        <!-- Smart Payroll Readiness Guidance Banner (Auto-hides when 100% ready) -->
+        <controls:SetupReadinessBannerControl Grid.Row="1"
+                                              Report="{Binding PayrollReadinessReport}"
+                                              NavigateCommand="{Binding NavigateToMissingPayrollCommand}"
+                                              RefreshCommand="{Binding RefreshPayrollReadinessCommand}"/>
+
         <!-- Main Content Area -->
-        <Grid Grid.Row="1">
+        <Grid Grid.Row="2">
             <!-- ════════════════════════════════════════════════════════════════ -->
             <!-- TAB 0: PAYROLL CALCULATION RULES VIEW                           -->
             <!-- ════════════════════════════════════════════════════════════════ -->
@@ -439,7 +446,7 @@
         </Grid>
 
         <!-- Modern Floating Snackbar Notification (Always at bottom of entire page) -->
-        <Border x:Name="SnackbarBorder" Grid.RowSpan="2" VerticalAlignment="Bottom" HorizontalAlignment="Center" 
+        <Border x:Name="SnackbarBorder" Grid.RowSpan="3" VerticalAlignment="Bottom" HorizontalAlignment="Center" 
                 Background="#0F172A" CornerRadius="12" Padding="20,12" Margin="0,0,0,30" 
                 Visibility="Collapsed" Panel.ZIndex="500" Opacity="0" IsHitTestVisible="False">
             <Border.Effect>

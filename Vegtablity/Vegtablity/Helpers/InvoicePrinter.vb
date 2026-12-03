@@ -34,8 +34,44 @@ Public Class InvoicePrinter
     Private Shared ReadOnly ITEMS_PER_PAGE As Integer = CInt(Math.Floor((ITEM_END_CM - ITEM_START_CM) * 10 / ROW_H_MM))
 
     ' ══════════════════════════════════════════════════════
-    '  نقطة الدخول الرئيسية
+    '  نقطة الدخول الرئيسية والمشتركة للطباعة برقم الفاتورة
     ' ══════════════════════════════════════════════════════
+    ''' <summary>
+    ''' طباعة الفاتورة مباشرةً باستخدام نفس تصميم وإعدادات النظام المعتمدة دون تكرار.
+    ''' </summary>
+    Public Shared Function PrintInvoiceById(invID As Integer,
+                                            Optional invoiceService As Services.InvoiceService = Nothing,
+                                            Optional settingsService As Services.SettingsService = Nothing) As Boolean
+        If invID <= 0 Then Return False
+
+        Dim invSvc = If(invoiceService, New Services.InvoiceService())
+        Dim reportData = invSvc.GetInvoiceForReport(invID)
+        If reportData Is Nothing OrElse reportData.Header Is Nothing Then
+            Return False
+        End If
+
+        Dim useCustomDesign As Boolean = False
+        Try
+            Dim setSvc = If(settingsService, New Services.SettingsService())
+            Dim company = setSvc.GetCompanyInfo()
+            If company IsNot Nothing Then
+                useCustomDesign = company.UseCustomInvoiceDesign
+            End If
+        Catch
+            ' Fallback if DB is not ready
+        End Try
+
+        If useCustomDesign Then
+            Dim printer As New InvoicePrinterCustom()
+            printer.PrintSalesInvoice(reportData)
+        Else
+            Dim printer As New InvoicePrinter()
+            printer.PrintSalesInvoice(reportData)
+        End If
+
+        Return True
+    End Function
+
     Public Sub PrintSalesInvoice(reportData As Models.InvoiceReportData)
         If reportData Is Nothing OrElse reportData.Header Is Nothing OrElse
            reportData.Details Is Nothing OrElse reportData.Details.Count = 0 Then

@@ -172,48 +172,16 @@ Namespace Controls
         '  Quantity & Cost Handling & Navigation
         ' ══════════════════════════════════════════════════════
 
-        Private Sub QuantityBox_LostFocus(sender As Object, e As RoutedEventArgs)
-            Dim tb = TryCast(sender, TextBox)
-            If tb Is Nothing Then Return
-            Dim val As Decimal = 0
-            Dim txt = tb.Text.Trim().Replace(",", ".")
-            If Decimal.TryParse(txt, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, val) Then
-                Dim detail = TryCast(Me.DataContext, RecipeDetail)
-                If detail IsNot Nothing Then
-                    detail.Qty = val
-                End If
-            End If
+        Private Sub AmountBox_ValueChanged(sender As Object, e As EventArgs)
             RaiseEvent AmountChanged(Me, EventArgs.Empty)
         End Sub
 
-        Private Sub QuantityBox_PreviewKeyDown(sender As Object, e As KeyEventArgs)
-            If e.Key = Key.Enter Then
-                e.Handled = True
-                QuantityBox_LostFocus(QuantityBox, New RoutedEventArgs())
-                FocusUnitCost()
-            End If
+        Private Sub QuantityBox_EnterCommitted(sender As Object, e As EventArgs)
+            FocusUnitCost()
         End Sub
 
-        Private Sub UnitCostBox_LostFocus(sender As Object, e As RoutedEventArgs)
-            Dim tb = TryCast(sender, TextBox)
-            If tb Is Nothing Then Return
-            Dim val As Decimal = 0
-            Dim txt = tb.Text.Trim().Replace(",", ".")
-            If Decimal.TryParse(txt, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, val) Then
-                Dim detail = TryCast(Me.DataContext, RecipeDetail)
-                If detail IsNot Nothing Then
-                    detail.UnitCost = val
-                End If
-            End If
-            RaiseEvent AmountChanged(Me, EventArgs.Empty)
-        End Sub
-
-        Private Sub UnitCostBox_PreviewKeyDown(sender As Object, e As KeyEventArgs)
-            If e.Key = Key.Enter Then
-                e.Handled = True
-                UnitCostBox_LostFocus(UnitCostBox, New RoutedEventArgs())
-                TotalPriceBox.Focus()
-            End If
+        Private Sub UnitCostBox_EnterCommitted(sender As Object, e As EventArgs)
+            TotalPriceBox.Focus()
         End Sub
 
         Private Sub TotalPriceBox_PreviewKeyDown(sender As Object, e As KeyEventArgs)
@@ -221,37 +189,6 @@ Namespace Controls
                 e.Handled = True
                 RaiseEvent RequestAddNewRow(Me, EventArgs.Empty)
             End If
-        End Sub
-
-        ' ══════════════════════════════════════════════════════
-        '  Amount Formatting, Clear on Focus & Validation
-        ' ══════════════════════════════════════════════════════
-
-        Private Sub AmountBox_GotFocus(sender As Object, e As RoutedEventArgs)
-            Dim tb = TryCast(sender, TextBox)
-            If tb Is Nothing Then Return
-            tb.SelectAll()
-        End Sub
-
-        Private Sub AmountBox_PreviewTextInput(sender As Object, e As TextCompositionEventArgs)
-            Dim tb = TryCast(sender, TextBox)
-            If tb Is Nothing Then Return
-
-            Dim text = e.Text
-            If text = "." OrElse text = "," Then
-                If tb.Text.Contains(".") OrElse tb.Text.Contains(",") Then
-                    e.Handled = True
-                    Return
-                End If
-                Return
-            End If
-
-            For Each ch In text
-                If Not Char.IsDigit(ch) Then
-                    e.Handled = True
-                    Exit Sub
-                End If
-            Next
         End Sub
 
         ' ══════════════════════════════════════════════════════

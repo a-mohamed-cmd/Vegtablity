@@ -284,6 +284,7 @@
     <Compile Include="Services\PurchaseQuoteService.vb" />
     <Compile Include="Services\SettingsService.vb" />
     <Compile Include="Services\LicenseService.vb" />
+    <Compile Include="Services\LicenseMonitorService.vb" />
     <Compile Include="Services\Session.vb" />
     <Compile Include="Services\ShiftService.vb" />
     <Compile Include="Services\StockTakeService.vb" />
@@ -303,6 +304,7 @@
     <Compile Include="Services\WarehouseService.vb" />
     <Compile Include="Services\WastageService.vb" />
     <Compile Include="ViewModels\BaseViewModel.vb" />
+    <Compile Include="ViewModels\BaseInvoiceViewModel.vb" />
     <Compile Include="ViewModels\LicenseViewModel.vb" />
     <Compile Include="ViewModels\LoginViewModel.vb" />
     <Compile Include="ViewModels\DashboardViewModel.vb" />
@@ -342,6 +344,8 @@
     <Compile Include="Helpers\BindingProxy.vb" />
     <Compile Include="Helpers\CurrencyToLetters.vb" />
     <Compile Include="Helpers\ArabicTextHelper.vb" />
+    <Compile Include="Helpers\SearchFilterHelper.vb" />
+    <Compile Include="Helpers\TextBoxBehavior.vb" />
     <Compile Include="Helpers\BooleanInverterConverter.vb" />
     <Compile Include="Helpers\ReportExporter.vb" />
     <Compile Include="Helpers\StoredProcedures.vb" />
@@ -514,6 +518,7 @@
     <Compile Include="Models\HR\PayrollSettings.vb" />
     <Compile Include="Services\HRService.vb" />
     <Compile Include="Helpers\HRDocumentPrinter.vb" />
+    <Compile Include="Helpers\SetupReadinessHelper.vb" />
     <Compile Include="ViewModels\HREmployeesViewModel.vb" />
     <Compile Include="ViewModels\HRLeavesViewModel.vb" />
     <Compile Include="ViewModels\HRAttendanceViewModel.vb" />
@@ -533,8 +538,17 @@
     <Compile Include="Controls\AttendanceRowControl.xaml.vb">
       <DependentUpon>AttendanceRowControl.xaml</DependentUpon>
     </Compile>
+    <Compile Include="Controls\InvoiceTotalsCardControl.xaml.vb">
+      <DependentUpon>InvoiceTotalsCardControl.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\NumericMathBox.xaml.vb">
+      <DependentUpon>NumericMathBox.xaml</DependentUpon>
+    </Compile>
     <Compile Include="Controls\PayrollRowControl.xaml.vb">
       <DependentUpon>PayrollRowControl.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\VoucherSmartFilterControl.xaml.vb">
+      <DependentUpon>VoucherSmartFilterControl.xaml</DependentUpon>
     </Compile>
     <Compile Include="Controls\EndOfServiceRowControl.xaml.vb">
       <DependentUpon>EndOfServiceRowControl.xaml</DependentUpon>
@@ -544,6 +558,12 @@
     </Compile>
     <Compile Include="Controls\PartnerCardControl.xaml.vb">
       <DependentUpon>PartnerCardControl.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\SetupReadinessBannerControl.xaml.vb">
+      <DependentUpon>SetupReadinessBannerControl.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\SalesDiscountProductRowControl.xaml.vb">
+      <DependentUpon>SalesDiscountProductRowControl.xaml</DependentUpon>
     </Compile>
     <Compile Include="Controls\DocumentAlertRowControl.xaml.vb">
       <DependentUpon>DocumentAlertRowControl.xaml</DependentUpon>
@@ -767,6 +787,18 @@
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>
+    <Page Include="Controls\InvoiceTotalsCardControl.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="Controls\NumericMathBox.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="Controls\VoucherSmartFilterControl.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
     <Page Include="Controls\PayrollRowControl.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
@@ -780,6 +812,14 @@
       <Generator>MSBuild:Compile</Generator>
     </Page>
     <Page Include="Controls\PartnerCardControl.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="Controls\SetupReadinessBannerControl.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="Controls\SalesDiscountProductRowControl.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>
