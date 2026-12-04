@@ -218,6 +218,19 @@ class _PosScreenState extends State<PosScreen> {
     }
   }
 
+  void _clearDeliveryInfo() {
+    if (!mounted) return;
+    setState(() {
+      _tempCustomerName = null;
+      _tempPhone = null;
+      _tempAddress = null;
+      _tempDeliveryDate = null;
+      _tempDeliveryTime = null;
+      _tempNotes = null;
+      _deliveryCleared = false;
+    });
+  }
+
   Widget _buildDeliverySummaryCard() {
     return DeliverySummaryCard(
       cardKey: _deliveryCardKey,
@@ -1838,6 +1851,8 @@ class _PosScreenState extends State<PosScreen> {
               );
               if (widget.editingInvoice != null && mounted) {
                 Navigator.pop(context, true);
+              } else {
+                _clearDeliveryInfo();
               }
               return;
             }
@@ -1852,6 +1867,8 @@ class _PosScreenState extends State<PosScreen> {
             );
             if (widget.editingInvoice != null && mounted) {
               Navigator.pop(context, true);
+            } else {
+              _clearDeliveryInfo();
             }
             return;
           }
@@ -1902,6 +1919,8 @@ class _PosScreenState extends State<PosScreen> {
 
       if (widget.editingInvoice != null && mounted) {
         Navigator.pop(context, true);
+      } else {
+        _clearDeliveryInfo();
       }
     } else {
       SnapMessageService.showErrorMessage(
