@@ -22,6 +22,7 @@ import 'general_receipt_voucher_screen.dart';
 import 'general_payment_voucher_screen.dart';
 import 'inventory/stocktake_screen.dart';
 import 'inventory/wastage_screen.dart';
+import 'inventory/warehouse_transfers_list_screen.dart';
 import 'supplier_selection_screen.dart';
 import 'daily_orders_screen.dart';
 import 'recipe_management_screen.dart';
@@ -55,6 +56,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _showSupplierPayments = true;
   bool _showStockTake = true;
   bool _showWastage = true;
+  bool _showWarehouseTransfers = true;
   bool _showDailyOrders = true;
   bool _showRecipes = true;
   bool _showBarcodePrinting = true;
@@ -138,6 +140,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _showSupplierPayments = prefs.getBool('show_supplier_payments') ?? true;
         _showStockTake = prefs.getBool('show_stocktake') ?? true;
         _showWastage = prefs.getBool('show_wastage') ?? true;
+        _showWarehouseTransfers = prefs.getBool('show_warehouse_transfers') ?? true;
         _showDailyOrders = prefs.getBool('show_daily_orders') ?? true;
         _showRecipes = prefs.getBool('show_recipes') ?? true;
         _showBarcodePrinting = prefs.getBool('show_barcode_printing') ?? true;
@@ -613,6 +616,21 @@ class _HomeScreenState extends State<HomeScreen> {
                               builder: (context) => const WastageScreen()));
                     },
                   ),
+                  if (Provider.of<AuthProvider>(context).canViewWarehouseTransfers &&
+                      _showWarehouseTransfers)
+                    _buildDrawerTile(
+                      icon: Icons.compare_arrows_rounded,
+                      color: const Color(0xFF0F766E),
+                      title: context.tr('home_warehouse_transfers'),
+                      onTap: () {
+                        Navigator.pop(context);
+                        Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (context) =>
+                                    const WarehouseTransfersListScreen()));
+                      },
+                    ),
                   if (Provider.of<SettingsProvider>(context).isProductionMode)
                     _buildDrawerTile(
                       icon: Icons.restaurant_menu_rounded,
@@ -971,6 +989,20 @@ class _HomeScreenState extends State<HomeScreen> {
         onTap: () => Navigator.push(
           context,
           MaterialPageRoute(builder: (context) => const WastageScreen()),
+        ),
+      ));
+    }
+    if (Provider.of<AuthProvider>(context).canViewWarehouseTransfers &&
+        _showWarehouseTransfers) {
+      operationsAndGatewayCards.add(_HomeMenuCardItem(
+        title: context.tr('home_warehouse_transfers'),
+        subtitle: context.tr('home_warehouse_transfers_sub'),
+        icon: Icons.compare_arrows_rounded,
+        color: const Color(0xFF0F766E),
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(
+              builder: (context) => const WarehouseTransfersListScreen()),
         ),
       ));
     }

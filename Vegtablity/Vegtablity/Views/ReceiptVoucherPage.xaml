@@ -276,7 +276,8 @@
 
                         <!-- التاريخ (أداة DateBoxControl الذكية) -->
                         <TextBlock Text="التاريخ:" FontWeight="SemiBold" Margin="0,0,0,4"/>
-                        <controls:DateBoxControl SelectedDate="{Binding EditReceiptDate, Mode=TwoWay}"
+                        <controls:DateBoxControl x:Name="ReceiptDateBox"
+                                                 SelectedDate="{Binding EditReceiptDate, Mode=TwoWay}"
                                                  Height="38" Margin="0,0,0,10"
                                                  IsEnabled="{Binding IsReceiptEditAllowed}"
                                                  ToolTip="أدخل التاريخ: dd/MM/yyyy أو ddMMyyyy"/>
@@ -288,11 +289,19 @@
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <ComboBox Grid.Column="0" ItemsSource="{Binding Partners}" SelectedValue="{Binding EditReceiptPartnerID}"
-                                      SelectedValuePath="PartnerID" DisplayMemberPath="PartnerName"
-                                      IsEnabled="{Binding IsReceiptEditAllowed}"/>
+                            <controls:SearchableDropdown
+                                Grid.Column="0"
+                                x:Name="ReceiptPartnerDropdown"
+                                ItemsSource="{Binding FilteredPartners}"
+                                DisplayMemberPath="SearchText"
+                                Watermark="ابحث عن المستلم منه بالاسم أو الهاتف..."
+                                Height="40"
+                                IsEnabled="{Binding IsReceiptEditAllowed}"
+                                SearchChanged="PartnerDropdown_SearchChanged"
+                                ItemSelected="PartnerDropdown_ItemSelected"
+                                ConfirmedAndMoveNext="PartnerDropdown_MoveNext"/>
                             <Button Grid.Column="1" Content="➕" Command="{Binding OpenNewPartnerCommand}" CommandParameter="Receipt"
-                                    Width="30" Padding="0" Margin="5,0,0,0" ToolTip="إضافة مستلم جديد"
+                                    Width="30" Padding="0" Margin="5,0,0,0" ToolTip="إضافة مستلم جديد" IsTabStop="False"
                                     IsEnabled="{Binding IsReceiptEditAllowed}"
                                     Style="{StaticResource {x:Static ToolBar.ButtonStyleKey}}"/>
                         </Grid>
@@ -302,14 +311,23 @@
                                 Visibility="{Binding IsAddingNewPartner, Converter={StaticResource BoolToVisConverter}}">
                             <StackPanel>
                                 <TextBlock Text="اسم المستلم الجديد *" FontWeight="SemiBold" Margin="0,0,0,4"/>
-                                <TextBox Text="{Binding NewPartnerName, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource ModernTextBoxStyle}" Margin="0,0,0,10"/>
+                                <TextBox x:Name="NewPartnerNameBox" Text="{Binding NewPartnerName, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource ModernTextBoxStyle}" Margin="0,0,0,10"
+                                         PreviewKeyDown="NewPartnerNameBox_PreviewKeyDown"/>
                                 
                                 <TextBlock Text="النوع" FontWeight="SemiBold" Margin="0,0,0,4"/>
-                                <ComboBox ItemsSource="{Binding PartnerTypesList}" SelectedItem="{Binding NewPartnerType}" Margin="0,0,0,10"/>
+                                <controls:SearchableDropdown
+                                    x:Name="NewPartnerTypeDropdown"
+                                    ItemsSource="{Binding FilteredPartnerTypes}"
+                                    SelectedItem="{Binding NewPartnerType, Mode=TwoWay}"
+                                    Watermark="اختر نوع الشريك..."
+                                    Height="36" Margin="0,0,0,10"
+                                    SearchChanged="NewPartnerTypeDropdown_SearchChanged"
+                                    ItemSelected="NewPartnerTypeDropdown_ItemSelected"
+                                    ConfirmedAndMoveNext="NewPartnerTypeDropdown_MoveNext"/>
                                 
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                                     <Button Content="إلغاء" Command="{Binding CancelNewPartnerCommand}" Margin="0,0,5,0" Width="60" Style="{StaticResource {x:Static ToolBar.ButtonStyleKey}}"/>
-                                    <Button Content="حفظ" Command="{Binding SaveNewPartnerCommand}" CommandParameter="Receipt" Width="60" Background="#27ae60" Foreground="White" BorderThickness="0"/>
+                                    <Button x:Name="BtnSaveNewPartner" Content="حفظ" Command="{Binding SaveNewPartnerCommand}" CommandParameter="Receipt" Width="60" Background="#27ae60" Foreground="White" BorderThickness="0"/>
                                 </StackPanel>
                             </StackPanel>
                         </Border>
@@ -329,26 +347,39 @@
 
                         <!-- المبلغ (أداة NumericMathBox الذكية) -->
                         <TextBlock Text="المبلغ *:" FontWeight="SemiBold" Margin="0,0,0,4"/>
-                        <controls:NumericMathBox Value="{Binding EditReceiptAmount, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                        <controls:NumericMathBox x:Name="ReceiptAmountBox"
+                                                 Value="{Binding EditReceiptAmount, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                  Height="38" Margin="0,0,0,2" DecimalPlaces="3" AllowNegative="False"
                                                  BoxFontSize="14" BoxFontWeight="Bold"
-                                                 IsEnabled="{Binding IsReceiptEditAllowed}"/>
+                                                 IsEnabled="{Binding IsReceiptEditAllowed}"
+                                                 EnterCommitted="AmountBox_EnterCommitted"/>
                         <TextBlock Text="{Binding ReceiptAmountError}" Foreground="#e74c3c" FontSize="11" Margin="2,0,0,8" TextWrapping="Wrap"
                                    Visibility="{Binding ReceiptAmountError, Converter={StaticResource StringToVisConverter}}"/>
 
-                        <!-- طريقة الدفع -->
+                        <!-- طريقة الدفع (أداة SearchableDropdown الذكية) -->
                         <TextBlock Text="طريقة الدفع:" FontWeight="SemiBold" Margin="0,0,0,4"/>
-                        <ComboBox ItemsSource="{Binding PaymentMethods}" SelectedValue="{Binding EditReceiptPaymentMethod}" SelectedValuePath="AccountID" DisplayMemberPath="AccountName" Margin="0,0,0,10"
-                                  IsEnabled="{Binding IsReceiptEditAllowed}"/>
+                        <controls:SearchableDropdown
+                            x:Name="ReceiptPaymentMethodDropdown"
+                            ItemsSource="{Binding FilteredPaymentMethods}"
+                            DisplayMemberPath="AccountName"
+                            Watermark="اختر طريقة الدفع (نقدي / بنكي)..."
+                            Height="38" Margin="0,0,0,10"
+                            IsEnabled="{Binding IsReceiptEditAllowed}"
+                            SearchChanged="PaymentMethodDropdown_SearchChanged"
+                            ItemSelected="PaymentMethodDropdown_ItemSelected"
+                            ConfirmedAndMoveNext="PaymentMethodDropdown_MoveNext"/>
 
                         <!-- البيان / الوصف -->
                         <TextBlock Text="الوصف / البيان:" FontWeight="SemiBold" Margin="0,0,0,4"/>
-                        <TextBox Text="{Binding EditReceiptDescription, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource ModernTextBoxStyle}" Margin="0,0,0,15" TextWrapping="Wrap" MinHeight="40"
-                                 IsReadOnly="{Binding IsReceiptPosted}"/>
+                        <TextBox x:Name="ReceiptDescriptionBox"
+                                 Text="{Binding EditReceiptDescription, UpdateSourceTrigger=PropertyChanged}"
+                                 Style="{StaticResource ModernTextBoxStyle}" Margin="0,0,0,15" TextWrapping="Wrap" MinHeight="40"
+                                 IsReadOnly="{Binding IsReceiptPosted}"
+                                 PreviewKeyDown="DescriptionBox_PreviewKeyDown"/>
 
                         <!-- شريط الأزرار الذكية -->
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,10,0,0">
-                            <Button Content="💾 حفظ" Command="{Binding SaveReceiptCommand}" Style="{StaticResource ModernButtonStyle}" Width="85" Margin="4"
+                            <Button x:Name="BtnSaveReceipt" Content="💾 حفظ" Command="{Binding SaveReceiptCommand}" Style="{StaticResource ModernButtonStyle}" Width="85" Margin="4"
                                     Visibility="{Binding IsReceiptSaveVisible, Converter={StaticResource BoolToVisConverter}}"
                                     ToolTip="حفظ بيانات السند"/>
                             <Button Content="🆕 جديد" Command="{Binding NewReceiptCommand}" Style="{StaticResource ModernButtonStyle}" Width="85" Margin="4" Background="#3498db"
@@ -356,6 +387,15 @@
                             <Button Content="🗑️ حذف" Command="{Binding DeleteReceiptCommand}" Style="{StaticResource ModernButtonStyle}" Width="85" Margin="4" Background="#e74c3c"
                                     IsEnabled="{Binding ReceiptPermissions.CanDelete}" ToolTip="حذف السند الحالي"/>
                         </StackPanel>
+
+                        <!-- خيار تثبيت الصفحة بعد الحفظ -->
+                        <Border Background="#F0FDF4" BorderBrush="#BBF7D0" BorderThickness="1" CornerRadius="8" Padding="10,7" Margin="0,10,0,0">
+                            <CheckBox Content="📌 تثبيت شاشة الإدخال لإدخال سند آخر بعد الحفظ"
+                                      IsChecked="{Binding PinReceiptAfterSave, Mode=TwoWay}"
+                                      FontSize="12.5" FontWeight="SemiBold" Foreground="#166534"
+                                      VerticalContentAlignment="Center" Cursor="Hand"
+                                      ToolTip="عند التفعيل تبقى لوحة الإدخال مفتوحة وتُجهّز تلقائياً لإدخال سند جديد بعد الحفظ"/>
+                        </Border>
 
                         <!-- أزرار الترحيل / إلغاء الترحيل والطباعة -->
                         <Border BorderBrush="#eee" BorderThickness="0,1,0,0" Margin="0,12,0,0" Padding="0,12,0,0">

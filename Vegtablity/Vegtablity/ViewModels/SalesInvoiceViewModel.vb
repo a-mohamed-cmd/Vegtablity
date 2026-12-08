@@ -56,22 +56,16 @@ Namespace ViewModels
             End If
         End Sub
 
-        ''' <summary>فلترة قائمة الشركاء بحسب نص البحث عبر الـ Database</summary>
+        ''' <summary>فلترة قائمة الشركاء محلياً في الذاكرة بحسب نص البحث دون استعلام قاعدة البيانات مع كل حرف</summary>
         Public Sub ApplyPartnerFilter(Optional searchText As String = "")
-            Dim txt = searchText.Trim()
-
-            Dim settingsSvc As New Vegtablity.Services.SettingsService()
-            Dim compInfo = settingsSvc.GetCompanyInfo()
-            Dim isUnified = If(compInfo IsNot Nothing, compInfo.UnifiedPartnerSearch, True)
-
-            Dim partnerList As System.Collections.Generic.List(Of Partner)
-            If isUnified Then
-                partnerList = _partnerService.SearchAllPartners(txt)
-            Else
-                partnerList = _partnerService.SearchPartners("Customer", txt)
+            If AllPartners Is Nothing Then
+                Dim settingsSvc As New Vegtablity.Services.SettingsService()
+                Dim compInfo = settingsSvc.GetCompanyInfo()
+                Dim isUnified = If(compInfo IsNot Nothing, compInfo.UnifiedPartnerSearch, True)
+                AllPartners = If(isUnified, _partnerService.SearchAllPartners(""), _partnerService.GetAllPartners("Customer"))
             End If
 
-            FilteredPartners = New ObservableCollection(Of Partner)(partnerList)
+            FilteredPartners = New ObservableCollection(Of Partner)(Services.PartnerService.FilterPartners(AllPartners, searchText))
             OnPropertyChanged(NameOf(FilteredPartners))
         End Sub
 
@@ -163,6 +157,232 @@ Namespace ViewModels
             End Get
         End Property
 
+        ' --- Delivery Info (temp_order) Card State ---
+        Private _isTempOrderDeliveryMode As Boolean = False
+        Public Property IsTempOrderDeliveryMode As Boolean
+            Get
+                Return _isTempOrderDeliveryMode
+            End Get
+            Set(value As Boolean)
+                SetProperty(_isTempOrderDeliveryMode, value)
+            End Set
+        End Property
+
+        Private _isDeliveryEditorOpen As Boolean = False
+        Public Property IsDeliveryEditorOpen As Boolean
+            Get
+                Return _isDeliveryEditorOpen
+            End Get
+            Set(value As Boolean)
+                SetProperty(_isDeliveryEditorOpen, value)
+            End Set
+        End Property
+
+        Private _isSearchingDeliveryPhone As Boolean = False
+        Public Property IsSearchingDeliveryPhone As Boolean
+            Get
+                Return _isSearchingDeliveryPhone
+            End Get
+            Set(value As Boolean)
+                SetProperty(_isSearchingDeliveryPhone, value)
+            End Set
+        End Property
+
+        Private _isPopulatingDeliveryDraft As Boolean = False
+        Private _lastSearchedDeliveryPhone As String = String.Empty
+
+        Private _draftTempPhone As String = String.Empty
+        Public Property DraftTempPhone As String
+            Get
+                Return _draftTempPhone
+            End Get
+            Set(value As String)
+                Dim cleanVal = If(value, String.Empty)
+                If SetProperty(_draftTempPhone, cleanVal) AndAlso Not _isPopulatingDeliveryDraft Then
+                    TriggerPhoneLookupIfEligible(cleanVal)
+                End If
+            End Set
+        End Property
+
+        Private _draftTempCustomerName As String = String.Empty
+        Public Property DraftTempCustomerName As String
+            Get
+                Return _draftTempCustomerName
+            End Get
+            Set(value As String)
+                SetProperty(_draftTempCustomerName, If(value, String.Empty))
+            End Set
+        End Property
+
+        Private _draftTempAddress As String = String.Empty
+        Public Property DraftTempAddress As String
+            Get
+                Return _draftTempAddress
+            End Get
+            Set(value As String)
+                SetProperty(_draftTempAddress, If(value, String.Empty))
+            End Set
+        End Property
+
+        Private _draftTempDeliveryDateText As String = String.Empty
+        Public Property DraftTempDeliveryDateText As String
+            Get
+                Return _draftTempDeliveryDateText
+            End Get
+            Set(value As String)
+                SetProperty(_draftTempDeliveryDateText, If(value, String.Empty))
+            End Set
+        End Property
+
+        Private _draftTempDeliveryTime As String = String.Empty
+        Public Property DraftTempDeliveryTime As String
+            Get
+                Return _draftTempDeliveryTime
+            End Get
+            Set(value As String)
+                SetProperty(_draftTempDeliveryTime, If(value, String.Empty))
+            End Set
+        End Property
+
+        Public Property OpenDeliveryCardCommand As ICommand
+        Public Property SaveDeliveryCardCommand As ICommand
+        Public Property ClearDeliveryCardCommand As ICommand
+        Public Property CloseDeliveryCardCommand As ICommand
+        Public Property SetDeliveryDateTodayCommand As ICommand
+        Public Property SetDeliveryDateTomorrowCommand As ICommand
+        Public Property SetDeliveryTimeSlotCommand As ICommand
+
+        Private Sub RefreshDeliveryModeSetting(Optional compInfo As CompanyInfo = Nothing)
+            Try
+                Dim info = If(compInfo, New SettingsService().GetCompanyInfo())
+                Dim mode = If(info IsNot Nothing AndAlso info.DeliverySystemMode IsNot Nothing, info.DeliverySystemMode.Trim().ToLowerInvariant(), "direct")
+                IsTempOrderDeliveryMode = (mode = "temp_order")
+            Catch
+                IsTempOrderDeliveryMode = False
+            End Try
+        End Sub
+
+        Private Sub TriggerPhoneLookupIfEligible(rawPhone As String)
+            Dim digits = rawPhone.Trim().Replace(" ", "").Replace("-", "").Replace("+", "")
+            If digits.Length < 8 Then
+                _lastSearchedDeliveryPhone = String.Empty
+                Return
+            End If
+            If String.Equals(digits, _lastSearchedDeliveryPhone, StringComparison.Ordinal) Then Return
+            _lastSearchedDeliveryPhone = digits
+            IsSearchingDeliveryPhone = True
+            System.Threading.Tasks.Task.Run(Sub()
+                Dim res = _invoiceService.SearchDeliveryCustomerByPhone(digits)
+                System.Windows.Application.Current?.Dispatcher?.BeginInvoke(New Action(Sub()
+                    IsSearchingDeliveryPhone = False
+                    Dim currentClean = If(DraftTempPhone, String.Empty).Trim().Replace(" ", "").Replace("-", "").Replace("+", "")
+                    If currentClean <> digits Then Return
+                    If String.IsNullOrWhiteSpace(DraftTempCustomerName) AndAlso Not String.IsNullOrWhiteSpace(res.CustomerName) Then
+                        DraftTempCustomerName = res.CustomerName
+                    End If
+                    If String.IsNullOrWhiteSpace(DraftTempAddress) AndAlso Not String.IsNullOrWhiteSpace(res.Address) Then
+                        DraftTempAddress = res.Address
+                    End If
+                End Sub))
+            End Sub)
+        End Sub
+
+        Private Sub ExecuteOpenDeliveryCard(parameter As Object)
+            If CurrentInvoice Is Nothing OrElse Not IsTempOrderDeliveryMode Then Return
+            _isPopulatingDeliveryDraft = True
+            Try
+                Dim partnerObj As Partner = Nothing
+                If CurrentInvoice.PartnerID.HasValue AndAlso AllPartners IsNot Nothing Then
+                    partnerObj = AllPartners.FirstOrDefault(Function(p) p.PartnerID = CurrentInvoice.PartnerID.Value)
+                End If
+                Dim isGeneralCashPartner = (partnerObj Is Nothing) OrElse
+                                           String.Equals(If(partnerObj.PartnerName, "").Trim(), "نقدي عام", StringComparison.Ordinal) OrElse
+                                           String.Equals(If(partnerObj.PartnerName, "").Trim(), "سند مباشر", StringComparison.Ordinal)
+
+                DraftTempPhone = If(Not String.IsNullOrWhiteSpace(CurrentInvoice.TempPhone),
+                                    CurrentInvoice.TempPhone.Trim(),
+                                    If(Not isGeneralCashPartner AndAlso Not String.IsNullOrWhiteSpace(partnerObj.Phone), partnerObj.Phone.Trim(), String.Empty))
+                DraftTempCustomerName = If(Not String.IsNullOrWhiteSpace(CurrentInvoice.TempCustomerName),
+                                           CurrentInvoice.TempCustomerName.Trim(),
+                                           If(Not isGeneralCashPartner AndAlso Not String.IsNullOrWhiteSpace(partnerObj.PartnerName), partnerObj.PartnerName.Trim(), String.Empty))
+                DraftTempAddress = If(Not String.IsNullOrWhiteSpace(CurrentInvoice.TempAddress),
+                                      CurrentInvoice.TempAddress.Trim(),
+                                      If(Not isGeneralCashPartner AndAlso Not String.IsNullOrWhiteSpace(partnerObj.Address), partnerObj.Address.Trim(), String.Empty))
+                DraftTempDeliveryDateText = If(CurrentInvoice.TempDeliveryDate.HasValue,
+                                               CurrentInvoice.TempDeliveryDate.Value.ToString("dd/MM/yyyy"),
+                                               String.Empty)
+                DraftTempDeliveryTime = If(CurrentInvoice.TempDeliveryTime, String.Empty).Trim()
+                _lastSearchedDeliveryPhone = DraftTempPhone.Trim().Replace(" ", "").Replace("-", "").Replace("+", "")
+            Finally
+                _isPopulatingDeliveryDraft = False
+            End Try
+            IsDeliveryEditorOpen = True
+        End Sub
+
+        Private Function TryParseDeliveryDate(raw As String, ByRef parsed As DateTime?) As Boolean
+            Dim clean = If(raw, String.Empty).Trim().Replace("-", "/").Replace(".", "/")
+            If String.IsNullOrWhiteSpace(clean) Then
+                parsed = Nothing
+                Return True
+            End If
+            If clean.Length = 8 AndAlso Not clean.Contains("/") Then
+                clean = clean.Substring(0, 2) & "/" & clean.Substring(2, 2) & "/" & clean.Substring(4, 4)
+            End If
+            Dim dt As DateTime
+            If DateTime.TryParseExact(clean, {"dd/MM/yyyy", "d/M/yyyy", "yyyy/MM/dd", "dd/MM/yy"},
+                                      System.Globalization.CultureInfo.InvariantCulture,
+                                      System.Globalization.DateTimeStyles.None, dt) Then
+                parsed = dt.Date
+                Return True
+            End If
+            Return False
+        End Function
+
+        Private Sub ExecuteSaveDeliveryCard(parameter As Object)
+            If CurrentInvoice Is Nothing OrElse Not IsEditAllowed Then
+                IsDeliveryEditorOpen = False
+                Return
+            End If
+
+            Dim parsedDate As DateTime? = Nothing
+            If Not TryParseDeliveryDate(DraftTempDeliveryDateText, parsedDate) Then
+                Errors.SnapMessageService.ShowWarning("صيغة تاريخ التوصيل غير صحيحة. استخدم: dd/MM/yyyy (مثال: 05/12/2026).", "تنبيه التاريخ")
+                Return
+            End If
+
+            CurrentInvoice.TempCustomerName = If(String.IsNullOrWhiteSpace(DraftTempCustomerName), Nothing, DraftTempCustomerName.Trim())
+            CurrentInvoice.TempPhone = If(String.IsNullOrWhiteSpace(DraftTempPhone), Nothing, DraftTempPhone.Trim())
+            CurrentInvoice.TempAddress = If(String.IsNullOrWhiteSpace(DraftTempAddress), Nothing, DraftTempAddress.Trim())
+            CurrentInvoice.TempDeliveryDate = parsedDate
+            CurrentInvoice.TempDeliveryTime = If(String.IsNullOrWhiteSpace(DraftTempDeliveryTime), Nothing, DraftTempDeliveryTime.Trim())
+            CurrentInvoice.ClearDeliveryInfo = Not CurrentInvoice.HasTempDeliveryInfo
+
+            IsDeliveryEditorOpen = False
+        End Sub
+
+        Private Sub ExecuteClearDeliveryCard(parameter As Object)
+            If CurrentInvoice Is Nothing OrElse Not IsEditAllowed Then Return
+            _isPopulatingDeliveryDraft = True
+            Try
+                DraftTempPhone = String.Empty
+                DraftTempCustomerName = String.Empty
+                DraftTempAddress = String.Empty
+                DraftTempDeliveryDateText = String.Empty
+                DraftTempDeliveryTime = String.Empty
+                _lastSearchedDeliveryPhone = String.Empty
+            Finally
+                _isPopulatingDeliveryDraft = False
+            End Try
+            CurrentInvoice.TempCustomerName = Nothing
+            CurrentInvoice.TempPhone = Nothing
+            CurrentInvoice.TempAddress = Nothing
+            CurrentInvoice.TempDeliveryDate = Nothing
+            CurrentInvoice.TempDeliveryTime = Nothing
+            CurrentInvoice.ClearDeliveryInfo = True
+            IsDeliveryEditorOpen = False
+            RaiseEvent RequestSnackbar("تم مسح بيانات التوصيل من الفاتورة")
+        End Sub
+
         ' --- Commands ---
         Public Property SaveCommand As ICommand
         Public Property PostCommand As ICommand
@@ -244,6 +464,13 @@ Namespace ViewModels
             ImportExcelCommand = New RelayCommand(AddressOf ExecuteImportExcel, AddressOf CanExecuteImportExcel)
             DownloadTemplateCommand = New RelayCommand(Sub(p) ExcelImporter.DownloadTemplate())
             SendPaymentLinkCommand = New RelayCommand(AddressOf ExecuteSendPaymentLink, AddressOf CanExecuteSendPaymentLink)
+            OpenDeliveryCardCommand = New RelayCommand(AddressOf ExecuteOpenDeliveryCard, Function(p) IsTempOrderDeliveryMode AndAlso CurrentInvoice IsNot Nothing)
+            SaveDeliveryCardCommand = New RelayCommand(AddressOf ExecuteSaveDeliveryCard)
+            ClearDeliveryCardCommand = New RelayCommand(AddressOf ExecuteClearDeliveryCard, Function(p) IsEditAllowed)
+            CloseDeliveryCardCommand = New RelayCommand(Sub(p) IsDeliveryEditorOpen = False)
+            SetDeliveryDateTodayCommand = New RelayCommand(Sub(p) DraftTempDeliveryDateText = DateTime.Today.ToString("dd/MM/yyyy"))
+            SetDeliveryDateTomorrowCommand = New RelayCommand(Sub(p) DraftTempDeliveryDateText = DateTime.Today.AddDays(1).ToString("dd/MM/yyyy"))
+            SetDeliveryTimeSlotCommand = New RelayCommand(Sub(p) If p IsNot Nothing Then DraftTempDeliveryTime = p.ToString())
 
             ' Pagination Commands
             InitializeInvoiceDetailsBase()
@@ -269,6 +496,7 @@ Namespace ViewModels
             Try
                 Dim settingsSvc As New Vegtablity.Services.SettingsService()
                 Dim compInfo = settingsSvc.GetCompanyInfo()
+                RefreshDeliveryModeSetting(compInfo)
                 Dim isUnified = If(compInfo IsNot Nothing, compInfo.UnifiedPartnerSearch, True)
 
                 Dim partnerList As System.Collections.Generic.List(Of Partner)
@@ -392,6 +620,8 @@ Namespace ViewModels
 
 
         Private Sub ExecuteNew(parameter As Object)
+            RefreshDeliveryModeSetting()
+            IsDeliveryEditorOpen = False
             ResetDetailsState()
             CurrentInvoice = New InvoiceHeader() With {
                 .InvType = "Sales",
@@ -401,6 +631,14 @@ Namespace ViewModels
                 .Discount = 0,
                 .PaidAmount = 0,
                 .ShiftID = Nothing,
+                .DeviceName = SafeMachineName(),
+                .ClientRequestId = Guid.NewGuid().ToString("N"),
+                .TempCustomerName = Nothing,
+                .TempPhone = Nothing,
+                .TempAddress = Nothing,
+                .TempDeliveryDate = Nothing,
+                .TempDeliveryTime = Nothing,
+                .ClearDeliveryInfo = False,
                 .Details = New ObservableCollection(Of InvoiceDetail)()
             }
             If Warehouses.Any() Then
@@ -418,6 +656,8 @@ Namespace ViewModels
         ''' <summary>Load an existing invoice by ID (called from Invoice Dashboard)</summary>
         Public Sub LoadInvoice(invID As Integer)
             Try
+                RefreshDeliveryModeSetting()
+                IsDeliveryEditorOpen = False
                 Dim loaded = _invoiceService.LoadInvoiceForEdit(invID)
                 If loaded IsNot Nothing Then
                     ResetDetailsState()
@@ -428,6 +668,7 @@ Namespace ViewModels
                     Next
                     ' Replace Details with an empty observable (UpdateDetailsPagination will populate it)
                     loaded.Details = New ObservableCollection(Of InvoiceDetail)()
+                    loaded.ClearDeliveryInfo = False
                     CurrentInvoice = loaded
 
                     If Not CurrentInvoice.IsPosted AndAlso _allInvoiceDetails.Count = 0 Then
@@ -448,6 +689,7 @@ Namespace ViewModels
         End Sub
 
         Private Function CanExecuteSave(parameter As Object) As Boolean
+            If _isSaving Then Return False
             If CurrentInvoice Is Nothing OrElse CurrentInvoice.IsPosted Then Return False
             ' Permission Check
             If CurrentInvoice.InvID = 0 AndAlso Not CurrentPermissions.CanAdd Then Return False
@@ -463,7 +705,15 @@ Namespace ViewModels
 
             Return True
         End Function
+
+        Private _lastSavedFingerprint As String = String.Empty
+        Private _lastSavedUtc As DateTime = DateTime.MinValue
+
         Private Sub ExecuteSave(parameter As Object)
+            If _isSaving Then Return
+            _isSaving = True
+            OnPropertyChanged(NameOf(IsSaving))
+            System.Windows.Input.CommandManager.InvalidateRequerySuggested()
             Try
                 ' Identify valid rows (those with a ProductID) and empty rows to be ignored
                 Dim validDetails = _allInvoiceDetails.Where(Function(d) d.ProductID > 0).ToList()
@@ -483,6 +733,37 @@ Namespace ViewModels
                 CurrentInvoice.Details = New ObservableCollection(Of InvoiceDetail)(validDetails)
                 RecalculateTotals()
 
+                ' ── فحص حدود القيم المالية (الخصم والمدفوع) لمنع أخطاء الإدخال ──
+                Dim boundsErr = ValidateFinancialBounds(CurrentInvoice)
+                If Not String.IsNullOrEmpty(boundsErr) Then
+                    Errors.SnapMessageService.ShowWarning(boundsErr, "تحقق من القيم المالية")
+                    Return
+                End If
+
+                ' ── تنبيه تكرار نفس الصنف داخل الفاتورة ──
+                Dim dupNames = FindDuplicateProductNames(validDetails)
+                If dupNames.Count > 0 Then
+                    Dim dupMsg = "تنبيه: تم إدخال نفس الصنف في أكثر من سطر داخل الفاتورة:" & vbCrLf &
+                                 String.Join(vbCrLf, dupNames.Select(Function(n) "  • " & n)) & vbCrLf & vbCrLf &
+                                 "هل تريد المتابعة والحفظ أم مراجعة الأصناف؟"
+                    If Not Errors.SnapMessageService.Confirm(dupMsg, "فحص تكرار الأصناف", Errors.SnapConfirmIntent.WarningAction, "نعم، متابعة والحفظ", "مراجعة") Then
+                        Return
+                    End If
+                End If
+
+                ' ── حماية من التكرار المتتالي العرضي لنفس الفاتورة خلال 45 ثانية ──
+                Dim currentFingerprint = ComputeInvoiceFingerprint(CurrentInvoice, validDetails)
+                If CurrentInvoice.InvID = 0 AndAlso
+                   Not String.IsNullOrEmpty(_lastSavedFingerprint) AndAlso
+                   String.Equals(currentFingerprint, _lastSavedFingerprint, StringComparison.Ordinal) AndAlso
+                   (DateTime.UtcNow - _lastSavedUtc).TotalSeconds <= 45 Then
+                    If Not Errors.SnapMessageService.Confirm(
+                        "تنبيه حماية من التكرار: بيانات هذه الفاتورة مطابقة تماماً لآخر فاتورة تم حفظها قبل قليل." & vbCrLf & "هل تريد حفظها كفاتورة جديدة على أي حال؟",
+                        "تأكيد منع التكرار", Errors.SnapConfirmIntent.WarningAction, "نعم، حفظ كفاتورة جديدة", "إلغاء ومراجعة") Then
+                        Return
+                    End If
+                End If
+
                 ' Validate Stock (soft warning)
                 If Not ValidateStockForAllItems() Then
                     If Not Errors.SnapMessageService.Confirm(Errors.SystemMessages.Invoices.OverStockDraftConfirm, Errors.SystemMessages.Invoices.OverStockTitle, Errors.SnapConfirmIntent.WarningAction, Errors.SystemMessages.Invoices.OverStockDraftBtn, Errors.SystemMessages.Common.BtnCancel) Then
@@ -494,11 +775,14 @@ Namespace ViewModels
                 If Services.Session.CurrentUser IsNot Nothing Then
                     CurrentInvoice.UserID = Services.Session.CurrentUser.UserID
                 End If
+                If String.IsNullOrWhiteSpace(CurrentInvoice.DeviceName) Then
+                    CurrentInvoice.DeviceName = SafeMachineName()
+                End If
+                If CurrentInvoice.InvID = 0 AndAlso String.IsNullOrWhiteSpace(CurrentInvoice.ClientRequestId) Then
+                    CurrentInvoice.ClientRequestId = Guid.NewGuid().ToString("N")
+                End If
 
                 ' منع ازدواجية قيد التحصيل للبوابات الإلكترونية:
-                ' إذا تم اختيار حساب بوابة الدفع كطريقة تحصيل للفاتورة، نحفظ الفاتورة كـ (غير مسددة بانتظار تحصيل الرابط PaidAmount = 0)
-                ' مع الاحتفاظ بـ PaymentAccountID لبوابة الدفع المختارة حتى يبقى زر رابط الدفع ظاهراً ومرتبطاً بالبوابة،
-                ' وحتى يُنشئ تريجر الفاتورة قيد المبيعات فقط (من حـ/ العميل أو 1201 إلى حـ/ المبيعات)، وعند تحصيل الرابط فعلياً (Paid) ينشأ قيد البوابة والعمولة
                 _lastGatewayLinkTargetAmount = 0D
                 _lastSavedViaGateway = False
                 If CurrentInvoice.PaidAmount > 0D AndAlso CurrentInvoice.PaymentAccountID.HasValue Then
@@ -515,8 +799,11 @@ Namespace ViewModels
                     End If
                 End If
 
-                ' Execute Save
-                Dim invId = _invoiceService.SaveInvoice(CurrentInvoice)
+                ' Execute Atomic Save (with TempOrderInfo delivery linkage when temp_order is active)
+                Dim isEditWithDelivery = (CurrentInvoice.InvID > 0 AndAlso IsTempOrderDeliveryMode)
+                Dim invId = If(isEditWithDelivery,
+                               _invoiceService.UpdateInvoiceWithDelivery(CurrentInvoice),
+                               _invoiceService.SaveInvoice(CurrentInvoice))
 
                 ' Cleanup: Automatically remove ignored/empty rows from the grid AFTER successful save
                 For Each row In emptyRows
@@ -530,8 +817,13 @@ Namespace ViewModels
                     If freshInvoice IsNot Nothing Then
                         CurrentInvoice.ReferenceNo = freshInvoice.ReferenceNo
                         CurrentInvoice.CreatedAt = freshInvoice.CreatedAt
+                        CurrentInvoice.DeviceName = freshInvoice.DeviceName
+                        CurrentInvoice.ShiftID = freshInvoice.ShiftID
                     End If
                 End If
+                CurrentInvoice.ClearDeliveryInfo = False
+                _lastSavedFingerprint = currentFingerprint
+                _lastSavedUtc = DateTime.UtcNow
 
                 UpdateDetailsPagination()
                 OnPropertyChanged(NameOf(IsPaymentGatewaySelected))
@@ -543,6 +835,10 @@ Namespace ViewModels
                 CheckAndPromptPaymentLinkAfterSave()
             Catch ex As Exception
                 Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.Invoices.SaveError)
+            Finally
+                _isSaving = False
+                OnPropertyChanged(NameOf(IsSaving))
+                System.Windows.Input.CommandManager.InvalidateRequerySuggested()
             End Try
         End Sub
 

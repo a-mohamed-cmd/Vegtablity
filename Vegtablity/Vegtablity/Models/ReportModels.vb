@@ -673,6 +673,39 @@ Namespace Models
         End Property
     End Class
 
+    ''' <summary>
+    ''' نموذج سجل تقرير طلبات التوصيل المرتبط بجدول [Sales].[TempOrderInfo]
+    ''' </summary>
+    Public Class ReportTempOrderDelivery
+        Public Property TempOrderID As Integer
+        Public Property InvID As Integer
+        Public Property InvDate As DateTime
+        Public Property DeliveryDate As DateTime?
+        Public Property DeliveryTime As String = "-"
+        Public Property PartnerID As Integer
+        Public Property CustomerName As String = "عميل توصيل"
+        Public Property PartnerName As String = "-"
+        Public Property Phone As String = "-"
+        Public Property Address As String = "-"
+        Public Property WarehouseName As String = "-"
+        Public Property UserName As String = "-"
+        Public Property ItemsCount As Integer
+        Public Property TotalAmount As Decimal
+        Public Property Discount As Decimal
+        Public Property NetAmount As Decimal
+        Public Property PaidAmount As Decimal
+        Public Property Remainder As Decimal
+        Public Property IsPosted As Boolean
+        Public Property Notes As String = ""
+        Public Property CreatedAt As DateTime?
+
+        Public ReadOnly Property StatusText As String
+            Get
+                Return If(IsPosted, "تم التوصيل (مرحّل)", "قيد التجهيز (مسودة)")
+            End Get
+        End Property
+    End Class
+
     ' ==========================================================
     ' UI Helper Models for Summary Bar & ReportRowControl
     ' ==========================================================

@@ -45,11 +45,13 @@ async def create_stocktake(
 async def get_product_stock_cost(
     product_id: int,
     warehouse_id: int,
+    module: str = "Wastage",
+    partner_id: int = None,
     user_id: int = Depends(get_current_user_id)
 ):
     service = InventoryService()
     try:
-        return service.get_product_stock_cost(product_id, warehouse_id)
+        return service.get_product_stock_cost(product_id, warehouse_id, module=module, partner_id=partner_id)
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

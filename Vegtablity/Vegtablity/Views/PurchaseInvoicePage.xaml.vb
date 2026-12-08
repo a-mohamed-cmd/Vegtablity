@@ -303,5 +303,18 @@ Namespace Views
         Private Sub dgInvoiceDetails_ArrowNav_PreviewKeyDown(sender As Object, e As System.Windows.Input.KeyEventArgs)
             ' Allow normal DataGrid arrow navigation
         End Sub
+
+        Private Sub InvoiceItemRow_RequestCrossPageNavigation(sender As Object, e As Helpers.CrossPageNavigationEventArgs)
+            Dim vm = TryCast(Me.DataContext, PurchaseInvoiceViewModel)
+            If vm Is Nothing Then Return
+            Helpers.RowNavigationHelper.HandleCrossPageNavigation(Of Controls.InvoiceItemRowControl)(
+                DetailsItemsControl,
+                Function() vm.CanGoPrevDetails,
+                Function() vm.CanGoNextDetails,
+                Function() vm.DetailsPage,
+                Sub(page) vm.DetailsPage = page,
+                e,
+                Sub(row) row.FocusColumn(e.ColumnIndex))
+        End Sub
     End Class
 End Namespace

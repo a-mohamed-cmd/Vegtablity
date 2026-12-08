@@ -92,8 +92,22 @@ Namespace Views
         End Sub
 
         ' ══════════════════════════════════════════════════
-        '  Account SearchableDropdown — سند الصرف
+        '  Partner & Account SearchableDropdown — سند الصرف
         ' ══════════════════════════════════════════════════
+
+        Private Sub PartnerDropdown_SearchChanged(sender As Object, e As String)
+            Dim vm = TryCast(Me.DataContext, ViewModels.VouchersViewModel)
+            If vm Is Nothing Then Return
+            If String.IsNullOrWhiteSpace(e) Then vm.EditPaymentPartnerID = Nothing
+            vm.FilterPartners(e)
+        End Sub
+
+        Private Sub PartnerDropdown_ItemSelected(sender As Object, e As Object)
+            Dim selected = TryCast(e, Models.Partner)
+            If selected Is Nothing Then Return
+            Dim vm = TryCast(Me.DataContext, ViewModels.VouchersViewModel)
+            If vm IsNot Nothing Then vm.EditPaymentPartnerID = selected.PartnerID
+        End Sub
 
         Private Sub AccountDropdown_SearchChanged(sender As Object, e As String)
             Dim vm = TryCast(Me.DataContext, ViewModels.VouchersViewModel)
@@ -107,10 +121,67 @@ Namespace Views
             If vm IsNot Nothing Then vm.EditPaymentAccountID = selected.AccountID
         End Sub
 
+        Private Sub PartnerDropdown_MoveNext(sender As Object, e As EventArgs)
+            AccountDropdown.FocusSearchBox()
+        End Sub
+
         Private Sub AccountDropdown_MoveNext(sender As Object, e As EventArgs)
-            Dim req As New System.Windows.Input.TraversalRequest(System.Windows.Input.FocusNavigationDirection.Next)
-            Dim ctrl = TryCast(sender, Vegtablity.Controls.SearchableDropdown)
-            If ctrl IsNot Nothing Then ctrl.MoveFocus(req)
+            PaymentAmountBox.Focus()
+        End Sub
+
+        Private Sub AmountBox_EnterCommitted(sender As Object, e As EventArgs)
+            PaymentPaymentMethodDropdown.FocusSearchBox()
+        End Sub
+
+        Private Sub PaymentMethodDropdown_SearchChanged(sender As Object, e As String)
+            Dim vm = TryCast(Me.DataContext, ViewModels.VouchersViewModel)
+            If vm Is Nothing Then Return
+            If String.IsNullOrWhiteSpace(e) Then vm.EditPaymentPaymentMethod = ""
+            vm.FilterPaymentMethods(e)
+        End Sub
+
+        Private Sub PaymentMethodDropdown_ItemSelected(sender As Object, e As Object)
+            Dim selected = TryCast(e, Models.Account)
+            If selected Is Nothing Then Return
+            Dim vm = TryCast(Me.DataContext, ViewModels.VouchersViewModel)
+            If vm IsNot Nothing Then vm.EditPaymentPaymentMethod = selected.AccountID.ToString()
+        End Sub
+
+        Private Sub PaymentMethodDropdown_MoveNext(sender As Object, e As EventArgs)
+            PaymentDescriptionBox.Focus()
+            PaymentDescriptionBox.SelectAll()
+        End Sub
+
+        Private Sub DescriptionBox_PreviewKeyDown(sender As Object, e As KeyEventArgs)
+            If e.Key = Key.Enter AndAlso Keyboard.Modifiers = ModifierKeys.None Then
+                e.Handled = True
+                If BtnSavePayment.IsVisible AndAlso BtnSavePayment.IsEnabled Then
+                    BtnSavePayment.Focus()
+                End If
+            End If
+        End Sub
+
+        Private Sub NewPartnerNameBox_PreviewKeyDown(sender As Object, e As KeyEventArgs)
+            If e.Key = Key.Enter Then
+                e.Handled = True
+                NewPartnerTypeDropdown.FocusSearchBox()
+            End If
+        End Sub
+
+        Private Sub NewPartnerTypeDropdown_SearchChanged(sender As Object, e As String)
+            Dim vm = TryCast(Me.DataContext, ViewModels.VouchersViewModel)
+            If vm IsNot Nothing Then vm.FilterPartnerTypes(e)
+        End Sub
+
+        Private Sub NewPartnerTypeDropdown_ItemSelected(sender As Object, e As Object)
+            Dim selected = TryCast(e, String)
+            If String.IsNullOrEmpty(selected) Then Return
+            Dim vm = TryCast(Me.DataContext, ViewModels.VouchersViewModel)
+            If vm IsNot Nothing Then vm.NewPartnerType = selected
+        End Sub
+
+        Private Sub NewPartnerTypeDropdown_MoveNext(sender As Object, e As EventArgs)
+            BtnSaveNewPartner.Focus()
         End Sub
 
         ' ══════════════════════════════════════════════════
@@ -122,6 +193,12 @@ Namespace Views
             If vm IsNot Nothing Then
                 RemoveHandler vm.PaymentLoaded, AddressOf OnPaymentLoaded
                 AddHandler vm.PaymentLoaded, AddressOf OnPaymentLoaded
+                RemoveHandler vm.PaymentPartnerLoaded, AddressOf OnPaymentPartnerLoaded
+                AddHandler vm.PaymentPartnerLoaded, AddressOf OnPaymentPartnerLoaded
+                RemoveHandler vm.PaymentPaymentMethodLoaded, AddressOf OnPaymentPaymentMethodLoaded
+                AddHandler vm.PaymentPaymentMethodLoaded, AddressOf OnPaymentPaymentMethodLoaded
+                RemoveHandler vm.PaymentNewReady, AddressOf OnPaymentNewReady
+                AddHandler vm.PaymentNewReady, AddressOf OnPaymentNewReady
                 RemoveHandler vm.PropertyChanged, AddressOf OnPaymentViewModelPropertyChanged
                 AddHandler vm.PropertyChanged, AddressOf OnPaymentViewModelPropertyChanged
                 
@@ -131,6 +208,9 @@ Namespace Views
                 EditPanelBorder.Width = targetWidth
                 If Not vm.IsEditingPayment Then
                     AccountDropdown.ClearSelection()
+                    PaymentPartnerDropdown.ClearSelection()
+                    Dim pmText = vm.ResolvePaymentMethodDisplayText(vm.EditPaymentPaymentMethod)
+                    PaymentPaymentMethodDropdown.SetDisplayText(pmText)
                 End If
             End If
         End Sub
@@ -143,6 +223,32 @@ Namespace Views
                     AccountDropdown.ClearSelection()
                 End If
             End Sub, System.Windows.Threading.DispatcherPriority.Loaded)
+        End Sub
+
+        Private Sub OnPaymentPartnerLoaded(partnerID As Integer?, partnerName As String)
+            Dispatcher.BeginInvoke(Sub()
+                If partnerID.HasValue AndAlso partnerID.Value > 0 AndAlso Not String.IsNullOrEmpty(partnerName) Then
+                    PaymentPartnerDropdown.SetDisplayText(partnerName)
+                Else
+                    PaymentPartnerDropdown.ClearSelection()
+                End If
+            End Sub, System.Windows.Threading.DispatcherPriority.Loaded)
+        End Sub
+
+        Private Sub OnPaymentPaymentMethodLoaded(paymentMethodID As String, paymentMethodName As String)
+            Dispatcher.BeginInvoke(Sub()
+                If Not String.IsNullOrEmpty(paymentMethodName) Then
+                    PaymentPaymentMethodDropdown.SetDisplayText(paymentMethodName)
+                Else
+                    PaymentPaymentMethodDropdown.ClearSelection()
+                End If
+            End Sub, System.Windows.Threading.DispatcherPriority.Loaded)
+        End Sub
+
+        Private Sub OnPaymentNewReady()
+            Dispatcher.BeginInvoke(Sub()
+                PaymentDateBox.Focus()
+            End Sub, System.Windows.Threading.DispatcherPriority.Input)
         End Sub
 
     End Class

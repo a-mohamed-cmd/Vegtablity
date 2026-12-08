@@ -238,8 +238,14 @@
                                         Margin="20,0,0,0" Padding="15,5"/>
                             </StackPanel>
 
-                            <!-- أداة البحث السريع في أصناف عرض السعر للتحديد والتعديل الفوري -->
+                            <!-- خيار التنقل بالأسهم وأداة البحث السريع -->
                             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Border Height="38" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="6" Padding="8,0" Margin="0,0,10,0">
+                                    <CheckBox Content="التنقل بالأسهم"
+                                              IsChecked="{Binding IsArrowNavigationEnabled, Mode=TwoWay}"
+                                              VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold" Foreground="#334155"
+                                              ToolTip="عند التفعيل يمكنك التنقل بالأسهم الأربعة (فوق/تحت/يمين/يسار) مع تطبيق إجراءات كل خلية والانتقال التلقائي بين الصفحات"/>
+                                </Border>
                                 <TextBlock Text="🔍 بحث سريع في العرض:" Foreground="#475569" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0"/>
                                 <controls:SearchableDropdown
                                     x:Name="QuoteItemSearchDropdown"
@@ -283,8 +289,10 @@
                                     <DataTemplate>
                                         <controls:QuoteItemRowControl
                                             ProductsList="{Binding DataContext.Products, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            IsArrowNavigationEnabled="{Binding DataContext.IsArrowNavigationEnabled, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                             RequestAddNewRow="QuoteItemRow_RequestAddNewRow"
-                                            RequestDeleteRow="QuoteItemRow_RequestDeleteRow"/>
+                                            RequestDeleteRow="QuoteItemRow_RequestDeleteRow"
+                                            RequestCrossPageNavigation="QuoteItemRow_RequestCrossPageNavigation"/>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>

@@ -565,7 +565,8 @@ Namespace ViewModels
                     .PartnerName = EditCustomerName,
                     .PartnerType = "Customer",
                     .Phone = EditCustomerPhone,
-                    .Address = EditCustomerAddress
+                    .Address = EditCustomerAddress,
+                    .AccountID = If(IsEditingCustomer AndAlso SelectedCustomer IsNot Nothing, SelectedCustomer.AccountID, CType(Nothing, Integer?))
                 }
                 _partnerService.SavePartner(p)
                 CustomerStatusMessage = If(p.PartnerID = 0, Errors.SystemMessages.Partners.CustomerAddedSuccess, Errors.SystemMessages.Partners.CustomerUpdatedSuccess)
@@ -703,7 +704,8 @@ Namespace ViewModels
                     .PartnerName = EditSupplierName,
                     .PartnerType = "Supplier",
                     .Phone = EditSupplierPhone,
-                    .Address = EditSupplierAddress
+                    .Address = EditSupplierAddress,
+                    .AccountID = If(IsEditingSupplier AndAlso SelectedSupplier IsNot Nothing, SelectedSupplier.AccountID, CType(Nothing, Integer?))
                 }
                 _partnerService.SavePartner(p)
                 SupplierStatusMessage = If(p.PartnerID = 0, Errors.SystemMessages.Partners.SupplierAddedSuccess, Errors.SystemMessages.Partners.SupplierUpdatedSuccess)

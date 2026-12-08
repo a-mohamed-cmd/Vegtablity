@@ -627,19 +627,19 @@
                             </DataGridTextColumn>
 
                             <DataGridTextColumn Header="سعر الوحدة"
-                                               Binding="{Binding UnitPrice, StringFormat=N2}"
-                                               Width="78"/>
+                                               Binding="{Binding UnitPrice, StringFormat=N3}"
+                                               Width="82"/>
 
                             <DataGridTextColumn Header="الإجمالي"
-                                               Binding="{Binding TotalPrice, StringFormat=N2}"
-                                               Width="78"
+                                               Binding="{Binding TotalPrice, StringFormat=N3}"
+                                               Width="82"
                                                FontWeight="Bold"/>
 
-                            <!-- زر فتح الفاتورة -->
+                            <!-- زر فتح السند / الفاتورة -->
                             <DataGridTemplateColumn Width="70" Header="عرض">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
-                                        <Button Content="👁" ToolTip="فتح الفاتورة الأصلية"
+                                        <Button Content="👁" ToolTip="فتح السند / الفاتورة الأصلية"
                                                 Command="{Binding DataContext.OpenInvoiceCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                 CommandParameter="{Binding}"
                                                 Background="Transparent" BorderThickness="0"

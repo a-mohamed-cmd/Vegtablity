@@ -45,7 +45,56 @@ Namespace ViewModels
             Set(value As ObservableCollection(Of DailyOrder))
                 _orders = value
                 OnPropertyChanged()
+                OnPropertyChanged(NameOf(CanPrintReport))
             End Set
+        End Property
+
+        Private _aggregatedItems As New ObservableCollection(Of DailyOrderAggregatedItem)()
+        Public Property AggregatedItems As ObservableCollection(Of DailyOrderAggregatedItem)
+            Get
+                Return _aggregatedItems
+            End Get
+            Set(value As ObservableCollection(Of DailyOrderAggregatedItem))
+                _aggregatedItems = value
+                OnPropertyChanged()
+            End Set
+        End Property
+
+        Private _totalOrdersCount As Integer
+        Public Property TotalOrdersCount As Integer
+            Get
+                Return _totalOrdersCount
+            End Get
+            Set(value As Integer)
+                SetProperty(_totalOrdersCount, value)
+                OnPropertyChanged(NameOf(CanPrintReport))
+            End Set
+        End Property
+
+        Private _aggregatedProductsCount As Integer
+        Public Property AggregatedProductsCount As Integer
+            Get
+                Return _aggregatedProductsCount
+            End Get
+            Set(value As Integer)
+                SetProperty(_aggregatedProductsCount, value)
+            End Set
+        End Property
+
+        Private _totalOrdersAmount As Decimal
+        Public Property TotalOrdersAmount As Decimal
+            Get
+                Return _totalOrdersAmount
+            End Get
+            Set(value As Decimal)
+                SetProperty(_totalOrdersAmount, value)
+            End Set
+        End Property
+
+        Public ReadOnly Property CanPrintReport As Boolean
+            Get
+                Return Not IsLoading AndAlso Orders IsNot Nothing AndAlso Orders.Count > 0
+            End Get
         End Property
 
         Private _isLoading As Boolean
@@ -56,6 +105,8 @@ Namespace ViewModels
             Set(value As Boolean)
                 _isLoading = value
                 OnPropertyChanged()
+                OnPropertyChanged(NameOf(CanPrintReport))
+                System.Windows.Input.CommandManager.InvalidateRequerySuggested()
             End Set
         End Property
 
@@ -64,6 +115,12 @@ Namespace ViewModels
         Public ReadOnly Property RefreshCommand As ICommand
             Get
                 Return New RelayCommand(Sub(o) LoadOrders())
+            End Get
+        End Property
+
+        Public ReadOnly Property PrintReportCommand As ICommand
+            Get
+                Return New RelayCommand(Sub(o) ExecutePrintReport(), Function(o) CanPrintReport)
             End Get
         End Property
 
@@ -85,26 +142,45 @@ Namespace ViewModels
         Public Sub LoadOrders()
             IsLoading = True
             Orders.Clear()
+            AggregatedItems.Clear()
+            TotalOrdersCount = 0
+            AggregatedProductsCount = 0
+            TotalOrdersAmount = 0D
 
-            ' Fetch headers in background
+            Dim targetDate = SelectedDate
+            ' Single round-trip via sp_TempOrder_GetDailyDeliveriesReport
             Task.Run(Sub()
                          Try
-                             Dim fetched = _orderService.GetDailyOrders(SelectedDate)
-                             
-                             ' Load details for each header
-                             For Each ord In fetched
-                                 Dim details = _orderService.GetInvoiceDetails(ord.InvID)
-                                 System.Windows.Application.Current.Dispatcher.Invoke(Sub()
-                                                                   ord.Details = New ObservableCollection(Of InvoiceDetail)(details)
-                                                                   Orders.Add(ord)
-                                                               End Sub)
-                             Next
+                             Dim report = _orderService.GetDailyOrdersReport(targetDate)
+                             System.Windows.Application.Current.Dispatcher.Invoke(Sub()
+                                 For Each ord In report.Orders
+                                     Orders.Add(ord)
+                                 Next
+                                 For Each agg In report.AggregatedItems
+                                     AggregatedItems.Add(agg)
+                                 Next
+                                 TotalOrdersCount = Orders.Count
+                                 AggregatedProductsCount = AggregatedItems.Count
+                                 TotalOrdersAmount = Orders.Sum(Function(o) o.NetAmount)
+                                 OnPropertyChanged(NameOf(CanPrintReport))
+                             End Sub)
                          Catch ex As Exception
                              ' ignore
                          Finally
                              System.Windows.Application.Current.Dispatcher.Invoke(Sub() IsLoading = False)
                          End Try
                      End Sub)
+        End Sub
+
+        Private Sub ExecutePrintReport()
+            If Not CanPrintReport Then Return
+            Dim reportData As New DailyOrdersReportData() With {
+                .ReportDate = SelectedDate,
+                .Orders = Orders.ToList(),
+                .AggregatedItems = AggregatedItems.ToList()
+            }
+            Dim printer As New Helpers.DailyOrdersReportPrinter()
+            printer.PrintReport(reportData)
         End Sub
     End Class
 End Namespace

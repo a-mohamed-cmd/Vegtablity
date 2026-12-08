@@ -24,6 +24,7 @@ Namespace Views
         Private Sub ReportsPage_Loaded(sender As Object, e As RoutedEventArgs)
             Dim vm = TryCast(Me.DataContext, ReportsViewModel)
             If vm IsNot Nothing Then
+                vm.RefreshTempOrderVisibility()
                 RemoveHandler vm.ReportLoaded, AddressOf OnReportLoaded
                 AddHandler vm.ReportLoaded, AddressOf OnReportLoaded
             End If

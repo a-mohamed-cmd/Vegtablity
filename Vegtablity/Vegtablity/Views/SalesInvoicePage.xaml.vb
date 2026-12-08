@@ -23,7 +23,12 @@ Namespace Views
             Dim vm = TryCast(Me.DataContext, SalesInvoiceViewModel)
             If vm Is Nothing Then Return
             TxtInvDate.Text = vm.InvDateText
-            PartnerDropdown.ClearSelection()  ' فاتورة جديدة — بدون شريك
+            If vm.CurrentInvoice IsNot Nothing AndAlso vm.CurrentInvoice.InvID > 0 AndAlso
+               vm.CurrentInvoice.PartnerID.HasValue AndAlso Not String.IsNullOrEmpty(vm.CurrentInvoice.PartnerName) Then
+                PartnerDropdown.SetDisplayText(vm.CurrentInvoice.PartnerName)
+            Else
+                PartnerDropdown.ClearSelection()  ' فاتورة جديدة — بدون شريك
+            End If
             SyncWarehouseDropdown()
         End Sub
 
@@ -97,6 +102,19 @@ Namespace Views
             If vm IsNot Nothing Then
                 System.Windows.Input.CommandManager.InvalidateRequerySuggested()
             End If
+        End Sub
+
+        Private Sub InvoiceItemRow_RequestCrossPageNavigation(sender As Object, e As Helpers.CrossPageNavigationEventArgs)
+            Dim vm = TryCast(Me.DataContext, SalesInvoiceViewModel)
+            If vm Is Nothing Then Return
+            Helpers.RowNavigationHelper.HandleCrossPageNavigation(Of Controls.InvoiceItemRowControl)(
+                DetailsItemsControl,
+                Function() vm.CanGoPrevDetails,
+                Function() vm.CanGoNextDetails,
+                Function() vm.DetailsPage,
+                Sub(page) vm.DetailsPage = page,
+                e,
+                Sub(row) row.FocusColumn(e.ColumnIndex))
         End Sub
 
         Private Function FindVisualChild(Of T As DependencyObject)(parent As DependencyObject) As T

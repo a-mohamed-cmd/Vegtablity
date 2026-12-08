@@ -13,18 +13,20 @@
         <Grid VerticalAlignment="Center">
             <Grid.ColumnDefinitions>
                 <!-- 0: Barcode -->
-                <ColumnDefinition Width="140"/>
+                <ColumnDefinition Width="125"/>
                 <!-- 1: Product SearchableDropdown (Expanding) -->
                 <ColumnDefinition Width="*"/>
                 <!-- 2: Unit Name -->
-                <ColumnDefinition Width="90"/>
-                <!-- 3: Quantity -->
+                <ColumnDefinition Width="80"/>
+                <!-- 3: Batch Qty -->
+                <ColumnDefinition Width="95"/>
+                <!-- 4: Per-Unit Qty (Qty / YieldQty) -->
+                <ColumnDefinition Width="85"/>
+                <!-- 5: Unit Cost -->
                 <ColumnDefinition Width="100"/>
-                <!-- 4: Unit Cost -->
+                <!-- 6: Total Cost -->
                 <ColumnDefinition Width="110"/>
-                <!-- 5: Total Cost -->
-                <ColumnDefinition Width="120"/>
-                <!-- 6: Delete Action -->
+                <!-- 7: Delete Action -->
                 <ColumnDefinition Width="40"/>
             </Grid.ColumnDefinitions>
 
@@ -74,16 +76,33 @@
                                      Height="38"
                                      Margin="3,2"
                                      Value="{Binding Qty, Mode=TwoWay}"
-                                     DecimalPlaces="3"
+                                     DecimalPlaces="4"
                                      BoxFontWeight="SemiBold"
                                      TextForeground="#0F172A"
                                      IsEnabled="{Binding IsLocked, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToInvertedConverter}}"
                                      ValueChanged="AmountBox_ValueChanged"
                                      EnterCommitted="QuantityBox_EnterCommitted"/>
 
-            <!-- 4: Unit Cost NumericMathBox -->
+            <!-- 4: Per-Unit Consumption (Qty / YieldQty) -->
+            <TextBox Grid.Column="4"
+                     Height="38"
+                     Margin="3,2"
+                     Padding="4,0"
+                     Text="{Binding PerUnitQty, Mode=OneWay, StringFormat=\{0:N4\}}"
+                     IsReadOnly="True"
+                     IsTabStop="False"
+                     Background="#F0F9FF"
+                     Foreground="#0369A1"
+                     FontWeight="SemiBold"
+                     TextAlignment="Center"
+                     HorizontalContentAlignment="Center"
+                     VerticalContentAlignment="Center"
+                     Style="{DynamicResource ModernTextBoxStyle}"
+                     ToolTip="حصة الوحدة الواحدة من هذا المكوّن (الكمية ÷ الكمية المنتجة)"/>
+
+            <!-- 5: Unit Cost NumericMathBox -->
             <controls:NumericMathBox x:Name="UnitCostBox"
-                                     Grid.Column="4"
+                                     Grid.Column="5"
                                      Height="38"
                                      Margin="3,2"
                                      Value="{Binding UnitCost, Mode=TwoWay}"
@@ -94,9 +113,9 @@
                                      ValueChanged="AmountBox_ValueChanged"
                                      EnterCommitted="UnitCostBox_EnterCommitted"/>
 
-            <!-- 5: Total Cost TextBox (Read-Only) -->
+            <!-- 6: Total Cost TextBox (Read-Only) -->
             <TextBox x:Name="TotalPriceBox"
-                     Grid.Column="5"
+                     Grid.Column="6"
                      Height="38"
                      Margin="3,2"
                      Padding="6,0"
@@ -110,9 +129,9 @@
                      Style="{DynamicResource ModernTextBoxStyle}"
                      PreviewKeyDown="TotalPriceBox_PreviewKeyDown"/>
 
-            <!-- 6: Delete Button -->
+            <!-- 7: Delete Button -->
             <Button x:Name="DeleteButton"
-                    Grid.Column="6"
+                    Grid.Column="7"
                     Content="❌"
                     Width="32"
                     Height="32"

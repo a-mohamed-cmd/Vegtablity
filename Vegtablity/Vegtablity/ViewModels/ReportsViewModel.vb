@@ -14,6 +14,7 @@ Namespace ViewModels
         Private ReadOnly _warehouseService As New WarehouseService()
         Private ReadOnly _productService As New ProductService()
         Private ReadOnly _partnerService As New PartnerService()
+        Private ReadOnly _settingsService As New SettingsService()
 
         Private ReadOnly _allWarehouses As New List(Of Warehouse)()
         Private ReadOnly _allProducts As New List(Of Product)()
@@ -46,6 +47,10 @@ Namespace ViewModels
             WastageReport = New ObservableCollection(Of ReportWastageItem)()
             WarehouseSales = New ObservableCollection(Of ReportWarehouseSales)()
             PurchaseInvoicesReport = New ObservableCollection(Of ReportPurchaseInvoice)()
+            TempOrderDeliveryReport = New ObservableCollection(Of ReportTempOrderDelivery)()
+
+            RefreshTempOrderVisibility()
+            AddHandler SettingsService.CompanyInfoChanged, AddressOf OnCompanyInfoChanged
 
             ' Unified Summary Bar & Custom UserControl Row Collections
             SummaryMetrics = New ObservableCollection(Of ReportSummaryMetric)()
@@ -66,6 +71,12 @@ Namespace ViewModels
             SetMonthRangeCommand = New RelayCommand(Sub() SetQuickDateRange("Month"))
             SetYearRangeCommand = New RelayCommand(Sub() SetQuickDateRange("Year"))
             ClearQuickSearchCommand = New RelayCommand(Sub() ReportQuickSearch = "")
+            SetDeliveryStatusCommand = New RelayCommand(Sub(param)
+                                                            Dim parsed As Integer
+                                                            If param IsNot Nothing AndAlso Integer.TryParse(param.ToString(), parsed) Then
+                                                                DeliveryStatusFilter = parsed
+                                                            End If
+                                                        End Sub)
 
             ' Filter options
             Dim warehouseList = _warehouseService.GetAllWarehouses()
@@ -113,6 +124,58 @@ Namespace ViewModels
         Public Property SetMonthRangeCommand As ICommand
         Public Property SetYearRangeCommand As ICommand
         Public Property ClearQuickSearchCommand As ICommand
+        Public Property SetDeliveryStatusCommand As ICommand
+
+        Private _isTempOrderEnabled As Boolean
+        Public Property IsTempOrderEnabled As Boolean
+            Get
+                Return _isTempOrderEnabled
+            End Get
+            Set(value As Boolean)
+                If SetProperty(_isTempOrderEnabled, value) Then
+                    OnPropertyChanged(NameOf(ReportsCountSubtitle))
+                    If Not _isTempOrderEnabled AndAlso (SelectedReportTab = 17 OrElse SelectedReportTab = 18) Then
+                        SelectedReportTab = 0
+                    End If
+                End If
+            End Set
+        End Property
+
+        Public ReadOnly Property ReportsCountSubtitle As String
+            Get
+                Return If(IsTempOrderEnabled, "19 تقرير تحليلي متكامل", "17 تقرير تحليلي متكامل")
+            End Get
+        End Property
+
+        Private _deliveryStatusFilter As Integer = -1
+        Public Property DeliveryStatusFilter As Integer
+            Get
+                Return _deliveryStatusFilter
+            End Get
+            Set(value As Integer)
+                If SetProperty(_deliveryStatusFilter, value) Then
+                    If ShowDeliveryStatusFilter Then
+                        ExecuteLoadReport(Nothing)
+                    End If
+                End If
+            End Set
+        End Property
+
+        Public Sub RefreshTempOrderVisibility()
+            Try
+                Dim info = _settingsService.GetCompanyInfo()
+                IsTempOrderEnabled = (info IsNot Nothing) AndAlso (
+                    info.EnableDailyOrders OrElse
+                    String.Equals(If(info.DeliverySystemMode, "").Trim(), "temp_order", StringComparison.OrdinalIgnoreCase)
+                )
+            Catch
+                IsTempOrderEnabled = False
+            End Try
+        End Sub
+
+        Private Sub OnCompanyInfoChanged(sender As Object, e As EventArgs)
+            RefreshTempOrderVisibility()
+        End Sub
 
         Private Sub SetQuickDateRange(mode As String)
             Dim today As DateTime = DateTime.Now.Date
@@ -188,7 +251,7 @@ Namespace ViewModels
                 If SetProperty(_selectedReportTab, value) Then
                     _reportQuickSearch = ""
                     OnPropertyChanged(NameOf(ReportQuickSearch))
-                    If (prevTab = 15 OrElse value = 15 OrElse prevTab = 16 OrElse value = 16) Then
+                    If (prevTab = 15 OrElse value = 15 OrElse prevTab = 16 OrElse value = 16 OrElse prevTab = 17 OrElse value = 17 OrElse prevTab = 18 OrElse value = 18) Then
                         SelectedPartnerID = 0
                         ApplyPartnerFilter("")
                     End If
@@ -201,6 +264,7 @@ Namespace ViewModels
                     OnPropertyChanged(NameOf(PartnerFilterWatermark))
                     OnPropertyChanged(NameOf(ShowWarehouseFilter))
                     OnPropertyChanged(NameOf(ShowProductFilter))
+                    OnPropertyChanged(NameOf(ShowDeliveryStatusFilter))
                     OnPropertyChanged(NameOf(IsJournalDebtAgingTabSelected))
                     OnPropertyChanged(NameOf(IsStandardReportTableVisible))
                     ExecuteLoadReport(Nothing) ' Auto load when switching tabs
@@ -222,7 +286,7 @@ Namespace ViewModels
 
         Public ReadOnly Property ShowPartnerFilter As Boolean
             Get
-                Return SelectedReportTab = 4 OrElse SelectedReportTab = 10 OrElse SelectedReportTab = 11 OrElse SelectedReportTab = 12 OrElse SelectedReportTab = 15 OrElse SelectedReportTab = 16
+                Return SelectedReportTab = 4 OrElse SelectedReportTab = 10 OrElse SelectedReportTab = 11 OrElse SelectedReportTab = 12 OrElse SelectedReportTab = 15 OrElse SelectedReportTab = 16 OrElse SelectedReportTab = 17 OrElse SelectedReportTab = 18
             End Get
         End Property
 
@@ -240,13 +304,19 @@ Namespace ViewModels
 
         Public ReadOnly Property ShowWarehouseFilter As Boolean
             Get
-                Return SelectedReportTab = 5 OrElse SelectedReportTab = 7 OrElse SelectedReportTab = 13 OrElse SelectedReportTab = 14 OrElse SelectedReportTab = 15
+                Return SelectedReportTab = 5 OrElse SelectedReportTab = 7 OrElse SelectedReportTab = 13 OrElse SelectedReportTab = 14 OrElse SelectedReportTab = 15 OrElse SelectedReportTab = 17 OrElse SelectedReportTab = 18
             End Get
         End Property
 
         Public ReadOnly Property ShowProductFilter As Boolean
             Get
                 Return SelectedReportTab = 7
+            End Get
+        End Property
+
+        Public ReadOnly Property ShowDeliveryStatusFilter As Boolean
+            Get
+                Return SelectedReportTab = 17 OrElse SelectedReportTab = 18
             End Get
         End Property
 
@@ -337,7 +407,7 @@ Namespace ViewModels
                                                           String.Equals(p.PartnerType, "Supplier", StringComparison.OrdinalIgnoreCase) OrElse
                                                           String.Equals(p.PartnerType, "Both", StringComparison.OrdinalIgnoreCase) OrElse
                                                           (p.PartnerType IsNot Nothing AndAlso p.PartnerType.Contains("مورد")))
-            ElseIf SelectedReportTab = 16 Then
+            ElseIf SelectedReportTab = 16 OrElse SelectedReportTab = 17 OrElse SelectedReportTab = 18 Then
                 baseList = _allPartners.Where(Function(p) p.PartnerID = 0 OrElse
                                                           String.Equals(p.PartnerType, "Customer", StringComparison.OrdinalIgnoreCase) OrElse
                                                           String.Equals(p.PartnerType, "Both", StringComparison.OrdinalIgnoreCase) OrElse
@@ -540,6 +610,16 @@ Namespace ViewModels
             End Get
             Set(value As ObservableCollection(Of ReportPurchaseInvoice))
                 SetProperty(_purchaseInvoicesReport, value)
+            End Set
+        End Property
+
+        Private _tempOrderDeliveryReport As ObservableCollection(Of ReportTempOrderDelivery)
+        Public Property TempOrderDeliveryReport As ObservableCollection(Of ReportTempOrderDelivery)
+            Get
+                Return _tempOrderDeliveryReport
+            End Get
+            Set(value As ObservableCollection(Of ReportTempOrderDelivery))
+                SetProperty(_tempOrderDeliveryReport, value)
             End Set
         End Property
 
@@ -746,6 +826,7 @@ Namespace ViewModels
                 WastageReport.Clear()
                 WarehouseSales.Clear()
                 PurchaseInvoicesReport.Clear()
+                TempOrderDeliveryReport.Clear()
 
                 Select Case SelectedReportTab
                     Case 0
@@ -811,6 +892,10 @@ Namespace ViewModels
                     Case 15
                         For Each item In pageItems.OfType(Of ReportPurchaseInvoice)()
                             PurchaseInvoicesReport.Add(item)
+                        Next
+                    Case 17, 18
+                        For Each item In pageItems.OfType(Of ReportTempOrderDelivery)()
+                            TempOrderDeliveryReport.Add(item)
                         Next
                 End Select
 
@@ -1020,6 +1105,20 @@ Namespace ViewModels
                         SyncJournalDebtAgingSummaryBar()
                         RaiseEvent ReportLoaded(Me, EventArgs.Empty)
                         Return
+
+                    Case 17 ' طلبات التوصيل (حسب تاريخ التوصيل)
+                        LoadTempOrderDeliveryTab(
+                            dateFilterMode:="DeliveryDate",
+                            title:="🚚 تقرير طلبات التوصيل (حسب تاريخ التوصيل)",
+                            subtitlePrefix:="عرض الطلبات المرتبطة بالتوصيل المؤقت حسب تاريخ التوصيل المحدد"
+                        )
+
+                    Case 18 ' طلبات التوصيل (حسب تاريخ الطلب)
+                        LoadTempOrderDeliveryTab(
+                            dateFilterMode:="OrderDate",
+                            title:="📦 تقرير طلبات التوصيل (حسب تاريخ الطلب)",
+                            subtitlePrefix:="عرض الطلبات المرتبطة بالتوصيل المؤقت حسب تاريخ إنشاء الفاتورة"
+                        )
                 End Select
 
                 BuildHeadersAndRowsForActiveReport()
@@ -1028,6 +1127,32 @@ Namespace ViewModels
             Catch ex As Exception
                 Helpers.SnackbarService.ShowError(ex, "تعذر تحميل التقرير")
             End Try
+        End Sub
+
+        Private Sub LoadTempOrderDeliveryTab(dateFilterMode As String, title As String, subtitlePrefix As String)
+            CurrentReportTitle = title
+
+            Dim custLabel As String = "جميع العملاء"
+            If SelectedPartnerID > 0 Then
+                Dim cust = _allPartners.FirstOrDefault(Function(p) p.PartnerID = SelectedPartnerID)
+                If cust IsNot Nothing Then custLabel = cust.PartnerName
+            End If
+
+            Dim statusText As String = If(DeliveryStatusFilter = 1, "تم التوصيل (مرحّل)", If(DeliveryStatusFilter = 0, "قيد التجهيز (مسودة)", "الكل"))
+            CurrentReportSubtitle = $"{subtitlePrefix} | العميل: {custLabel} | الحالة: {statusText} | من {SelectedStartDate:yyyy/MM/dd} إلى {SelectedEndDate:yyyy/MM/dd}"
+
+            Dim data = _reportService.GetTempOrderDeliveryReport(
+                SelectedStartDate,
+                SelectedEndDate,
+                dateFilterMode,
+                SelectedWarehouseID,
+                SelectedPartnerID,
+                DeliveryStatusFilter
+            )
+
+            For Each item In data
+                _allReportData.Add(item)
+            Next
         End Sub
 
         ' =======================================================
@@ -1196,6 +1321,21 @@ Namespace ViewModels
                     SummaryMetrics.Add(CreateMetric("صافي قيمة المشتريات", $"{totalNet:N2}", $"الخصومات المكتسبة: {totalDisc:N2}", "💰", "#0284C7", "#F0F9FF", "#BAE6FD"))
                     SummaryMetrics.Add(CreateMetric("إجمالي المدفوع للموردين", $"{totalPaid:N2}", "المسدد نقداً أو بنكي", "✅", "#10B981", "#ECFDF5", "#A7F3D0"))
                     SummaryMetrics.Add(CreateMetric("إجمالي المتبقي للموردين", $"{totalRem:N2}", "ذمم الموردين المستحقة", "⏳", "#E11D48", "#FFF1F2", "#FECDD3"))
+
+                Case 17, 18 ' تقارير طلبات التوصيل (حسب تاريخ التوصيل / حسب تاريخ الطلب)
+                    Dim list = items.OfType(Of ReportTempOrderDelivery)().ToList()
+                    Dim deliveredOrders = list.Where(Function(x) x.IsPosted).ToList()
+                    Dim draftCount As Integer = list.Count - deliveredOrders.Count
+                    Dim deliveredValue As Decimal = deliveredOrders.Sum(Function(x) x.NetAmount)
+                    Dim totalNet As Decimal = list.Sum(Function(x) x.NetAmount)
+                    Dim totalPaid As Decimal = list.Sum(Function(x) x.PaidAmount)
+                    Dim totalRem As Decimal = list.Sum(Function(x) x.Remainder)
+                    Dim uniqueCustomers As Integer = list.Select(Function(x) x.CustomerName).Distinct().Count()
+
+                    SummaryMetrics.Add(CreateMetric("الطلبات الموصّلة (المرحّلة)", $"{deliveredOrders.Count:N0} طلب", If(draftCount > 0, $"إجمالي الطلبات: {list.Count:N0} | مسودة: {draftCount:N0}", $"إجمالي الطلبات: {list.Count:N0} | العملاء: {uniqueCustomers:N0}"), "🚚", "#059669", "#ECFDF5", "#A7F3D0"))
+                    SummaryMetrics.Add(CreateMetric("قيمة الطلبات الموصّلة", $"{deliveredValue:N2}", If(totalNet <> deliveredValue, $"إجمالي كل الطلبات: {totalNet:N2}", $"الخصومات: {list.Sum(Function(x) x.Discount):N2}"), "💰", "#0284C7", "#F0F9FF", "#BAE6FD"))
+                    SummaryMetrics.Add(CreateMetric("إجمالي قيمة الطلبات", $"{totalNet:N2}", $"{list.Count:N0} فاتورة توصيل | {uniqueCustomers:N0} عميل", "🧾", "#2563EB", "#EFF6FF", "#BFDBFE"))
+                    SummaryMetrics.Add(CreateMetric("المحصل / المتبقي", $"{totalPaid:N2}", $"المتبقي الآجل: {totalRem:N2}", "💳", If(totalRem > 0, "#E11D48", "#7C3AED"), If(totalRem > 0, "#FFF1F2", "#F5F3FF"), If(totalRem > 0, "#FECDD3", "#DDD6FE")))
             End Select
         End Sub
 
@@ -1623,6 +1763,51 @@ Namespace ViewModels
                         row.Cells.Add(CreateCell(item.PaidAmount.ToString("N2"), 1.1, "#059669", True))
                         row.Cells.Add(CreateBadgeCell(item.Remainder.ToString("N2"), 1.1, If(item.Remainder > 0, "#BE123C", "#475569"), If(item.Remainder > 0, "#FFF1F2", "#F1F5F9"), If(item.Remainder > 0, "#FECDD3", "#E2E8F0")))
                         row.Cells.Add(CreateBadgeCell(item.StatusText, 0.9, If(item.IsPosted, "#047857", "#B45309"), If(item.IsPosted, "#ECFDF5", "#FFFBEB"), If(item.IsPosted, "#A7F3D0", "#FDE68A")))
+                        _allConvertedRows.Add(row)
+                        idx += 1
+                    Next
+
+                Case 17, 18 ' تقارير طلبات التوصيل (تاريخ التوصيل / تاريخ الطلب)
+                    AddHeader("رقم الفاتورة", 0.85)
+                    AddHeader("تاريخ التوصيل", 1.15, SelectedReportTab = 17, "#0284C7")
+                    AddHeader("تاريخ الطلب", 1.1, SelectedReportTab = 18, "#0284C7")
+                    AddHeader("العميل والتواصل", 1.7)
+                    AddHeader("المخزن", 1.0)
+                    AddHeader("الأصناف", 0.7)
+                    AddHeader("الإجمالي", 0.95)
+                    AddHeader("الخصم", 0.8)
+                    AddHeader("قيمة الطلب", 1.1, True, "#2563EB")
+                    AddHeader("المدفوع", 1.0, True, "#10B981")
+                    AddHeader("المتبقي", 1.0, True, "#E11D48")
+                    AddHeader("الحالة", 1.05)
+
+                    Dim idx As Integer = 1
+                    For Each item In _allReportData.OfType(Of ReportTempOrderDelivery)()
+                        Dim deliveryDateStr As String = If(item.DeliveryDate.HasValue, item.DeliveryDate.Value.ToString("yyyy/MM/dd"), "-")
+                        Dim deliverySubStr As String = If(Not String.IsNullOrWhiteSpace(item.DeliveryTime) AndAlso item.DeliveryTime <> "-", $"الوقت: {item.DeliveryTime}", "")
+                        Dim contactParts As New List(Of String)()
+                        If Not String.IsNullOrWhiteSpace(item.Phone) AndAlso item.Phone <> "-" Then contactParts.Add(item.Phone)
+                        If Not String.IsNullOrWhiteSpace(item.Address) AndAlso item.Address <> "-" Then contactParts.Add(item.Address)
+                        Dim customerSubInfo As String = String.Join(" | ", contactParts)
+
+                        Dim row As New ReportRowItem() With {
+                            .RowNumber = idx,
+                            .IsEvenRow = (idx Mod 2 = 0),
+                            .RawItem = item,
+                            .SearchableText = $"{item.InvID} {item.CustomerName} {item.PartnerName} {item.Phone} {item.Address} {item.WarehouseName} {item.UserName} {deliveryDateStr} {item.DeliveryTime} {item.InvDate:yyyy/MM/dd} {item.Notes} {item.StatusText}"
+                        }
+                        row.Cells.Add(CreateBadgeCell($"#{item.InvID}", 0.85, "#1E40AF", "#DBEAFE", "#BFDBFE"))
+                        row.Cells.Add(CreateCell(deliveryDateStr, 1.15, If(SelectedReportTab = 17, "#0369A1", "#334155"), SelectedReportTab = 17, "Left", deliverySubStr))
+                        row.Cells.Add(CreateCell(item.InvDate.ToString("yyyy/MM/dd HH:mm"), 1.1, If(SelectedReportTab = 18, "#0369A1", "#475569"), SelectedReportTab = 18))
+                        row.Cells.Add(CreateCell(item.CustomerName, 1.7, "#0F172A", True, "Left", customerSubInfo))
+                        row.Cells.Add(CreateCell(item.WarehouseName, 1.0, "#475569"))
+                        row.Cells.Add(CreateCell($"{item.ItemsCount} صنف", 0.7, "#334155", True, "Center"))
+                        row.Cells.Add(CreateCell(item.TotalAmount.ToString("N2"), 0.95, "#334155"))
+                        row.Cells.Add(CreateCell(item.Discount.ToString("N2"), 0.8, "#D97706"))
+                        row.Cells.Add(CreateCell(item.NetAmount.ToString("N2"), 1.1, "#2563EB", True))
+                        row.Cells.Add(CreateCell(item.PaidAmount.ToString("N2"), 1.0, "#059669", True))
+                        row.Cells.Add(CreateBadgeCell(item.Remainder.ToString("N2"), 1.0, If(item.Remainder > 0, "#BE123C", "#475569"), If(item.Remainder > 0, "#FFF1F2", "#F1F5F9"), If(item.Remainder > 0, "#FECDD3", "#E2E8F0")))
+                        row.Cells.Add(CreateBadgeCell(item.StatusText, 1.05, If(item.IsPosted, "#047857", "#B45309"), If(item.IsPosted, "#ECFDF5", "#FFFBEB"), If(item.IsPosted, "#A7F3D0", "#FDE68A")))
                         _allConvertedRows.Add(row)
                         idx += 1
                     Next

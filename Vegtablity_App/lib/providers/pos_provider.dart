@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/api_service.dart';
 import '../models/product_discount.dart';
+import '../core/utils/device_identity_helper.dart';
 
 class PosProvider extends ChangeNotifier {
   final ApiService _apiService;
@@ -13,6 +14,9 @@ class PosProvider extends ChangeNotifier {
   bool _isLoading = false;
   String? _errorMessage;
   String? _successMessage;
+  String _currentRequestId = DeviceIdentityHelper.newRequestId();
+  String? _lastSavedFingerprint;
+  DateTime? _lastSavedAt;
 
   PosProvider(this._apiService) {
     _loadOfflineInvoices();
@@ -79,7 +83,37 @@ class PosProvider extends ChangeNotifier {
     _extraDiscountAmount = 0.0;
     _errorMessage = null;
     _successMessage = null;
+    _currentRequestId = DeviceIdentityHelper.newRequestId();
     notifyListeners();
+  }
+
+  String computeDraftFingerprint({
+    required String invoiceType,
+    int? partnerId,
+    String? tempPhone,
+  }) {
+    final sortedItems = _invoiceItems
+        .where((i) => _parseProductId(i['ProductID']) > 0)
+        .map((i) {
+          final id = _parseProductId(i['ProductID']);
+          final qty = ((i['quantity'] as num?)?.toDouble() ?? 0.0).toStringAsFixed(3);
+          final prc = ((i['price'] as num?)?.toDouble() ?? 0.0).toStringAsFixed(3);
+          return '$id:$qty:$prc';
+        })
+        .toList()
+      ..sort();
+    return '$invoiceType|${partnerId ?? 0}|${totalAmount.toStringAsFixed(3)}|${(tempPhone ?? '').trim()}|${sortedItems.join(';')}';
+  }
+
+  bool isDuplicateRecentSubmission(String fingerprint) {
+    if (_lastSavedFingerprint == null || _lastSavedAt == null) return false;
+    if (_lastSavedFingerprint != fingerprint) return false;
+    return DateTime.now().difference(_lastSavedAt!).inSeconds <= 30;
+  }
+
+  void markSubmittedFingerprint(String fingerprint) {
+    _lastSavedFingerprint = fingerprint;
+    _lastSavedAt = DateTime.now();
   }
 
   Future<void> reloadOfflineQueueFromPrefs() => _loadOfflineInvoices();
@@ -437,6 +471,7 @@ class PosProvider extends ChangeNotifier {
     final double grossTotal = totalOriginalAmount;
     final double discountVal = totalDiscountAmount;
     final double netTotal = totalAmount;
+    final String deviceName = await DeviceIdentityHelper.getDeviceName();
 
     return {
       if (existingInvId != null && existingInvId > 0) 'InvID': existingInvId,
@@ -460,6 +495,8 @@ class PosProvider extends ChangeNotifier {
       'TempDeliveryDate': tempDeliveryDate,
       'TempDeliveryTime': tempDeliveryTime,
       if (clearDeliveryInfo) 'ClearDeliveryInfo': true,
+      'DeviceName': deviceName,
+      'ClientRequestId': _currentRequestId,
       'Details': details,
       if (shiftId != null || activeShiftId != null)
         'ShiftID': shiftId ?? activeShiftId,
@@ -511,6 +548,7 @@ class PosProvider extends ChangeNotifier {
     String? tempDeliveryDate,
     String? tempDeliveryTime,
     String? tempNotes,
+    bool clearDeliveryInfo = false,
     int? existingInvId,
     String? invDate,
     int? shiftId,
@@ -545,6 +583,7 @@ class PosProvider extends ChangeNotifier {
       tempDeliveryDate: tempDeliveryDate,
       tempDeliveryTime: tempDeliveryTime,
       tempNotes: tempNotes,
+      clearDeliveryInfo: clearDeliveryInfo,
       existingInvId: existingInvId,
       invDate: invDate,
       shiftId: shiftId,
@@ -560,6 +599,7 @@ class PosProvider extends ChangeNotifier {
             _extractSavedInvId(response.data, existingInvId) ?? 0;
         _invoiceItems.clear();
         _extraDiscountAmount = 0.0;
+        _currentRequestId = DeviceIdentityHelper.newRequestId();
         _isLoading = false;
         notifyListeners();
         return newInvId;
@@ -570,6 +610,7 @@ class PosProvider extends ChangeNotifier {
             'تم الحفظ محلياً (حدث خطأ في استجابة الخادم: ${response.statusCode})';
         _invoiceItems.clear();
         _extraDiscountAmount = 0.0;
+        _currentRequestId = DeviceIdentityHelper.newRequestId();
         _isLoading = false;
         notifyListeners();
         return existingInvId ?? 0;
@@ -580,10 +621,20 @@ class PosProvider extends ChangeNotifier {
       _successMessage = 'تم الحفظ محلياً بنجاح (وضع العمل دون اتصال)';
       _invoiceItems.clear();
       _extraDiscountAmount = 0.0;
+      _currentRequestId = DeviceIdentityHelper.newRequestId();
       _isLoading = false;
       notifyListeners();
       return existingInvId ?? 0;
     }
+  }
+
+  void _finalizeCartAfterSave(String message) {
+    _successMessage = message;
+    _invoiceItems.clear();
+    _extraDiscountAmount = 0.0;
+    _currentRequestId = DeviceIdentityHelper.newRequestId();
+    _isLoading = false;
+    notifyListeners();
   }
 
   /// نقطة اتصال منفصلة لتعديل الفاتورة مع بيانات التوصيل عند تفعيل EnableDailyOrders.
@@ -651,25 +702,17 @@ class PosProvider extends ChangeNotifier {
       final response =
           await _apiService.updateInvoiceWithDelivery(existingInvId, invoiceData);
       if (response.statusCode == 200 || response.statusCode == 201) {
-        _successMessage = 'تم تعديل الفاتورة وبيانات التوصيل بنجاح!';
         final int updatedId =
             _extractSavedInvId(response.data, existingInvId) ?? existingInvId;
-        _invoiceItems.clear();
-        _extraDiscountAmount = 0.0;
-        _isLoading = false;
-        notifyListeners();
+        _finalizeCartAfterSave('تم تعديل الفاتورة وبيانات التوصيل بنجاح!');
         return updatedId;
       } else {
         final offlineRecord = Map<String, dynamic>.from(invoiceData);
         offlineRecord['__api_action'] = 'update_with_delivery';
         _offlineInvoices.add(offlineRecord);
         await _saveOfflineInvoices();
-        _successMessage =
-            'تم الحفظ محلياً (حدث خطأ في استجابة الخادم: ${response.statusCode})';
-        _invoiceItems.clear();
-        _extraDiscountAmount = 0.0;
-        _isLoading = false;
-        notifyListeners();
+        _finalizeCartAfterSave(
+            'تم الحفظ محلياً (حدث خطأ في استجابة الخادم: ${response.statusCode})');
         return existingInvId;
       }
     } catch (e) {
@@ -677,11 +720,7 @@ class PosProvider extends ChangeNotifier {
       offlineRecord['__api_action'] = 'update_with_delivery';
       _offlineInvoices.add(offlineRecord);
       await _saveOfflineInvoices();
-      _successMessage = 'تم الحفظ محلياً بنجاح (وضع العمل دون اتصال)';
-      _invoiceItems.clear();
-      _extraDiscountAmount = 0.0;
-      _isLoading = false;
-      notifyListeners();
+      _finalizeCartAfterSave('تم الحفظ محلياً بنجاح (وضع العمل دون اتصال)');
       return existingInvId;
     }
   }

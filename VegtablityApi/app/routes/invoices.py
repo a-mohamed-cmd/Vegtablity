@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from app.schemas.invoices import InvoiceCreate, InvoiceUpdateWithDelivery, InvoiceResponse
 from app.services.invoice_service import InvoiceService
 from app.core.security import get_current_user_id
@@ -52,6 +52,18 @@ async def get_daily_orders(
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+
+@router.get("/daily-orders/report", response_model=dict)
+async def get_daily_orders_report(
+    date: str,
+    user_id: int = Depends(get_current_user_id)
+):
+    service = InvoiceService()
+    try:
+        return service.get_daily_orders_report(date)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
 @router.get("/by-phone", response_model=dict)
 async def search_invoices_by_phone(
     phone: str,
@@ -91,11 +103,13 @@ async def get_invoice_payment_splits(
 @router.post("/", response_model=InvoiceResponse)
 async def create_invoice(
     invoice: InvoiceCreate,
+    request: Request,
     user_id: int = Depends(get_current_user_id)
 ):
     service = InvoiceService()
     try:
-        inv_id = int(service.save_invoice(invoice, user_id))
+        device_name = request.headers.get("X-Device-Name")
+        inv_id = int(service.save_invoice(invoice, user_id, device_name=device_name))
         return {
             "InvID": inv_id,
             "id": inv_id,
@@ -112,6 +126,7 @@ async def create_invoice(
 async def update_invoice_with_delivery(
     inv_id: int,
     invoice: InvoiceUpdateWithDelivery,
+    request: Request,
     user_id: int = Depends(get_current_user_id)
 ):
     """
@@ -120,7 +135,8 @@ async def update_invoice_with_delivery(
     """
     service = InvoiceService()
     try:
-        updated_id = int(service.update_invoice_with_delivery(inv_id, invoice, user_id))
+        device_name = request.headers.get("X-Device-Name")
+        updated_id = int(service.update_invoice_with_delivery(inv_id, invoice, user_id, device_name=device_name))
         return {
             "InvID": updated_id,
             "id": updated_id,

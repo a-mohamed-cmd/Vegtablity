@@ -407,7 +407,8 @@ Namespace ViewModels
             If detail IsNot Nothing AndAlso detail.ProductID > 0 AndAlso CurrentStockTake IsNot Nothing Then
                 Try
                     detail.SystemQuantity = _inventoryService.GetStockByProduct(detail.ProductID, CurrentStockTake.WarehouseID)
-                    detail.CostPrice = _inventoryService.GetAvgCostByProduct(detail.ProductID, CurrentStockTake.WarehouseID)
+                    Dim costRes = _inventoryService.GetProductCostByPolicy(detail.ProductID, CurrentStockTake.WarehouseID, "StockTake")
+                    detail.CostPrice = If(costRes IsNot Nothing AndAlso costRes.ResolvedCost > 0D, costRes.ResolvedCost, _inventoryService.GetAvgCostByProduct(detail.ProductID, CurrentStockTake.WarehouseID))
                 Catch ex As Exception
                     ' Log error
                 End Try
@@ -638,8 +639,9 @@ Namespace ViewModels
                                 .ActualQuantity = qty
                             }
                             Try
-                                Dim avgCost = _inventoryService.GetAvgCostByProduct(prod.ProductID, CurrentStockTake.WarehouseID)
-                                newDetail.CostPrice = If(avgCost > 0, avgCost, prod.PurchasePrice)
+                                Dim costRes = _inventoryService.GetProductCostByPolicy(prod.ProductID, CurrentStockTake.WarehouseID, "StockTake")
+                                Dim policyCost = If(costRes IsNot Nothing, costRes.ResolvedCost, 0D)
+                                newDetail.CostPrice = If(policyCost > 0, policyCost, prod.PurchasePrice)
                             Catch
                                 newDetail.CostPrice = prod.PurchasePrice
                             End Try

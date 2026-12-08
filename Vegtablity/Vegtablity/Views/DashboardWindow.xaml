@@ -766,12 +766,13 @@
                     <ContentControl Content="{Binding CurrentPage}" />
                 </Grid>
 
-                <!-- FLOATING CIRCULAR SIDEBAR RAIL (0px Space Reserved — Floats Over Left Edge) -->
+                <!-- FLOATING CIRCULAR SIDEBAR RAIL (0px Space Reserved — Hidden by Default, Floats Over Left Edge on Toggle) -->
                 <Grid x:Name="FloatingSidebarHost"
                       HorizontalAlignment="Left"
                       VerticalAlignment="Stretch"
                       Margin="10,12,0,12"
                       Panel.ZIndex="9000"
+                      Opacity="0"
                       Background="{x:Null}">
                     <Grid.Style>
                         <Style TargetType="Grid">
@@ -784,7 +785,7 @@
                         </Style>
                     </Grid.Style>
                     <Grid.RenderTransform>
-                        <TranslateTransform X="0"/>
+                        <TranslateTransform X="-72"/>
                     </Grid.RenderTransform>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="*"/>

@@ -14,6 +14,7 @@ import '../widgets/product_entry_scanner.dart';
 import '../widgets/delivery_summary_card.dart';
 import '../screens/delivery_info_page.dart';
 import '../core/localization/app_localizations.dart';
+import '../core/utils/device_identity_helper.dart';
 import '../errors/snap_message_service.dart';
 
 class PartnerBillingScreen extends StatefulWidget {
@@ -65,6 +66,7 @@ class _PartnerBillingScreenState extends State<PartnerBillingScreen> {
   String? _tempDeliveryDate;
   String? _tempDeliveryTime;
   String? _tempNotes;
+  final String _clientRequestId = DeviceIdentityHelper.newRequestId();
 
   @override
   void initState() {
@@ -764,6 +766,7 @@ class _PartnerBillingScreenState extends State<PartnerBillingScreen> {
   Future<void> _submitInvoice(bool isCash,
       {int? paymentAccountId,
       List<Map<String, dynamic>>? paymentSplits}) async {
+    if (_isLoading) return;
     if (_cartItems.isEmpty) {
       SnapMessageService.showWarning(
         context,
@@ -775,6 +778,14 @@ class _PartnerBillingScreenState extends State<PartnerBillingScreen> {
     setState(() {
       _isLoading = true;
     });
+
+    final nav = Navigator.of(context);
+    final pbSaveSuccessTpl = context.tr('pb_save_success');
+    final pbSaveErrorTpl = context.tr('pb_save_error');
+    final offerNotesPrefix = context.tr('pb_offer_notes');
+    final bool isTempOrderMode =
+        Provider.of<SettingsProvider>(context, listen: false)
+            .isTempOrderDeliveryMode;
 
     final prefs = await SharedPreferences.getInstance();
     final warehouseId = prefs.getInt('selected_warehouse_id') ?? 1;
@@ -807,9 +818,6 @@ class _PartnerBillingScreenState extends State<PartnerBillingScreen> {
     }).toList();
 
     // Build payload matching InvoiceCreate schema
-    final bool isTempOrderMode =
-        Provider.of<SettingsProvider>(context, listen: false)
-            .isTempOrderDeliveryMode;
     final bool canUseDelivery = widget.type == 'Sales' && isTempOrderMode;
     final String? outNotes = canUseDelivery ? _tempNotes : null;
 
@@ -824,7 +832,7 @@ class _PartnerBillingScreenState extends State<PartnerBillingScreen> {
       'PaidAmount': paid,
       'Remainder': remainder,
       'Notes':
-          '${context.tr('pb_offer_notes')}${widget.quoteId}${outNotes != null && outNotes.isNotEmpty ? " | $outNotes" : ""}',
+          '$offerNotesPrefix${widget.quoteId}${outNotes != null && outNotes.isNotEmpty ? " | $outNotes" : ""}',
       'IsPosted': false,
       'Details': details,
       if ((paymentAccountId ?? _selectedAccountId) != null)
@@ -836,11 +844,9 @@ class _PartnerBillingScreenState extends State<PartnerBillingScreen> {
       'TempAddress': canUseDelivery ? _tempAddress : null,
       'TempDeliveryDate': canUseDelivery ? _tempDeliveryDate : null,
       'TempDeliveryTime': canUseDelivery ? _tempDeliveryTime : null,
+      'DeviceName': await DeviceIdentityHelper.getDeviceName(),
+      'ClientRequestId': _clientRequestId,
     };
-
-    final nav = Navigator.of(context);
-    final pbSaveSuccessTpl = context.tr('pb_save_success');
-    final pbSaveErrorTpl = context.tr('pb_save_error');
 
     try {
       final apiService = Provider.of<ApiService>(context, listen: false);

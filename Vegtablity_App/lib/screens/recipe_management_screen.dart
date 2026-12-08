@@ -481,19 +481,30 @@ class _RecipeManagementScreenState extends State<RecipeManagementScreen> {
                           ),
                         ),
                         subtitle: Text(
-                          'عدد المكونات: ${recipe.ingredientsCount} | ${recipe.notes ?? ""}',
-                          style: const TextStyle(fontSize: 13, color: Colors.grey),
+                          'الكمية المنتجة: ${recipe.yieldQty.toStringAsFixed(recipe.yieldQty == recipe.yieldQty.roundToDouble() ? 0 : 2)} | المكونات: ${recipe.ingredientsCount}${recipe.notes != null && recipe.notes!.isNotEmpty ? ' | ${recipe.notes}' : ''}',
+                          style: const TextStyle(fontSize: 12, color: Colors.grey),
                         ),
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(
-                              '${recipe.totalCost.toStringAsFixed(2)} د.أ',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 15,
-                                color: Colors.green,
-                              ),
+                            Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Text(
+                                  '${recipe.totalCost.toStringAsFixed(2)} د.أ / وحدة',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 13,
+                                    color: Colors.green,
+                                  ),
+                                ),
+                                if (recipe.yieldQty != 1.0)
+                                  Text(
+                                    'الخلطة: ${recipe.batchTotalCost.toStringAsFixed(2)}',
+                                    style: const TextStyle(fontSize: 11, color: Colors.blueGrey),
+                                  ),
+                              ],
                             ),
                             IconButton(
                               icon: const Icon(Icons.print, color: Color(0xFF2980B9)),
@@ -532,12 +543,16 @@ class _RecipeManagementScreenState extends State<RecipeManagementScreen> {
         'ProductName': current.productName,
         'WarehouseName': _activeWarehouseName ?? '',
         'Notes': current.notes ?? '',
+        'YieldQty': current.yieldQty,
+        'produced_quantity': current.yieldQty,
+        'BatchTotalCost': current.batchTotalCost,
         'TotalCost': current.totalCost,
         'Details': current.details.map((d) => {
           'IngredientBarcode': d.ingredientBarcode,
           'IngredientName': d.ingredientName,
           'UnitName': d.unitName,
           'Qty': d.qty,
+          'PerUnitQty': d.perUnitQty,
           'UnitCost': d.unitCost,
           'LineCost': d.lineCost,
         }).toList(),

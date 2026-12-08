@@ -24,6 +24,21 @@ Namespace Views
             If vm Is Nothing Then Return
             AddHandler vm.RecipeLoaded, AddressOf OnRecipeLoaded
             AddHandler vm.RequestSnackbar, AddressOf ShowSnackbar
+
+            If vm.SelectedTargetProduct IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(vm.SelectedTargetProduct.ProductName) Then
+                Dispatcher.BeginInvoke(New Action(Sub()
+                    ProductTargetDropdown.SetDisplayText(vm.SelectedTargetProduct.ProductName)
+                End Sub), System.Windows.Threading.DispatcherPriority.Loaded)
+            End If
+
+            If vm.SelectedWarehouseID.HasValue AndAlso vm.Warehouses IsNot Nothing Then
+                Dim wh = vm.Warehouses.FirstOrDefault(Function(w) w.WarehouseID = vm.SelectedWarehouseID.Value)
+                If wh IsNot Nothing Then
+                    Dispatcher.BeginInvoke(New Action(Sub()
+                        WarehouseDropdown.SetDisplayText(wh.WarehouseName)
+                    End Sub), System.Windows.Threading.DispatcherPriority.Loaded)
+                End If
+            End If
         End Sub
 
         Private Sub ShowSnackbar(message As String)
@@ -33,11 +48,12 @@ Namespace Views
         ''' <summary>Sync SearchableDropdown text when a recipe is loaded from sidebar</summary>
         Private Sub OnRecipeLoaded(sender As Object, e As (productID As Integer, productName As String))
             Dispatcher.BeginInvoke(New Action(Sub()
-                If Not String.IsNullOrEmpty(e.productName) Then
-                    ProductTargetDropdown.SetDisplayText(e.productName)
-                Else
-                    ProductTargetDropdown.ClearSelection()
+                ProductTargetDropdown.CloseDropdown()
+                Dim currentProd = TryCast(ProductTargetDropdown.SelectedItem, Models.Product)
+                If currentProd IsNot Nothing AndAlso currentProd.ProductID <> e.productID Then
+                    ProductTargetDropdown.SelectedItem = Nothing
                 End If
+                ProductTargetDropdown.SetDisplayText(If(e.productName, String.Empty))
             End Sub), System.Windows.Threading.DispatcherPriority.Loaded)
         End Sub
 
@@ -201,6 +217,29 @@ Namespace Views
             If vm IsNot Nothing Then
                 vm.SelectedTargetProduct = selected
             End If
+        End Sub
+
+        Private Sub ProductTargetDropdown_MoveNext(sender As Object, e As EventArgs)
+            WarehouseDropdown.FocusSearchBox()
+        End Sub
+
+        Private Sub WarehouseDropdown_SearchChanged(sender As Object, e As String)
+            Dim vm = TryCast(Me.DataContext, RecipeViewModel)
+            If vm IsNot Nothing Then
+                vm.ApplyWarehouseFilter(e)
+            End If
+        End Sub
+
+        Private Sub WarehouseDropdown_ItemSelected(sender As Object, e As Object)
+            Dim selected = TryCast(e, Models.Warehouse)
+            Dim vm = TryCast(Me.DataContext, RecipeViewModel)
+            If vm IsNot Nothing Then
+                vm.SelectedWarehouseID = If(selected IsNot Nothing, selected.WarehouseID, CType(Nothing, Integer?))
+            End If
+        End Sub
+
+        Private Sub WarehouseDropdown_MoveNext(sender As Object, e As EventArgs)
+            YieldQtyBox.Focus()
         End Sub
 
         ' ── Add Row & Focus Handlers ──────────────────────────────────────────

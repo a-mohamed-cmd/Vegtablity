@@ -26,6 +26,20 @@ Namespace Controls
             End Set
         End Property
 
+        Public Shared ReadOnly IsArrowNavigationEnabledProperty As DependencyProperty =
+            DependencyProperty.Register(NameOf(IsArrowNavigationEnabled), GetType(Boolean),
+                GetType(QuoteItemRowControl),
+                New PropertyMetadata(False))
+
+        Public Property IsArrowNavigationEnabled As Boolean
+            Get
+                Return CBool(GetValue(IsArrowNavigationEnabledProperty))
+            End Get
+            Set(value As Boolean)
+                SetValue(IsArrowNavigationEnabledProperty, value)
+            End Set
+        End Property
+
         ' ══════════════════════════════════════════════════════
         '  Events
         ' ══════════════════════════════════════════════════════
@@ -33,6 +47,7 @@ Namespace Controls
         Public Event RequestAddNewRow As EventHandler
         Public Event RequestDeleteRow As EventHandler
         Public Event AmountChanged As EventHandler
+        Public Event RequestCrossPageNavigation As EventHandler(Of Helpers.CrossPageNavigationEventArgs)
 
         ' ══════════════════════════════════════════════════════
         '  Initialization & DataContext Sync
@@ -156,25 +171,48 @@ Namespace Controls
         '  Barcode Search & Navigation
         ' ══════════════════════════════════════════════════════
 
+        Private Function TryCommitBarcodeFromText() As Boolean
+            Dim code = BarcodeBox.Text.Trim()
+            If String.IsNullOrEmpty(code) OrElse ProductsList Is Nothing Then Return False
+            Dim lower = code.ToLower()
+            Dim matched = ProductsList.FirstOrDefault(Function(p) p.Barcode IsNot Nothing AndAlso p.Barcode.ToLower() = lower)
+            If matched Is Nothing Then Return False
+
+            Dim qDetail = TryCast(Me.DataContext, QuoteDetail)
+            Dim pqDetail = TryCast(Me.DataContext, PurchaseQuoteDetail)
+            Dim currentProdId = If(qDetail IsNot Nothing, qDetail.ProductID, If(pqDetail IsNot Nothing, pqDetail.ProductID, 0))
+            If currentProdId <> matched.ProductID Then
+                SetProductOnDetail(matched)
+            End If
+            If ProductDropdown IsNot Nothing Then
+                ProductDropdown.SelectedItem = matched
+            End If
+            Return True
+        End Function
+
         Private Sub BarcodeBox_PreviewKeyDown(sender As Object, e As KeyEventArgs)
+            If TryHandleArrowKey(0, e) Then Return
             If e.Key = Key.Enter Then
-                Dim code = BarcodeBox.Text.Trim()
-                If Not String.IsNullOrEmpty(code) AndAlso ProductsList IsNot Nothing Then
-                    Dim lower = code.ToLower()
-                    Dim matched = ProductsList.FirstOrDefault(Function(p) p.Barcode IsNot Nothing AndAlso p.Barcode.ToLower() = lower)
-                    If matched IsNot Nothing Then
-                        SetProductOnDetail(matched)
-                        ProductDropdown.SelectedItem = matched
-                        e.Handled = True
-                        FocusQuotedPrice()
-                        Return
-                    End If
+                If TryCommitBarcodeFromText() Then
+                    e.Handled = True
+                    FocusQuotedPrice()
+                    Return
                 End If
 
                 ' إذا لم يُعثر على الصنف بالباركود، انتقل لخانة البحث عن الصنف
                 e.Handled = True
                 FocusProduct()
             End If
+        End Sub
+
+        Private Sub ProductDropdown_PreviewKeyDown(sender As Object, e As KeyEventArgs)
+            If ProductDropdown IsNot Nothing AndAlso Not ProductDropdown.IsDropdownOpen Then
+                TryHandleArrowKey(1, e)
+            End If
+        End Sub
+
+        Private Sub UnitBox_PreviewKeyDown(sender As Object, e As KeyEventArgs)
+            TryHandleArrowKey(2, e)
         End Sub
 
         ' ══════════════════════════════════════════════════════
@@ -197,6 +235,93 @@ Namespace Controls
         Private Sub QuotedPriceBox_EnterCommitted(sender As Object, e As EventArgs)
             QuotedPriceBox_ValueChanged(sender, e)
             RaiseEvent RequestAddNewRow(Me, EventArgs.Empty)
+        End Sub
+
+        Private Sub QuotedPriceBox_PreviewKeyDown(sender As Object, e As KeyEventArgs)
+            TryHandleArrowKey(3, e)
+        End Sub
+
+        ' ══════════════════════════════════════════════════════
+        '  4-Way Arrow-Key Navigation & Logical Cell Commit
+        ' ══════════════════════════════════════════════════════
+
+        Private Sub CommitCellLogicalActions(columnIndex As Integer)
+            Select Case columnIndex
+                Case 0
+                    TryCommitBarcodeFromText()
+                Case 3
+                    If QuotedPriceBox IsNot Nothing Then
+                        QuotedPriceBox.CommitPendingInput()
+                        QuotedPriceBox_ValueChanged(QuotedPriceBox, EventArgs.Empty)
+                    End If
+            End Select
+        End Sub
+
+        Private Function TryHandleArrowKey(columnIndex As Integer, e As KeyEventArgs) As Boolean
+            If Not IsArrowNavigationEnabled Then Return False
+
+            Dim colDelta As Integer = 0
+            Dim rowDelta As Integer = 0
+            If Not Helpers.RowNavigationHelper.ResolveDirection(e.Key, Me, colDelta, rowDelta) Then Return False
+
+            e.Handled = True
+            CommitCellLogicalActions(columnIndex)
+
+            If colDelta <> 0 Then
+                Dim targetCol = columnIndex + colDelta
+                If targetCol >= 0 AndAlso targetCol <= 3 Then
+                    FocusColumn(targetCol)
+                End If
+                Return True
+            End If
+
+            If rowDelta <> 0 Then
+                NavigateToAdjacentRow(columnIndex, rowDelta)
+            End If
+            Return True
+        End Function
+
+        Private Sub NavigateToAdjacentRow(columnIndex As Integer, delta As Integer)
+            Dim itemsCtrl = Helpers.RowNavigationHelper.FindParentVisual(Of ItemsControl)(Me)
+            If itemsCtrl Is Nothing OrElse itemsCtrl.Items.Count = 0 Then Return
+
+            Dim myContainer = TryCast(itemsCtrl.ItemContainerGenerator.ContainerFromItem(Me.DataContext), FrameworkElement)
+            If myContainer Is Nothing Then Return
+
+            Dim currentIndex = itemsCtrl.ItemContainerGenerator.IndexFromContainer(myContainer)
+            Dim targetIndex = currentIndex + delta
+
+            If targetIndex < 0 OrElse targetIndex >= itemsCtrl.Items.Count Then
+                RaiseEvent RequestCrossPageNavigation(Me, New Helpers.CrossPageNavigationEventArgs(columnIndex, If(targetIndex < 0, -1, 1)))
+                Return
+            End If
+
+            Dim targetContainer = TryCast(itemsCtrl.ItemContainerGenerator.ContainerFromIndex(targetIndex), FrameworkElement)
+            If targetContainer Is Nothing Then Return
+
+            Dim targetRow = Helpers.RowNavigationHelper.FindChildVisual(Of QuoteItemRowControl)(targetContainer)
+            If targetRow Is Nothing Then Return
+
+            targetRow.BringIntoView()
+            targetRow.FocusColumn(columnIndex)
+        End Sub
+
+        Public Sub FocusColumn(columnIndex As Integer)
+            Dispatcher.BeginInvoke(New Action(Sub()
+                Select Case columnIndex
+                    Case 0
+                        BarcodeBox.Focus()
+                        BarcodeBox.SelectAll()
+                    Case 1
+                        ProductDropdown.FocusSearchBox()
+                    Case 2
+                        UnitBox.Focus()
+                        UnitBox.SelectAll()
+                    Case 3
+                        QuotedPriceBox.Focus()
+                        QuotedPriceBox.SelectAll()
+                End Select
+            End Sub), Windows.Threading.DispatcherPriority.Input)
         End Sub
 
         ' ══════════════════════════════════════════════════════

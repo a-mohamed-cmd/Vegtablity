@@ -86,10 +86,23 @@ class RecipeProvider extends ChangeNotifier {
     }
   }
 
-  Future<bool> saveRecipe(int productID, String notes, List<Map<String, dynamic>> details, {int? warehouseId}) async {
+  Future<bool> saveRecipe(
+    int productID,
+    String notes,
+    List<Map<String, dynamic>> details, {
+    int? warehouseId,
+    double yieldQty = 1.0,
+  }) async {
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
+
+    if (yieldQty <= 0) {
+      _errorMessage = 'الكمية المنتجة من الوصفة يجب أن تكون أكبر من صفر';
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    }
 
     // تلقائياً: تصفية وحذف الصفوف غير المكتملة قبل الحفظ
     final cleanDetails = details.where((item) {
@@ -108,6 +121,7 @@ class RecipeProvider extends ChangeNotifier {
     try {
       final response = await _apiService.saveRecipe({
         'ProductID': productID,
+        'YieldQty': yieldQty,
         'Notes': notes,
         'Details': cleanDetails,
         if (warehouseId != null) 'WarehouseID': warehouseId,

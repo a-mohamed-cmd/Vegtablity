@@ -10,6 +10,7 @@ Namespace ViewModels
         Private ReadOnly _settingsService As New Services.SettingsService()
         Private ReadOnly _hrService As New Services.HRService()
         Private ReadOnly _integrationService As New Services.Integrations.IntegrationManagerService()
+        Private ReadOnly _inventoryService As New Services.InventoryService()
 
         ' ===== Units =====
         Private _units As ObservableCollection(Of Unit)
@@ -455,6 +456,24 @@ Namespace ViewModels
                     .TargetTabIndex = 0
                 })
             End If
+
+            ' الربط الذري مع إعدادات تسعير وتكلفة المخزون والوصفات
+            Dim costingApproved As Boolean = False
+            Try
+                Dim costing = _inventoryService.GetInventoryCostingSettings()
+                costingApproved = Helpers.SetupReadinessEvaluator.IsInventoryCostingApproved(costing)
+            Catch
+                costingApproved = False
+            End Try
+            checks.Add(New Helpers.SetupReadinessItem With {
+                .Key = "InventoryCostingSettings",
+                .Title = "سياسات تسعير وتكلفة المخزون والوصفات",
+                .Hint = "النظام يستخدم الإعدادات التلقائية حالياً — راجع طريقة تسعير المشتريات والتحويلات والهوالك والوصفات واضغط «حفظ واعتماد».",
+                .Weight = 15,
+                .IsCompleted = costingApproved,
+                .TargetFormName = "InventoryCostingSettings",
+                .TargetTabIndex = 0
+            })
 
             ReadinessReport = Helpers.SetupReadinessEvaluator.Evaluate(
                 checks,

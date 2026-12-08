@@ -480,6 +480,11 @@ Namespace Controls
             CommitExpressionAndSync()
         End Sub
 
+        ''' <summary>تثبيت وتقييم أي معادلة أو رقم معلق فوراً قبل التنقل لخلية أخرى.</summary>
+        Public Sub CommitPendingInput()
+            CommitExpressionAndSync()
+        End Sub
+
         Private Sub CommitExpressionAndSync()
             If IsReadOnly OrElse InnerBox Is Nothing Then
                 _isUserTyping = False

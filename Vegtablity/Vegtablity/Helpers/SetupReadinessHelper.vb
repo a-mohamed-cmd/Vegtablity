@@ -154,6 +154,14 @@ Namespace Helpers
                    Not String.IsNullOrWhiteSpace(company.Address)
         End Function
 
+        Public Shared Function IsInventoryCostingApproved(costing As InventoryCostingSettings) As Boolean
+            If costing Is Nothing Then Return False
+            If costing.IsApproved Then Return True
+            Dim updatedBy = If(costing.UpdatedBy, "").Trim()
+            Return Not String.IsNullOrWhiteSpace(updatedBy) AndAlso
+                   Not updatedBy.Equals("System", StringComparison.OrdinalIgnoreCase)
+        End Function
+
         Public Shared Function Evaluate(
             items As IEnumerable(Of SetupReadinessItem),
             readyHeadline As String,

@@ -74,9 +74,21 @@ Namespace Models
         ''' <summary>النص المعروض في قائمة البحث: (م) اسم المورد [كود] أو (ع) اسم العميل [كود]</summary>
         Public ReadOnly Property SearchText As String
             Get
-                Dim typeLabel = If(PartnerType = "Supplier", "(م)", "(ع)")
+                Dim typeLabel As String
+                Select Case PartnerType
+                    Case "Supplier"
+                        typeLabel = "(م)"
+                    Case "Customer"
+                        typeLabel = "(ع)"
+                    Case "Employee"
+                        typeLabel = "(موظف)"
+                    Case "Delegate"
+                        typeLabel = "(مندوب)"
+                    Case Else
+                        typeLabel = If(String.IsNullOrWhiteSpace(PartnerType), "", "(أخرى)")
+                End Select
                 Dim code = If(String.IsNullOrEmpty(AccountCode), "", $" [{AccountCode}]")
-                Return $"{typeLabel} {PartnerName}{code}"
+                Return $"{typeLabel} {PartnerName}{code}".Trim()
             End Get
         End Property
     End Class

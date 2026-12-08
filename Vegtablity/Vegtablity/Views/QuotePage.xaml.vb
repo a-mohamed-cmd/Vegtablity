@@ -129,6 +129,19 @@ Namespace Views
             End If
         End Sub
 
+        Private Sub QuoteItemRow_RequestCrossPageNavigation(sender As Object, e As Helpers.CrossPageNavigationEventArgs)
+            Dim vm = TryCast(Me.DataContext, QuoteViewModel)
+            If vm Is Nothing Then Return
+            Helpers.RowNavigationHelper.HandleCrossPageNavigation(Of Controls.QuoteItemRowControl)(
+                DetailsItemsControl,
+                Function() vm.CanGoPrevDetails,
+                Function() vm.CanGoNextDetails,
+                Function() vm.DetailsPage,
+                Sub(page) vm.DetailsPage = page,
+                e,
+                Sub(row) row.FocusColumn(e.ColumnIndex))
+        End Sub
+
         Private Sub QuoteItemRow_RequestDeleteRow(sender As Object, e As EventArgs)
             Dim rowCtrl = TryCast(sender, Controls.QuoteItemRowControl)
             If rowCtrl Is Nothing Then Return

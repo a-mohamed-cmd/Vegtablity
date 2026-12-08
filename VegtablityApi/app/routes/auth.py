@@ -100,6 +100,11 @@ async def login(
         "can_refund_payment_gateway": can_refund,
         "can_delete_sales_invoice": can_del_sales,
         "can_delete_purchase_invoice": can_del_purchase,
+        "can_view_warehouse_transfers": bool(user.get("CanViewWarehouseTransfers", False)),
+        "can_add_warehouse_transfer": bool(user.get("CanAddWarehouseTransfer", False)),
+        "can_edit_warehouse_transfer": bool(user.get("CanEditWarehouseTransfer", False)),
+        "can_delete_warehouse_transfer": bool(user.get("CanDeleteWarehouseTransfer", False)),
+        "can_print_warehouse_transfer": bool(user.get("CanPrintWarehouseTransfer", False)),
     }
 
 
@@ -124,5 +129,10 @@ async def get_current_user_info(
         "can_refund_payment_gateway": bool(user.get("CanRefundPaymentGateway", False)),
         "can_delete_sales_invoice": bool(user.get("CanDeleteSalesInvoice", False)),
         "can_delete_purchase_invoice": bool(user.get("CanDeletePurchaseInvoice", False)),
+        "can_view_warehouse_transfers": bool(user.get("CanViewWarehouseTransfers", False)),
+        "can_add_warehouse_transfer": bool(user.get("CanAddWarehouseTransfer", False)),
+        "can_edit_warehouse_transfer": bool(user.get("CanEditWarehouseTransfer", False)),
+        "can_delete_warehouse_transfer": bool(user.get("CanDeleteWarehouseTransfer", False)),
+        "can_print_warehouse_transfer": bool(user.get("CanPrintWarehouseTransfer", False)),
     }
 

@@ -18,6 +18,8 @@ import 'viewmodels/language_viewmodel.dart';
 import 'viewmodels/barcode_print_viewmodel.dart';
 import 'viewmodels/sync_viewmodel.dart';
 import 'viewmodels/payment_gateway_viewmodel.dart';
+import 'viewmodels/daily_orders_viewmodel.dart';
+import 'viewmodels/warehouse_transfer_viewmodel.dart';
 import 'core/localization/app_localizations.dart';
 import 'core/utils/app_snackbar.dart';
 import 'errors/snap_message_service.dart';
@@ -73,6 +75,12 @@ void main() {
         ),
         ChangeNotifierProvider<PaymentGatewayViewModel>(
           create: (context) => PaymentGatewayViewModel(),
+        ),
+        ChangeNotifierProvider<DailyOrdersViewModel>(
+          create: (context) => DailyOrdersViewModel(apiService, printerService),
+        ),
+        ChangeNotifierProvider<WarehouseTransferViewModel>(
+          create: (context) => WarehouseTransferViewModel(apiService),
         ),
       ],
       child: const MyApp(),

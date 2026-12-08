@@ -171,8 +171,160 @@ Namespace Models
             Set(value As Integer?)
                 _shiftID = value
                 OnPropertyChanged(NameOf(ShiftID))
+                OnPropertyChanged(NameOf(HasShiftID))
+                OnPropertyChanged(NameOf(ShiftBadgeText))
             End Set
         End Property
+
+        Public ReadOnly Property HasShiftID As Boolean
+            Get
+                Return _shiftID.HasValue AndAlso _shiftID.Value > 0
+            End Get
+        End Property
+
+        Public ReadOnly Property ShiftBadgeText As String
+            Get
+                Return If(HasShiftID, $"🕒 وردية #{_shiftID.Value}", String.Empty)
+            End Get
+        End Property
+
+        Private _deviceName As String
+        Public Property DeviceName As String
+            Get
+                Return _deviceName
+            End Get
+            Set(value As String)
+                _deviceName = value
+                OnPropertyChanged(NameOf(DeviceName))
+                OnPropertyChanged(NameOf(HasDeviceName))
+                OnPropertyChanged(NameOf(DeviceBadgeText))
+            End Set
+        End Property
+
+        Public ReadOnly Property HasDeviceName As Boolean
+            Get
+                Return Not String.IsNullOrWhiteSpace(_deviceName)
+            End Get
+        End Property
+
+        Public ReadOnly Property DeviceBadgeText As String
+            Get
+                Return If(HasDeviceName, $"💻 {_deviceName}", String.Empty)
+            End Get
+        End Property
+
+        Private _clientRequestId As String
+        Public Property ClientRequestId As String
+            Get
+                Return _clientRequestId
+            End Get
+            Set(value As String)
+                _clientRequestId = value
+                OnPropertyChanged(NameOf(ClientRequestId))
+            End Set
+        End Property
+
+        Private _tempCustomerName As String
+        Public Property TempCustomerName As String
+            Get
+                Return _tempCustomerName
+            End Get
+            Set(value As String)
+                _tempCustomerName = value
+                OnPropertyChanged(NameOf(TempCustomerName))
+                NotifyDeliveryDerivedProperties()
+            End Set
+        End Property
+
+        Private _tempPhone As String
+        Public Property TempPhone As String
+            Get
+                Return _tempPhone
+            End Get
+            Set(value As String)
+                _tempPhone = value
+                OnPropertyChanged(NameOf(TempPhone))
+                NotifyDeliveryDerivedProperties()
+            End Set
+        End Property
+
+        Private _tempAddress As String
+        Public Property TempAddress As String
+            Get
+                Return _tempAddress
+            End Get
+            Set(value As String)
+                _tempAddress = value
+                OnPropertyChanged(NameOf(TempAddress))
+                NotifyDeliveryDerivedProperties()
+            End Set
+        End Property
+
+        Private _tempDeliveryDate As DateTime?
+        Public Property TempDeliveryDate As DateTime?
+            Get
+                Return _tempDeliveryDate
+            End Get
+            Set(value As DateTime?)
+                _tempDeliveryDate = value
+                OnPropertyChanged(NameOf(TempDeliveryDate))
+                NotifyDeliveryDerivedProperties()
+            End Set
+        End Property
+
+        Private _tempDeliveryTime As String
+        Public Property TempDeliveryTime As String
+            Get
+                Return _tempDeliveryTime
+            End Get
+            Set(value As String)
+                _tempDeliveryTime = value
+                OnPropertyChanged(NameOf(TempDeliveryTime))
+                NotifyDeliveryDerivedProperties()
+            End Set
+        End Property
+
+        Private _clearDeliveryInfo As Boolean
+        Public Property ClearDeliveryInfo As Boolean
+            Get
+                Return _clearDeliveryInfo
+            End Get
+            Set(value As Boolean)
+                _clearDeliveryInfo = value
+                OnPropertyChanged(NameOf(ClearDeliveryInfo))
+            End Set
+        End Property
+
+        Public ReadOnly Property HasTempDeliveryInfo As Boolean
+            Get
+                Return Not String.IsNullOrWhiteSpace(_tempCustomerName) OrElse
+                       Not String.IsNullOrWhiteSpace(_tempPhone) OrElse
+                       Not String.IsNullOrWhiteSpace(_tempAddress) OrElse
+                       _tempDeliveryDate.HasValue OrElse
+                       Not String.IsNullOrWhiteSpace(_tempDeliveryTime)
+            End Get
+        End Property
+
+        Public ReadOnly Property TempDeliverySummaryText As String
+            Get
+                Dim parts As New List(Of String)()
+                If Not String.IsNullOrWhiteSpace(_tempCustomerName) Then parts.Add(_tempCustomerName.Trim())
+                If Not String.IsNullOrWhiteSpace(_tempPhone) Then parts.Add(_tempPhone.Trim())
+                If Not String.IsNullOrWhiteSpace(_tempAddress) Then parts.Add(_tempAddress.Trim())
+                Dim scheduleParts As New List(Of String)()
+                If _tempDeliveryDate.HasValue Then scheduleParts.Add(_tempDeliveryDate.Value.ToString("yyyy-MM-dd"))
+                If Not String.IsNullOrWhiteSpace(_tempDeliveryTime) Then scheduleParts.Add(_tempDeliveryTime.Trim())
+                If scheduleParts.Count > 0 Then
+                    parts.Add("الموعد: " & String.Join(" ", scheduleParts))
+                End If
+                Return If(parts.Count > 0, String.Join(" • ", parts), "اضغط لإضافة بيانات التوصيل والعنوان...")
+            End Get
+        End Property
+
+        Private Sub NotifyDeliveryDerivedProperties()
+            OnPropertyChanged(NameOf(HasTempDeliveryInfo))
+            OnPropertyChanged(NameOf(TempDeliverySummaryText))
+        End Sub
 
         Private _referenceNo As String
         Public Property ReferenceNo As String

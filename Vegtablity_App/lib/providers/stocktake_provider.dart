@@ -84,7 +84,9 @@ class StockTakeProvider extends ChangeNotifier {
         double costPrice = (product['PurchasePrice'] as num?)?.toDouble() ?? 0.0;
         
         try {
-          final stockRes = await _apiService.getProductStockCost(productId, _selectedWarehouseId);
+          final stockRes = await _apiService.getProductStockCost(
+              productId, _selectedWarehouseId,
+              module: 'StockTake');
           if (stockRes.statusCode == 200) {
             systemQty = (stockRes.data['StockQuantity'] as num?)?.toDouble() ?? 0.0;
             costPrice = (stockRes.data['CostPrice'] as num?)?.toDouble() ?? costPrice;

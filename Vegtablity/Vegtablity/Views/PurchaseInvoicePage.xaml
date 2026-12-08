@@ -51,6 +51,18 @@
                             Visibility="{Binding IsEditAllowed, Converter={StaticResource BoolToVis}}">
                         <TextBlock Text="✎ مسودة" Foreground="#92400E" FontWeight="SemiBold" FontSize="13"/>
                     </Border>
+                    <!-- Shift ID Badge (Shown ONLY when ShiftID > 0) -->
+                    <Border Margin="10,0,0,0" Padding="10,5" CornerRadius="12" Background="#EDE9FE" BorderBrush="#DDD6FE" BorderThickness="1" VerticalAlignment="Center"
+                            Visibility="{Binding CurrentInvoice.HasShiftID, Converter={StaticResource BoolToVis}}"
+                            ToolTip="رقم الوردية المرتبطة بهذه الفاتورة">
+                        <TextBlock Text="{Binding CurrentInvoice.ShiftBadgeText, Mode=OneWay}" Foreground="#5B21B6" FontWeight="Bold" FontSize="12.5"/>
+                    </Border>
+                    <!-- Device Name Badge -->
+                    <Border Margin="8,0,0,0" Padding="9,5" CornerRadius="12" Background="#F1F5F9" BorderBrush="#CBD5E1" BorderThickness="1" VerticalAlignment="Center"
+                            Visibility="{Binding CurrentInvoice.HasDeviceName, Converter={StaticResource BoolToVis}}"
+                            ToolTip="اسم الجهاز المنشئ للفاتورة">
+                        <TextBlock Text="{Binding CurrentInvoice.DeviceBadgeText, Mode=OneWay}" Foreground="#475569" FontWeight="SemiBold" FontSize="12"/>
+                    </Border>
                 </StackPanel>
 
                 <!-- Action Buttons -->
@@ -321,10 +333,10 @@
                             <!-- Arrow Navigation Option inside Header Card -->
                             <Border Grid.Row="2" Grid.Column="6" VerticalAlignment="Bottom" Height="36"
                                     Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="6" Padding="8,0">
-                                <CheckBox Content="بالأسهم ↕"
+                                <CheckBox Content="بالأسهم ↕↔"
                                           IsChecked="{Binding IsArrowNavigationEnabled, Mode=TwoWay}"
                                           VerticalAlignment="Center" FontSize="11.5" FontWeight="SemiBold" Foreground="#334155"
-                                          ToolTip="عند التفعيل يمكنك التنقل عمودياً بين الصفوف في نفس العمود باستخدام سهمي الأعلى والأسفل"/>
+                                          ToolTip="عند التفعيل يمكنك التنقل بالأسهم الأربعة (فوق/تحت/يمين/يسار) مع تطبيق إجراءات كل خلية والانتقال التلقائي بين الصفحات"/>
                             </Border>
                         </Grid>
 
@@ -463,7 +475,8 @@
                                     IsArrowNavigationEnabled="{Binding DataContext.IsArrowNavigationEnabled, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                     RequestAddNewRow="InvoiceItemRow_RequestAddNewRow"
                                     RequestDeleteRow="InvoiceItemRow_RequestDeleteRow"
-                                    AmountChanged="InvoiceItemRow_AmountChanged"/>
+                                    AmountChanged="InvoiceItemRow_AmountChanged"
+                                    RequestCrossPageNavigation="InvoiceItemRow_RequestCrossPageNavigation"/>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>

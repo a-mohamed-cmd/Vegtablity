@@ -34,15 +34,18 @@ async def save_recipe(
     notes = payload.get("Notes", "")
     details = payload.get("Details", [])
     warehouse_id = payload.get("WarehouseID") or payload.get("warehouse_id")
-    
+    yield_qty = float(payload.get("YieldQty") or payload.get("yield_qty") or 1.0)
+
     if not product_id:
         raise HTTPException(status_code=400, detail="كود المنتج المطلوب تسجيل الوصفة له غير محدد")
     if not details:
         raise HTTPException(status_code=400, detail="يجب إدخال مادة خام واحدة على الأقل في تفاصيل الوصفة")
-        
+    if yield_qty <= 0:
+        raise HTTPException(status_code=400, detail="يجب أن تكون الكمية المنتجة من الوصفة أكبر من صفر")
+
     service = RecipeService()
     try:
-        recipe_id = service.save_recipe(product_id, notes, details, warehouse_id)
+        recipe_id = service.save_recipe(product_id, notes, details, warehouse_id, yield_qty=yield_qty)
         return {"RecipeID": recipe_id, "message": "تم حفظ الوصفة وتحديث أسعار التكلفة بنجاح"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

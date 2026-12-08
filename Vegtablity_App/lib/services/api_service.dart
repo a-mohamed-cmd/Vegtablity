@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import '../core/utils/app_snackbar.dart';
+import '../core/utils/device_identity_helper.dart';
 
 class ApiService {
   /// عنوان السيرفر الافتراضي بناءً على نوع النسخة (Flavor: washa / jawhara)
@@ -212,6 +213,23 @@ class ApiService {
     });
   }
 
+  Future<Response> createPartner({
+    required String partnerName,
+    String partnerType = 'Supplier',
+    String? phone,
+    String? address,
+    int? accountId,
+  }) async {
+    return await _dio.post('/partners/', data: {
+      'PartnerName': partnerName,
+      'PartnerType': partnerType,
+      if (phone != null && phone.trim().isNotEmpty) 'Phone': phone.trim(),
+      if (address != null && address.trim().isNotEmpty)
+        'Address': address.trim(),
+      if (accountId != null) 'AccountID': accountId,
+    });
+  }
+
   Future<Response> login(String username, String password) async {
     return await _dio.post(
       '/auth/login',
@@ -300,16 +318,37 @@ class ApiService {
   }
 
   Future<Response> saveInvoice(Map<String, dynamic> invoiceData) async {
-    return await _dio.post('/sales/invoice', data: invoiceData);
+    final deviceName = await DeviceIdentityHelper.getDeviceName();
+    final payload = Map<String, dynamic>.from(invoiceData);
+    payload.putIfAbsent('DeviceName', () => deviceName);
+    return await _dio.post(
+      '/sales/invoice',
+      data: payload,
+      options: Options(headers: {'X-Device-Name': deviceName}),
+    );
   }
 
   Future<Response> updateInvoiceWithDelivery(
       int invId, Map<String, dynamic> invoiceData) async {
-    return await _dio.put('/invoices/$invId/with-delivery', data: invoiceData);
+    final deviceName = await DeviceIdentityHelper.getDeviceName();
+    final payload = Map<String, dynamic>.from(invoiceData);
+    payload.putIfAbsent('DeviceName', () => deviceName);
+    return await _dio.put(
+      '/invoices/$invId/with-delivery',
+      data: payload,
+      options: Options(headers: {'X-Device-Name': deviceName}),
+    );
   }
 
   Future<Response> savePartnerInvoice(Map<String, dynamic> invoiceData) async {
-    return await _dio.post('/invoices/', data: invoiceData);
+    final deviceName = await DeviceIdentityHelper.getDeviceName();
+    final payload = Map<String, dynamic>.from(invoiceData);
+    payload.putIfAbsent('DeviceName', () => deviceName);
+    return await _dio.post(
+      '/invoices/',
+      data: payload,
+      options: Options(headers: {'X-Device-Name': deviceName}),
+    );
   }
 
   Future<Response> deleteInvoice(int invId) async {
@@ -409,11 +448,18 @@ class ApiService {
     return await _dio.post('/inventory/stocktake', data: stockTakeData);
   }
 
-  /// جلب مخزون وتكلفة صنف معين في مستودع محدد
-  Future<Response> getProductStockCost(int productId, int warehouseId) async {
+  /// جلب مخزون وتكلفة صنف معين في مستودع محدد وفق سياسات التسعير وأولوياتها
+  Future<Response> getProductStockCost(
+    int productId,
+    int warehouseId, {
+    String module = 'Wastage',
+    int? partnerId,
+  }) async {
     return await _dio.get('/inventory/stock-cost', queryParameters: {
       'product_id': productId,
       'warehouse_id': warehouseId,
+      'module': module,
+      if (partnerId != null && partnerId > 0) 'partner_id': partnerId,
     });
   }
 
@@ -426,5 +472,76 @@ class ApiService {
   Future<Response> getDailyOrders(String date) async {
     return await _dio
         .get('/invoices/daily-orders', queryParameters: {'date': date});
+  }
+
+  /// جلب تقرير الطلبات اليومية المجمع (الطلبات + تفاصيلها + ملخص الأصناف المجمع)
+  Future<Response> getDailyOrdersReport(String date) async {
+    return await _dio.get(
+      '/invoices/daily-orders/report',
+      queryParameters: {'date': date},
+    );
+  }
+
+  // ─── Warehouse Transfers (التحويلات المخزنية) ─────────────────────────────
+  Future<Response> getTransfers({
+    int pageNumber = 1,
+    int pageSize = 20,
+    int? warehouseId,
+    int? statusFilter,
+    String? searchText,
+  }) async {
+    return await _dio.get(
+      '/transfers/',
+      queryParameters: {
+        'page_number': pageNumber,
+        'page_size': pageSize,
+        if (warehouseId != null && warehouseId > 0) 'warehouse_id': warehouseId,
+        if (statusFilter != null) 'status_filter': statusFilter,
+        if (searchText != null && searchText.trim().isNotEmpty)
+          'search_text': searchText.trim(),
+      },
+    );
+  }
+
+  Future<Response> getTransferById(int transferId) async {
+    return await _dio.get('/transfers/$transferId');
+  }
+
+  Future<Response> getTransferProductCost(
+      int productId, int fromWarehouseId) async {
+    return await _dio.get(
+      '/transfers/product-cost',
+      queryParameters: {
+        'product_id': productId,
+        'from_warehouse_id': fromWarehouseId,
+      },
+    );
+  }
+
+  Future<Response> saveTransfer(
+    Map<String, dynamic> data, {
+    int? transferId,
+  }) async {
+    final deviceName = await DeviceIdentityHelper.getDeviceName();
+    final payload = Map<String, dynamic>.from(data);
+    payload.putIfAbsent('DeviceName', () => deviceName);
+    final opts = Options(headers: {'X-Device-Name': deviceName});
+    if (transferId != null && transferId > 0) {
+      return await _dio.put('/transfers/$transferId',
+          data: payload, options: opts);
+    }
+    return await _dio.post('/transfers/', data: payload, options: opts);
+  }
+
+  Future<Response> postTransfer(int transferId) async {
+    return await _dio.post('/transfers/$transferId/post');
+  }
+
+  Future<Response> unpostTransfer(int transferId) async {
+    return await _dio.post('/transfers/$transferId/unpost');
+  }
+
+  Future<Response> deleteTransfer(int transferId) async {
+    return await _dio.delete('/transfers/$transferId');
   }
 }

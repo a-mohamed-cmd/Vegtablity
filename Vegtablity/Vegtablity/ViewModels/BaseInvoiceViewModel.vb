@@ -187,5 +187,61 @@ Namespace ViewModels
                 UpdateDetailsPagination()
             End If
         End Sub
+
+        Protected _isSaving As Boolean = False
+        Public ReadOnly Property IsSaving As Boolean
+            Get
+                Return _isSaving
+            End Get
+        End Property
+
+        Protected Shared Function SafeMachineName() As String
+            Try
+                Return Environment.MachineName
+            Catch
+                Return Nothing
+            End Try
+        End Function
+
+        Protected Shared Function ValidateFinancialBounds(header As InvoiceHeader) As String
+            If header Is Nothing Then Return "لا توجد بيانات فاتورة صالحة."
+            If header.Discount < 0D Then
+                Return "قيمة الخصم لا يمكن أن تكون سالبة."
+            End If
+            If header.Discount > header.TotalAmount + 0.001D Then
+                Return $"قيمة الخصم ({header.Discount:N3}) أكبر من إجمالي الفاتورة ({header.TotalAmount:N3}). يرجى المراجعة."
+            End If
+            If header.PaidAmount < 0D Then
+                Return "المبلغ المدفوع لا يمكن أن يكون سالباً."
+            End If
+            If header.PaidAmount > header.NetAmount + 0.001D Then
+                Return $"المبلغ المدفوع ({header.PaidAmount:N3}) أكبر من صافي الفاتورة ({header.NetAmount:N3}). يرجى المراجعة."
+            End If
+            Return Nothing
+        End Function
+
+        Protected Shared Function FindDuplicateProductNames(details As IEnumerable(Of InvoiceDetail)) As List(Of String)
+            If details Is Nothing Then Return New List(Of String)()
+            Return details.Where(Function(d) d.ProductID > 0) _
+                          .GroupBy(Function(d) d.ProductID) _
+                          .Where(Function(g) g.Count() > 1) _
+                          .Select(Function(g)
+                                      Dim firstItem = g.First()
+                                      Dim name = If(Not String.IsNullOrWhiteSpace(firstItem.ProductName), firstItem.ProductName, $"صنف #{g.Key}")
+                                      Return $"{name} (مكرر {g.Count()} مرات)"
+                                  End Function).ToList()
+        End Function
+
+        Protected Shared Function ComputeInvoiceFingerprint(header As InvoiceHeader, details As IEnumerable(Of InvoiceDetail)) As String
+            If header Is Nothing OrElse details Is Nothing Then Return String.Empty
+            Dim itemsSig = String.Join(";", details.Where(Function(d) d.ProductID > 0) _
+                                                   .OrderBy(Function(d) d.ProductID) _
+                                                   .ThenBy(Function(d) d.Quantity) _
+                                                   .Select(Function(d) $"{d.ProductID}:{d.Quantity:F3}:{d.UnitPrice:F3}"))
+            Dim partnerKey = If(header.PartnerID.HasValue, header.PartnerID.Value.ToString(), "0")
+            Dim whKey = If(header.WarehouseID.HasValue, header.WarehouseID.Value.ToString(), "0")
+            Dim phoneKey = If(header.TempPhone, String.Empty).Trim()
+            Return $"{header.InvType}|{partnerKey}|{whKey}|{header.NetAmount:F3}|{header.Discount:F3}|{phoneKey}|{itemsSig}"
+        End Function
     End Class
 End Namespace

@@ -568,6 +568,8 @@ Namespace ViewModels
                     typeCode = 3
                 ElseIf movement.InvType = "StockTake" Then
                     typeCode = 4
+                ElseIf movement.InvType = "TransferOut" OrElse movement.InvType = "TransferIn" Then
+                    typeCode = 5
                 End If
                 
                 If typeCode > 0 Then

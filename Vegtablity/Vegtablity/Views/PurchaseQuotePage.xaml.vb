@@ -321,6 +321,19 @@ Namespace Views
         Private Sub ShowSnackbar(message As String)
             Errors.SnapMessageService.ShowFromLegacyMessage(message, Nothing, "PurchaseQuotePage")
         End Sub
+
+        Private Sub QuoteItemRow_RequestCrossPageNavigation(sender As Object, e As Helpers.CrossPageNavigationEventArgs)
+            Dim vm = TryCast(Me.DataContext, PurchaseQuoteViewModel)
+            If vm Is Nothing Then Return
+            Helpers.RowNavigationHelper.HandleCrossPageNavigation(Of Controls.QuoteItemRowControl)(
+                DetailsItemsControl,
+                Function() vm.CanGoPrevDetails,
+                Function() vm.CanGoNextDetails,
+                Function() vm.DetailsPage,
+                Sub(page) vm.DetailsPage = page,
+                e,
+                Sub(row) row.FocusColumn(e.ColumnIndex))
+        End Sub
         Private Function FindVisualParent(Of T As DependencyObject)(child As DependencyObject) As T
             If child Is Nothing Then Return Nothing
             Dim parentObject As DependencyObject = System.Windows.Media.VisualTreeHelper.GetParent(child)

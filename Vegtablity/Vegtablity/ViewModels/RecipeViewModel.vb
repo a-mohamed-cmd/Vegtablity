@@ -15,8 +15,10 @@ Namespace ViewModels
 
         Private _suppressTargetFilter As Boolean = False
         Private _suppressIngredientFilter As Boolean = False
+        Private _allProducts As New List(Of Product)()
 
         Public Property Warehouses As ObservableCollection(Of Warehouse)
+        Public Property FilteredWarehouses As New ObservableCollection(Of Warehouse)()
 
         Private _selectedWarehouseID As Integer?
         Public Property SelectedWarehouseID As Integer?
@@ -36,7 +38,17 @@ Namespace ViewModels
         Public Property Recipes As ObservableCollection(Of Recipe)
         Public Property FilteredRecipes As ObservableCollection(Of Recipe)
         Public Property ManufacturedProducts As ObservableCollection(Of Product)
+
+        Private _rawMaterialProducts As ObservableCollection(Of Product)
         Public Property RawMaterialProducts As ObservableCollection(Of Product)
+            Get
+                Return _rawMaterialProducts
+            End Get
+            Set(value As ObservableCollection(Of Product))
+                SetProperty(_rawMaterialProducts, value)
+            End Set
+        End Property
+
         Public Property FilteredManufacturedProducts As ObservableCollection(Of Product)
         Public Property FilteredRawMaterialProducts As ObservableCollection(Of Product)
         Public Property CurrentRecipeDetails As ObservableCollection(Of RecipeDetail)
@@ -155,6 +167,28 @@ Namespace ViewModels
             End Get
             Set(value As String)
                 SetProperty(_notes, value)
+            End Set
+        End Property
+
+        Private _yieldQty As Decimal = 1D
+        Public Property YieldQty As Decimal
+            Get
+                Return _yieldQty
+            End Get
+            Set(value As Decimal)
+                If SetProperty(_yieldQty, value) Then
+                    CalculateTotalCost()
+                End If
+            End Set
+        End Property
+
+        Private _batchTotalCost As Decimal
+        Public Property BatchTotalCost As Decimal
+            Get
+                Return _batchTotalCost
+            End Get
+            Set(value As Decimal)
+                SetProperty(_batchTotalCost, value)
             End Set
         End Property
 
@@ -297,26 +331,20 @@ Namespace ViewModels
                     If Warehouses.Any() AndAlso Not SelectedWarehouseID.HasValue Then
                         SelectedWarehouseID = Warehouses.First().WarehouseID
                     End If
+                    ApplyWarehouseFilter(String.Empty)
                 Catch
                 End Try
 
-                ' Load all products
-                Dim allProducts = _productService.GetAllProducts()
+                ' Load all products (used as fallback lookup when loading existing recipes)
+                _allProducts = If(_productService.GetAllProducts(), New List(Of Product)())
 
-                ManufacturedProducts.Clear()
                 RawMaterialProducts.Clear()
 
-                ' Target Products: Manufactured (2) or Semi-Finished (3) loaded via sp_Product_GetForRecipeTarget for selected warehouse
-                Dim mProducts = _productService.GetProductsForRecipeTarget(SelectedWarehouseID)
+                ' Target Products: Manufactured (2) or Semi-Finished (3) without a recipe yet
+                RefreshManufacturedProducts()
 
                 ' Ingredient Products: Raw Material (0), Semi-Finished (3), or Standard (1) loaded via sp_Product_GetForRecipeIngredients for selected warehouse
                 LoadRawMaterialProductsForSelectedWarehouse()
-
-                For Each p In mProducts
-                    ManufacturedProducts.Add(p)
-                Next
-
-                FilterManufacturedProducts()
 
                 LoadAllRecipes()
             Catch ex As Exception
@@ -324,13 +352,26 @@ Namespace ViewModels
             End Try
         End Sub
 
+        Private Sub RefreshManufacturedProducts()
+            ManufacturedProducts.Clear()
+            Dim mProducts = _productService.GetProductsForRecipeTarget(SelectedWarehouseID)
+            For Each p In mProducts
+                ManufacturedProducts.Add(p)
+            Next
+            FilterManufacturedProducts()
+        End Sub
+
+        Public Sub ApplyWarehouseFilter(query As String)
+            FilteredWarehouses.Clear()
+            For Each w In Services.WarehouseService.FilterWarehouses(Warehouses, query)
+                FilteredWarehouses.Add(w)
+            Next
+        End Sub
+
         Private Sub LoadRawMaterialProductsForSelectedWarehouse()
             Try
-                RawMaterialProducts.Clear()
                 Dim rProducts = _productService.GetProductsForRecipeIngredients(SelectedWarehouseID)
-                For Each p In rProducts
-                    RawMaterialProducts.Add(p)
-                Next
+                RawMaterialProducts = New ObservableCollection(Of Product)(If(rProducts, New List(Of Product)()))
                 FilterRawMaterialProducts()
             Catch ex As Exception
             End Try
@@ -444,6 +485,14 @@ Namespace ViewModels
             FilterRecipes()
         End Sub
 
+        Private Sub SetSelectedTargetProductSilently(product As Product)
+            SetProperty(_selectedTargetProduct, product, NameOf(SelectedTargetProduct))
+            _suppressTargetFilter = True
+            _targetSearchText = If(product?.ProductName, String.Empty)
+            OnPropertyChanged(NameOf(TargetSearchText))
+            _suppressTargetFilter = False
+        End Sub
+
         Private Sub LoadRecipeDetails(productID As Integer)
             Try
                 Dim r = _recipeService.GetRecipeByProduct(productID, SelectedWarehouseID)
@@ -451,6 +500,7 @@ Namespace ViewModels
 
                 If r IsNot Nothing Then
                     Notes = r.Notes
+                    YieldQty = If(r.YieldQty > 0D, r.YieldQty, 1D)
                     If r.Details IsNot Nothing Then
                         For Each d In r.Details
                             CurrentRecipeDetails.Add(d)
@@ -458,15 +508,38 @@ Namespace ViewModels
                     End If
                 Else
                     Notes = String.Empty
+                    YieldQty = 1D
                 End If
 
-                ' Match SelectedTargetProduct dropdown
-                SelectedTargetProduct = ManufacturedProducts.FirstOrDefault(Function(p) p.ProductID = productID)
+                ' Resolve target product across un-reciped candidates, full product catalog, or recipe header
+                Dim matchedProduct As Product = Nothing
+                If _selectedTargetProduct IsNot Nothing AndAlso _selectedTargetProduct.ProductID = productID Then
+                    matchedProduct = _selectedTargetProduct
+                End If
+                If matchedProduct Is Nothing Then
+                    matchedProduct = ManufacturedProducts.FirstOrDefault(Function(p) p.ProductID = productID)
+                End If
+                If matchedProduct Is Nothing AndAlso _allProducts IsNot Nothing Then
+                    matchedProduct = _allProducts.FirstOrDefault(Function(p) p.ProductID = productID)
+                End If
+                If matchedProduct Is Nothing Then
+                    Dim fallbackName = If(Not String.IsNullOrWhiteSpace(r?.ProductName), r.ProductName, If(SelectedRecipe IsNot Nothing AndAlso SelectedRecipe.ProductID = productID, SelectedRecipe.ProductName, String.Empty))
+                    If Not String.IsNullOrWhiteSpace(fallbackName) Then
+                        matchedProduct = New Product With {
+                            .ProductID = productID,
+                            .ProductName = fallbackName,
+                            .Barcode = If(SelectedRecipe IsNot Nothing AndAlso SelectedRecipe.ProductID = productID, SelectedRecipe.Barcode, Nothing),
+                            .ProductType = If(SelectedRecipe IsNot Nothing AndAlso SelectedRecipe.ProductID = productID, SelectedRecipe.ProductType, 2)
+                        }
+                    End If
+                End If
+
+                SetSelectedTargetProductSilently(matchedProduct)
                 CalculateTotalCost()
 
                 ' Notify view to sync SearchableDropdown display text
-                Dim name = If(SelectedTargetProduct?.ProductName, String.Empty)
-                RaiseEvent RecipeLoaded(Me, (productID, name))
+                Dim name = If(matchedProduct?.ProductName, If(r?.ProductName, String.Empty))
+                RaiseEvent RecipeLoaded(Me, (productID, If(name, String.Empty)))
             Catch ex As Exception
                 Helpers.SnackbarService.ShowError(ex, "تعذر جلب تفاصيل الوصفة")
             End Try
@@ -496,17 +569,25 @@ Namespace ViewModels
         End Sub
 
         Public Sub CalculateTotalCost()
-            Dim sum As Decimal = 0
+            Dim sum As Decimal = 0D
+            Dim safeYield As Decimal = If(YieldQty > 0D, YieldQty, 0D)
             For Each d In CurrentRecipeDetails
                 d.LineCost = d.Qty * d.UnitCost
+                d.PerUnitQty = If(safeYield > 0D, Math.Round(d.Qty / safeYield, 6, MidpointRounding.AwayFromZero), 0D)
                 sum += d.LineCost
             Next
-            TotalRecipeCost = sum
+            BatchTotalCost = Math.Round(sum, 3, MidpointRounding.AwayFromZero)
+            TotalRecipeCost = If(safeYield > 0D, Math.Round(sum / safeYield, 3, MidpointRounding.AwayFromZero), 0D)
         End Sub
 
         Private Sub SaveRecipe(parameter As Object)
             If SelectedTargetProduct Is Nothing Then
                 Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.Recipe.SelectProductForSave, Errors.SystemMessages.Common.DefaultWarningTitle)
+                Return
+            End If
+
+            If YieldQty <= 0D Then
+                Errors.SnapMessageService.ShowWarning("يجب إدخال الكمية المنتجة من الوصفة بقيمة أكبر من صفر.", Errors.SystemMessages.Common.DefaultWarningTitle)
                 Return
             End If
 
@@ -528,9 +609,10 @@ Namespace ViewModels
             End If
 
             Try
-                Dim recipeID = _recipeService.SaveRecipe(SelectedTargetProduct.ProductID, Notes, CurrentRecipeDetails.ToList(), SelectedWarehouseID)
+                Dim recipeID = _recipeService.SaveRecipe(SelectedTargetProduct.ProductID, Notes, CurrentRecipeDetails.ToList(), SelectedWarehouseID, YieldQty)
                 Errors.SnapMessageService.ShowSuccess(Errors.SystemMessages.Recipe.SavedSuccess, Errors.SystemMessages.Recipe.SaveTitle)
 
+                RefreshManufacturedProducts()
                 LoadAllRecipes()
                 SelectedRecipe = Recipes.FirstOrDefault(Function(r) r.RecipeID = recipeID)
             Catch ex As Exception
@@ -549,6 +631,7 @@ Namespace ViewModels
                     _recipeService.DeleteRecipe(SelectedRecipe.RecipeID)
                     Errors.SnapMessageService.ShowSuccess(Errors.SystemMessages.Recipe.DeletedSuccess, Errors.SystemMessages.Common.DefaultSuccessTitle)
                     ResetForm(Nothing)
+                    RefreshManufacturedProducts()
                     LoadAllRecipes()
                 Catch ex As Exception
                     Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.Recipe.DeleteError)
@@ -557,13 +640,17 @@ Namespace ViewModels
         End Sub
 
         Private Sub ResetForm(parameter As Object)
-            SelectedRecipe = Nothing
-            SelectedTargetProduct = Nothing
+            SetProperty(_selectedRecipe, Nothing, NameOf(SelectedRecipe))
+            SetSelectedTargetProductSilently(Nothing)
+            FilterManufacturedProducts()
             SelectedIngredientToAdd = Nothing
             IngredientQtyToAdd = 1.0
+            YieldQty = 1D
             Notes = String.Empty
             CurrentRecipeDetails.Clear()
-            TotalRecipeCost = 0
+            BatchTotalCost = 0D
+            TotalRecipeCost = 0D
+            RaiseEvent RecipeLoaded(Me, (0, String.Empty))
         End Sub
     End Class
 End Namespace

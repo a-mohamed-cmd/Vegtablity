@@ -18,7 +18,7 @@ Namespace ViewModels
         Private _expandedParentItem As MenuItem
         Private _currentUserName As String
         Private _currentRoleName As String
-        Private _isSidebarExpanded As Boolean = True
+        Private _isSidebarExpanded As Boolean = False
         Private _currentPageTitle As String = "الرئيسية"
         Private _currentPage As Object
         Private _isHomePage As Boolean = True
@@ -425,6 +425,8 @@ Namespace ViewModels
             End If
             inventoryChildren.Add(New MenuItem With {.Title = "الهوالك والتوالف", .Icon = "🗑️", .FormName = "Wastage", .IsVisible = True})
             inventoryChildren.Add(New MenuItem With {.Title = "الجرد الآلي", .Icon = "📝", .FormName = "StockTaking", .IsVisible = True})
+            inventoryChildren.Add(New MenuItem With {.Title = "التحويلات المخزنية", .Icon = "🔄", .FormName = "WarehouseTransfers", .IsVisible = True})
+            inventoryChildren.Add(New MenuItem With {.Title = "إعدادات تكلفة المخزون", .Icon = "💰", .FormName = "InventoryCostingSettings", .IsVisible = True})
 
             allItems.Add(New MenuItem With {
                 .Title = "إدارة المخزون",
@@ -579,7 +581,8 @@ Namespace ViewModels
 
         Private Sub OnSetupReadinessInvalidated(sender As Object, source As String)
             If Not String.Equals(source, "CompanyInfo", StringComparison.OrdinalIgnoreCase) AndAlso
-               Not String.Equals(source, "Integration", StringComparison.OrdinalIgnoreCase) Then
+               Not String.Equals(source, "Integration", StringComparison.OrdinalIgnoreCase) AndAlso
+               Not String.Equals(source, "InventoryCosting", StringComparison.OrdinalIgnoreCase) Then
                 Return
             End If
             Dim refreshAction As Action = Sub()
@@ -622,6 +625,7 @@ Namespace ViewModels
             End If
 
             ExpandedParentItem = Nothing
+            IsSidebarExpanded = False
             Dim menuMatch = FindMenuItemByFormName(MenuItems, formName)
             If menuMatch IsNot Nothing Then SelectedMenuItem = menuMatch
 
@@ -640,6 +644,14 @@ Namespace ViewModels
 
                 Case "IntegrationSettings"
                     CurrentPage = New Views.IntegrationSettingsPage()
+                    IsHomePage = False
+
+                Case "InventoryCostingSettings"
+                    CurrentPage = New Views.InventoryCostingSettingsPage()
+                    IsHomePage = False
+
+                Case "WarehouseTransfers"
+                    CurrentPage = New Views.WarehouseTransferDashboardPage()
                     IsHomePage = False
 
                 Case "UserManagement"
@@ -739,6 +751,9 @@ Namespace ViewModels
                     End If
                 End If
 
+                ' إخفاء شريط الأيقونات تلقائياً عند فتح أي صفحة من الشريط الجانبي
+                IsSidebarExpanded = False
+
                 ' Navigate to page based on FormName
                 Select Case item.FormName
                     Case "Dashboard"
@@ -787,6 +802,12 @@ Namespace ViewModels
 
                     Case "Recipes"
                         CurrentPage = New Views.RecipePage()
+                        IsHomePage = False
+                    Case "InventoryCostingSettings"
+                        CurrentPage = New Views.InventoryCostingSettingsPage()
+                        IsHomePage = False
+                    Case "WarehouseTransfers"
+                        CurrentPage = New Views.WarehouseTransferDashboardPage()
                         IsHomePage = False
                     Case "Partners"
                         CurrentPage = New Views.PartnersPage()

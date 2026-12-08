@@ -42,6 +42,52 @@ Namespace Services
             End Using
         End Function
 
+        Private Shared Function NormalizeOptionalText(value As String) As String
+            If String.IsNullOrWhiteSpace(value) Then Return Nothing
+            Return value.Trim()
+        End Function
+
+        Private Shared Function ResolveDeviceName(deviceName As String) As String
+            If Not String.IsNullOrWhiteSpace(deviceName) Then Return deviceName.Trim()
+            Try
+                Return Environment.MachineName
+            Catch
+                Return Nothing
+            End Try
+        End Function
+
+        Private Shared Sub AddInvoiceSaveParameters(p As DynamicParameters, header As InvoiceHeader, detailsXml As String, includeClearFlagEvenIfFalse As Boolean)
+            p.Add("@InvID", header.InvID, dbType:=DbType.Int32, direction:=ParameterDirection.InputOutput)
+            p.Add("@InvType", header.InvType)
+            p.Add("@InvDate", header.InvDate)
+            p.Add("@PartnerID", header.PartnerID)
+            p.Add("@WarehouseID", header.WarehouseID)
+            p.Add("@TotalAmount", header.TotalAmount)
+            p.Add("@Discount", header.Discount)
+            p.Add("@NetAmount", header.NetAmount)
+            p.Add("@PaidAmount", header.PaidAmount)
+            p.Add("@Remainder", header.Remainder)
+            p.Add("@UserID", header.UserID)
+            p.Add("@Notes", header.Notes)
+            p.Add("@IsPosted", header.IsPosted)
+            p.Add("@ReferenceNo", header.ReferenceNo)
+            p.Add("@PaymentAccountID", header.PaymentAccountID)
+            p.Add("@ShiftID", header.ShiftID, dbType:=DbType.Int32)
+            p.Add("@DetailsXml", detailsXml, dbType:=DbType.Xml)
+            p.Add("@TempCustomerName", NormalizeOptionalText(header.TempCustomerName))
+            p.Add("@TempPhone", NormalizeOptionalText(header.TempPhone))
+            p.Add("@TempAddress", NormalizeOptionalText(header.TempAddress))
+            p.Add("@TempDeliveryDate", If(header.TempDeliveryDate.HasValue, CObj(header.TempDeliveryDate.Value.Date), Nothing), dbType:=DbType.Date)
+            p.Add("@TempDeliveryTime", NormalizeOptionalText(header.TempDeliveryTime))
+            If includeClearFlagEvenIfFalse OrElse header.ClearDeliveryInfo Then
+                p.Add("@ClearDeliveryInfo", header.ClearDeliveryInfo, dbType:=DbType.Boolean)
+            Else
+                p.Add("@ClearDeliveryInfo", False, dbType:=DbType.Boolean)
+            End If
+            p.Add("@DeviceName", ResolveDeviceName(header.DeviceName))
+            p.Add("@ClientRequestId", NormalizeOptionalText(header.ClientRequestId))
+        End Sub
+
         Public Function SaveInvoice(header As InvoiceHeader) As Integer
             Try
                 ' Convert details to XML for high-performance batch saving
@@ -49,7 +95,33 @@ Namespace Services
 
                 Using conn As IDbConnection = _dbHelper.GetConnection()
                     Dim p As New DynamicParameters()
-                    p.Add("@InvID", header.InvID, dbType:=DbType.Int32, direction:=ParameterDirection.InputOutput)
+                    AddInvoiceSaveParameters(p, header, detailsXml, includeClearFlagEvenIfFalse:=False)
+
+                    ' استخدام الإجراء الجديد _XML لتجنب التعارض مع النسخة القديمة
+                    conn.Execute(Helpers.StoredProcedures.SP_INVOICE_SAVE_XML, p, commandType:=CommandType.StoredProcedure)
+                    Return p.Get(Of Integer)("@InvID")
+                End Using
+            Catch ex As Exception
+                Dim errorMsg = "فشل حفظ الفاتورة بنظام XML: " & ex.Message
+                If ex.InnerException IsNot Nothing Then
+                    errorMsg &= vbCrLf & "التفاصيل: " & ex.InnerException.Message
+                End If
+                Throw New Exception(errorMsg, ex)
+            End Try
+        End Function
+
+        ''' <summary>
+        ''' تعديل الفاتورة وبيانات التوصيل [Sales].[TempOrderInfo] ذرياً في معاملة واحدة عند تفعيل temp_order.
+        ''' </summary>
+        Public Function UpdateInvoiceWithDelivery(header As InvoiceHeader) As Integer
+            If header Is Nothing OrElse header.InvID <= 0 Then
+                Throw New ArgumentException("رقم الفاتورة غير صالح للتعديل مع بيانات التوصيل.")
+            End If
+            Try
+                Dim detailsXml As String = ConvertDetailsToXml(header.Details)
+                Using conn As IDbConnection = _dbHelper.GetConnection()
+                    Dim p As New DynamicParameters()
+                    p.Add("@InvID", header.InvID, dbType:=DbType.Int32)
                     p.Add("@InvType", header.InvType)
                     p.Add("@InvDate", header.InvDate)
                     p.Add("@PartnerID", header.PartnerID)
@@ -66,17 +138,72 @@ Namespace Services
                     p.Add("@PaymentAccountID", header.PaymentAccountID)
                     p.Add("@ShiftID", header.ShiftID, dbType:=DbType.Int32)
                     p.Add("@DetailsXml", detailsXml, dbType:=DbType.Xml)
+                    p.Add("@TempCustomerName", NormalizeOptionalText(header.TempCustomerName))
+                    p.Add("@TempPhone", NormalizeOptionalText(header.TempPhone))
+                    p.Add("@TempAddress", NormalizeOptionalText(header.TempAddress))
+                    p.Add("@TempDeliveryDate", If(header.TempDeliveryDate.HasValue, CObj(header.TempDeliveryDate.Value.Date), Nothing), dbType:=DbType.Date)
+                    p.Add("@TempDeliveryTime", NormalizeOptionalText(header.TempDeliveryTime))
+                    p.Add("@ClearDeliveryInfo", header.ClearDeliveryInfo, dbType:=DbType.Boolean)
+                    p.Add("@DeviceName", ResolveDeviceName(header.DeviceName))
+                    p.Add("@ClientRequestId", NormalizeOptionalText(header.ClientRequestId))
 
-                    ' استخدام الإجراء الجديد _XML لتجنب التعارض مع النسخة القديمة
-                    conn.Execute(Helpers.StoredProcedures.SP_INVOICE_SAVE_XML, p, commandType:=CommandType.StoredProcedure)
-                    Return p.Get(Of Integer)("@InvID")
+                    Dim updatedId = conn.QuerySingleOrDefault(Of Integer)(
+                        Helpers.StoredProcedures.SP_INVOICE_UPDATE_WITH_DELIVERY_XML,
+                        p,
+                        commandType:=CommandType.StoredProcedure)
+                    Return If(updatedId > 0, updatedId, header.InvID)
                 End Using
             Catch ex As Exception
-                Dim errorMsg = "فشل حفظ الفاتورة بنظام XML: " & ex.Message
+                Dim errorMsg = "فشل تعديل الفاتورة وبيانات التوصيل: " & ex.Message
                 If ex.InnerException IsNot Nothing Then
                     errorMsg &= vbCrLf & "التفاصيل: " & ex.InnerException.Message
                 End If
                 Throw New Exception(errorMsg, ex)
+            End Try
+        End Function
+
+        Private Class PhoneLookupRow
+            Public Property PartnerName As String
+            Public Property PartnerAddress As String
+            Public Property TempCustomerName As String
+            Public Property TempAddress As String
+        End Class
+
+        Public Function SearchDeliveryCustomerByPhone(phone As String) As (CustomerName As String, Address As String)
+            Dim cleanPhone = If(phone, String.Empty).Trim().Replace(" ", "").Replace("-", "").Replace("+", "")
+            If cleanPhone.Length < 4 Then Return (Nothing, Nothing)
+            Try
+                Using conn As IDbConnection = _dbHelper.GetConnection()
+                    Dim rows = conn.Query(Of PhoneLookupRow)(
+                        Helpers.StoredProcedures.SP_INVOICE_SEARCH_BY_PHONE,
+                        New With {.Phone = cleanPhone},
+                        commandType:=CommandType.StoredProcedure).ToList()
+
+                    Dim resolvedName As String = Nothing
+                    Dim resolvedAddress As String = Nothing
+                    For Each r In rows
+                        If String.IsNullOrWhiteSpace(resolvedName) Then
+                            If Not String.IsNullOrWhiteSpace(r.TempCustomerName) Then
+                                resolvedName = r.TempCustomerName.Trim()
+                            ElseIf Not String.IsNullOrWhiteSpace(r.PartnerName) AndAlso
+                                   r.PartnerName.Trim() <> "نقدي عام" AndAlso
+                                   r.PartnerName.Trim() <> "سند مباشر" Then
+                                resolvedName = r.PartnerName.Trim()
+                            End If
+                        End If
+                        If String.IsNullOrWhiteSpace(resolvedAddress) Then
+                            If Not String.IsNullOrWhiteSpace(r.TempAddress) Then
+                                resolvedAddress = r.TempAddress.Trim()
+                            ElseIf Not String.IsNullOrWhiteSpace(r.PartnerAddress) Then
+                                resolvedAddress = r.PartnerAddress.Trim()
+                            End If
+                        End If
+                        If Not String.IsNullOrWhiteSpace(resolvedName) AndAlso Not String.IsNullOrWhiteSpace(resolvedAddress) Then Exit For
+                    Next
+                    Return (resolvedName, resolvedAddress)
+                End Using
+            Catch
+                Return (Nothing, Nothing)
             End Try
         End Function
 

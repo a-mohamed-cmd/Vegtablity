@@ -8,6 +8,8 @@ Namespace Models
         Public Property ProductName As String
         Public Property Barcode As String
         Public Property ProductType As Integer
+        Public Property YieldQty As Decimal = 1D
+        Public Property BatchTotalCost As Decimal
         Public Property TotalCost As Decimal
         Public Property Notes As String
         Public Property CreatedDate As DateTime
@@ -123,6 +125,16 @@ Namespace Models
             End Get
             Set(value As Decimal)
                 SetProperty(_lineCost, value)
+            End Set
+        End Property
+
+        Private _perUnitQty As Decimal
+        Public Property PerUnitQty As Decimal
+            Get
+                Return _perUnitQty
+            End Get
+            Set(value As Decimal)
+                SetProperty(_perUnitQty, value)
             End Set
         End Property
 

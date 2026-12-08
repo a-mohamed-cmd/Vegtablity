@@ -99,6 +99,18 @@
                                     Visibility="{Binding IsEditAllowed, Converter={StaticResource BoolToVis}}">
                                 <TextBlock Text="✎ مسودة" Foreground="#92400E" FontWeight="SemiBold" FontSize="13"/>
                             </Border>
+                            <!-- Shift ID Badge (Shown ONLY when ShiftID > 0) -->
+                            <Border Margin="10,0,0,0" Padding="10,5" CornerRadius="12" Background="#EDE9FE" BorderBrush="#DDD6FE" BorderThickness="1" VerticalAlignment="Center"
+                                    Visibility="{Binding CurrentInvoice.HasShiftID, Converter={StaticResource BoolToVis}}"
+                                    ToolTip="رقم الوردية المرتبطة بهذه الفاتورة">
+                                <TextBlock Text="{Binding CurrentInvoice.ShiftBadgeText, Mode=OneWay}" Foreground="#5B21B6" FontWeight="Bold" FontSize="12.5"/>
+                            </Border>
+                            <!-- Device Name Badge -->
+                            <Border Margin="8,0,0,0" Padding="9,5" CornerRadius="12" Background="#F1F5F9" BorderBrush="#CBD5E1" BorderThickness="1" VerticalAlignment="Center"
+                                    Visibility="{Binding CurrentInvoice.HasDeviceName, Converter={StaticResource BoolToVis}}"
+                                    ToolTip="اسم الجهاز المنشئ للفاتورة">
+                                <TextBlock Text="{Binding CurrentInvoice.DeviceBadgeText, Mode=OneWay}" Foreground="#475569" FontWeight="SemiBold" FontSize="12"/>
+                            </Border>
                         </StackPanel>
 
                         <!-- Action Buttons -->
@@ -301,6 +313,8 @@
                                         <RowDefinition Height="Auto"/>
                                         <RowDefinition Height="8"/>
                                         <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="8"/>
+                                        <RowDefinition Height="Auto"/>
                                     </Grid.RowDefinitions>
 
                                     <!-- Date -->
@@ -369,8 +383,69 @@
                                         <CheckBox Content="التنقل بالأسهم"
                                                   IsChecked="{Binding IsArrowNavigationEnabled, Mode=TwoWay}"
                                                   VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold" Foreground="#334155"
-                                                  ToolTip="عند التفعيل يمكنك التنقل عمودياً بين الصفوف في نفس العمود باستخدام سهمي الأعلى والأسفل"/>
+                                                  ToolTip="عند التفعيل يمكنك التنقل بالأسهم الأربعة (فوق/تحت/يمين/يسار) مع تطبيق إجراءات كل خلية والانتقال التلقائي بين الصفحات"/>
                                     </Border>
+
+                                    <!-- Delivery Info Card Slot (temp_order mode only) -->
+                                    <Button Grid.Row="4" Grid.Column="0" Grid.ColumnSpan="5"
+                                            Command="{Binding OpenDeliveryCardCommand}"
+                                            Visibility="{Binding IsTempOrderDeliveryMode, Converter={StaticResource BoolToVis}}"
+                                            Cursor="Hand" Padding="0" BorderThickness="0" Background="Transparent"
+                                            HorizontalContentAlignment="Stretch"
+                                            ToolTip="انقر لإدخال أو تعديل بيانات توصيل العميل">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="CardHost" CornerRadius="8" Padding="10,7" BorderThickness="1">
+                                                    <Border.Style>
+                                                        <Style TargetType="Border">
+                                                            <Setter Property="Background" Value="#F8FAFC"/>
+                                                            <Setter Property="BorderBrush" Value="#CBD5E1"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding CurrentInvoice.HasTempDeliveryInfo}" Value="True">
+                                                                    <Setter Property="Background" Value="#F0FDFA"/>
+                                                                    <Setter Property="BorderBrush" Value="#5EEAD4"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Border.Style>
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                                            <TextBlock Text="🚚" FontSize="15" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                                            <StackPanel VerticalAlignment="Center">
+                                                                <TextBlock Text="بيانات توصيل العميل" FontSize="11.5" FontWeight="Bold" Foreground="#0F766E"/>
+                                                                <TextBlock Text="{Binding CurrentInvoice.TempDeliverySummaryText, Mode=OneWay}"
+                                                                           FontSize="12" Foreground="#334155" FontWeight="SemiBold"
+                                                                           TextTrimming="CharacterEllipsis" MaxWidth="520"/>
+                                                            </StackPanel>
+                                                        </StackPanel>
+                                                        <Border Grid.Column="1" Background="#0F766E" CornerRadius="6" Padding="10,4" VerticalAlignment="Center" Margin="8,0,0,0">
+                                                            <TextBlock Foreground="White" FontSize="11.5" FontWeight="Bold">
+                                                                <TextBlock.Style>
+                                                                    <Style TargetType="TextBlock">
+                                                                        <Setter Property="Text" Value="➕ إضافة"/>
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding CurrentInvoice.HasTempDeliveryInfo}" Value="True">
+                                                                                <Setter Property="Text" Value="✎ تعديل البيانات"/>
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </TextBlock.Style>
+                                                            </TextBlock>
+                                                        </Border>
+                                                    </Grid>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="CardHost" Property="Opacity" Value="0.92"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                    </Button>
                                 </Grid>
 
                                 <!-- Vertical Divider -->
@@ -496,7 +571,8 @@
                                             IsArrowNavigationEnabled="{Binding DataContext.IsArrowNavigationEnabled, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                             RequestAddNewRow="InvoiceItemRow_RequestAddNewRow"
                                             RequestDeleteRow="InvoiceItemRow_RequestDeleteRow"
-                                            AmountChanged="InvoiceItemRow_AmountChanged"/>
+                                            AmountChanged="InvoiceItemRow_AmountChanged"
+                                            RequestCrossPageNavigation="InvoiceItemRow_RequestCrossPageNavigation"/>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
@@ -584,6 +660,130 @@
                         </Grid>
                     </Border>
                 </Grid>
+            </Border>
+        </Grid>
+
+        <!-- Delivery Info Entry Card Modal (temp_order) -->
+        <Grid x:Name="DeliveryCardModal" Background="#7A0F172A"
+              Visibility="{Binding IsDeliveryEditorOpen, Converter={StaticResource BoolToVis}}"
+              Panel.ZIndex="102">
+            <Border Background="White" CornerRadius="14" Width="540" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="22,18">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="28" ShadowDepth="6" Opacity="0.25" Color="#000000"/>
+                </Border.Effect>
+                <StackPanel>
+                    <!-- Modal Header -->
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border Background="#F0FDFA" CornerRadius="8" Padding="7" Margin="0,0,10,0">
+                                <TextBlock Text="🚚" FontSize="18"/>
+                            </Border>
+                            <StackPanel>
+                                <TextBlock Text="بيانات توصيل العميل" FontSize="17" FontWeight="Bold" Foreground="#0F172A"/>
+                                <TextBlock Text="تُحفظ وترتبط ذرياً مع الفاتورة في وضع الطلبات اليومية" FontSize="11.5" Foreground="#64748B"/>
+                            </StackPanel>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="🗑 مسح البيانات" Command="{Binding ClearDeliveryCardCommand}"
+                                    Visibility="{Binding IsEditAllowed, Converter={StaticResource BoolToVis}}"
+                                    Background="#FEF2F2" Foreground="#DC2626" BorderBrush="#FECACA" BorderThickness="1"
+                                    Padding="10,5" Margin="0,0,8,0" FontWeight="Bold" FontSize="12" Cursor="Hand"/>
+                            <Button Content="✕" Command="{Binding CloseDeliveryCardCommand}"
+                                    Background="Transparent" Foreground="#64748B" BorderThickness="0"
+                                    FontSize="16" FontWeight="Bold" Width="30" Height="30" Cursor="Hand"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <ProgressBar IsIndeterminate="True" Height="2.5" Background="Transparent" Foreground="#0D9488" Margin="0,0,0,8"
+                                 Visibility="{Binding IsSearchingDeliveryPhone, Converter={StaticResource BoolToVis}}"/>
+
+                    <!-- Phone -->
+                    <TextBlock Text="رقم هاتف المستلم (يبحث تلقائياً عن العميل وعنوانه)" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,0,4"/>
+                    <TextBox Text="{Binding DraftTempPhone, UpdateSourceTrigger=PropertyChanged}"
+                             IsEnabled="{Binding IsEditAllowed}"
+                             Style="{DynamicResource ModernTextBoxStyle}" Height="36" Margin="0,0,0,10"
+                             helpers:WatermarkHelper.Watermark="مثال: 55123456"/>
+
+                    <!-- Customer Name -->
+                    <TextBlock Text="اسم العميل / المستلم" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,0,4"/>
+                    <TextBox Text="{Binding DraftTempCustomerName, UpdateSourceTrigger=PropertyChanged}"
+                             IsEnabled="{Binding IsEditAllowed}"
+                             Style="{DynamicResource ModernTextBoxStyle}" Height="36" Margin="0,0,0,10"
+                             helpers:WatermarkHelper.Watermark="أدخل اسم المستلم"/>
+
+                    <!-- Address -->
+                    <TextBlock Text="عنوان التوصيل" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,0,4"/>
+                    <TextBox Text="{Binding DraftTempAddress, UpdateSourceTrigger=PropertyChanged}"
+                             IsEnabled="{Binding IsEditAllowed}"
+                             AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top"
+                             Style="{DynamicResource ModernTextBoxStyle}" Height="64" Padding="8,6" Margin="0,0,0,12"
+                             helpers:WatermarkHelper.Watermark="المنطقة، القطعة، الشارع، المنزل..."/>
+
+                    <!-- Delivery Date & Time -->
+                    <Grid Margin="0,0,0,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1*"/>
+                            <ColumnDefinition Width="12"/>
+                            <ColumnDefinition Width="1*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="تاريخ التوصيل (dd/MM/yyyy)" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,0,4"/>
+                            <TextBox Text="{Binding DraftTempDeliveryDateText, UpdateSourceTrigger=PropertyChanged}"
+                                     IsEnabled="{Binding IsEditAllowed}"
+                                     Style="{DynamicResource ModernTextBoxStyle}" Height="36"
+                                     helpers:WatermarkHelper.Watermark="يوم/شهر/سنة"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,6,0,0" Visibility="{Binding IsEditAllowed, Converter={StaticResource BoolToVis}}">
+                                <Button Content="اليوم" Command="{Binding SetDeliveryDateTodayCommand}"
+                                        Background="#F0FDFA" Foreground="#0F766E" BorderBrush="#99F6E4" BorderThickness="1"
+                                        Padding="10,3" Margin="0,0,6,0" FontSize="11.5" FontWeight="Bold" Cursor="Hand"/>
+                                <Button Content="غداً" Command="{Binding SetDeliveryDateTomorrowCommand}"
+                                        Background="#F0FDFA" Foreground="#0F766E" BorderBrush="#99F6E4" BorderThickness="1"
+                                        Padding="10,3" FontSize="11.5" FontWeight="Bold" Cursor="Hand"/>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="وقت التوصيل" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,0,4"/>
+                            <TextBox Text="{Binding DraftTempDeliveryTime, UpdateSourceTrigger=PropertyChanged}"
+                                     IsEnabled="{Binding IsEditAllowed}"
+                                     Style="{DynamicResource ModernTextBoxStyle}" Height="36"
+                                     helpers:WatermarkHelper.Watermark="مثال: 14:30"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,6,0,0" Visibility="{Binding IsEditAllowed, Converter={StaticResource BoolToVis}}">
+                                <Button Content="10:00" Command="{Binding SetDeliveryTimeSlotCommand}" CommandParameter="10:00"
+                                        Background="#F8FAFC" Foreground="#334155" BorderBrush="#CBD5E1" BorderThickness="1"
+                                        Padding="6,3" Margin="0,0,4,0" FontSize="11" Cursor="Hand"/>
+                                <Button Content="14:00" Command="{Binding SetDeliveryTimeSlotCommand}" CommandParameter="14:00"
+                                        Background="#F8FAFC" Foreground="#334155" BorderBrush="#CBD5E1" BorderThickness="1"
+                                        Padding="6,3" Margin="0,0,4,0" FontSize="11" Cursor="Hand"/>
+                                <Button Content="18:00" Command="{Binding SetDeliveryTimeSlotCommand}" CommandParameter="18:00"
+                                        Background="#F8FAFC" Foreground="#334155" BorderBrush="#CBD5E1" BorderThickness="1"
+                                        Padding="6,3" Margin="0,0,4,0" FontSize="11" Cursor="Hand"/>
+                                <Button Content="21:00" Command="{Binding SetDeliveryTimeSlotCommand}" CommandParameter="21:00"
+                                        Background="#F8FAFC" Foreground="#334155" BorderBrush="#CBD5E1" BorderThickness="1"
+                                        Padding="6,3" FontSize="11" Cursor="Hand"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Action Footer -->
+                    <Grid Margin="0,4,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="10"/>
+                            <ColumnDefinition Width="2*"/>
+                        </Grid.ColumnDefinitions>
+                        <Button Grid.Column="0" Content="إغلاق" Command="{Binding CloseDeliveryCardCommand}"
+                                Style="{DynamicResource ModernButtonStyle}" Background="#E2E8F0" Foreground="#334155" Height="38"/>
+                        <Button Grid.Column="2" Content="✔ اعتماد بيانات التوصيل" Command="{Binding SaveDeliveryCardCommand}"
+                                Visibility="{Binding IsEditAllowed, Converter={StaticResource BoolToVis}}"
+                                Style="{DynamicResource ModernButtonStyle}" Background="#0F766E" Foreground="White" Height="38" FontWeight="Bold"/>
+                    </Grid>
+                </StackPanel>
             </Border>
         </Grid>
 

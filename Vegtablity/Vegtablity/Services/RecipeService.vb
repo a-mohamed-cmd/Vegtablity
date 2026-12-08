@@ -49,7 +49,10 @@ Namespace Services
             End Using
         End Function
 
-        Public Function SaveRecipe(productID As Integer, notes As String, details As List(Of RecipeDetail), Optional warehouseID As Integer? = Nothing) As Integer
+        Public Function SaveRecipe(productID As Integer, notes As String, details As List(Of RecipeDetail), Optional warehouseID As Integer? = Nothing, Optional yieldQty As Decimal = 1D) As Integer
+            If yieldQty <= 0D Then
+                Throw New ArgumentException("يجب أن تكون الكمية المنتجة من الوصفة أكبر من صفر.")
+            End If
             ' Construct XML format: <Details><Detail><IngredientProductID>1</IngredientProductID><Qty>0.5</Qty><Cost>10</Cost></Detail></Details>
             Dim xmlDoc As New XElement("Details",
                 From d In details
@@ -66,6 +69,7 @@ Namespace Services
                 p.Add("@Notes", notes)
                 p.Add("@DetailsXML", xmlDoc.ToString())
                 p.Add("@WarehouseID", warehouseID)
+                p.Add("@YieldQty", yieldQty)
 
                 Return conn.ExecuteScalar(Of Integer)(
                     Helpers.StoredProcedures.SP_RECIPE_SAVE_XML,

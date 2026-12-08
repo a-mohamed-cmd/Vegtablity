@@ -13,6 +13,8 @@ class RecipeService:
             recipes = []
             for row in cursor.fetchall():
                 recipe = dict(zip(columns, row))
+                recipe['YieldQty'] = float(recipe.get('YieldQty') or 1.0)
+                recipe['BatchTotalCost'] = float(recipe.get('BatchTotalCost') or recipe.get('TotalCost') or 0.0)
                 recipe['TotalCost'] = float(recipe.get('TotalCost', 0.0))
                 recipes.append(recipe)
             return recipes
@@ -31,6 +33,8 @@ class RecipeService:
             if not header_row:
                 return {}
             header = dict(zip(header_columns, header_row))
+            header['YieldQty'] = float(header.get('YieldQty') or 1.0)
+            header['BatchTotalCost'] = float(header.get('BatchTotalCost') or header.get('TotalCost') or 0.0)
             header['TotalCost'] = float(header.get('TotalCost', 0.0))
 
             # Result set 2: Ingredients
@@ -41,6 +45,7 @@ class RecipeService:
                 for row in cursor.fetchall():
                     detail = dict(zip(detail_columns, row))
                     detail['Qty'] = float(detail.get('Qty', 0.0))
+                    detail['PerUnitQty'] = float(detail.get('PerUnitQty') or (detail['Qty'] / header['YieldQty'] if header['YieldQty'] > 0 else 0.0))
                     detail['UnitCost'] = float(detail.get('UnitCost', 0.0))
                     detail['LineCost'] = float(detail.get('LineCost', 0.0))
                     details.append(detail)
@@ -50,7 +55,9 @@ class RecipeService:
         finally:
             conn.close()
 
-    def save_recipe(self, product_id: int, notes: str, details: List[Dict[str, Any]], warehouse_id: Optional[int] = None) -> int:
+    def save_recipe(self, product_id: int, notes: str, details: List[Dict[str, Any]], warehouse_id: Optional[int] = None, yield_qty: float = 1.0) -> int:
+        if yield_qty is None or float(yield_qty) <= 0:
+            raise ValueError("يجب أن تكون الكمية المنتجة من الوصفة أكبر من صفر.")
         conn = get_db_connection()
         cursor = conn.cursor()
         try:
@@ -62,7 +69,7 @@ class RecipeService:
                 ET.SubElement(detail_elem, "Cost").text = str(item.get("Cost", 0.0))
             
             details_xml = ET.tostring(root, encoding="utf-8").decode("utf-8")
-            cursor.execute(SP.RECIPE_SAVE_XML, (product_id, notes or "", details_xml, warehouse_id))
+            cursor.execute(SP.RECIPE_SAVE_XML, (product_id, notes or "", details_xml, warehouse_id, float(yield_qty)))
             row = cursor.fetchone()
             conn.commit()
             return row[0] if row else 0

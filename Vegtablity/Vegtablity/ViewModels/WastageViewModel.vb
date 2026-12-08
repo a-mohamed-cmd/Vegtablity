@@ -409,10 +409,11 @@ Namespace ViewModels
                         detail.ProductName = prod.ProductName
                         If detail.Quantity = 0 Then detail.Quantity = 1
                         
-                        ' Use InventoryService to get Cost and Stock based on selected Warehouse
+                        ' Use InventoryService to get Cost (according to InventoryCostingSettings) and Stock
                         Try
-                            Dim avgCost = _inventoryService.GetAvgCostByProduct(detail.ProductID, CurrentWastage.WarehouseID)
-                            detail.CostPrice = If(avgCost > 0, avgCost, prod.PurchasePrice)
+                            Dim costRes = _inventoryService.GetProductCostByPolicy(detail.ProductID, CurrentWastage.WarehouseID, "Wastage")
+                            Dim policyCost = If(costRes IsNot Nothing, costRes.ResolvedCost, 0D)
+                            detail.CostPrice = If(policyCost > 0, policyCost, prod.PurchasePrice)
                         Catch ex As Exception
                             detail.CostPrice = prod.PurchasePrice
                         End Try
@@ -437,8 +438,9 @@ Namespace ViewModels
                         If detail.Quantity = 0 Then detail.Quantity = 1
                         
                         Try
-                            Dim avgCost = _inventoryService.GetAvgCostByProduct(detail.ProductID, CurrentWastage.WarehouseID)
-                            detail.CostPrice = If(avgCost > 0, avgCost, prod.PurchasePrice)
+                            Dim costRes = _inventoryService.GetProductCostByPolicy(detail.ProductID, CurrentWastage.WarehouseID, "Wastage")
+                            Dim policyCost = If(costRes IsNot Nothing, costRes.ResolvedCost, 0D)
+                            detail.CostPrice = If(policyCost > 0, policyCost, prod.PurchasePrice)
                         Catch ex As Exception
                             detail.CostPrice = prod.PurchasePrice
                         End Try
@@ -645,8 +647,9 @@ Namespace ViewModels
                                 .Quantity    = qty
                             }
                             Try
-                                Dim avgCost = _inventoryService.GetAvgCostByProduct(prod.ProductID, CurrentWastage.WarehouseID)
-                                newDetail.CostPrice = If(avgCost > 0, avgCost, prod.PurchasePrice)
+                                Dim costRes = _inventoryService.GetProductCostByPolicy(prod.ProductID, CurrentWastage.WarehouseID, "Wastage")
+                                Dim policyCost = If(costRes IsNot Nothing, costRes.ResolvedCost, 0D)
+                                newDetail.CostPrice = If(policyCost > 0, policyCost, prod.PurchasePrice)
                             Catch
                                 newDetail.CostPrice = prod.PurchasePrice
                             End Try

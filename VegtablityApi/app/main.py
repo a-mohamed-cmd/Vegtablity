@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.errors import build_error_response
-from app.routes import auth, invoices, partners, products, purchase_quotes, shifts, sales_quotes, security, settings, vouchers, accounts, inventory, license_control, recipes, discounts, updates, reports, integrations
+from app.routes import auth, invoices, partners, products, purchase_quotes, shifts, sales_quotes, security, settings, vouchers, accounts, inventory, license_control, recipes, discounts, updates, reports, integrations, transfers
 from app.routes.invoices import create_invoice
 
 app = FastAPI(title="Vegtablity POS & Management API", version="1.0.0")
@@ -67,6 +67,7 @@ app.include_router(security.router, prefix="/security", tags=["Security"])
 app.include_router(settings.router, prefix="/settings", tags=["Settings"])
 app.include_router(vouchers.router, prefix="/vouchers", tags=["Vouchers"])
 app.include_router(inventory.router, prefix="/inventory", tags=["Inventory"])
+app.include_router(transfers.router, prefix="/transfers", tags=["Warehouse Transfers"])
 app.include_router(license_control.router, prefix="/ctrl", tags=["License Control"])
 app.include_router(recipes.router, prefix="/recipes", tags=["Recipes"])
 app.include_router(discounts.router)

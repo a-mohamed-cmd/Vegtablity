@@ -12493,6 +12493,7 @@ BEGIN
     ) MinStock
     WHERE p.IsActive = 1
       AND (@ProductionMode = 0 OR ISNULL(p.ProductType, 1) IN (0, 1, 3))
+      AND (@WarehouseID IS NULL OR PS.StockID IS NOT NULL)
     ORDER BY p.ProductName;
 END
 GO
@@ -22460,3 +22461,4463 @@ GO
 
 
 
+
+-- =================================================================================
+-- تحديث بنية الفواتير لدعم:
+-- 1) حفظ اسم الجهاز (DeviceName) المنشئ للفاتورة
+-- 2) مفتاح منع التكرار الذري (ClientRequestId) بدون تأثير على أداء النسخ القديمة
+-- 3) ربط مسح/تعديل بيانات التوصيل ذرياً في sp_Invoice_Save_XML و sp_Invoice_UpdateWithDelivery_XML
+-- 4) إجراء تقرير الطلبات اليومية المجمع [Sales].[sp_TempOrder_GetDailyDeliveriesReport]
+-- =================================================================================
+IF OBJECT_ID('[Sales].[InvoiceHeader]', 'U') IS NOT NULL
+   AND COL_LENGTH('[Sales].[InvoiceHeader]', 'DeviceName') IS NULL
+BEGIN
+    ALTER TABLE [Sales].[InvoiceHeader]
+    ADD [DeviceName] NVARCHAR(120) NULL;
+END
+GO
+
+IF OBJECT_ID('[Sales].[InvoiceHeader]', 'U') IS NOT NULL
+   AND COL_LENGTH('[Sales].[InvoiceHeader]', 'ClientRequestId') IS NULL
+BEGIN
+    ALTER TABLE [Sales].[InvoiceHeader]
+    ADD [ClientRequestId] NVARCHAR(64) NULL;
+END
+GO
+
+IF OBJECT_ID('[Sales].[InvoiceHeader]', 'U') IS NOT NULL
+   AND COL_LENGTH('[Sales].[InvoiceHeader]', 'ClientRequestId') IS NOT NULL
+   AND NOT EXISTS (
+       SELECT 1
+       FROM sys.indexes
+       WHERE name = 'UX_InvoiceHeader_ClientRequestId'
+         AND object_id = OBJECT_ID('[Sales].[InvoiceHeader]')
+   )
+BEGIN
+    CREATE UNIQUE NONCLUSTERED INDEX [UX_InvoiceHeader_ClientRequestId]
+    ON [Sales].[InvoiceHeader] ([ClientRequestId])
+    WHERE [ClientRequestId] IS NOT NULL;
+END
+GO
+
+IF OBJECT_ID('[Sales].[sp_Invoice_Save_XML]', 'P') IS NOT NULL
+    DROP PROCEDURE [Sales].[sp_Invoice_Save_XML];
+GO
+
+CREATE PROCEDURE [Sales].[sp_Invoice_Save_XML]
+    @InvID             INT OUTPUT,
+    @InvType           NVARCHAR(20),
+    @InvDate           DATETIME,
+    @PartnerID         INT,
+    @WarehouseID       INT,
+    @TotalAmount       DECIMAL(18, 3),
+    @Discount          DECIMAL(18, 3),
+    @NetAmount         DECIMAL(18, 3),
+    @PaidAmount        DECIMAL(18, 3),
+    @Remainder         DECIMAL(18, 3),
+    @UserID            INT,
+    @Notes             NVARCHAR(255),
+    @IsPosted          BIT           = 0,
+    @ReferenceNo       NVARCHAR(50)  = NULL,
+    @PaymentAccountID  INT           = NULL,
+    @ShiftID           INT           = NULL,
+    @DetailsXml        XML,
+    @TempCustomerName  NVARCHAR(150) = NULL,
+    @TempPhone         VARCHAR(20)   = NULL,
+    @TempAddress       NVARCHAR(255) = NULL,
+    @TempDeliveryDate  DATE          = NULL,
+    @TempDeliveryTime  VARCHAR(50)   = NULL,
+    @ClearDeliveryInfo BIT           = 0,
+    @DeviceName        NVARCHAR(120) = NULL,
+    @ClientRequestId   NVARCHAR(64)  = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION sp_InvSaveXml_SP;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        DECLARE @CleanDeviceName  NVARCHAR(120) = NULLIF(LTRIM(RTRIM(@DeviceName)), N'');
+        DECLARE @CleanClientReqId NVARCHAR(64)  = NULLIF(LTRIM(RTRIM(@ClientRequestId)), N'');
+
+        -- منع التكرار الذري لفواتير الإدخال الجديدة عبر ClientRequestId (سريع بفهرس مفلتر ولا يؤثر على النسخ القديمة)
+        IF (@InvID IS NULL OR @InvID = 0) AND @CleanClientReqId IS NOT NULL
+        BEGIN
+            DECLARE @ExistingReqInvID INT = NULL;
+            SELECT TOP 1 @ExistingReqInvID = InvID
+            FROM [Sales].[InvoiceHeader] WITH (UPDLOCK, HOLDLOCK)
+            WHERE ClientRequestId = @CleanClientReqId;
+
+            IF @ExistingReqInvID IS NOT NULL AND @ExistingReqInvID > 0
+            BEGIN
+                SET @InvID = @ExistingReqInvID;
+                IF @TranCounter = 0
+                    COMMIT TRANSACTION;
+                SELECT CAST(@InvID AS INT) AS InvID;
+                RETURN;
+            END
+        END
+
+        -- تحليل تفاصيل الفاتورة والتحقق الذري من وجود الأصناف وصلاحية معرفاتها داخل نفس الـ Transaction
+        DECLARE @ParsedDetails TABLE (
+            RowOrder   INT IDENTITY(1,1),
+            ProductID  INT NULL,
+            UnitPrice  DECIMAL(18, 3) NULL,
+            Quantity   DECIMAL(18, 3) NULL,
+            TotalPrice DECIMAL(18, 3) NULL,
+            CostPrice  DECIMAL(18, 3) NULL
+        );
+
+        IF @DetailsXml IS NOT NULL
+        BEGIN
+            INSERT INTO @ParsedDetails (ProductID, UnitPrice, Quantity, TotalPrice, CostPrice)
+            SELECT
+                T.Item.value('@ProductID', 'INT'),
+                ISNULL(T.Item.value('@UnitPrice', 'DECIMAL(18,3)'), 0),
+                ISNULL(T.Item.value('@Quantity', 'DECIMAL(18,3)'), 0),
+                ISNULL(T.Item.value('@TotalPrice', 'DECIMAL(18,3)'), 0),
+                ISNULL(T.Item.value('@CostPrice', 'DECIMAL(18,3)'), 0)
+            FROM @DetailsXml.nodes('//Item') AS T(Item);
+        END
+
+        IF NOT EXISTS (SELECT 1 FROM @ParsedDetails)
+            THROW 50013, N'لا يمكن حفظ فاتورة بدون أصناف صالحة.', 1;
+
+        IF EXISTS (SELECT 1 FROM @ParsedDetails WHERE ProductID IS NULL OR ProductID <= 0)
+            THROW 50014, N'يوجد صنف بدون معرف منتج صالح (ProductID) في تفاصيل الفاتورة.', 1;
+
+        IF EXISTS (
+            SELECT 1
+            FROM @ParsedDetails d
+            WHERE NOT EXISTS (SELECT 1 FROM [Inventory].[Products] p WHERE p.ProductID = d.ProductID)
+        )
+            THROW 50015, N'أحد الأصناف المرسلة غير موجود في دليل المنتجات.', 1;
+
+        IF @InvID IS NULL OR @InvID = 0
+        BEGIN
+            DECLARE @InsertedHeader TABLE (InvID INT);
+
+            INSERT INTO [Sales].[InvoiceHeader]
+                (InvType, InvDate, PartnerID, WarehouseID, TotalAmount, Discount, NetAmount,
+                 PaidAmount, Remainder, UserID, Notes, IsPosted, ReferenceNo, PaymentAccountID,
+                 ShiftID, DeviceName, ClientRequestId)
+            OUTPUT INSERTED.InvID INTO @InsertedHeader(InvID)
+            VALUES
+                (@InvType, @InvDate, @PartnerID, @WarehouseID, @TotalAmount, @Discount, @NetAmount,
+                 @PaidAmount, @Remainder, @UserID, @Notes, @IsPosted, @ReferenceNo, @PaymentAccountID,
+                 @ShiftID, @CleanDeviceName, @CleanClientReqId);
+
+            SELECT TOP 1 @InvID = InvID FROM @InsertedHeader;
+            IF @InvID IS NULL OR @InvID = 0
+                SET @InvID = CAST(SCOPE_IDENTITY() AS INT);
+
+            IF @InvID IS NULL OR @InvID = 0
+                THROW 50001, N'فشل حفظ رأس الفاتورة الجديدة — لم يتم إرجاع InvID صالح.', 1;
+        END
+        ELSE
+        BEGIN
+            IF NOT EXISTS (SELECT 1 FROM [Sales].[InvoiceHeader] WHERE InvID = @InvID)
+                THROW 50002, N'فشل تحديث الفاتورة — لم يُعثر على InvID المطلوب في InvoiceHeader.', 1;
+
+            IF EXISTS (SELECT 1 FROM [Sales].[InvoiceHeader] WHERE InvID = @InvID AND IsPosted = 1)
+                THROW 50012, N'لا يمكن تعديل فاتورة مرحلة؛ يرجى فك الترحيل أولاً.', 1;
+
+            UPDATE [Sales].[InvoiceHeader]
+            SET InvType           = @InvType,
+                InvDate           = @InvDate,
+                PartnerID         = @PartnerID,
+                WarehouseID       = @WarehouseID,
+                TotalAmount       = @TotalAmount,
+                Discount          = @Discount,
+                NetAmount         = @NetAmount,
+                PaidAmount        = @PaidAmount,
+                Remainder         = @Remainder,
+                UserID            = @UserID,
+                Notes             = @Notes,
+                IsPosted          = @IsPosted,
+                ReferenceNo       = @ReferenceNo,
+                PaymentAccountID  = @PaymentAccountID,
+                ShiftID           = ISNULL(ShiftID, @ShiftID),
+                DeviceName        = ISNULL(DeviceName, @CleanDeviceName)
+            WHERE InvID = @InvID;
+
+            DELETE FROM [Sales].[InvoiceDetails] WHERE InvID = @InvID;
+            DELETE FROM [Sales].[InvoicePaymentSplits] WHERE InvID = @InvID;
+        END
+
+        INSERT INTO [Sales].[InvoiceDetails]
+            (InvID, ProductID, UnitPrice, Quantity, TotalPrice, CostPrice)
+        SELECT
+            @InvID,
+            ProductID,
+            UnitPrice,
+            Quantity,
+            TotalPrice,
+            CostPrice
+        FROM @ParsedDetails
+        ORDER BY RowOrder;
+
+        IF OBJECT_ID('[Sales].[TempOrderInfo]', 'U') IS NOT NULL
+        BEGIN
+            DECLARE @CleanTempName    NVARCHAR(150) = NULLIF(LTRIM(RTRIM(@TempCustomerName)), N'');
+            DECLARE @CleanTempPhone   VARCHAR(20)   = NULLIF(LTRIM(RTRIM(@TempPhone)), '');
+            DECLARE @CleanTempAddress NVARCHAR(255) = NULLIF(LTRIM(RTRIM(@TempAddress)), N'');
+            DECLARE @CleanTempTime    VARCHAR(50)   = NULLIF(LTRIM(RTRIM(@TempDeliveryTime)), '');
+
+            IF ISNULL(@ClearDeliveryInfo, 0) = 1
+            BEGIN
+                DELETE FROM [Sales].[TempOrderInfo] WHERE InvID = @InvID;
+            END
+            ELSE IF @CleanTempName IS NOT NULL
+                 OR @CleanTempPhone IS NOT NULL
+                 OR @CleanTempAddress IS NOT NULL
+                 OR @TempDeliveryDate IS NOT NULL
+                 OR @CleanTempTime IS NOT NULL
+            BEGIN
+                DELETE FROM [Sales].[TempOrderInfo] WHERE InvID = @InvID;
+
+                INSERT INTO [Sales].[TempOrderInfo]
+                    (InvID, CustomerName, Phone, Address, DeliveryDate, DeliveryTime)
+                VALUES
+                    (@InvID, @CleanTempName, @CleanTempPhone, @CleanTempAddress,
+                     @TempDeliveryDate, @CleanTempTime);
+            END
+        END
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+        SELECT CAST(@InvID AS INT) AS InvID;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() <> -1
+        BEGIN
+            ROLLBACK TRANSACTION sp_InvSaveXml_SP;
+        END
+
+        ;THROW;
+    END CATCH
+END
+GO
+
+IF OBJECT_ID('[Sales].[sp_Invoice_UpdateWithDelivery_XML]', 'P') IS NOT NULL
+    DROP PROCEDURE [Sales].[sp_Invoice_UpdateWithDelivery_XML];
+GO
+
+CREATE PROCEDURE [Sales].[sp_Invoice_UpdateWithDelivery_XML]
+    @InvID              INT,
+    @InvType            NVARCHAR(20),
+    @InvDate            DATETIME,
+    @PartnerID          INT,
+    @WarehouseID        INT,
+    @TotalAmount        DECIMAL(18, 3),
+    @Discount           DECIMAL(18, 3),
+    @NetAmount          DECIMAL(18, 3),
+    @PaidAmount         DECIMAL(18, 3),
+    @Remainder          DECIMAL(18, 3),
+    @UserID             INT,
+    @Notes              NVARCHAR(255),
+    @IsPosted           BIT           = 0,
+    @ReferenceNo        NVARCHAR(50)  = NULL,
+    @PaymentAccountID   INT           = NULL,
+    @ShiftID            INT           = NULL,
+    @DetailsXml         XML,
+    @TempCustomerName   NVARCHAR(150) = NULL,
+    @TempPhone          VARCHAR(20)   = NULL,
+    @TempAddress        NVARCHAR(255) = NULL,
+    @TempDeliveryDate   DATE          = NULL,
+    @TempDeliveryTime   VARCHAR(50)   = NULL,
+    @ClearDeliveryInfo  BIT           = 0,
+    @DeviceName         NVARCHAR(120) = NULL,
+    @ClientRequestId    NVARCHAR(64)  = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION sp_InvUpdDelivery_SP;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        IF @InvID IS NULL OR @InvID <= 0
+            THROW 50010, N'رقم الفاتورة غير صالح للتعديل مع التوصيل.', 1;
+
+        DECLARE @EnableDailyOrders  BIT          = 0;
+        DECLARE @DeliverySystemMode NVARCHAR(50) = NULL;
+        SELECT TOP 1
+            @EnableDailyOrders  = ISNULL(EnableDailyOrders, 0),
+            @DeliverySystemMode = DeliverySystemMode
+        FROM [Settings].[CompanySettings];
+
+        IF @EnableDailyOrders = 0 AND LOWER(LTRIM(RTRIM(ISNULL(@DeliverySystemMode, N'')))) <> N'temp_order'
+            THROW 50011, N'خاصية الطلبات اليومية والتوصيل (temp_order / EnableDailyOrders) غير مفعلة في إعدادات الشركة.', 1;
+
+        IF NOT EXISTS (SELECT 1 FROM [Sales].[InvoiceHeader] WHERE InvID = @InvID)
+            THROW 50002, N'فشل تحديث الفاتورة — لم يُعثر على InvID المطلوب في InvoiceHeader.', 1;
+
+        IF EXISTS (SELECT 1 FROM [Sales].[InvoiceHeader] WHERE InvID = @InvID AND IsPosted = 1)
+            THROW 50012, N'لا يمكن تعديل فاتورة مرحلة؛ يرجى فك الترحيل أولاً.', 1;
+
+        DECLARE @ResolvedPartnerID INT = @PartnerID;
+        IF @ResolvedPartnerID IS NULL OR NOT EXISTS (SELECT 1 FROM [Sales].[Partners] WHERE PartnerID = @ResolvedPartnerID)
+            SELECT TOP 1 @ResolvedPartnerID = PartnerID FROM [Sales].[Partners] ORDER BY PartnerID ASC;
+
+        DECLARE @ResolvedWarehouseID INT = @WarehouseID;
+        IF @ResolvedWarehouseID IS NULL OR NOT EXISTS (SELECT 1 FROM [Settings].[Warehouses] WHERE WarehouseID = @ResolvedWarehouseID)
+            SELECT TOP 1 @ResolvedWarehouseID = WarehouseID FROM [Settings].[Warehouses] ORDER BY WarehouseID ASC;
+
+        DECLARE @ResolvedPaymentAccountID INT = @PaymentAccountID;
+        IF @PaidAmount > 0 AND @ResolvedPaymentAccountID IS NULL
+        BEGIN
+            SELECT TOP 1 @ResolvedPaymentAccountID = AccountID
+            FROM [Accounting].[ChartOfAccounts]
+            WHERE ParentAccountID = 30 AND IsTransactional = 1;
+
+            IF @ResolvedPaymentAccountID IS NULL
+                SELECT TOP 1 @ResolvedPaymentAccountID = AccountID
+                FROM [Accounting].[ChartOfAccounts]
+                WHERE AccountName LIKE N'%صندوق%' AND IsTransactional = 1;
+
+            IF @ResolvedPaymentAccountID IS NULL
+                SELECT TOP 1 @ResolvedPaymentAccountID = AccountID
+                FROM [Accounting].[ChartOfAccounts]
+                WHERE IsTransactional = 1;
+        END
+
+        DECLARE @ParsedDetails TABLE (
+            RowOrder   INT IDENTITY(1,1),
+            ProductID  INT NULL,
+            UnitPrice  DECIMAL(18, 3) NULL,
+            Quantity   DECIMAL(18, 3) NULL,
+            TotalPrice DECIMAL(18, 3) NULL,
+            CostPrice  DECIMAL(18, 3) NULL
+        );
+
+        IF @DetailsXml IS NOT NULL
+        BEGIN
+            INSERT INTO @ParsedDetails (ProductID, UnitPrice, Quantity, TotalPrice, CostPrice)
+            SELECT
+                T.Item.value('@ProductID', 'INT'),
+                ISNULL(T.Item.value('@UnitPrice', 'DECIMAL(18,3)'), 0),
+                ISNULL(T.Item.value('@Quantity', 'DECIMAL(18,3)'), 0),
+                ISNULL(T.Item.value('@TotalPrice', 'DECIMAL(18,3)'), 0),
+                ISNULL(T.Item.value('@CostPrice', 'DECIMAL(18,3)'), 0)
+            FROM @DetailsXml.nodes('//Item') AS T(Item);
+        END
+
+        IF NOT EXISTS (SELECT 1 FROM @ParsedDetails)
+            THROW 50013, N'لا يمكن حفظ فاتورة بدون أصناف صالحة.', 1;
+
+        IF EXISTS (SELECT 1 FROM @ParsedDetails WHERE ProductID IS NULL OR ProductID <= 0)
+            THROW 50014, N'يوجد صنف بدون معرف منتج صالح (ProductID) في تفاصيل الفاتورة.', 1;
+
+        IF EXISTS (
+            SELECT 1
+            FROM @ParsedDetails d
+            WHERE NOT EXISTS (SELECT 1 FROM [Inventory].[Products] p WHERE p.ProductID = d.ProductID)
+        )
+            THROW 50015, N'أحد الأصناف المرسلة غير موجود في دليل المنتجات.', 1;
+
+        DECLARE @CleanDeviceName NVARCHAR(120) = NULLIF(LTRIM(RTRIM(@DeviceName)), N'');
+
+        UPDATE [Sales].[InvoiceHeader]
+        SET InvType           = @InvType,
+            InvDate           = @InvDate,
+            PartnerID         = @ResolvedPartnerID,
+            WarehouseID       = @ResolvedWarehouseID,
+            TotalAmount       = @TotalAmount,
+            Discount          = @Discount,
+            NetAmount         = @NetAmount,
+            PaidAmount        = @PaidAmount,
+            Remainder         = @Remainder,
+            UserID            = @UserID,
+            Notes             = @Notes,
+            IsPosted          = @IsPosted,
+            ReferenceNo       = @ReferenceNo,
+            PaymentAccountID  = @ResolvedPaymentAccountID,
+            ShiftID           = ISNULL(ShiftID, @ShiftID),
+            DeviceName        = ISNULL(DeviceName, @CleanDeviceName)
+        WHERE InvID = @InvID;
+
+        DELETE FROM [Sales].[InvoiceDetails] WHERE InvID = @InvID;
+        DELETE FROM [Sales].[InvoicePaymentSplits] WHERE InvID = @InvID;
+
+        INSERT INTO [Sales].[InvoiceDetails]
+            (InvID, ProductID, UnitPrice, Quantity, TotalPrice, CostPrice)
+        SELECT
+            @InvID,
+            ProductID,
+            UnitPrice,
+            Quantity,
+            TotalPrice,
+            CostPrice
+        FROM @ParsedDetails
+        ORDER BY RowOrder;
+
+        IF OBJECT_ID('[Sales].[TempOrderInfo]', 'U') IS NOT NULL
+        BEGIN
+            DECLARE @CleanTempName    NVARCHAR(150) = NULLIF(LTRIM(RTRIM(@TempCustomerName)), N'');
+            DECLARE @CleanTempPhone   VARCHAR(20)   = NULLIF(LTRIM(RTRIM(@TempPhone)), '');
+            DECLARE @CleanTempAddress NVARCHAR(255) = NULLIF(LTRIM(RTRIM(@TempAddress)), N'');
+            DECLARE @CleanTempTime    VARCHAR(50)   = NULLIF(LTRIM(RTRIM(@TempDeliveryTime)), '');
+
+            DELETE FROM [Sales].[TempOrderInfo] WHERE InvID = @InvID;
+
+            IF ISNULL(@ClearDeliveryInfo, 0) = 0
+               AND (
+                   @CleanTempName IS NOT NULL
+                   OR @CleanTempPhone IS NOT NULL
+                   OR @CleanTempAddress IS NOT NULL
+                   OR @TempDeliveryDate IS NOT NULL
+                   OR @CleanTempTime IS NOT NULL
+               )
+            BEGIN
+                INSERT INTO [Sales].[TempOrderInfo]
+                    (InvID, CustomerName, Phone, Address, DeliveryDate, DeliveryTime)
+                VALUES
+                    (@InvID, @CleanTempName, @CleanTempPhone, @CleanTempAddress,
+                     @TempDeliveryDate, @CleanTempTime);
+            END
+        END
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+        SELECT CAST(@InvID AS INT) AS InvID;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() <> -1
+        BEGIN
+            ROLLBACK TRANSACTION sp_InvUpdDelivery_SP;
+        END
+
+        ;THROW;
+    END CATCH
+END
+GO
+
+-- =================================================================================
+-- إجراء مخزن مخصص لتقرير الطلبات اليومية المجمع (رحلة واحدة / Single Round-Trip):
+-- النتيجة 1: قائمة الطلبات وبيانات التوصيل والعملاء وأرقام الفواتير
+-- النتيجة 2: تفاصيل المنتجات داخل كل طلب
+-- النتيجة 3: ملخص الأصناف المجمع (الكمية الإجمالية، عدد الطلبات، الإجمالي المالي)
+-- =================================================================================
+IF OBJECT_ID('[Sales].[sp_TempOrder_GetDailyDeliveriesReport]', 'P') IS NOT NULL
+    DROP PROCEDURE [Sales].[sp_TempOrder_GetDailyDeliveriesReport];
+GO
+
+CREATE PROCEDURE [Sales].[sp_TempOrder_GetDailyDeliveriesReport]
+    @DeliveryDate DATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    CREATE TABLE #DailyOrdersSnapshot (
+        InvID         INT            NOT NULL PRIMARY KEY,
+        CustomerName  NVARCHAR(150)  NULL,
+        Phone         VARCHAR(20)    NULL,
+        Address       NVARCHAR(255)  NULL,
+        DeliveryDate  DATE           NULL,
+        DeliveryTime  VARCHAR(50)    NULL,
+        Notes         NVARCHAR(255)  NULL,
+        TotalAmount   DECIMAL(18, 3) NOT NULL,
+        Discount      DECIMAL(18, 3) NOT NULL,
+        NetAmount     DECIMAL(18, 3) NOT NULL,
+        PaidAmount    DECIMAL(18, 3) NOT NULL,
+        Remainder     DECIMAL(18, 3) NOT NULL,
+        InvType       NVARCHAR(20)   NULL,
+        ShiftID       INT            NULL,
+        DeviceName    NVARCHAR(120)  NULL,
+        PartnerName   NVARCHAR(200)  NULL,
+        PaymentStatus NVARCHAR(20)   NOT NULL
+    );
+
+    INSERT INTO #DailyOrdersSnapshot (
+        InvID, CustomerName, Phone, Address, DeliveryDate, DeliveryTime,
+        Notes, TotalAmount, Discount, NetAmount, PaidAmount, Remainder,
+        InvType, ShiftID, DeviceName, PartnerName, PaymentStatus
+    )
+    SELECT
+        t.InvID,
+        t.CustomerName,
+        t.Phone,
+        t.Address,
+        t.DeliveryDate,
+        t.DeliveryTime,
+        i.Notes,
+        ISNULL(i.TotalAmount, 0),
+        ISNULL(i.Discount, 0),
+        ISNULL(i.NetAmount, 0),
+        ISNULL(i.PaidAmount, 0),
+        ISNULL(i.Remainder, 0),
+        i.InvType,
+        i.ShiftID,
+        i.DeviceName,
+        p.PartnerName,
+        CASE WHEN ISNULL(i.Remainder, 0) <= 0 THEN N'مسدد' ELSE N'آجل' END
+    FROM [Sales].[TempOrderInfo] t
+    INNER JOIN [Sales].[InvoiceHeader] i ON t.InvID = i.InvID
+    LEFT JOIN [Sales].[Partners] p ON i.PartnerID = p.PartnerID
+    WHERE CAST(t.DeliveryDate AS DATE) = @DeliveryDate;
+
+    -- 1. بيانات الطلبات والتوصيل
+    SELECT
+        InvID, CustomerName, Phone, Address, DeliveryDate, DeliveryTime,
+        Notes, TotalAmount, Discount, NetAmount, PaidAmount, Remainder,
+        InvType, ShiftID, DeviceName, PartnerName, PaymentStatus
+    FROM #DailyOrdersSnapshot
+    ORDER BY
+        CASE WHEN NULLIF(LTRIM(RTRIM(DeliveryTime)), '') IS NULL THEN 1 ELSE 0 END,
+        DeliveryTime ASC,
+        InvID ASC;
+
+    -- 2. تفاصيل الأصناف لكل طلب
+    SELECT
+        d.InvID,
+        d.ProductID,
+        ISNULL(pr.Barcode, N'') AS Barcode,
+        ISNULL(pr.ProductName, N'') AS ProductName,
+        ISNULL(pr.ProductNameEn, N'') AS ProductNameEn,
+        ISNULL(un.UnitName, N'') AS UnitName,
+        ISNULL(d.Quantity, 0) AS Quantity,
+        ISNULL(d.UnitPrice, 0) AS UnitPrice,
+        ISNULL(d.TotalPrice, 0) AS TotalPrice
+    FROM #DailyOrdersSnapshot s
+    INNER JOIN [Sales].[InvoiceDetails] d ON s.InvID = d.InvID
+    LEFT JOIN [Inventory].[Products] pr ON d.ProductID = pr.ProductID
+    LEFT JOIN [Settings].[Units] un ON pr.UnitID = un.UnitID
+    ORDER BY d.InvID ASC, d.DetID ASC;
+
+    -- 3. الملخص المجمع للأصناف المطلوبة في هذا التاريخ
+    SELECT
+        d.ProductID,
+        ISNULL(pr.Barcode, N'') AS Barcode,
+        ISNULL(pr.ProductName, N'') AS ProductName,
+        ISNULL(pr.ProductNameEn, N'') AS ProductNameEn,
+        ISNULL(un.UnitName, N'') AS UnitName,
+        SUM(ISNULL(d.Quantity, 0)) AS TotalQuantity,
+        COUNT(DISTINCT d.InvID) AS OrdersCount,
+        SUM(ISNULL(d.TotalPrice, 0)) AS TotalAmount
+    FROM #DailyOrdersSnapshot s
+    INNER JOIN [Sales].[InvoiceDetails] d ON s.InvID = d.InvID
+    LEFT JOIN [Inventory].[Products] pr ON d.ProductID = pr.ProductID
+    LEFT JOIN [Settings].[Units] un ON pr.UnitID = un.UnitID
+    GROUP BY
+        d.ProductID,
+        ISNULL(pr.Barcode, N''),
+        ISNULL(pr.ProductName, N''),
+        ISNULL(pr.ProductNameEn, N''),
+        ISNULL(un.UnitName, N'')
+    ORDER BY
+        TotalQuantity DESC,
+        ProductName ASC;
+
+    DROP TABLE #DailyOrdersSnapshot;
+END
+GO
+
+
+-- =================================================================================
+-- التطوير الشامل: التسعير المزدوج (LastPurchasePrice + AvgCostPrice)،
+-- إعدادات تكلفة وتسعير المخزون، حماية التريجر المرتبطة بـ Errors، وإعادة احتساب الوصفات
+-- =================================================================================
+
+-- 1) إضافة عمود آخر سعر شراء للوحدة [LastPurchasePrice] إلى [Inventory].[ProductStock]
+IF OBJECT_ID('[Inventory].[ProductStock]', 'U') IS NOT NULL
+   AND COL_LENGTH('[Inventory].[ProductStock]', 'LastPurchasePrice') IS NULL
+BEGIN
+    ALTER TABLE [Inventory].[ProductStock]
+    ADD [LastPurchasePrice] DECIMAL(18, 3) NULL;
+END
+GO
+
+-- تعبئة تأسيسية آمنة للسجلات القديمة للأصناف العادية والأولية (0, 1) من أحدث فاتورة شراء مرحّلة بالمستودع
+IF OBJECT_ID('[Inventory].[ProductStock]', 'U') IS NOT NULL
+   AND COL_LENGTH('[Inventory].[ProductStock]', 'LastPurchasePrice') IS NOT NULL
+BEGIN
+    UPDATE PS
+    SET PS.LastPurchasePrice = LP.UnitPrice
+    FROM [Inventory].[ProductStock] PS
+    INNER JOIN [Inventory].[Products] P ON P.ProductID = PS.ProductID
+    CROSS APPLY (
+        SELECT TOP 1 D.UnitPrice
+        FROM [Sales].[InvoiceDetails] D
+        INNER JOIN [Sales].[InvoiceHeader] H ON H.InvID = D.InvID
+        WHERE D.ProductID = PS.ProductID
+          AND H.WarehouseID = PS.WarehouseID
+          AND H.InvType = N'Purchase'
+          AND H.IsPosted = 1
+          AND D.UnitPrice >= 0
+        ORDER BY H.InvDate DESC, H.InvID DESC, D.DetID DESC
+    ) LP
+    WHERE PS.LastPurchasePrice IS NULL
+      AND ISNULL(P.ProductType, 1) IN (0, 1);
+END
+GO
+
+-- 2) جدول إعدادات تسعير وتكلفة المخزون [Settings].[InventoryCostingSettings] مع الحفظ التلقائي للبيانات الافتراضية
+IF OBJECT_ID('[Settings].[InventoryCostingSettings]', 'U') IS NULL
+BEGIN
+    CREATE TABLE [Settings].[InventoryCostingSettings] (
+        [SettingID]                    INT            NOT NULL PRIMARY KEY DEFAULT 1,
+        [PurchaseInvoicePriceMode]     NVARCHAR(40)   NOT NULL DEFAULT N'LastPurchasePrice', -- LastPurchasePrice | AvgCostPrice | ProductPurchasePrice
+        [TransferRawNormalCostMode]    NVARCHAR(40)   NOT NULL DEFAULT N'LastPurchasePrice', -- LastPurchasePrice | AvgCostPrice
+        [TransferManufacturedCostMode] NVARCHAR(40)   NOT NULL DEFAULT N'RecipeCost',        -- RecipeCost | AvgCostPrice (سعر الوصفة = AvgCostPrice في ProductStock والمعتمد في التحويلات وتكلفة البيع)
+        [WastageCostMode]              NVARCHAR(40)   NOT NULL DEFAULT N'AvgCostPrice',      -- AvgCostPrice | LastPurchasePrice
+        [StockTakeCostMode]            NVARCHAR(40)   NOT NULL DEFAULT N'AvgCostPrice',      -- AvgCostPrice | LastPurchasePrice
+        [RecipeCostCalculationMode]    NVARCHAR(40)   NOT NULL DEFAULT N'AvgCostPrice',      -- AvgCostPrice | LastPurchasePrice
+        [IsApproved]                   BIT            NOT NULL DEFAULT 0,
+        [UpdatedBy]                    NVARCHAR(100)  NULL     DEFAULT N'System',
+        [UpdatedAt]                    DATETIME       NOT NULL DEFAULT GETDATE(),
+        CONSTRAINT [CK_InvCostSettings_SingleRow] CHECK ([SettingID] = 1)
+    );
+END
+GO
+
+-- حفظ تلقائي للإعدادات التلقائية ذات الأولوية عند عدم وجود السجل التأسيسي
+IF OBJECT_ID('[Settings].[InventoryCostingSettings]', 'U') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM [Settings].[InventoryCostingSettings] WHERE [SettingID] = 1)
+BEGIN
+    INSERT INTO [Settings].[InventoryCostingSettings] (
+        [SettingID],
+        [PurchaseInvoicePriceMode],
+        [TransferRawNormalCostMode],
+        [TransferManufacturedCostMode],
+        [WastageCostMode],
+        [StockTakeCostMode],
+        [RecipeCostCalculationMode],
+        [IsApproved],
+        [UpdatedBy],
+        [UpdatedAt]
+    )
+    VALUES (
+        1,
+        N'LastPurchasePrice',
+        N'LastPurchasePrice',
+        N'RecipeCost',
+        N'AvgCostPrice',
+        N'AvgCostPrice',
+        N'AvgCostPrice',
+        0,
+        N'System',
+        GETDATE()
+    );
+END
+GO
+
+-- منح صلاحية صفحة إعدادات تكلفة المخزون للأدوار الإدارية افتراضياً
+IF OBJECT_ID('[Security].[RolePermissions]', 'U') IS NOT NULL
+   AND OBJECT_ID('[Security].[Roles]', 'U') IS NOT NULL
+BEGIN
+    INSERT INTO [Security].[RolePermissions] (RoleID, FormName, CanAdd, CanEdit, CanDelete, CanView, CanPrint)
+    SELECT r.RoleID, N'InventoryCostingSettings', 1, 1, 0, 1, 1
+    FROM [Security].[Roles] r
+    WHERE (r.RoleID = 1 OR LOWER(ISNULL(r.RoleName, N'')) LIKE N'%admin%' OR ISNULL(r.RoleName, N'') LIKE N'%مدير%')
+      AND NOT EXISTS (
+          SELECT 1 FROM [Security].[RolePermissions] rp
+          WHERE rp.RoleID = r.RoleID AND rp.FormName = N'InventoryCostingSettings'
+      );
+END
+GO
+
+-- 3) إجراءات قراءة وحفظ إعدادات تسعير وتكلفة المخزون
+IF OBJECT_ID('[Settings].[sp_InventoryCostingSettings_Get]', 'P') IS NOT NULL
+    DROP PROCEDURE [Settings].[sp_InventoryCostingSettings_Get];
+GO
+
+CREATE PROCEDURE [Settings].[sp_InventoryCostingSettings_Get]
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF NOT EXISTS (SELECT 1 FROM [Settings].[InventoryCostingSettings] WHERE [SettingID] = 1)
+    BEGIN
+        INSERT INTO [Settings].[InventoryCostingSettings] (
+            [SettingID], [PurchaseInvoicePriceMode], [TransferRawNormalCostMode],
+            [TransferManufacturedCostMode], [WastageCostMode], [StockTakeCostMode],
+            [RecipeCostCalculationMode], [IsApproved], [UpdatedBy], [UpdatedAt]
+        )
+        VALUES (
+            1, N'LastPurchasePrice', N'LastPurchasePrice',
+            N'RecipeCost', N'AvgCostPrice', N'AvgCostPrice',
+            N'AvgCostPrice', 0, N'System', GETDATE()
+        );
+    END
+
+    SELECT TOP 1
+        [SettingID],
+        [PurchaseInvoicePriceMode],
+        [TransferRawNormalCostMode],
+        [TransferManufacturedCostMode],
+        [WastageCostMode],
+        [StockTakeCostMode],
+        [RecipeCostCalculationMode],
+        [IsApproved],
+        [UpdatedBy],
+        [UpdatedAt]
+    FROM [Settings].[InventoryCostingSettings]
+    WHERE [SettingID] = 1;
+END
+GO
+
+IF OBJECT_ID('[Settings].[sp_InventoryCostingSettings_Save]', 'P') IS NOT NULL
+    DROP PROCEDURE [Settings].[sp_InventoryCostingSettings_Save];
+GO
+
+CREATE PROCEDURE [Settings].[sp_InventoryCostingSettings_Save]
+    @PurchaseInvoicePriceMode     NVARCHAR(40),
+    @TransferRawNormalCostMode    NVARCHAR(40),
+    @TransferManufacturedCostMode NVARCHAR(40),
+    @WastageCostMode              NVARCHAR(40),
+    @StockTakeCostMode            NVARCHAR(40),
+    @RecipeCostCalculationMode    NVARCHAR(40),
+    @UpdatedBy                    NVARCHAR(100) = N'Admin'
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION sp_InvCostSave_SP;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        DECLARE @PMode  NVARCHAR(40)  = LTRIM(RTRIM(ISNULL(@PurchaseInvoicePriceMode, N'')));
+        DECLARE @TRaw   NVARCHAR(40)  = LTRIM(RTRIM(ISNULL(@TransferRawNormalCostMode, N'')));
+        DECLARE @TMfg   NVARCHAR(40)  = LTRIM(RTRIM(ISNULL(@TransferManufacturedCostMode, N'')));
+        DECLARE @WMode  NVARCHAR(40)  = LTRIM(RTRIM(ISNULL(@WastageCostMode, N'')));
+        DECLARE @SMode  NVARCHAR(40)  = LTRIM(RTRIM(ISNULL(@StockTakeCostMode, N'')));
+        DECLARE @RMode  NVARCHAR(40)  = LTRIM(RTRIM(ISNULL(@RecipeCostCalculationMode, N'')));
+        DECLARE @Actor  NVARCHAR(100) = ISNULL(NULLIF(LTRIM(RTRIM(@UpdatedBy)), N''), N'Admin');
+
+        IF @PMode NOT IN (N'LastPurchasePrice', N'AvgCostPrice', N'ProductPurchasePrice')
+            THROW 50305, N'وضع عرض السعر في فاتورة المشتريات غير صالح.', 1;
+        IF @TRaw NOT IN (N'LastPurchasePrice', N'AvgCostPrice')
+            THROW 50306, N'وضع تكلفة التحويلات للأصناف العادية والأولية غير صالح.', 1;
+        IF @TMfg NOT IN (N'RecipeCost', N'AvgCostPrice')
+            THROW 50307, N'وضع تكلفة التحويلات للأصناف المصنّعة غير صالح (المسموح: سعر الوصفة أو ProductStock.AvgCostPrice).', 1;
+        IF @WMode NOT IN (N'AvgCostPrice', N'LastPurchasePrice')
+            THROW 50308, N'وضع تكلفة الهوالك والتوالف غير صالح.', 1;
+        IF @SMode NOT IN (N'AvgCostPrice', N'LastPurchasePrice')
+            THROW 50309, N'وضع تكلفة الجرد الآلي للمخزون غير صالح.', 1;
+        IF @RMode NOT IN (N'AvgCostPrice', N'LastPurchasePrice')
+            THROW 50310, N'وضع احتساب تكلفة الوصفات للمنتجات النهائية والوسيطة غير صالح.', 1;
+
+        IF NOT EXISTS (SELECT 1 FROM [Settings].[InventoryCostingSettings] WHERE [SettingID] = 1)
+        BEGIN
+            INSERT INTO [Settings].[InventoryCostingSettings] (
+                [SettingID], [PurchaseInvoicePriceMode], [TransferRawNormalCostMode],
+                [TransferManufacturedCostMode], [WastageCostMode], [StockTakeCostMode],
+                [RecipeCostCalculationMode], [IsApproved], [UpdatedBy], [UpdatedAt]
+            )
+            VALUES (1, @PMode, @TRaw, @TMfg, @WMode, @SMode, @RMode, 1, @Actor, GETDATE());
+        END
+        ELSE
+        BEGIN
+            UPDATE [Settings].[InventoryCostingSettings]
+            SET [PurchaseInvoicePriceMode]     = @PMode,
+                [TransferRawNormalCostMode]    = @TRaw,
+                [TransferManufacturedCostMode] = @TMfg,
+                [WastageCostMode]              = @WMode,
+                [StockTakeCostMode]            = @SMode,
+                [RecipeCostCalculationMode]    = @RMode,
+                [IsApproved]                   = 1,
+                [UpdatedBy]                    = @Actor,
+                [UpdatedAt]                    = GETDATE()
+            WHERE [SettingID] = 1;
+        END
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() = 1
+        BEGIN
+            ROLLBACK TRANSACTION sp_InvCostSave_SP;
+        END
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        DECLARE @ErrNum INT = CASE WHEN ERROR_NUMBER() >= 50000 THEN ERROR_NUMBER() ELSE 50311 END;
+        ;THROW @ErrNum, @ErrMsg, 1;
+    END CATCH
+END
+GO
+
+-- 4) Event SP مستقل داخل تريجر ترحيل وإلغاء ترحيل فاتورة المشتريات لتحديث LastPurchasePrice للأصناف (0, 1)
+IF OBJECT_ID('[Inventory].[sp_ProductStock_UpdateLastPurchasePrice]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_ProductStock_UpdateLastPurchasePrice];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_ProductStock_UpdateLastPurchasePrice]
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF OBJECT_ID('tempdb..#TrgInserted') IS NULL OR OBJECT_ID('tempdb..#TrgDeleted') IS NULL
+        THROW 50301, N'تعذر تحديث آخر سعر شراء: يجب استدعاء الإجراء من داخل تريجر ترحيل الفواتير فقط.', 1;
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION sp_ProdLastPrice_SP;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        -- أ. حالة الترحيل لفواتير المشتريات (POSTING: 0 -> 1)
+        IF EXISTS (
+            SELECT 1
+            FROM #TrgInserted i
+            INNER JOIN #TrgDeleted d ON i.InvID = d.InvID
+            WHERE i.IsPosted = 1 AND d.IsPosted = 0 AND i.InvType = N'Purchase'
+        )
+        BEGIN
+            -- فحص سلامة البيانات قبل أي تعديل لمنع القيم السالبة أو المخازن غير الصالحة
+            IF EXISTS (
+                SELECT 1
+                FROM [Sales].[InvoiceDetails] D
+                INNER JOIN #TrgInserted i ON D.InvID = i.InvID
+                INNER JOIN #TrgDeleted del ON i.InvID = del.InvID
+                INNER JOIN [Inventory].[Products] P ON P.ProductID = D.ProductID
+                WHERE i.IsPosted = 1 AND del.IsPosted = 0 AND i.InvType = N'Purchase'
+                  AND ISNULL(P.ProductType, 1) IN (0, 1)
+                  AND (ISNULL(D.UnitPrice, 0) < 0 OR i.WarehouseID IS NULL OR i.WarehouseID <= 0)
+            )
+                THROW 50302, N'فشل ترحيل فاتورة المشتريات: يوجد سعر وحدة سالب أو مستودع غير محدد أثناء تحديث آخر سعر شراء.', 1;
+
+            -- ضمان وجود سجل ProductStock للمستودع والصنف قبل التحديث
+            INSERT INTO [Inventory].[ProductStock] (ProductID, WarehouseID, CurrentQty, AvgCostPrice, LastPurchasePrice)
+            SELECT DISTINCT D.ProductID, i.WarehouseID, 0, 0, NULL
+            FROM [Sales].[InvoiceDetails] D
+            INNER JOIN #TrgInserted i ON D.InvID = i.InvID
+            INNER JOIN #TrgDeleted del ON i.InvID = del.InvID
+            INNER JOIN [Inventory].[Products] P ON P.ProductID = D.ProductID
+            WHERE i.IsPosted = 1 AND del.IsPosted = 0 AND i.InvType = N'Purchase'
+              AND ISNULL(P.ProductType, 1) IN (0, 1)
+              AND NOT EXISTS (
+                  SELECT 1 FROM [Inventory].[ProductStock] S2
+                  WHERE S2.ProductID = D.ProductID AND S2.WarehouseID = i.WarehouseID
+              );
+
+            -- تحديث LastPurchasePrice بسعر آخر سطر لنفس الصنف داخل الفاتورة للأصناف العادية (1) والأولية (0)
+            ;WITH LatestPurchaseLines AS (
+                SELECT
+                    D.ProductID,
+                    i.WarehouseID,
+                    CAST(ISNULL(D.UnitPrice, 0) AS DECIMAL(18, 3)) AS LastUnitPrice,
+                    ROW_NUMBER() OVER (PARTITION BY D.ProductID, i.WarehouseID ORDER BY i.InvDate DESC, i.InvID DESC, D.DetID DESC) AS rn
+                FROM [Sales].[InvoiceDetails] D
+                INNER JOIN #TrgInserted i ON D.InvID = i.InvID
+                INNER JOIN #TrgDeleted del ON i.InvID = del.InvID
+                INNER JOIN [Inventory].[Products] P ON P.ProductID = D.ProductID
+                WHERE i.IsPosted = 1 AND del.IsPosted = 0 AND i.InvType = N'Purchase'
+                  AND ISNULL(P.ProductType, 1) IN (0, 1)
+            )
+            UPDATE S
+            SET S.LastPurchasePrice = L.LastUnitPrice
+            FROM [Inventory].[ProductStock] S
+            INNER JOIN LatestPurchaseLines L
+                ON S.ProductID = L.ProductID AND S.WarehouseID = L.WarehouseID
+            WHERE L.rn = 1;
+        END
+
+        -- ب. حالة إلغاء الترحيل لفواتير المشتريات (UNPOSTING: 1 -> 0): استعادة سعر أحدث فاتورة شراء ما زالت مرحّلة
+        IF EXISTS (
+            SELECT 1
+            FROM #TrgInserted i
+            INNER JOIN #TrgDeleted d ON i.InvID = d.InvID
+            WHERE i.IsPosted = 0 AND d.IsPosted = 1 AND d.InvType = N'Purchase'
+        )
+        BEGIN
+            ;WITH AffectedKeys AS (
+                SELECT DISTINCT D.ProductID, d_old.WarehouseID
+                FROM [Sales].[InvoiceDetails] D
+                INNER JOIN #TrgDeleted d_old ON D.InvID = d_old.InvID
+                INNER JOIN #TrgInserted i ON d_old.InvID = i.InvID
+                INNER JOIN [Inventory].[Products] P ON P.ProductID = D.ProductID
+                WHERE i.IsPosted = 0 AND d_old.IsPosted = 1 AND d_old.InvType = N'Purchase'
+                  AND ISNULL(P.ProductType, 1) IN (0, 1)
+            )
+            UPDATE S
+            SET S.LastPurchasePrice = Prev.PrevUnitPrice
+            FROM [Inventory].[ProductStock] S
+            INNER JOIN AffectedKeys AK
+                ON S.ProductID = AK.ProductID AND S.WarehouseID = AK.WarehouseID
+            OUTER APPLY (
+                SELECT TOP 1 CAST(D2.UnitPrice AS DECIMAL(18, 3)) AS PrevUnitPrice
+                FROM [Sales].[InvoiceDetails] D2
+                INNER JOIN [Sales].[InvoiceHeader] H2 ON H2.InvID = D2.InvID
+                WHERE D2.ProductID = AK.ProductID
+                  AND H2.WarehouseID = AK.WarehouseID
+                  AND H2.InvType = N'Purchase'
+                  AND H2.IsPosted = 1
+                ORDER BY H2.InvDate DESC, H2.InvID DESC, D2.DetID DESC
+            ) Prev;
+        END
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() = 1
+        BEGIN
+            ROLLBACK TRANSACTION sp_ProdLastPrice_SP;
+        END
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        DECLARE @ErrNum INT = CASE WHEN ERROR_NUMBER() >= 50000 THEN ERROR_NUMBER() ELSE 50303 END;
+        ;THROW @ErrNum, @ErrMsg, 1;
+    END CATCH
+END
+GO
+
+-- 4.5) إضافة أعمدة الكمية المنتجة للوصفة (YieldQty) وتكلفة التشغيلة الكلية (BatchTotalCost) إلى جدول الوصفات
+IF OBJECT_ID('[Inventory].[Recipes]', 'U') IS NOT NULL
+   AND COL_LENGTH('[Inventory].[Recipes]', 'YieldQty') IS NULL
+BEGIN
+    ALTER TABLE [Inventory].[Recipes]
+    ADD [YieldQty] DECIMAL(18, 4) NOT NULL CONSTRAINT DF_Recipes_YieldQty DEFAULT 1;
+END
+GO
+
+IF OBJECT_ID('[Inventory].[Recipes]', 'U') IS NOT NULL
+   AND COL_LENGTH('[Inventory].[Recipes]', 'BatchTotalCost') IS NULL
+BEGIN
+    ALTER TABLE [Inventory].[Recipes]
+    ADD [BatchTotalCost] DECIMAL(18, 3) NOT NULL CONSTRAINT DF_Recipes_BatchTotalCost DEFAULT 0;
+END
+GO
+
+IF OBJECT_ID('[Inventory].[Recipes]', 'U') IS NOT NULL
+   AND COL_LENGTH('[Inventory].[Recipes]', 'YieldQty') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = 'CK_Recipes_YieldQty_Positive')
+BEGIN
+    ALTER TABLE [Inventory].[Recipes]
+    ADD CONSTRAINT CK_Recipes_YieldQty_Positive CHECK ([YieldQty] > 0);
+END
+GO
+
+IF OBJECT_ID('[Inventory].[Recipes]', 'U') IS NOT NULL
+   AND COL_LENGTH('[Inventory].[Recipes]', 'YieldQty') IS NOT NULL
+   AND COL_LENGTH('[Inventory].[Recipes]', 'BatchTotalCost') IS NOT NULL
+BEGIN
+    UPDATE [Inventory].[Recipes]
+    SET [YieldQty] = CASE WHEN ISNULL([YieldQty], 0) <= 0 THEN 1 ELSE [YieldQty] END,
+        [BatchTotalCost] = CASE WHEN ISNULL([BatchTotalCost], 0) = 0 AND ISNULL([TotalCost], 0) > 0 THEN [TotalCost] ELSE ISNULL([BatchTotalCost], 0) END
+    WHERE ISNULL([YieldQty], 0) <= 0 OR (ISNULL([BatchTotalCost], 0) = 0 AND ISNULL([TotalCost], 0) > 0);
+END
+GO
+
+-- 5) ترقية محرك احتساب تكاليف المصنّعات [Inventory].[sp_Update_Manufactured_Costs] لدعم Savepoints وسياسة الوصفات والكمية المنتجة YieldQty
+IF OBJECT_ID('[Inventory].[sp_Update_Manufactured_Costs]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Update_Manufactured_Costs];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_Update_Manufactured_Costs]
+    @WarehouseID INT = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION sp_UpdManufCost_SP;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        DECLARE @RecipeMode NVARCHAR(40) = N'AvgCostPrice';
+        IF OBJECT_ID('[Settings].[InventoryCostingSettings]', 'U') IS NOT NULL
+        BEGIN
+            SELECT TOP 1 @RecipeMode = ISNULL([RecipeCostCalculationMode], N'AvgCostPrice')
+            FROM [Settings].[InventoryCostingSettings]
+            WHERE [SettingID] = 1;
+        END
+
+        -- تحديث متسلسل من الأسفل للأعلى (المواد الأولية/العادية -> الوسيطة 3 -> النهائية 2)
+        -- عند اختيار LastPurchasePrice: يعتمد للمكوّنات (0, 1) على LastPurchasePrice ثم البديل ثم PurchasePrice،
+        -- وتُقسم تكلفة الخلطة الكلية على الكمية المنتجة للوصفة (YieldQty) لإنتاج تكلفة الوحدة الواحدة المخزنة في ProductStock.AvgCostPrice،
+        -- وفي نهاية دورة الأولوية عند غياب أي سعر يتم التسجيل كـ 0 تلقائياً لمنع أي خطأ.
+        DECLARE @Iteration INT = 1;
+        WHILE @Iteration <= 5
+        BEGIN
+            UPDATE PS_Manuf
+            SET PS_Manuf.AvgCostPrice = CAST(ISNULL((
+                SELECT SUM(
+                    RD.Qty * CASE
+                        WHEN @RecipeMode = N'LastPurchasePrice' AND ISNULL(P_Ing.ProductType, 1) IN (0, 1)
+                            THEN COALESCE(NULLIF(PS_Ing.LastPurchasePrice, 0), NULLIF(PS_Ing.AvgCostPrice, 0), NULLIF(MinStock.MinLastCost, 0), NULLIF(MinStock.MinAvgCost, 0), NULLIF(P_Ing.PurchasePrice, 0), 0)
+                        ELSE COALESCE(NULLIF(PS_Ing.AvgCostPrice, 0), NULLIF(PS_Ing.LastPurchasePrice, 0), NULLIF(MinStock.MinAvgCost, 0), NULLIF(MinStock.MinLastCost, 0), NULLIF(P_Ing.PurchasePrice, 0), 0)
+                    END
+                )
+                FROM [Inventory].[RecipeDetails] RD
+                INNER JOIN [Inventory].[Recipes] R_Sub ON R_Sub.RecipeID = RD.RecipeID
+                INNER JOIN [Inventory].[Products] P_Ing ON P_Ing.ProductID = RD.IngredientProductID
+                LEFT JOIN [Inventory].[ProductStock] PS_Ing
+                    ON PS_Ing.ProductID = RD.IngredientProductID
+                   AND PS_Ing.WarehouseID = PS_Manuf.WarehouseID
+                OUTER APPLY (
+                    SELECT
+                        MIN(NULLIF(AvgCostPrice, 0))      AS MinAvgCost,
+                        MIN(NULLIF(LastPurchasePrice, 0)) AS MinLastCost
+                    FROM [Inventory].[ProductStock]
+                    WHERE ProductID = RD.IngredientProductID
+                ) MinStock
+                WHERE R_Sub.ProductID = PS_Manuf.ProductID
+            ), 0) / NULLIF(ISNULL(R.YieldQty, 1), 0) AS DECIMAL(18, 3))
+            FROM [Inventory].[ProductStock] PS_Manuf
+            INNER JOIN [Inventory].[Recipes] R ON R.ProductID = PS_Manuf.ProductID
+            WHERE (@WarehouseID IS NULL OR PS_Manuf.WarehouseID = @WarehouseID);
+
+            SET @Iteration = @Iteration + 1;
+        END
+
+        -- إدراج أي سجلات مخزنية مفقودة للأصناف المصنّعة (بتكلفة الوحدة = تكلفة الخلطة / YieldQty)
+        INSERT INTO [Inventory].[ProductStock] (ProductID, WarehouseID, CurrentQty, AvgCostPrice)
+        SELECT R.ProductID, W.WarehouseID, 0, CAST(ISNULL((
+            SELECT SUM(
+                RD.Qty * CASE
+                    WHEN @RecipeMode = N'LastPurchasePrice' AND ISNULL(P_Ing.ProductType, 1) IN (0, 1)
+                        THEN COALESCE(NULLIF(PS_Ing.LastPurchasePrice, 0), NULLIF(PS_Ing.AvgCostPrice, 0), NULLIF(MinStock.MinLastCost, 0), NULLIF(MinStock.MinAvgCost, 0), NULLIF(P_Ing.PurchasePrice, 0), 0)
+                    ELSE COALESCE(NULLIF(PS_Ing.AvgCostPrice, 0), NULLIF(PS_Ing.LastPurchasePrice, 0), NULLIF(MinStock.MinAvgCost, 0), NULLIF(MinStock.MinLastCost, 0), NULLIF(P_Ing.PurchasePrice, 0), 0)
+                END
+            )
+            FROM [Inventory].[RecipeDetails] RD
+            INNER JOIN [Inventory].[Products] P_Ing ON P_Ing.ProductID = RD.IngredientProductID
+            LEFT JOIN [Inventory].[ProductStock] PS_Ing
+                ON PS_Ing.ProductID = RD.IngredientProductID
+               AND PS_Ing.WarehouseID = W.WarehouseID
+            OUTER APPLY (
+                SELECT
+                    MIN(NULLIF(AvgCostPrice, 0))      AS MinAvgCost,
+                    MIN(NULLIF(LastPurchasePrice, 0)) AS MinLastCost
+                FROM [Inventory].[ProductStock]
+                WHERE ProductID = RD.IngredientProductID
+            ) MinStock
+            WHERE RD.RecipeID = R.RecipeID
+        ), 0) / NULLIF(ISNULL(R.YieldQty, 1), 0) AS DECIMAL(18, 3))
+        FROM [Inventory].[Recipes] R
+        CROSS JOIN [Settings].[Warehouses] W
+        WHERE (@WarehouseID IS NULL OR W.WarehouseID = @WarehouseID)
+          AND NOT EXISTS (
+              SELECT 1 FROM [Inventory].[ProductStock] PS2
+              WHERE PS2.ProductID = R.ProductID AND PS2.WarehouseID = W.WarehouseID
+          );
+
+        -- مزامنة RecipeDetails.Cost و Recipes.BatchTotalCost و Recipes.TotalCost (تكلفة الوحدة)
+        DECLARE @SyncWhID INT = @WarehouseID;
+        IF @SyncWhID IS NULL
+            SELECT TOP 1 @SyncWhID = WarehouseID FROM [Settings].[Warehouses] ORDER BY WarehouseID ASC;
+
+        IF @SyncWhID IS NOT NULL
+        BEGIN
+            UPDATE RD
+            SET RD.Cost = CAST(
+                CASE
+                    WHEN @RecipeMode = N'LastPurchasePrice' AND ISNULL(P_Ing.ProductType, 1) IN (0, 1)
+                        THEN COALESCE(NULLIF(PS_Ing.LastPurchasePrice, 0), NULLIF(PS_Ing.AvgCostPrice, 0), NULLIF(MinStock.MinLastCost, 0), NULLIF(MinStock.MinAvgCost, 0), NULLIF(P_Ing.PurchasePrice, 0), 0)
+                    ELSE COALESCE(NULLIF(PS_Ing.AvgCostPrice, 0), NULLIF(PS_Ing.LastPurchasePrice, 0), NULLIF(MinStock.MinAvgCost, 0), NULLIF(MinStock.MinLastCost, 0), NULLIF(P_Ing.PurchasePrice, 0), 0)
+                END AS DECIMAL(18, 3))
+            FROM [Inventory].[RecipeDetails] RD
+            INNER JOIN [Inventory].[Products] P_Ing ON P_Ing.ProductID = RD.IngredientProductID
+            LEFT JOIN [Inventory].[ProductStock] PS_Ing
+                ON PS_Ing.ProductID = RD.IngredientProductID
+               AND PS_Ing.WarehouseID = @SyncWhID
+            OUTER APPLY (
+                SELECT
+                    MIN(NULLIF(AvgCostPrice, 0))      AS MinAvgCost,
+                    MIN(NULLIF(LastPurchasePrice, 0)) AS MinLastCost
+                FROM [Inventory].[ProductStock]
+                WHERE ProductID = RD.IngredientProductID
+            ) MinStock;
+
+            UPDATE R
+            SET R.BatchTotalCost = CAST(ISNULL(BatchCalc.TotalBatchCost, 0) AS DECIMAL(18, 3)),
+                R.TotalCost      = CAST(ISNULL(PS.AvgCostPrice, 0) AS DECIMAL(18, 3))
+            FROM [Inventory].[Recipes] R
+            INNER JOIN [Inventory].[ProductStock] PS
+                ON PS.ProductID = R.ProductID AND PS.WarehouseID = @SyncWhID
+            OUTER APPLY (
+                SELECT SUM(RD2.Qty * RD2.Cost) AS TotalBatchCost
+                FROM [Inventory].[RecipeDetails] RD2
+                WHERE RD2.RecipeID = R.RecipeID
+            ) BatchCalc;
+        END
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() = 1
+        BEGIN
+            ROLLBACK TRANSACTION sp_UpdManufCost_SP;
+        END
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        DECLARE @ErrNum INT = CASE WHEN ERROR_NUMBER() >= 50000 THEN ERROR_NUMBER() ELSE 50312 END;
+        ;THROW @ErrNum, @ErrMsg, 1;
+    END CATCH
+END
+GO
+
+-- 6) ترقية التريجر المنسق [Sales].[trg_Invoice_Post] بحماية Transaction / Savepoint شاملة
+-- يتضمن استدعاء sp_ProductStock_UpdateLastPurchasePrice وتفشل العملية بالكامل ذرياً عند أي خطأ مع تمرير رمز 503xx لـ @errors
+IF OBJECT_ID('[Sales].[trg_Invoice_Post]', 'TR') IS NOT NULL
+    DROP TRIGGER [Sales].[trg_Invoice_Post];
+GO
+
+CREATE TRIGGER [Sales].[trg_Invoice_Post]
+ON [Sales].[InvoiceHeader]
+AFTER UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    -- العمل فقط عند تغيير حالة الترحيل IsPosted
+    IF NOT UPDATE(IsPosted) RETURN;
+
+    SAVE TRANSACTION trg_InvPost_SP;
+
+    BEGIN TRY
+        SELECT * INTO #TrgInserted FROM inserted;
+        SELECT * INTO #TrgDeleted  FROM deleted;
+
+        -- ─── 1. حالة الترحيل (POSTING: 0 -> 1) ──────────────────────────────────
+        IF EXISTS (SELECT 1 FROM #TrgInserted i INNER JOIN #TrgDeleted d ON i.InvID = d.InvID WHERE i.IsPosted = 1 AND d.IsPosted = 0)
+        BEGIN
+            SELECT i.InvID, i.InvType,
+                   NEXT VALUE FOR [Accounting].[seq_EntryNo] AS EntryNo
+            INTO #TrgEntryMap
+            FROM #TrgInserted i
+            INNER JOIN #TrgDeleted d ON i.InvID = d.InvID
+            WHERE i.IsPosted = 1 AND d.IsPosted = 0;
+
+            -- أ. تحديث آخر سعر شراء للأصناف (0, 1) أولاً لتستفيد منه دورة احتساب تكلفة المصنّعات عند تفعيل وضع LastPurchasePrice
+            EXEC [Inventory].[sp_ProductStock_UpdateLastPurchasePrice];
+
+            -- ب. تحديث المخزن والمتوسط المرجح وتكلفة المصنّعات
+            EXEC [Sales].[sp_Invoice_Post_Inventory];
+
+            -- ضمان تحديث الوصفات و ProductStock.AvgCostPrice بعد صيانة أسعار المشتريات حتى لو لم يكن وضع التصنيع مفعلاً مؤقتاً
+            IF ISNULL((SELECT TOP 1 ProductionMode FROM [Settings].[CompanySettings]), 0) = 0
+               AND EXISTS (SELECT 1 FROM [Inventory].[Recipes])
+               AND EXISTS (SELECT 1 FROM #TrgInserted WHERE InvType = N'Purchase' AND IsPosted = 1)
+            BEGIN
+                EXEC [Inventory].[sp_Update_Manufactured_Costs] @WarehouseID = NULL;
+            END
+
+            -- ج. إنشاء قيود الفاتورة (إيرادات + تكلفة البضاعة المباعة)
+            EXEC [Sales].[sp_Invoice_Post_InvoiceJournals];
+
+            -- د. إنشاء قيود السداد (Split + Fallback)
+            EXEC [Sales].[sp_Invoice_Post_PaymentJournals];
+
+            DROP TABLE #TrgEntryMap;
+        END
+
+        -- ─── 2. حالة إلغاء الترحيل (UNPOSTING: 1 -> 0) ──────────────────────────
+        IF EXISTS (SELECT 1 FROM #TrgInserted i INNER JOIN #TrgDeleted d ON i.InvID = d.InvID WHERE i.IsPosted = 0 AND d.IsPosted = 1)
+        BEGIN
+            -- أ. استعادة آخر سعر شراء من أحدث فاتورة شراء ما زالت مرحّلة قبل إعادة احتساب تكلفة المصنّعات
+            EXEC [Inventory].[sp_ProductStock_UpdateLastPurchasePrice];
+
+            -- ب. عكس تأثير المخزن وإعادة حساب المتوسط المرجح وتكلفة المصنّعات
+            EXEC [Sales].[sp_Invoice_Post_Inventory];
+
+            IF ISNULL((SELECT TOP 1 ProductionMode FROM [Settings].[CompanySettings]), 0) = 0
+               AND EXISTS (SELECT 1 FROM [Inventory].[Recipes])
+               AND EXISTS (SELECT 1 FROM #TrgDeleted WHERE InvType = N'Purchase' AND IsPosted = 1)
+            BEGIN
+                EXEC [Inventory].[sp_Update_Manufactured_Costs] @WarehouseID = NULL;
+            END
+
+            -- ج. حذف كافة القيود المحاسبية الخاصة بالفاتورة ومدفوعاتها
+            DELETE JE FROM [Accounting].[JournalEntries] JE
+            INNER JOIN #TrgDeleted d ON JE.ReferenceID = d.InvID
+            INNER JOIN #TrgInserted i ON d.InvID = i.InvID
+            WHERE i.IsPosted = 0 AND d.IsPosted = 1
+              AND JE.ReferenceType IN (N'Invoice', N'Payment');
+        END
+
+        DROP TABLE #TrgInserted;
+        DROP TABLE #TrgDeleted;
+    END TRY
+    BEGIN CATCH
+        IF OBJECT_ID('tempdb..#TrgEntryMap') IS NOT NULL DROP TABLE #TrgEntryMap;
+        IF OBJECT_ID('tempdb..#TrgInserted') IS NOT NULL DROP TABLE #TrgInserted;
+        IF OBJECT_ID('tempdb..#TrgDeleted')  IS NOT NULL DROP TABLE #TrgDeleted;
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        DECLARE @ErrNum INT = CASE WHEN ERROR_NUMBER() >= 50000 THEN ERROR_NUMBER() ELSE 50304 END;
+
+        -- إجبار تراجع كامل المعاملة الذرية لتفشل عملية الترحيل/إلغاء الترحيل كلياً دون أي تعديل على الكميات أو الأسعار أو IsPosted
+        IF XACT_STATE() = 1
+            ROLLBACK TRANSACTION trg_InvPost_SP;
+        ELSE IF @@TRANCOUNT > 0
+            ROLLBACK TRANSACTION;
+
+        ;THROW @ErrNum, @ErrMsg, 1;
+    END CATCH
+END
+GO
+
+-- 7) تحديث إجراءات جلب مكونات وأهداف الوصفات لقراءة سياسة تسعير الوصفات ديناميكياً
+IF OBJECT_ID('[Inventory].[sp_Product_GetForRecipeIngredients]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Product_GetForRecipeIngredients];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_Product_GetForRecipeIngredients]
+    @WarehouseID INT = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @ProductionMode BIT = ISNULL((SELECT TOP 1 ProductionMode FROM [Settings].[CompanySettings]), 0);
+    DECLARE @RecipeMode NVARCHAR(40) = N'AvgCostPrice';
+    IF OBJECT_ID('[Settings].[InventoryCostingSettings]', 'U') IS NOT NULL
+        SELECT TOP 1 @RecipeMode = ISNULL([RecipeCostCalculationMode], N'AvgCostPrice')
+        FROM [Settings].[InventoryCostingSettings] WHERE [SettingID] = 1;
+
+    SELECT
+        p.ProductID,
+        p.ProductName,
+        p.ProductNameEn,
+        p.Barcode,
+        p.CategoryID,
+        c.CatName,
+        p.UnitID,
+        u.UnitName,
+        CAST(
+            CASE
+                WHEN @RecipeMode = N'LastPurchasePrice' AND ISNULL(p.ProductType, 1) IN (0, 1) THEN
+                    CASE
+                        WHEN @WarehouseID IS NOT NULL THEN COALESCE(NULLIF(PS.LastPurchasePrice, 0), NULLIF(PS.AvgCostPrice, 0), NULLIF(MinStock.MinLastCost, 0), NULLIF(MinStock.MinAvgCost, 0), p.PurchasePrice, 0)
+                        ELSE COALESCE(NULLIF(MinStock.MinLastCost, 0), NULLIF(MinStock.MinAvgCost, 0), p.PurchasePrice, 0)
+                    END
+                ELSE
+                    CASE
+                        WHEN @WarehouseID IS NOT NULL THEN COALESCE(NULLIF(PS.AvgCostPrice, 0), NULLIF(PS.LastPurchasePrice, 0), NULLIF(MinStock.MinAvgCost, 0), p.PurchasePrice, 0)
+                        ELSE COALESCE(NULLIF(MinStock.MinAvgCost, 0), NULLIF(MinStock.MinLastCost, 0), p.PurchasePrice, 0)
+                    END
+            END AS DECIMAL(18, 3)
+        ) AS PurchasePrice,
+        p.SalePrice,
+        p.AlertQty,
+        p.IsActive,
+        ISNULL(p.ProductType, 1) AS ProductType
+    FROM [Inventory].[Products] p
+    LEFT JOIN [Settings].[Categories] c ON p.CategoryID = c.CatID
+    LEFT JOIN [Settings].[Units] u ON p.UnitID = u.UnitID
+    LEFT JOIN [Inventory].[ProductStock] PS ON PS.ProductID = p.ProductID AND PS.WarehouseID = @WarehouseID
+    OUTER APPLY (
+        SELECT
+            MIN(NULLIF(AvgCostPrice, 0))      AS MinAvgCost,
+            MIN(NULLIF(LastPurchasePrice, 0)) AS MinLastCost
+        FROM [Inventory].[ProductStock]
+        WHERE ProductID = p.ProductID
+    ) MinStock
+    WHERE p.IsActive = 1
+      AND (@ProductionMode = 0 OR ISNULL(p.ProductType, 1) IN (0, 1, 3))
+      AND (@WarehouseID IS NULL OR PS.StockID IS NOT NULL)
+    ORDER BY p.ProductName;
+END
+GO
+
+-- 8) إجراء إعادة احتساب تكلفة الوصفات باستخدام نفس محرك التريجر sp_Update_Manufactured_Costs (بدون أي ازدواجية) مع تقرير المقارنة
+IF OBJECT_ID('[Inventory].[sp_InventoryCosting_RecalculateRecipesWithPreview]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_InventoryCosting_RecalculateRecipesWithPreview];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_InventoryCosting_RecalculateRecipesWithPreview]
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION sp_RecalcPreview_SP;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        DECLARE @RecipeMode NVARCHAR(40) = N'AvgCostPrice';
+        IF OBJECT_ID('[Settings].[InventoryCostingSettings]', 'U') IS NOT NULL
+            SELECT TOP 1 @RecipeMode = ISNULL([RecipeCostCalculationMode], N'AvgCostPrice')
+            FROM [Settings].[InventoryCostingSettings] WHERE [SettingID] = 1;
+
+        -- 1. لقطة الأسعار قبل التحديث لجميع الوصفات في كافة المستودعات
+        CREATE TABLE #RecipeBeforeSnapshot (
+            ProductID     INT            NOT NULL,
+            ProductName   NVARCHAR(150)  NOT NULL,
+            ProductType   INT            NOT NULL,
+            WarehouseID   INT            NOT NULL,
+            WarehouseName NVARCHAR(100)  NOT NULL,
+            OldCost       DECIMAL(18, 3) NOT NULL
+        );
+
+        INSERT INTO #RecipeBeforeSnapshot (ProductID, ProductName, ProductType, WarehouseID, WarehouseName, OldCost)
+        SELECT
+            R.ProductID,
+            P.ProductName,
+            ISNULL(P.ProductType, 2),
+            W.WarehouseID,
+            W.WarehouseName,
+            CAST(COALESCE(NULLIF(PS.AvgCostPrice, 0), R.TotalCost, 0) AS DECIMAL(18, 3))
+        FROM [Inventory].[Recipes] R
+        INNER JOIN [Inventory].[Products] P ON P.ProductID = R.ProductID
+        CROSS JOIN [Settings].[Warehouses] W
+        LEFT JOIN [Inventory].[ProductStock] PS
+            ON PS.ProductID = R.ProductID AND PS.WarehouseID = W.WarehouseID;
+
+        -- 2. تشغيل نفس الإجراء الموحد المستخدم في التريجر (بدون أي ازدواجية في منطق الاحتساب)
+        EXEC [Inventory].[sp_Update_Manufactured_Costs] @WarehouseID = NULL;
+
+        -- 3. مقارنة النتيجة بعد التحديث
+        SELECT
+            B.ProductID,
+            B.ProductName,
+            B.ProductType,
+            B.WarehouseID,
+            B.WarehouseName,
+            B.OldCost,
+            CAST(ISNULL(PS.AvgCostPrice, 0) AS DECIMAL(18, 3)) AS NewCost,
+            CAST(ISNULL(PS.AvgCostPrice, 0) - B.OldCost AS DECIMAL(18, 3)) AS CostDelta,
+            CAST(CASE WHEN ABS(ISNULL(PS.AvgCostPrice, 0) - B.OldCost) >= 0.001 THEN 1 ELSE 0 END AS BIT) AS HasChanged
+        INTO #RecipeCompareResult
+        FROM #RecipeBeforeSnapshot B
+        LEFT JOIN [Inventory].[ProductStock] PS
+            ON PS.ProductID = B.ProductID AND PS.WarehouseID = B.WarehouseID;
+
+        -- مجموعة النتائج 1: الملخص الإحصائي
+        SELECT
+            COUNT(DISTINCT ProductID) AS AffectedRecipesCount,
+            COUNT(*) AS TotalEvaluatedRows,
+            SUM(CASE WHEN HasChanged = 1 THEN 1 ELSE 0 END) AS ChangedRowsCount,
+            SUM(CASE WHEN CostDelta >= 0.001 THEN 1 ELSE 0 END) AS IncreasedCount,
+            SUM(CASE WHEN CostDelta <= -0.001 THEN 1 ELSE 0 END) AS DecreasedCount,
+            SUM(CASE WHEN HasChanged = 0 THEN 1 ELSE 0 END) AS UnchangedCount,
+            @RecipeMode AS ModeUsed
+        FROM #RecipeCompareResult;
+
+        -- مجموعة النتائج 2: تفاصيل مقارنة كل وصفة ومستودع (قبل / بعد)
+        SELECT
+            ProductID,
+            ProductName,
+            ProductType,
+            WarehouseID,
+            WarehouseName,
+            OldCost,
+            NewCost,
+            CostDelta,
+            HasChanged
+        FROM #RecipeCompareResult
+        ORDER BY HasChanged DESC, ABS(CostDelta) DESC, ProductName ASC, WarehouseID ASC;
+
+        DROP TABLE #RecipeBeforeSnapshot;
+        DROP TABLE #RecipeCompareResult;
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF OBJECT_ID('tempdb..#RecipeBeforeSnapshot') IS NOT NULL DROP TABLE #RecipeBeforeSnapshot;
+        IF OBJECT_ID('tempdb..#RecipeCompareResult')  IS NOT NULL DROP TABLE #RecipeCompareResult;
+
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() = 1
+        BEGIN
+            ROLLBACK TRANSACTION sp_RecalcPreview_SP;
+        END
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        DECLARE @ErrNum INT = CASE WHEN ERROR_NUMBER() >= 50000 THEN ERROR_NUMBER() ELSE 50313 END;
+        ;THROW @ErrNum, @ErrMsg, 1;
+    END CATCH
+END
+GO
+
+-- 9) المرجع الموحد لتحديد سعر/تكلفة الصنف حسب السياسة وأولوية التسعير عبر جميع الشاشات والمنصات
+IF OBJECT_ID('[Inventory].[sp_Inventory_GetProductCostByPolicy]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Inventory_GetProductCostByPolicy];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_Inventory_GetProductCostByPolicy]
+    @ProductID   INT,
+    @WarehouseID INT,
+    @Module      NVARCHAR(30) = N'Wastage', -- Purchase | Transfer | Wastage | StockTake | Recipe
+    @PartnerID   INT          = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF @ProductID IS NULL OR @ProductID <= 0
+        THROW 50314, N'معرف الصنف غير صالح لاحتساب التكلفة.', 1;
+
+    -- ضمان وجود سجل الإعدادات الافتراضية تلقائياً (الحفظ التلقائي ذو الأولوية)
+    IF NOT EXISTS (SELECT 1 FROM [Settings].[InventoryCostingSettings] WHERE [SettingID] = 1)
+    BEGIN
+        INSERT INTO [Settings].[InventoryCostingSettings] ([SettingID]) VALUES (1);
+    END
+
+    DECLARE @PurchaseMode     NVARCHAR(40) = N'LastPurchasePrice';
+    DECLARE @TransferRawMode  NVARCHAR(40) = N'LastPurchasePrice';
+    DECLARE @TransferMfgMode  NVARCHAR(40) = N'RecipeCost';
+    DECLARE @WastageMode      NVARCHAR(40) = N'AvgCostPrice';
+    DECLARE @StockTakeMode    NVARCHAR(40) = N'AvgCostPrice';
+    DECLARE @RecipeCalcMode   NVARCHAR(40) = N'AvgCostPrice';
+
+    SELECT TOP 1
+        @PurchaseMode    = [PurchaseInvoicePriceMode],
+        @TransferRawMode = [TransferRawNormalCostMode],
+        @TransferMfgMode = [TransferManufacturedCostMode],
+        @WastageMode     = [WastageCostMode],
+        @StockTakeMode   = [StockTakeCostMode],
+        @RecipeCalcMode  = [RecipeCostCalculationMode]
+    FROM [Settings].[InventoryCostingSettings]
+    WHERE [SettingID] = 1;
+
+    DECLARE @ProductType    INT            = 1;
+    DECLARE @CatalogPrice   DECIMAL(18, 3) = 0;
+    DECLARE @AvgCost        DECIMAL(18, 3) = 0;
+    DECLARE @LastPurchase   DECIMAL(18, 3) = 0;
+    DECLARE @StockQty       DECIMAL(18, 3) = 0;
+    DECLARE @RecipeCost     DECIMAL(18, 3) = 0;
+    DECLARE @QuotePrice     DECIMAL(18, 3) = 0;
+
+    SELECT
+        @ProductType  = ISNULL(ProductType, 1),
+        @CatalogPrice = ISNULL(PurchasePrice, 0)
+    FROM [Inventory].[Products]
+    WHERE ProductID = @ProductID;
+
+    -- قراءة قيم ProductStock للمستودع المطلوب ثم احتياطي أي مستودع آخر لنفس الصنف
+    SELECT TOP 1
+        @StockQty     = ISNULL(CurrentQty, 0),
+        @AvgCost      = ISNULL(AvgCostPrice, 0),
+        @LastPurchase = ISNULL(LastPurchasePrice, 0)
+    FROM [Inventory].[ProductStock]
+    WHERE ProductID = @ProductID AND WarehouseID = @WarehouseID;
+
+    IF @LastPurchase <= 0
+    BEGIN
+        SELECT TOP 1 @LastPurchase = ISNULL(PS2.LastPurchasePrice, 0)
+        FROM [Inventory].[ProductStock] PS2
+        WHERE PS2.ProductID = @ProductID AND ISNULL(PS2.LastPurchasePrice, 0) > 0
+        ORDER BY PS2.StockID DESC;
+    END
+
+    IF @LastPurchase <= 0 AND @ProductType IN (0, 1)
+    BEGIN
+        SELECT TOP 1 @LastPurchase = ISNULL(D.UnitPrice, 0)
+        FROM [Sales].[InvoiceDetails] D
+        INNER JOIN [Sales].[InvoiceHeader] H ON H.InvID = D.InvID
+        WHERE D.ProductID = @ProductID AND H.InvType = N'Purchase' AND H.IsPosted = 1
+          AND ISNULL(D.UnitPrice, 0) > 0
+        ORDER BY H.InvDate DESC, H.InvID DESC, D.DetID DESC;
+    END
+
+    IF @AvgCost <= 0
+    BEGIN
+        SELECT TOP 1 @AvgCost = ISNULL(PS3.AvgCostPrice, 0)
+        FROM [Inventory].[ProductStock] PS3
+        WHERE PS3.ProductID = @ProductID AND ISNULL(PS3.AvgCostPrice, 0) > 0
+        ORDER BY PS3.StockID DESC;
+    END
+
+    -- تكلفة الوصفة للأصناف المصنّعة (2, 3)
+    IF @ProductType IN (2, 3)
+    BEGIN
+        SELECT TOP 1 @RecipeCost = ISNULL(TotalCost, 0)
+        FROM [Inventory].[Recipes]
+        WHERE ProductID = @ProductID;
+    END
+
+    -- عرض السعر النشط للمورد (أولوية إجبارية أولى لفاتورة المشتريات)
+    IF @Module = N'Purchase' AND @PartnerID IS NOT NULL AND @PartnerID > 0
+       AND OBJECT_ID('[Purchases].[PurchaseQuoteDetails]', 'U') IS NOT NULL
+    BEGIN
+        SELECT TOP 1 @QuotePrice = ISNULL(d.UnitPrice, 0)
+        FROM [Purchases].[PurchaseQuoteDetails] d
+        INNER JOIN [Purchases].[PurchaseQuoteHeader] h ON d.PurchaseQuoteID = h.PurchaseQuoteID
+        WHERE h.PartnerID = @PartnerID
+          AND d.ProductID = @ProductID
+          AND (h.ExpiryDate IS NULL OR h.ExpiryDate >= CAST(GETDATE() AS DATE))
+        ORDER BY h.QuoteDate DESC, h.PurchaseQuoteID DESC;
+    END
+
+    DECLARE @ResolvedCost  DECIMAL(18, 3) = 0;
+    DECLARE @PriceSource   NVARCHAR(60)   = N'ZeroFallback';
+    DECLARE @PolicyApplied NVARCHAR(50)   = @Module;
+
+    IF @Module = N'Purchase'
+    BEGIN
+        IF @QuotePrice > 0
+        BEGIN
+            SET @ResolvedCost = @QuotePrice;
+            SET @PriceSource = N'SupplierActiveQuote';
+            SET @PolicyApplied = N'SupplierQuoteFirst';
+        END
+        ELSE IF @PurchaseMode = N'LastPurchasePrice'
+        BEGIN
+            SET @PolicyApplied = N'LastPurchasePrice';
+            IF @LastPurchase > 0 BEGIN SET @ResolvedCost = @LastPurchase; SET @PriceSource = N'LastPurchasePrice'; END
+            ELSE IF @AvgCost > 0 BEGIN SET @ResolvedCost = @AvgCost; SET @PriceSource = N'AvgCostPrice'; END
+            ELSE IF @CatalogPrice > 0 BEGIN SET @ResolvedCost = @CatalogPrice; SET @PriceSource = N'Products.PurchasePrice'; END
+            ELSE BEGIN SET @ResolvedCost = 0; SET @PriceSource = N'ZeroFallback'; END
+        END
+        ELSE IF @PurchaseMode = N'AvgCostPrice'
+        BEGIN
+            SET @PolicyApplied = N'AvgCostPrice';
+            IF @AvgCost > 0 BEGIN SET @ResolvedCost = @AvgCost; SET @PriceSource = N'AvgCostPrice'; END
+            ELSE IF @LastPurchase > 0 BEGIN SET @ResolvedCost = @LastPurchase; SET @PriceSource = N'LastPurchasePrice'; END
+            ELSE IF @CatalogPrice > 0 BEGIN SET @ResolvedCost = @CatalogPrice; SET @PriceSource = N'Products.PurchasePrice'; END
+            ELSE BEGIN SET @ResolvedCost = 0; SET @PriceSource = N'ZeroFallback'; END
+        END
+        ELSE
+        BEGIN
+            SET @PolicyApplied = N'ProductPurchasePrice';
+            IF @CatalogPrice > 0 BEGIN SET @ResolvedCost = @CatalogPrice; SET @PriceSource = N'Products.PurchasePrice'; END
+            ELSE BEGIN SET @ResolvedCost = 0; SET @PriceSource = N'ZeroFallback'; END
+        END
+    END
+    ELSE IF @Module = N'Transfer'
+    BEGIN
+        IF @ProductType IN (2, 3)
+        BEGIN
+            SET @PolicyApplied = CASE WHEN @TransferMfgMode = N'AvgCostPrice' THEN N'AvgCostPrice' ELSE N'RecipeCost' END;
+            IF @TransferMfgMode = N'AvgCostPrice'
+            BEGIN
+                -- سعر الوصفة المخزن والمحدّث تلقائياً في ProductStock.AvgCostPrice (المعتمد أيضاً في تكلفة البيع COGS)
+                IF @AvgCost > 0
+                    BEGIN SET @ResolvedCost = @AvgCost; SET @PriceSource = N'ProductStock.AvgCostPrice'; END
+                ELSE IF @RecipeCost > 0
+                    BEGIN SET @ResolvedCost = @RecipeCost; SET @PriceSource = N'RecipeCost'; END
+                ELSE IF @CatalogPrice > 0
+                    BEGIN SET @ResolvedCost = @CatalogPrice; SET @PriceSource = N'Products.PurchasePrice'; END
+                ELSE
+                    BEGIN SET @ResolvedCost = 0; SET @PriceSource = N'ZeroFallback'; END
+            END
+            ELSE
+            BEGIN
+                IF @RecipeCost > 0
+                    BEGIN SET @ResolvedCost = @RecipeCost; SET @PriceSource = N'RecipeCost'; END
+                ELSE IF @AvgCost > 0
+                    BEGIN SET @ResolvedCost = @AvgCost; SET @PriceSource = N'ProductStock.AvgCostPrice'; END
+                ELSE IF @CatalogPrice > 0
+                    BEGIN SET @ResolvedCost = @CatalogPrice; SET @PriceSource = N'Products.PurchasePrice'; END
+                ELSE
+                    BEGIN SET @ResolvedCost = 0; SET @PriceSource = N'ZeroFallback'; END
+            END
+        END
+        ELSE
+        BEGIN
+            SET @PolicyApplied = @TransferRawMode;
+            IF @TransferRawMode = N'AvgCostPrice'
+            BEGIN
+                IF @AvgCost > 0 BEGIN SET @ResolvedCost = @AvgCost; SET @PriceSource = N'AvgCostPrice'; END
+                ELSE IF @LastPurchase > 0 BEGIN SET @ResolvedCost = @LastPurchase; SET @PriceSource = N'LastPurchasePrice'; END
+                ELSE IF @CatalogPrice > 0 BEGIN SET @ResolvedCost = @CatalogPrice; SET @PriceSource = N'Products.PurchasePrice'; END
+                ELSE BEGIN SET @ResolvedCost = 0; SET @PriceSource = N'ZeroFallback'; END
+            END
+            ELSE
+            BEGIN
+                IF @LastPurchase > 0 BEGIN SET @ResolvedCost = @LastPurchase; SET @PriceSource = N'LastPurchasePrice'; END
+                ELSE IF @AvgCost > 0 BEGIN SET @ResolvedCost = @AvgCost; SET @PriceSource = N'AvgCostPrice'; END
+                ELSE IF @CatalogPrice > 0 BEGIN SET @ResolvedCost = @CatalogPrice; SET @PriceSource = N'Products.PurchasePrice'; END
+                ELSE BEGIN SET @ResolvedCost = 0; SET @PriceSource = N'ZeroFallback'; END
+            END
+        END
+    END
+    ELSE IF @Module IN (N'Wastage', N'StockTake')
+    BEGIN
+        DECLARE @ActiveCostMode NVARCHAR(40) = CASE WHEN @Module = N'Wastage' THEN @WastageMode ELSE @StockTakeMode END;
+        SET @PolicyApplied = @ActiveCostMode;
+
+        IF @ActiveCostMode = N'LastPurchasePrice' AND @ProductType IN (0, 1)
+        BEGIN
+            IF @LastPurchase > 0 BEGIN SET @ResolvedCost = @LastPurchase; SET @PriceSource = N'LastPurchasePrice'; END
+            ELSE IF @AvgCost > 0 BEGIN SET @ResolvedCost = @AvgCost; SET @PriceSource = N'AvgCostPrice'; END
+            ELSE IF @CatalogPrice > 0 BEGIN SET @ResolvedCost = @CatalogPrice; SET @PriceSource = N'Products.PurchasePrice'; END
+            ELSE BEGIN SET @ResolvedCost = 0; SET @PriceSource = N'ZeroFallback'; END
+        END
+        ELSE
+        BEGIN
+            IF @AvgCost > 0 BEGIN SET @ResolvedCost = @AvgCost; SET @PriceSource = N'AvgCostPrice'; END
+            ELSE IF @LastPurchase > 0 BEGIN SET @ResolvedCost = @LastPurchase; SET @PriceSource = N'LastPurchasePrice'; END
+            ELSE IF @ProductType IN (2, 3) AND @RecipeCost > 0 BEGIN SET @ResolvedCost = @RecipeCost; SET @PriceSource = N'RecipeCost'; END
+            ELSE IF @CatalogPrice > 0 BEGIN SET @ResolvedCost = @CatalogPrice; SET @PriceSource = N'Products.PurchasePrice'; END
+            ELSE BEGIN SET @ResolvedCost = 0; SET @PriceSource = N'ZeroFallback'; END
+        END
+    END
+    ELSE
+    BEGIN
+        SET @PolicyApplied = @RecipeCalcMode;
+        IF @RecipeCalcMode = N'LastPurchasePrice' AND @ProductType IN (0, 1)
+        BEGIN
+            IF @LastPurchase > 0 BEGIN SET @ResolvedCost = @LastPurchase; SET @PriceSource = N'LastPurchasePrice'; END
+            ELSE IF @AvgCost > 0 BEGIN SET @ResolvedCost = @AvgCost; SET @PriceSource = N'AvgCostPrice'; END
+            ELSE IF @CatalogPrice > 0 BEGIN SET @ResolvedCost = @CatalogPrice; SET @PriceSource = N'Products.PurchasePrice'; END
+            ELSE BEGIN SET @ResolvedCost = 0; SET @PriceSource = N'ZeroFallback'; END
+        END
+        ELSE
+        BEGIN
+            IF @AvgCost > 0 BEGIN SET @ResolvedCost = @AvgCost; SET @PriceSource = N'AvgCostPrice'; END
+            ELSE IF @LastPurchase > 0 BEGIN SET @ResolvedCost = @LastPurchase; SET @PriceSource = N'LastPurchasePrice'; END
+            ELSE IF @CatalogPrice > 0 BEGIN SET @ResolvedCost = @CatalogPrice; SET @PriceSource = N'Products.PurchasePrice'; END
+            ELSE BEGIN SET @ResolvedCost = 0; SET @PriceSource = N'ZeroFallback'; END
+        END
+    END
+
+    -- ضمان عدم إرجاع NULL أو قيمة سالبة في نهاية دورة الأولوية
+    IF ISNULL(@ResolvedCost, 0) <= 0
+    BEGIN
+        SET @ResolvedCost = 0;
+        SET @PriceSource  = N'ZeroFallback';
+    END
+
+    SELECT
+        CAST(@ResolvedCost AS DECIMAL(18, 3))  AS ResolvedCost,
+        CAST(@AvgCost AS DECIMAL(18, 3))       AS AvgCostPrice,
+        CAST(@LastPurchase AS DECIMAL(18, 3))  AS LastPurchasePrice,
+        CAST(@RecipeCost AS DECIMAL(18, 3))    AS RecipeCost,
+        CAST(@CatalogPrice AS DECIMAL(18, 3))  AS CatalogPurchasePrice,
+        CAST(@QuotePrice AS DECIMAL(18, 3))    AS SupplierQuotePrice,
+        @PriceSource                           AS PriceSource,
+        @PolicyApplied                         AS PolicyApplied,
+        @ProductType                           AS ProductType,
+        CAST(@StockQty AS DECIMAL(18, 3))      AS StockQuantity;
+END
+GO
+
+-- 10) ترقية [Inventory].[sp_Recipe_GetByProduct] لتوحيد أولوية تسعير مكونات الوصفة والرجوع الآمن إلى 0
+IF OBJECT_ID('[Inventory].[sp_Recipe_GetByProduct]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Recipe_GetByProduct];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_Recipe_GetByProduct]
+    @ProductID INT,
+    @WarehouseID INT = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @RecipeMode NVARCHAR(40) = N'AvgCostPrice';
+    IF OBJECT_ID('[Settings].[InventoryCostingSettings]', 'U') IS NOT NULL
+    BEGIN
+        SELECT TOP 1 @RecipeMode = ISNULL([RecipeCostCalculationMode], N'AvgCostPrice')
+        FROM [Settings].[InventoryCostingSettings]
+        WHERE [SettingID] = 1;
+    END
+
+    -- الجدول 1: رأس الوصفة (محسوب تلقائياً وفق السياسة والكمية المنتجة YieldQty مع الرجوع الآمن إلى 0 في نهاية الدورة)
+    SELECT
+        R.RecipeID,
+        R.ProductID,
+        P.ProductName,
+        CAST(ISNULL(R.YieldQty, 1) AS DECIMAL(18, 4)) AS YieldQty,
+        CAST(ISNULL(BatchCalc.TotalBatchCost, 0) AS DECIMAL(18, 3)) AS BatchTotalCost,
+        CAST(ISNULL(BatchCalc.TotalBatchCost, 0) / NULLIF(ISNULL(R.YieldQty, 1), 0) AS DECIMAL(18, 3)) AS TotalCost,
+        R.Notes
+    FROM [Inventory].[Recipes] R
+    INNER JOIN [Inventory].[Products] P ON R.ProductID = P.ProductID
+    OUTER APPLY (
+        SELECT ISNULL(SUM(RD2.Qty * CASE
+            WHEN @RecipeMode = N'LastPurchasePrice' AND ISNULL(P_Ing2.ProductType, 1) IN (0, 1) THEN
+                CASE
+                    WHEN @WarehouseID IS NOT NULL THEN COALESCE(NULLIF(PS2.LastPurchasePrice, 0), NULLIF(PS2.AvgCostPrice, 0), NULLIF(MinStock2.MinLastCost, 0), NULLIF(MinStock2.MinAvgCost, 0), NULLIF(P_Ing2.PurchasePrice, 0), 0)
+                    ELSE COALESCE(NULLIF(MinStock2.MinLastCost, 0), NULLIF(MinStock2.MinAvgCost, 0), NULLIF(P_Ing2.PurchasePrice, 0), 0)
+                END
+            ELSE
+                CASE
+                    WHEN @WarehouseID IS NOT NULL THEN COALESCE(NULLIF(PS2.AvgCostPrice, 0), NULLIF(PS2.LastPurchasePrice, 0), NULLIF(MinStock2.MinAvgCost, 0), NULLIF(MinStock2.MinLastCost, 0), NULLIF(P_Ing2.PurchasePrice, 0), 0)
+                    ELSE COALESCE(NULLIF(MinStock2.MinAvgCost, 0), NULLIF(MinStock2.MinLastCost, 0), NULLIF(P_Ing2.PurchasePrice, 0), 0)
+                END
+        END), 0) AS TotalBatchCost
+        FROM [Inventory].[RecipeDetails] RD2
+        INNER JOIN [Inventory].[Products] P_Ing2 ON P_Ing2.ProductID = RD2.IngredientProductID
+        LEFT JOIN [Inventory].[ProductStock] PS2
+               ON PS2.ProductID = RD2.IngredientProductID
+              AND PS2.WarehouseID = @WarehouseID
+        OUTER APPLY (
+            SELECT
+                MIN(NULLIF(AvgCostPrice, 0))      AS MinAvgCost,
+                MIN(NULLIF(LastPurchasePrice, 0)) AS MinLastCost
+            FROM [Inventory].[ProductStock]
+            WHERE ProductID = RD2.IngredientProductID
+        ) MinStock2
+        WHERE RD2.RecipeID = R.RecipeID
+    ) BatchCalc
+    WHERE R.ProductID = @ProductID;
+
+    -- الجدول 2: مكونات الوصفة مع تكلفة الوحدة وحصة الوحدة الواحدة (Qty / YieldQty)
+    SELECT
+        RD.RecipeDetailID,
+        RD.RecipeID,
+        RD.IngredientProductID,
+        P.ProductName AS IngredientName,
+        P.Barcode AS IngredientBarcode,
+        ISNULL(P.ProductType, 1) AS IngredientType,
+        U.UnitName,
+        RD.Qty,
+        CAST(RD.Qty / NULLIF(ISNULL(R.YieldQty, 1), 0) AS DECIMAL(18, 6)) AS PerUnitQty,
+        CAST(
+            CASE
+                WHEN @RecipeMode = N'LastPurchasePrice' AND ISNULL(P.ProductType, 1) IN (0, 1) THEN
+                    CASE
+                        WHEN @WarehouseID IS NOT NULL THEN COALESCE(NULLIF(PS.LastPurchasePrice, 0), NULLIF(PS.AvgCostPrice, 0), NULLIF(MinStock.MinLastCost, 0), NULLIF(MinStock.MinAvgCost, 0), NULLIF(P.PurchasePrice, 0), 0)
+                        ELSE COALESCE(NULLIF(MinStock.MinLastCost, 0), NULLIF(MinStock.MinAvgCost, 0), NULLIF(P.PurchasePrice, 0), 0)
+                    END
+                ELSE
+                    CASE
+                        WHEN @WarehouseID IS NOT NULL THEN COALESCE(NULLIF(PS.AvgCostPrice, 0), NULLIF(PS.LastPurchasePrice, 0), NULLIF(MinStock.MinAvgCost, 0), NULLIF(MinStock.MinLastCost, 0), NULLIF(P.PurchasePrice, 0), 0)
+                        ELSE COALESCE(NULLIF(MinStock.MinAvgCost, 0), NULLIF(MinStock.MinLastCost, 0), NULLIF(P.PurchasePrice, 0), 0)
+                    END
+            END AS DECIMAL(18, 3)
+        ) AS UnitCost,
+        CAST(RD.Qty * (
+            CASE
+                WHEN @RecipeMode = N'LastPurchasePrice' AND ISNULL(P.ProductType, 1) IN (0, 1) THEN
+                    CASE
+                        WHEN @WarehouseID IS NOT NULL THEN COALESCE(NULLIF(PS.LastPurchasePrice, 0), NULLIF(PS.AvgCostPrice, 0), NULLIF(MinStock.MinLastCost, 0), NULLIF(MinStock.MinAvgCost, 0), NULLIF(P.PurchasePrice, 0), 0)
+                        ELSE COALESCE(NULLIF(MinStock.MinLastCost, 0), NULLIF(MinStock.MinAvgCost, 0), NULLIF(P.PurchasePrice, 0), 0)
+                    END
+                ELSE
+                    CASE
+                        WHEN @WarehouseID IS NOT NULL THEN COALESCE(NULLIF(PS.AvgCostPrice, 0), NULLIF(PS.LastPurchasePrice, 0), NULLIF(MinStock.MinAvgCost, 0), NULLIF(MinStock.MinLastCost, 0), NULLIF(P.PurchasePrice, 0), 0)
+                        ELSE COALESCE(NULLIF(MinStock.MinAvgCost, 0), NULLIF(MinStock.MinLastCost, 0), NULLIF(P.PurchasePrice, 0), 0)
+                    END
+            END
+        ) AS DECIMAL(18, 3)) AS LineCost
+    FROM [Inventory].[RecipeDetails] RD
+    INNER JOIN [Inventory].[Recipes] R ON RD.RecipeID = R.RecipeID
+    INNER JOIN [Inventory].[Products] P ON RD.IngredientProductID = P.ProductID
+    LEFT JOIN [Settings].[Units] U ON P.UnitID = U.UnitID
+    LEFT JOIN [Inventory].[ProductStock] PS
+           ON PS.ProductID = P.ProductID
+          AND PS.WarehouseID = @WarehouseID
+    OUTER APPLY (
+        SELECT
+            MIN(NULLIF(AvgCostPrice, 0))      AS MinAvgCost,
+            MIN(NULLIF(LastPurchasePrice, 0)) AS MinLastCost
+        FROM [Inventory].[ProductStock]
+        WHERE ProductID = RD.IngredientProductID
+    ) MinStock
+    WHERE R.ProductID = @ProductID;
+END
+GO
+
+-- 11) تريجر صيانة الأسعار الذري [Inventory].[trg_Products_OnPriceChange]
+-- عند إدخال أو تحديث سعر الشراء الأساسي لصنف مُستخدم كمكوّن في أي وصفة، يتم تلقائياً تحديث الوصفات وتحديث ProductStock.AvgCostPrice للأصناف المصنّعة
+IF OBJECT_ID('[Inventory].[trg_Products_OnPriceChange]', 'TR') IS NOT NULL
+    DROP TRIGGER [Inventory].[trg_Products_OnPriceChange];
+GO
+
+CREATE TRIGGER [Inventory].[trg_Products_OnPriceChange]
+ON [Inventory].[Products]
+AFTER UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF TRIGGER_NESTLEVEL() > 1 RETURN;
+    IF NOT UPDATE(PurchasePrice) RETURN;
+
+    IF NOT EXISTS (
+        SELECT 1
+        FROM inserted i
+        INNER JOIN deleted d ON i.ProductID = d.ProductID
+        INNER JOIN [Inventory].[RecipeDetails] rd ON rd.IngredientProductID = i.ProductID
+        WHERE ISNULL(i.PurchasePrice, 0) <> ISNULL(d.PurchasePrice, 0)
+    )
+        RETURN;
+
+    SAVE TRANSACTION trg_ProdPrice_SP;
+
+    BEGIN TRY
+        IF OBJECT_ID('[Inventory].[sp_Update_Manufactured_Costs]', 'P') IS NOT NULL
+            EXEC [Inventory].[sp_Update_Manufactured_Costs] @WarehouseID = NULL;
+    END TRY
+    BEGIN CATCH
+        IF XACT_STATE() = 1
+            ROLLBACK TRANSACTION trg_ProdPrice_SP;
+        ELSE IF @@TRANCOUNT > 0
+            ROLLBACK TRANSACTION;
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        DECLARE @ErrNum INT = CASE WHEN ERROR_NUMBER() >= 50000 THEN ERROR_NUMBER() ELSE 50315 END;
+        ;THROW @ErrNum, @ErrMsg, 1;
+    END CATCH
+END
+GO
+
+-- =================================================================================
+-- PHASE 2: ترقية الوصفات بـ YieldQty + نظام التحويلات المخزنية المتكامل + الصلاحيات
+-- =================================================================================
+
+-- 12) ترقية [Inventory].[sp_Recipe_GetAll] لإرجاع الكمية المنتجة YieldQty وتكلفة التشغيلة BatchTotalCost
+IF OBJECT_ID('[Inventory].[sp_Recipe_GetAll]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Recipe_GetAll];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_Recipe_GetAll]
+    @PageNumber INT = NULL,
+    @PageSize   INT = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF @PageNumber IS NOT NULL AND @PageSize IS NOT NULL
+    BEGIN
+        DECLARE @Offset INT = (@PageNumber - 1) * @PageSize;
+
+        SELECT COUNT(1) AS TotalCount
+        FROM [Inventory].[Recipes] R
+        INNER JOIN [Inventory].[Products] P ON R.ProductID = P.ProductID;
+
+        SELECT
+            R.RecipeID,
+            R.ProductID,
+            P.ProductName,
+            P.Barcode,
+            ISNULL(P.ProductType, 2) AS ProductType,
+            CAST(ISNULL(R.YieldQty, 1) AS DECIMAL(18, 4)) AS YieldQty,
+            CAST(ISNULL(R.BatchTotalCost, R.TotalCost) AS DECIMAL(18, 3)) AS BatchTotalCost,
+            CAST(ISNULL(R.TotalCost, 0) AS DECIMAL(18, 3)) AS TotalCost,
+            R.Notes,
+            R.CreatedDate,
+            (SELECT COUNT(1) FROM [Inventory].[RecipeDetails] RD WHERE RD.RecipeID = R.RecipeID) AS IngredientsCount
+        FROM [Inventory].[Recipes] R
+        INNER JOIN [Inventory].[Products] P ON R.ProductID = P.ProductID
+        ORDER BY P.ProductName
+        OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY;
+    END
+    ELSE
+    BEGIN
+        SELECT
+            R.RecipeID,
+            R.ProductID,
+            P.ProductName,
+            P.Barcode,
+            ISNULL(P.ProductType, 2) AS ProductType,
+            CAST(ISNULL(R.YieldQty, 1) AS DECIMAL(18, 4)) AS YieldQty,
+            CAST(ISNULL(R.BatchTotalCost, R.TotalCost) AS DECIMAL(18, 3)) AS BatchTotalCost,
+            CAST(ISNULL(R.TotalCost, 0) AS DECIMAL(18, 3)) AS TotalCost,
+            R.Notes,
+            R.CreatedDate,
+            (SELECT COUNT(1) FROM [Inventory].[RecipeDetails] RD WHERE RD.RecipeID = R.RecipeID) AS IngredientsCount
+        FROM [Inventory].[Recipes] R
+        INNER JOIN [Inventory].[Products] P ON R.ProductID = P.ProductID
+        ORDER BY P.ProductName;
+    END
+END
+GO
+
+-- 13) ترقية [Inventory].[sp_Recipe_Save_XML] لدعم الكمية المنتجة @YieldQty وقسمة التكلفة عليها ذرياً
+IF OBJECT_ID('[Inventory].[sp_Recipe_Save_XML]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Recipe_Save_XML];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_Recipe_Save_XML]
+    @ProductID   INT,
+    @Notes       NVARCHAR(500),
+    @DetailsXML  XML,
+    @WarehouseID INT            = NULL,
+    @YieldQty    DECIMAL(18, 4) = 1
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF ISNULL(@YieldQty, 0) <= 0
+        THROW 50320, N'يجب أن تكون الكمية المنتجة من الوصفة أكبر من صفر.', 1;
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION sp_RecipeSaveXml_SP;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        IF EXISTS (
+            SELECT 1 FROM @DetailsXML.nodes('/Details/Detail') AS T(c)
+            WHERE T.c.value('(IngredientProductID)[1]', 'INT') = @ProductID
+        )
+            THROW 50321, N'عذراً، لا يمكن إضافة المنتج كمكوّن لنفسه في الوصفة.', 1;
+
+        DECLARE @RecipeID INT;
+        SELECT @RecipeID = RecipeID FROM [Inventory].[Recipes] WHERE ProductID = @ProductID;
+
+        IF @RecipeID IS NULL
+        BEGIN
+            INSERT INTO [Inventory].[Recipes] (ProductID, Notes, YieldQty)
+            VALUES (@ProductID, @Notes, @YieldQty);
+            SET @RecipeID = SCOPE_IDENTITY();
+        END
+        ELSE
+        BEGIN
+            UPDATE [Inventory].[Recipes]
+            SET Notes    = @Notes,
+                YieldQty = @YieldQty
+            WHERE RecipeID = @RecipeID;
+        END
+
+        DELETE FROM [Inventory].[RecipeDetails] WHERE RecipeID = @RecipeID;
+
+        INSERT INTO [Inventory].[RecipeDetails] (RecipeID, IngredientProductID, Qty, Cost)
+        SELECT
+            @RecipeID,
+            T.c.value('(IngredientProductID)[1]', 'INT'),
+            T.c.value('(Qty)[1]', 'DECIMAL(18, 4)'),
+            ISNULL(T.c.value('(Cost)[1]', 'DECIMAL(18, 3)'), 0)
+        FROM @DetailsXML.nodes('/Details/Detail') AS T(c);
+
+        DECLARE @BatchTotalCost DECIMAL(18, 3) = 0;
+        SELECT @BatchTotalCost = ISNULL(SUM(RD.Qty * RD.Cost), 0)
+        FROM [Inventory].[RecipeDetails] RD
+        WHERE RD.RecipeID = @RecipeID;
+
+        DECLARE @UnitTotalCost DECIMAL(18, 3) = CAST(@BatchTotalCost / NULLIF(@YieldQty, 0) AS DECIMAL(18, 3));
+
+        UPDATE [Inventory].[Recipes]
+        SET BatchTotalCost = @BatchTotalCost,
+            TotalCost      = @UnitTotalCost
+        WHERE RecipeID = @RecipeID;
+
+        IF @WarehouseID IS NULL
+            SELECT TOP 1 @WarehouseID = WarehouseID FROM [Settings].[Warehouses] ORDER BY WarehouseID ASC;
+
+        IF @WarehouseID IS NOT NULL
+        BEGIN
+            IF EXISTS (SELECT 1 FROM [Inventory].[ProductStock] WHERE ProductID = @ProductID AND WarehouseID = @WarehouseID)
+            BEGIN
+                UPDATE [Inventory].[ProductStock]
+                SET AvgCostPrice = @UnitTotalCost
+                WHERE ProductID = @ProductID AND WarehouseID = @WarehouseID;
+            END
+            ELSE
+            BEGIN
+                INSERT INTO [Inventory].[ProductStock] (ProductID, WarehouseID, CurrentQty, AvgCostPrice)
+                VALUES (@ProductID, @WarehouseID, 0, @UnitTotalCost);
+            END
+        END
+
+        EXEC [Inventory].[sp_Update_Manufactured_Costs] @WarehouseID = @WarehouseID;
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+        SELECT @RecipeID AS RecipeID;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() = 1
+        BEGIN
+            ROLLBACK TRANSACTION sp_RecipeSaveXml_SP;
+        END
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        DECLARE @ErrNum INT = CASE WHEN ERROR_NUMBER() >= 50000 THEN ERROR_NUMBER() ELSE 50322 END;
+        ;THROW @ErrNum, @ErrMsg, 1;
+    END CATCH
+END
+GO
+
+-- 14) ترقية [Sales].[sp_Invoice_Post_Inventory] لاستخدام نسبة المكون للوحدة الواحدة (RD.Qty / R.YieldQty) عند التفجير
+IF OBJECT_ID('[Sales].[sp_Invoice_Post_Inventory]', 'P') IS NOT NULL
+    DROP PROCEDURE [Sales].[sp_Invoice_Post_Inventory];
+GO
+
+CREATE PROCEDURE [Sales].[sp_Invoice_Post_Inventory]
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @ProductionMode BIT = ISNULL((SELECT TOP 1 ProductionMode FROM [Settings].[CompanySettings]), 0);
+
+    -- أولاً: حالة الترحيل (POSTING: 0 -> 1)
+    IF EXISTS (SELECT 1 FROM #TrgInserted i JOIN #TrgDeleted d ON i.InvID = d.InvID WHERE i.IsPosted = 1 AND d.IsPosted = 0)
+    BEGIN
+        INSERT INTO [Inventory].[ProductStock] (ProductID, WarehouseID, CurrentQty, AvgCostPrice)
+        SELECT DISTINCT TargetProductID, WarehouseID, 0, 0
+        FROM (
+            SELECT D.ProductID AS TargetProductID, i.WarehouseID
+            FROM [Sales].[InvoiceDetails] D
+            JOIN #TrgInserted i ON D.InvID = i.InvID
+            JOIN #TrgDeleted del ON i.InvID = del.InvID
+            WHERE i.IsPosted = 1 AND del.IsPosted = 0
+            UNION
+            SELECT RD.IngredientProductID AS TargetProductID, i.WarehouseID
+            FROM [Sales].[InvoiceDetails] D
+            JOIN #TrgInserted i ON D.InvID = i.InvID
+            JOIN #TrgDeleted del ON i.InvID = del.InvID
+            JOIN [Inventory].[Recipes] R ON R.ProductID = D.ProductID
+            JOIN [Inventory].[RecipeDetails] RD ON RD.RecipeID = R.RecipeID
+            WHERE i.IsPosted = 1 AND del.IsPosted = 0 AND @ProductionMode = 1 AND i.InvType = N'Sales'
+        ) MissingStock
+        WHERE NOT EXISTS (
+            SELECT 1 FROM [Inventory].[ProductStock] S2
+            WHERE S2.ProductID = MissingStock.TargetProductID AND S2.WarehouseID = MissingStock.WarehouseID
+        );
+
+        -- تحديث متوسط التكلفة للمشتريات فقط قبل زيادة الكمية
+        UPDATE S
+        SET S.AvgCostPrice = CASE
+            WHEN (ISNULL(S.CurrentQty, 0) + T.TotalQty) > 0
+            THEN (ISNULL(S.CurrentQty, 0) * ISNULL(S.AvgCostPrice, 0) + T.TotalSum) / (ISNULL(S.CurrentQty, 0) + T.TotalQty)
+            ELSE T.WeightedPrice END
+        FROM [Inventory].[ProductStock] S
+        INNER JOIN (
+            SELECT D.ProductID, i.WarehouseID, SUM(D.Quantity) AS TotalQty, SUM(D.Quantity * D.UnitPrice) AS TotalSum,
+                   SUM(D.Quantity * D.UnitPrice) / NULLIF(SUM(D.Quantity), 0) AS WeightedPrice
+            FROM [Sales].[InvoiceDetails] D
+            JOIN #TrgInserted i ON D.InvID = i.InvID
+            JOIN #TrgDeleted d_old ON i.InvID = d_old.InvID
+            WHERE i.IsPosted = 1 AND d_old.IsPosted = 0 AND i.InvType = N'Purchase'
+            GROUP BY D.ProductID, i.WarehouseID
+        ) T ON S.ProductID = T.ProductID AND S.WarehouseID = T.WarehouseID;
+
+        IF @ProductionMode = 1 AND EXISTS (SELECT 1 FROM #TrgInserted WHERE InvType = N'Purchase' AND IsPosted = 1)
+        BEGIN
+            DECLARE @PurchasedW INT = (SELECT TOP 1 WarehouseID FROM #TrgInserted WHERE InvType = N'Purchase' AND IsPosted = 1);
+            IF OBJECT_ID('[Inventory].[sp_Update_Manufactured_Costs]', 'P') IS NOT NULL
+                EXEC [Inventory].[sp_Update_Manufactured_Costs] @WarehouseID = @PurchasedW;
+        END
+
+        -- تحديث الكميات مع التفجير النسبي الديناميكي للوصفات (Qty * RD.Qty / R.YieldQty)
+        ;WITH ExplodedPost AS (
+            SELECT
+                D.InvID,
+                i.InvType,
+                i.WarehouseID,
+                D.ProductID AS TargetProductID,
+                CAST(D.Quantity AS DECIMAL(18, 6)) AS TargetQty,
+                0 AS RecLevel
+            FROM [Sales].[InvoiceDetails] D
+            JOIN #TrgInserted i ON D.InvID = i.InvID
+            JOIN #TrgDeleted d_old ON i.InvID = d_old.InvID
+            WHERE i.IsPosted = 1 AND d_old.IsPosted = 0
+              AND (@ProductionMode = 0 OR i.InvType = N'Purchase' OR NOT EXISTS (SELECT 1 FROM [Inventory].[Recipes] WHERE ProductID = D.ProductID))
+
+            UNION ALL
+
+            SELECT
+                D.InvID,
+                i.InvType,
+                i.WarehouseID,
+                RD.IngredientProductID AS TargetProductID,
+                CAST(CAST(D.Quantity AS DECIMAL(18, 6)) * CAST(RD.Qty AS DECIMAL(18, 6)) / CAST(NULLIF(ISNULL(R.YieldQty, 1), 0) AS DECIMAL(18, 6)) AS DECIMAL(18, 6)) AS TargetQty,
+                1 AS RecLevel
+            FROM [Sales].[InvoiceDetails] D
+            JOIN #TrgInserted i ON D.InvID = i.InvID
+            JOIN #TrgDeleted d_old ON i.InvID = d_old.InvID
+            JOIN [Inventory].[Recipes] R ON R.ProductID = D.ProductID
+            JOIN [Inventory].[RecipeDetails] RD ON RD.RecipeID = R.RecipeID
+            WHERE i.IsPosted = 1 AND d_old.IsPosted = 0 AND @ProductionMode = 1 AND i.InvType = N'Sales'
+
+            UNION ALL
+
+            SELECT
+                EP.InvID,
+                EP.InvType,
+                EP.WarehouseID,
+                RD_Sub.IngredientProductID AS TargetProductID,
+                CAST(EP.TargetQty * CAST(RD_Sub.Qty AS DECIMAL(18, 6)) / CAST(NULLIF(ISNULL(R_Sub.YieldQty, 1), 0) AS DECIMAL(18, 6)) AS DECIMAL(18, 6)) AS TargetQty,
+                EP.RecLevel + 1
+            FROM ExplodedPost EP
+            JOIN [Inventory].[Recipes] R_Sub ON R_Sub.ProductID = EP.TargetProductID
+            JOIN [Inventory].[RecipeDetails] RD_Sub ON RD_Sub.RecipeID = R_Sub.RecipeID
+            WHERE EP.RecLevel > 0
+              AND NOT EXISTS (
+                  SELECT 1 FROM [Inventory].[ProductStock] PS
+                  WHERE PS.ProductID = EP.TargetProductID AND PS.WarehouseID = EP.WarehouseID AND PS.CurrentQty > 0
+              )
+        )
+        UPDATE S
+        SET S.CurrentQty = ISNULL(S.CurrentQty, 0) + (CASE WHEN T.InvType = N'Purchase' THEN T.Qty ELSE -T.Qty END)
+        FROM [Inventory].[ProductStock] S
+        INNER JOIN (
+            SELECT TargetProductID, InvID, InvType, WarehouseID, CAST(SUM(TargetQty) AS DECIMAL(18, 4)) AS Qty
+            FROM ExplodedPost
+            GROUP BY TargetProductID, InvID, InvType, WarehouseID
+        ) T ON S.ProductID = T.TargetProductID AND S.WarehouseID = T.WarehouseID;
+
+        UPDATE D
+        SET D.CostPrice = ISNULL(S.AvgCostPrice, 0)
+        FROM [Sales].[InvoiceDetails] D
+        JOIN #TrgInserted i ON D.InvID = i.InvID
+        JOIN [Inventory].[ProductStock] S ON D.ProductID = S.ProductID AND S.WarehouseID = i.WarehouseID
+        WHERE i.IsPosted = 1 AND i.InvType = N'Sales';
+    END
+
+    -- ثانياً: حالة إلغاء الترحيل (UNPOSTING: 1 -> 0)
+    IF EXISTS (SELECT 1 FROM #TrgInserted i JOIN #TrgDeleted d ON i.InvID = d.InvID WHERE i.IsPosted = 0 AND d.IsPosted = 1)
+    BEGIN
+        INSERT INTO [Inventory].[ProductStock] (ProductID, WarehouseID, CurrentQty, AvgCostPrice)
+        SELECT DISTINCT TargetProductID, WarehouseID, 0, 0
+        FROM (
+            SELECT D.ProductID AS TargetProductID, d_old.WarehouseID
+            FROM [Sales].[InvoiceDetails] D
+            JOIN #TrgDeleted d_old ON D.InvID = d_old.InvID
+            JOIN #TrgInserted i ON d_old.InvID = i.InvID
+            WHERE i.IsPosted = 0 AND d_old.IsPosted = 1
+            UNION
+            SELECT RD.IngredientProductID AS TargetProductID, d_old.WarehouseID
+            FROM [Sales].[InvoiceDetails] D
+            JOIN #TrgDeleted d_old ON D.InvID = d_old.InvID
+            JOIN #TrgInserted i ON d_old.InvID = i.InvID
+            JOIN [Inventory].[Recipes] R ON R.ProductID = D.ProductID
+            JOIN [Inventory].[RecipeDetails] RD ON RD.RecipeID = R.RecipeID
+            WHERE i.IsPosted = 0 AND d_old.IsPosted = 1 AND @ProductionMode = 1 AND d_old.InvType = N'Sales'
+        ) MissingStockUnpost
+        WHERE NOT EXISTS (
+            SELECT 1 FROM [Inventory].[ProductStock] S2
+            WHERE S2.ProductID = MissingStockUnpost.TargetProductID AND S2.WarehouseID = MissingStockUnpost.WarehouseID
+        );
+
+        UPDATE S
+        SET S.AvgCostPrice = CASE
+            WHEN (ISNULL(S.CurrentQty, 0) - T.TotalQty) > 0
+            THEN (CASE
+                WHEN (ISNULL(S.CurrentQty, 0) * ISNULL(S.AvgCostPrice, 0) - T.TotalSum) > 0
+                THEN (ISNULL(S.CurrentQty, 0) * ISNULL(S.AvgCostPrice, 0) - T.TotalSum) / (ISNULL(S.CurrentQty, 0) - T.TotalQty)
+                ELSE 0 END)
+            ELSE 0 END
+        FROM [Inventory].[ProductStock] S
+        INNER JOIN (
+            SELECT D.ProductID, d_old.WarehouseID, SUM(D.Quantity) AS TotalQty, SUM(D.Quantity * D.UnitPrice) AS TotalSum
+            FROM [Sales].[InvoiceDetails] D
+            JOIN #TrgDeleted d_old ON D.InvID = d_old.InvID
+            JOIN #TrgInserted i ON d_old.InvID = i.InvID
+            WHERE i.IsPosted = 0 AND d_old.IsPosted = 1 AND d_old.InvType = N'Purchase'
+            GROUP BY D.ProductID, d_old.WarehouseID
+        ) T ON S.ProductID = T.ProductID AND S.WarehouseID = T.WarehouseID;
+
+        IF @ProductionMode = 1 AND EXISTS (SELECT 1 FROM #TrgDeleted WHERE InvType = N'Purchase' AND IsPosted = 1)
+        BEGIN
+            DECLARE @UnpostedW INT = (SELECT TOP 1 WarehouseID FROM #TrgDeleted WHERE InvType = N'Purchase' AND IsPosted = 1);
+            IF OBJECT_ID('[Inventory].[sp_Update_Manufactured_Costs]', 'P') IS NOT NULL
+                EXEC [Inventory].[sp_Update_Manufactured_Costs] @WarehouseID = @UnpostedW;
+        END
+
+        ;WITH ExplodedUnpost AS (
+            SELECT
+                D.InvID,
+                d_old.InvType,
+                d_old.WarehouseID,
+                D.ProductID AS TargetProductID,
+                CAST(D.Quantity AS DECIMAL(18, 6)) AS TargetQty,
+                0 AS RecLevel
+            FROM [Sales].[InvoiceDetails] D
+            JOIN #TrgDeleted d_old ON D.InvID = d_old.InvID
+            JOIN #TrgInserted i ON d_old.InvID = i.InvID
+            WHERE i.IsPosted = 0 AND d_old.IsPosted = 1
+              AND (@ProductionMode = 0 OR d_old.InvType = N'Purchase' OR NOT EXISTS (SELECT 1 FROM [Inventory].[Recipes] WHERE ProductID = D.ProductID))
+
+            UNION ALL
+
+            SELECT
+                D.InvID,
+                d_old.InvType,
+                d_old.WarehouseID,
+                RD.IngredientProductID AS TargetProductID,
+                CAST(CAST(D.Quantity AS DECIMAL(18, 6)) * CAST(RD.Qty AS DECIMAL(18, 6)) / CAST(NULLIF(ISNULL(R.YieldQty, 1), 0) AS DECIMAL(18, 6)) AS DECIMAL(18, 6)) AS TargetQty,
+                1 AS RecLevel
+            FROM [Sales].[InvoiceDetails] D
+            JOIN #TrgDeleted d_old ON D.InvID = d_old.InvID
+            JOIN #TrgInserted i ON d_old.InvID = i.InvID
+            JOIN [Inventory].[Recipes] R ON R.ProductID = D.ProductID
+            JOIN [Inventory].[RecipeDetails] RD ON RD.RecipeID = R.RecipeID
+            WHERE i.IsPosted = 0 AND d_old.IsPosted = 1 AND @ProductionMode = 1 AND d_old.InvType = N'Sales'
+
+            UNION ALL
+
+            SELECT
+                EU.InvID,
+                EU.InvType,
+                EU.WarehouseID,
+                RD_Sub.IngredientProductID AS TargetProductID,
+                CAST(EU.TargetQty * CAST(RD_Sub.Qty AS DECIMAL(18, 6)) / CAST(NULLIF(ISNULL(R_Sub.YieldQty, 1), 0) AS DECIMAL(18, 6)) AS DECIMAL(18, 6)) AS TargetQty,
+                EU.RecLevel + 1
+            FROM ExplodedUnpost EU
+            JOIN [Inventory].[Recipes] R_Sub ON R_Sub.ProductID = EU.TargetProductID
+            JOIN [Inventory].[RecipeDetails] RD_Sub ON RD_Sub.RecipeID = R_Sub.RecipeID
+            WHERE EU.RecLevel > 0
+              AND NOT EXISTS (
+                  SELECT 1 FROM [Inventory].[ProductStock] PS
+                  WHERE PS.ProductID = EU.TargetProductID AND PS.WarehouseID = EU.WarehouseID AND PS.CurrentQty > 0
+              )
+        )
+        UPDATE S
+        SET S.CurrentQty = ISNULL(S.CurrentQty, 0) + (CASE WHEN T.InvType = N'Sales' THEN T.Qty ELSE -T.Qty END)
+        FROM [Inventory].[ProductStock] S
+        INNER JOIN (
+            SELECT TargetProductID, InvID, InvType, WarehouseID, CAST(SUM(TargetQty) AS DECIMAL(18, 4)) AS Qty
+            FROM ExplodedUnpost
+            GROUP BY TargetProductID, InvID, InvType, WarehouseID
+        ) T ON S.ProductID = T.TargetProductID AND S.WarehouseID = T.WarehouseID;
+    END
+END
+GO
+
+-- =================================================================================
+-- 15) جداول نظام التحويلات المخزنية [Inventory].[TransferHeader] & [TransferDetails]
+-- =================================================================================
+IF OBJECT_ID('[Inventory].[TransferHeader]', 'U') IS NULL
+BEGIN
+    CREATE TABLE [Inventory].[TransferHeader] (
+        [TransferID]      INT            IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        [TransferDate]    DATETIME       NOT NULL CONSTRAINT DF_TransferHeader_Date DEFAULT GETDATE(),
+        [FromWarehouseID] INT            NOT NULL,
+        [ToWarehouseID]   INT            NOT NULL,
+        [TotalQty]        DECIMAL(18, 4) NOT NULL CONSTRAINT DF_TransferHeader_TotalQty DEFAULT 0,
+        [TotalCost]       DECIMAL(18, 3) NOT NULL CONSTRAINT DF_TransferHeader_TotalCost DEFAULT 0,
+        [UserID]          INT            NULL,
+        [ShiftID]         INT            NULL,
+        [Notes]           NVARCHAR(500)  NULL,
+        [IsPosted]        BIT            NOT NULL CONSTRAINT DF_TransferHeader_IsPosted DEFAULT 0,
+        [DeviceName]      NVARCHAR(120)  NULL,
+        [ClientRequestId] NVARCHAR(64)   NULL,
+        [CreatedAt]       DATETIME       NOT NULL CONSTRAINT DF_TransferHeader_CreatedAt DEFAULT GETDATE(),
+        [PostedBy]        INT            NULL,
+        [PostedAt]        DATETIME       NULL,
+        CONSTRAINT FK_TransferHeader_FromWh FOREIGN KEY ([FromWarehouseID]) REFERENCES [Settings].[Warehouses]([WarehouseID]),
+        CONSTRAINT FK_TransferHeader_ToWh   FOREIGN KEY ([ToWarehouseID])   REFERENCES [Settings].[Warehouses]([WarehouseID]),
+        CONSTRAINT CK_TransferHeader_DiffWh CHECK ([FromWarehouseID] <> [ToWarehouseID])
+    );
+END
+GO
+
+IF OBJECT_ID('[Inventory].[TransferDetails]', 'U') IS NULL
+BEGIN
+    CREATE TABLE [Inventory].[TransferDetails] (
+        [DetailID]    INT            IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        [TransferID]  INT            NOT NULL,
+        [ProductID]   INT            NOT NULL,
+        [Quantity]    DECIMAL(18, 4) NOT NULL CONSTRAINT CK_TransferDetails_Qty CHECK ([Quantity] > 0),
+        [UnitCost]    DECIMAL(18, 3) NOT NULL CONSTRAINT DF_TransferDetails_UnitCost DEFAULT 0,
+        [TotalCost]   AS CAST([Quantity] * [UnitCost] AS DECIMAL(18, 3)) PERSISTED,
+        [WasExploded] BIT            NOT NULL CONSTRAINT DF_TransferDetails_WasExploded DEFAULT 0,
+        CONSTRAINT FK_TransferDetails_Header  FOREIGN KEY ([TransferID]) REFERENCES [Inventory].[TransferHeader]([TransferID]) ON DELETE CASCADE,
+        CONSTRAINT FK_TransferDetails_Product FOREIGN KEY ([ProductID])  REFERENCES [Inventory].[Products]([ProductID])
+    );
+END
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'UX_TransferHeader_ClientRequestId' AND object_id = OBJECT_ID('[Inventory].[TransferHeader]'))
+BEGIN
+    CREATE UNIQUE NONCLUSTERED INDEX UX_TransferHeader_ClientRequestId
+    ON [Inventory].[TransferHeader] ([ClientRequestId])
+    WHERE [ClientRequestId] IS NOT NULL;
+END
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_TransferHeader_Filter' AND object_id = OBJECT_ID('[Inventory].[TransferHeader]'))
+BEGIN
+    CREATE NONCLUSTERED INDEX IX_TransferHeader_Filter
+    ON [Inventory].[TransferHeader] ([IsPosted], [TransferDate] DESC, [TransferID] DESC)
+    INCLUDE ([FromWarehouseID], [ToWarehouseID], [TotalQty], [TotalCost]);
+END
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_TransferDetails_TransferProduct' AND object_id = OBJECT_ID('[Inventory].[TransferDetails]'))
+BEGIN
+    CREATE NONCLUSTERED INDEX IX_TransferDetails_TransferProduct
+    ON [Inventory].[TransferDetails] ([TransferID], [ProductID])
+    INCLUDE ([Quantity], [UnitCost], [TotalCost], [WasExploded]);
+END
+GO
+
+-- 16) تريجر حماية التحويلات المرحّلة من الحذف
+IF OBJECT_ID('[Inventory].[trg_Transfer_PreventDeletePosted]', 'TR') IS NOT NULL
+    DROP TRIGGER [Inventory].[trg_Transfer_PreventDeletePosted];
+GO
+
+CREATE TRIGGER [Inventory].[trg_Transfer_PreventDeletePosted]
+ON [Inventory].[TransferHeader]
+AFTER DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF EXISTS (SELECT 1 FROM deleted WHERE IsPosted = 1)
+    BEGIN
+        ROLLBACK TRANSACTION;
+        ;THROW 50205, N'لا يمكن حذف سند تحويل مخزني مرحّل؛ يرجى إلغاء الترحيل أولاً.', 1;
+    END
+END
+GO
+
+-- 17) التريجر الذري [Inventory].[trg_Transfer_Post]
+-- يدير تغيير الكميات في ProductStock (مع دعم تفجير الوصفات بنسب YieldQty عند عدم وجود رصيد جاهز في التصنيع)
+-- وينشئ القيد المحاسبي (من / المخزن المحوّل له -> إلى / المخزن المحوّل منه) عند الترحيل ويحذفه عند إلغاء الترحيل
+IF OBJECT_ID('[Inventory].[trg_Transfer_Post]', 'TR') IS NOT NULL
+    DROP TRIGGER [Inventory].[trg_Transfer_Post];
+GO
+
+CREATE TRIGGER [Inventory].[trg_Transfer_Post]
+ON [Inventory].[TransferHeader]
+AFTER UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF NOT UPDATE(IsPosted) RETURN;
+
+    SAVE TRANSACTION trg_TransferPost_SP;
+
+    BEGIN TRY
+        DECLARE @ProductionMode BIT = ISNULL((SELECT TOP 1 ProductionMode FROM [Settings].[CompanySettings]), 0);
+
+        DECLARE @InventoryFallbackAcc INT = ISNULL(
+            (SELECT TOP 1 AccountID FROM [Accounting].[ChartOfAccounts] WHERE AccountCode LIKE N'13%' AND IsTransactional = 1 ORDER BY AccountCode),
+            (SELECT TOP 1 AccountID FROM [Accounting].[ChartOfAccounts] WHERE AccountCode = N'13')
+        );
+
+        -- أ. حالة الترحيل (POSTING: 0 -> 1)
+        IF EXISTS (
+            SELECT 1 FROM inserted i
+            INNER JOIN deleted d ON i.TransferID = d.TransferID
+            WHERE i.IsPosted = 1 AND d.IsPosted = 0
+        )
+        BEGIN
+            IF EXISTS (
+                SELECT 1 FROM inserted i
+                INNER JOIN deleted d ON i.TransferID = d.TransferID
+                WHERE i.IsPosted = 1 AND d.IsPosted = 0
+                  AND (i.FromWarehouseID = i.ToWarehouseID OR i.FromWarehouseID <= 0 OR i.ToWarehouseID <= 0)
+            )
+                THROW 50202, N'فشل ترحيل التحويل: يجب تحديد مخزنين مختلفين وصالحين.', 1;
+
+            IF EXISTS (
+                SELECT 1 FROM inserted i
+                INNER JOIN deleted d ON i.TransferID = d.TransferID
+                WHERE i.IsPosted = 1 AND d.IsPosted = 0
+                  AND NOT EXISTS (SELECT 1 FROM [Inventory].[TransferDetails] TD WHERE TD.TransferID = i.TransferID)
+            )
+                THROW 50203, N'فشل ترحيل التحويل: السند لا يحتوي على أي أصناف للتحويل.', 1;
+
+            -- تحديد السطور التي تُخصم بمكوّناتها (المصنّعة ذات الوصفة بدون رصيد جاهز في المخزن المحوَّل منه عند تفعيل التصنيع)
+            UPDATE TD
+            SET TD.WasExploded = CASE
+                WHEN @ProductionMode = 1
+                     AND ISNULL(P.ProductType, 1) IN (2, 3)
+                     AND EXISTS (SELECT 1 FROM [Inventory].[Recipes] R WHERE R.ProductID = TD.ProductID)
+                     AND ISNULL(PS_From.CurrentQty, 0) <= 0
+                THEN 1 ELSE 0 END
+            FROM [Inventory].[TransferDetails] TD
+            INNER JOIN inserted i ON i.TransferID = TD.TransferID
+            INNER JOIN deleted d ON d.TransferID = i.TransferID
+            INNER JOIN [Inventory].[Products] P ON P.ProductID = TD.ProductID
+            LEFT JOIN [Inventory].[ProductStock] PS_From
+                ON PS_From.ProductID = TD.ProductID AND PS_From.WarehouseID = i.FromWarehouseID
+            WHERE i.IsPosted = 1 AND d.IsPosted = 0;
+
+            -- تفكيك كميات الخصم من المخزن المحوَّل منه (مباشرة أو مكونات الوصفة مقسومة على YieldQty)
+            ;WITH ExplodedTransferOut AS (
+                SELECT
+                    TD.TransferID,
+                    i.FromWarehouseID AS WarehouseID,
+                    TD.ProductID AS TargetProductID,
+                    CAST(TD.Quantity AS DECIMAL(18, 6)) AS TargetQty,
+                    0 AS RecLevel
+                FROM [Inventory].[TransferDetails] TD
+                INNER JOIN inserted i ON i.TransferID = TD.TransferID
+                INNER JOIN deleted d ON d.TransferID = i.TransferID
+                WHERE i.IsPosted = 1 AND d.IsPosted = 0
+                  AND TD.WasExploded = 0
+
+                UNION ALL
+
+                SELECT
+                    TD.TransferID,
+                    i.FromWarehouseID AS WarehouseID,
+                    RD.IngredientProductID AS TargetProductID,
+                    CAST(CAST(TD.Quantity AS DECIMAL(18, 6)) * CAST(RD.Qty AS DECIMAL(18, 6)) / CAST(NULLIF(ISNULL(R.YieldQty, 1), 0) AS DECIMAL(18, 6)) AS DECIMAL(18, 6)) AS TargetQty,
+                    1 AS RecLevel
+                FROM [Inventory].[TransferDetails] TD
+                INNER JOIN inserted i ON i.TransferID = TD.TransferID
+                INNER JOIN deleted d ON d.TransferID = i.TransferID
+                INNER JOIN [Inventory].[Recipes] R ON R.ProductID = TD.ProductID
+                INNER JOIN [Inventory].[RecipeDetails] RD ON RD.RecipeID = R.RecipeID
+                WHERE i.IsPosted = 1 AND d.IsPosted = 0
+                  AND TD.WasExploded = 1
+
+                UNION ALL
+
+                SELECT
+                    E.TransferID,
+                    E.WarehouseID,
+                    RD_Sub.IngredientProductID AS TargetProductID,
+                    CAST(E.TargetQty * CAST(RD_Sub.Qty AS DECIMAL(18, 6)) / CAST(NULLIF(ISNULL(R_Sub.YieldQty, 1), 0) AS DECIMAL(18, 6)) AS DECIMAL(18, 6)) AS TargetQty,
+                    E.RecLevel + 1
+                FROM ExplodedTransferOut E
+                INNER JOIN [Inventory].[Recipes] R_Sub ON R_Sub.ProductID = E.TargetProductID
+                INNER JOIN [Inventory].[RecipeDetails] RD_Sub ON RD_Sub.RecipeID = R_Sub.RecipeID
+                WHERE E.RecLevel > 0
+                  AND NOT EXISTS (
+                      SELECT 1 FROM [Inventory].[ProductStock] PS
+                      WHERE PS.ProductID = E.TargetProductID AND PS.WarehouseID = E.WarehouseID AND PS.CurrentQty > 0
+                  )
+            )
+            SELECT TargetProductID AS ProductID, WarehouseID, CAST(SUM(TargetQty) AS DECIMAL(18, 4)) AS QtyOut
+            INTO #TrfOutAgg
+            FROM ExplodedTransferOut
+            GROUP BY TargetProductID, WarehouseID;
+
+            -- ضمان وجود سجلات ProductStock في المخزن المحول منه قبل الخصم
+            INSERT INTO [Inventory].[ProductStock] (ProductID, WarehouseID, CurrentQty, AvgCostPrice)
+            SELECT DISTINCT O.ProductID, O.WarehouseID, 0, 0
+            FROM #TrfOutAgg O
+            WHERE NOT EXISTS (
+                SELECT 1 FROM [Inventory].[ProductStock] S
+                WHERE S.ProductID = O.ProductID AND S.WarehouseID = O.WarehouseID
+            );
+
+            UPDATE S
+            SET S.CurrentQty = ISNULL(S.CurrentQty, 0) - O.QtyOut
+            FROM [Inventory].[ProductStock] S
+            INNER JOIN #TrfOutAgg O
+                ON S.ProductID = O.ProductID AND S.WarehouseID = O.WarehouseID;
+
+            -- تجميع كميات الإضافة للمخزن المحول إليه (دائماً بالصنف المحوَّل)
+            SELECT
+                TD.ProductID,
+                i.ToWarehouseID AS WarehouseID,
+                i.FromWarehouseID,
+                SUM(TD.Quantity) AS QtyIn,
+                SUM(CAST(TD.Quantity * TD.UnitCost AS DECIMAL(18, 3))) AS TotalValue,
+                CAST(SUM(TD.Quantity * TD.UnitCost) / NULLIF(SUM(TD.Quantity), 0) AS DECIMAL(18, 3)) AS AvgUnitCost,
+                ISNULL(P.ProductType, 1) AS ProductType
+            INTO #TrfInAgg
+            FROM [Inventory].[TransferDetails] TD
+            INNER JOIN inserted i ON i.TransferID = TD.TransferID
+            INNER JOIN deleted d ON d.TransferID = i.TransferID
+            INNER JOIN [Inventory].[Products] P ON P.ProductID = TD.ProductID
+            WHERE i.IsPosted = 1 AND d.IsPosted = 0
+            GROUP BY TD.ProductID, i.ToWarehouseID, i.FromWarehouseID, ISNULL(P.ProductType, 1);
+
+            -- تحديث سجلات موجودة في المخزن المحول إليه
+            UPDATE S
+            SET S.CurrentQty = ISNULL(S.CurrentQty, 0) + T.QtyIn,
+                S.AvgCostPrice = CASE
+                    WHEN ISNULL(S.AvgCostPrice, 0) <= 0 AND T.AvgUnitCost > 0 THEN T.AvgUnitCost
+                    WHEN (ISNULL(S.CurrentQty, 0) + T.QtyIn) > 0 AND ISNULL(S.CurrentQty, 0) >= 0 AND T.AvgUnitCost > 0
+                        THEN CAST((ISNULL(S.CurrentQty, 0) * ISNULL(S.AvgCostPrice, 0) + T.TotalValue) / (ISNULL(S.CurrentQty, 0) + T.QtyIn) AS DECIMAL(18, 3))
+                    ELSE S.AvgCostPrice
+                END,
+                S.LastPurchasePrice = CASE
+                    WHEN T.ProductType IN (0, 1) AND ISNULL(S.LastPurchasePrice, 0) <= 0
+                        THEN COALESCE(NULLIF(PS_From.LastPurchasePrice, 0), S.LastPurchasePrice)
+                    ELSE S.LastPurchasePrice
+                END
+            FROM [Inventory].[ProductStock] S
+            INNER JOIN #TrfInAgg T
+                ON S.ProductID = T.ProductID AND S.WarehouseID = T.WarehouseID
+            LEFT JOIN [Inventory].[ProductStock] PS_From
+                ON PS_From.ProductID = T.ProductID AND PS_From.WarehouseID = T.FromWarehouseID;
+
+            -- إدراج سجلات مفقودة في المخزن المحول إليه
+            INSERT INTO [Inventory].[ProductStock] (ProductID, WarehouseID, CurrentQty, AvgCostPrice, LastPurchasePrice)
+            SELECT
+                T.ProductID,
+                T.WarehouseID,
+                T.QtyIn,
+                T.AvgUnitCost,
+                CASE WHEN T.ProductType IN (0, 1) THEN PS_From.LastPurchasePrice ELSE NULL END
+            FROM #TrfInAgg T
+            LEFT JOIN [Inventory].[ProductStock] PS_From
+                ON PS_From.ProductID = T.ProductID AND PS_From.WarehouseID = T.FromWarehouseID
+            WHERE NOT EXISTS (
+                SELECT 1 FROM [Inventory].[ProductStock] S
+                WHERE S.ProductID = T.ProductID AND S.WarehouseID = T.WarehouseID
+            );
+
+            DROP TABLE #TrfOutAgg;
+            DROP TABLE #TrfInAgg;
+
+            -- مزامنة الإجماليات وإنشاء القيد المحاسبي المتوازن (من المخزن المحول له إلى المخزن المحول منه)
+            UPDATE H
+            SET H.TotalQty  = ISNULL(Totals.SumQty, 0),
+                H.TotalCost = ISNULL(Totals.SumCost, 0),
+                H.PostedAt  = ISNULL(H.PostedAt, GETDATE())
+            FROM [Inventory].[TransferHeader] H
+            INNER JOIN inserted i ON H.TransferID = i.TransferID
+            INNER JOIN deleted d ON i.TransferID = d.TransferID
+            OUTER APPLY (
+                SELECT SUM(TD.Quantity) AS SumQty, SUM(TD.TotalCost) AS SumCost
+                FROM [Inventory].[TransferDetails] TD
+                WHERE TD.TransferID = H.TransferID
+            ) Totals
+            WHERE i.IsPosted = 1 AND d.IsPosted = 0;
+
+            IF @InventoryFallbackAcc IS NOT NULL
+            BEGIN
+                SELECT i.TransferID,
+                       NEXT VALUE FOR [Accounting].[seq_EntryNo] AS EntryNo
+                INTO #TrfEntryMap
+                FROM inserted i
+                INNER JOIN deleted d ON i.TransferID = d.TransferID
+                WHERE i.IsPosted = 1 AND d.IsPosted = 0;
+
+                -- طرف مدين: المخزن المحوّل له (ToWarehouseID)
+                INSERT INTO [Accounting].[JournalEntries]
+                    (EntryNo, EntryDate, ReferenceType, ReferenceID, AccountID, DebitAmount, CreditAmount, Description, UserID)
+                SELECT
+                    m.EntryNo,
+                    H.TransferDate,
+                    N'Transfer',
+                    H.TransferID,
+                    ISNULL(wTo.AccountID, @InventoryFallbackAcc),
+                    H.TotalCost,
+                    0,
+                    N'تحويل مخزني رقم ' + CAST(H.TransferID AS NVARCHAR(20)) + N' من ' + ISNULL(wFrom.WarehouseName, N'') + N' إلى ' + ISNULL(wTo.WarehouseName, N''),
+                    ISNULL(H.PostedBy, H.UserID)
+                FROM [Inventory].[TransferHeader] H
+                INNER JOIN #TrfEntryMap m ON m.TransferID = H.TransferID
+                LEFT JOIN [Settings].[Warehouses] wFrom ON wFrom.WarehouseID = H.FromWarehouseID
+                LEFT JOIN [Settings].[Warehouses] wTo   ON wTo.WarehouseID   = H.ToWarehouseID
+                WHERE H.TotalCost > 0;
+
+                -- طرف دائن: المخزن المحوّل منه (FromWarehouseID)
+                INSERT INTO [Accounting].[JournalEntries]
+                    (EntryNo, EntryDate, ReferenceType, ReferenceID, AccountID, DebitAmount, CreditAmount, Description, UserID)
+                SELECT
+                    m.EntryNo,
+                    H.TransferDate,
+                    N'Transfer',
+                    H.TransferID,
+                    ISNULL(wFrom.AccountID, @InventoryFallbackAcc),
+                    0,
+                    H.TotalCost,
+                    N'تحويل مخزني رقم ' + CAST(H.TransferID AS NVARCHAR(20)) + N' من ' + ISNULL(wFrom.WarehouseName, N'') + N' إلى ' + ISNULL(wTo.WarehouseName, N''),
+                    ISNULL(H.PostedBy, H.UserID)
+                FROM [Inventory].[TransferHeader] H
+                INNER JOIN #TrfEntryMap m ON m.TransferID = H.TransferID
+                LEFT JOIN [Settings].[Warehouses] wFrom ON wFrom.WarehouseID = H.FromWarehouseID
+                LEFT JOIN [Settings].[Warehouses] wTo   ON wTo.WarehouseID   = H.ToWarehouseID
+                WHERE H.TotalCost > 0;
+
+                DROP TABLE #TrfEntryMap;
+            END
+        END
+
+        -- ب. حالة إلغاء الترحيل (UNPOSTING: 1 -> 0): عكس الكميات وحذف القيد المحاسبي
+        IF EXISTS (
+            SELECT 1 FROM inserted i
+            INNER JOIN deleted d ON i.TransferID = d.TransferID
+            WHERE i.IsPosted = 0 AND d.IsPosted = 1
+        )
+        BEGIN
+            ;WITH ExplodedTransferUnpost AS (
+                SELECT
+                    TD.TransferID,
+                    d.FromWarehouseID AS WarehouseID,
+                    TD.ProductID AS TargetProductID,
+                    CAST(TD.Quantity AS DECIMAL(18, 6)) AS TargetQty,
+                    0 AS RecLevel
+                FROM [Inventory].[TransferDetails] TD
+                INNER JOIN inserted i ON i.TransferID = TD.TransferID
+                INNER JOIN deleted d ON d.TransferID = i.TransferID
+                WHERE i.IsPosted = 0 AND d.IsPosted = 1
+                  AND TD.WasExploded = 0
+
+                UNION ALL
+
+                SELECT
+                    TD.TransferID,
+                    d.FromWarehouseID AS WarehouseID,
+                    RD.IngredientProductID AS TargetProductID,
+                    CAST(CAST(TD.Quantity AS DECIMAL(18, 6)) * CAST(RD.Qty AS DECIMAL(18, 6)) / CAST(NULLIF(ISNULL(R.YieldQty, 1), 0) AS DECIMAL(18, 6)) AS DECIMAL(18, 6)) AS TargetQty,
+                    1 AS RecLevel
+                FROM [Inventory].[TransferDetails] TD
+                INNER JOIN inserted i ON i.TransferID = TD.TransferID
+                INNER JOIN deleted d ON d.TransferID = i.TransferID
+                INNER JOIN [Inventory].[Recipes] R ON R.ProductID = TD.ProductID
+                INNER JOIN [Inventory].[RecipeDetails] RD ON RD.RecipeID = R.RecipeID
+                WHERE i.IsPosted = 0 AND d.IsPosted = 1
+                  AND TD.WasExploded = 1
+
+                UNION ALL
+
+                SELECT
+                    E.TransferID,
+                    E.WarehouseID,
+                    RD_Sub.IngredientProductID AS TargetProductID,
+                    CAST(E.TargetQty * CAST(RD_Sub.Qty AS DECIMAL(18, 6)) / CAST(NULLIF(ISNULL(R_Sub.YieldQty, 1), 0) AS DECIMAL(18, 6)) AS DECIMAL(18, 6)) AS TargetQty,
+                    E.RecLevel + 1
+                FROM ExplodedTransferUnpost E
+                INNER JOIN [Inventory].[Recipes] R_Sub ON R_Sub.ProductID = E.TargetProductID
+                INNER JOIN [Inventory].[RecipeDetails] RD_Sub ON RD_Sub.RecipeID = R_Sub.RecipeID
+                WHERE E.RecLevel > 0
+                  AND NOT EXISTS (
+                      SELECT 1 FROM [Inventory].[ProductStock] PS
+                      WHERE PS.ProductID = E.TargetProductID AND PS.WarehouseID = E.WarehouseID AND PS.CurrentQty > 0
+                  )
+            )
+            SELECT TargetProductID AS ProductID, WarehouseID, CAST(SUM(TargetQty) AS DECIMAL(18, 4)) AS QtyReturn
+            INTO #TrfUnpostFrom
+            FROM ExplodedTransferUnpost
+            GROUP BY TargetProductID, WarehouseID;
+
+            INSERT INTO [Inventory].[ProductStock] (ProductID, WarehouseID, CurrentQty, AvgCostPrice)
+            SELECT DISTINCT U.ProductID, U.WarehouseID, 0, 0
+            FROM #TrfUnpostFrom U
+            WHERE NOT EXISTS (
+                SELECT 1 FROM [Inventory].[ProductStock] S
+                WHERE S.ProductID = U.ProductID AND S.WarehouseID = U.WarehouseID
+            );
+
+            -- إرجاع الكميات إلى المخزن المحوّل منه
+            UPDATE S
+            SET S.CurrentQty = ISNULL(S.CurrentQty, 0) + U.QtyReturn
+            FROM [Inventory].[ProductStock] S
+            INNER JOIN #TrfUnpostFrom U
+                ON S.ProductID = U.ProductID AND S.WarehouseID = U.WarehouseID;
+
+            -- إنقاص الكميات التي أُضيفت سابقاً إلى المخزن المحوّل إليه
+            SELECT TD.ProductID, d.ToWarehouseID AS WarehouseID, SUM(TD.Quantity) AS QtyDeduct
+            INTO #TrfUnpostTo
+            FROM [Inventory].[TransferDetails] TD
+            INNER JOIN inserted i ON i.TransferID = TD.TransferID
+            INNER JOIN deleted d ON d.TransferID = i.TransferID
+            WHERE i.IsPosted = 0 AND d.IsPosted = 1
+            GROUP BY TD.ProductID, d.ToWarehouseID;
+
+            UPDATE S
+            SET S.CurrentQty = ISNULL(S.CurrentQty, 0) - U2.QtyDeduct
+            FROM [Inventory].[ProductStock] S
+            INNER JOIN #TrfUnpostTo U2
+                ON S.ProductID = U2.ProductID AND S.WarehouseID = U2.WarehouseID;
+
+            DROP TABLE #TrfUnpostFrom;
+            DROP TABLE #TrfUnpostTo;
+
+            UPDATE TD
+            SET TD.WasExploded = 0
+            FROM [Inventory].[TransferDetails] TD
+            INNER JOIN inserted i ON i.TransferID = TD.TransferID
+            INNER JOIN deleted d ON d.TransferID = i.TransferID
+            WHERE i.IsPosted = 0 AND d.IsPosted = 1;
+
+            UPDATE H
+            SET H.PostedBy = NULL,
+                H.PostedAt = NULL
+            FROM [Inventory].[TransferHeader] H
+            INNER JOIN inserted i ON H.TransferID = i.TransferID
+            INNER JOIN deleted d ON i.TransferID = d.TransferID
+            WHERE i.IsPosted = 0 AND d.IsPosted = 1;
+
+            -- حذف القيد المحاسبي المرتبط بالتحويل
+            DELETE JE
+            FROM [Accounting].[JournalEntries] JE
+            INNER JOIN inserted i ON JE.ReferenceID = i.TransferID
+            INNER JOIN deleted d ON d.TransferID = i.TransferID
+            WHERE i.IsPosted = 0 AND d.IsPosted = 1
+              AND JE.ReferenceType = N'Transfer';
+        END
+    END TRY
+    BEGIN CATCH
+        IF OBJECT_ID('tempdb..#TrfOutAgg')     IS NOT NULL DROP TABLE #TrfOutAgg;
+        IF OBJECT_ID('tempdb..#TrfInAgg')      IS NOT NULL DROP TABLE #TrfInAgg;
+        IF OBJECT_ID('tempdb..#TrfEntryMap')   IS NOT NULL DROP TABLE #TrfEntryMap;
+        IF OBJECT_ID('tempdb..#TrfUnpostFrom') IS NOT NULL DROP TABLE #TrfUnpostFrom;
+        IF OBJECT_ID('tempdb..#TrfUnpostTo')   IS NOT NULL DROP TABLE #TrfUnpostTo;
+
+        IF XACT_STATE() = 1
+            ROLLBACK TRANSACTION trg_TransferPost_SP;
+        ELSE IF @@TRANCOUNT > 0
+            ROLLBACK TRANSACTION;
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        DECLARE @ErrNum INT = CASE WHEN ERROR_NUMBER() >= 50000 THEN ERROR_NUMBER() ELSE 50204 END;
+        ;THROW @ErrNum, @ErrMsg, 1;
+    END CATCH
+END
+GO
+
+-- =================================================================================
+-- 18) إجراءات MVVM المخزنة للتحويلات المخزنية
+-- =================================================================================
+
+-- 18.1 جلب تكلفة الصنف والرصيد المتاح للتحويل من المخزن المحول منه وفق سياسة التسعير
+IF OBJECT_ID('[Inventory].[sp_Transfer_GetProductCost]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Transfer_GetProductCost];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_Transfer_GetProductCost]
+    @ProductID   INT,
+    @WarehouseID INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    EXEC [Inventory].[sp_Inventory_GetProductCostByPolicy]
+        @ProductID   = @ProductID,
+        @WarehouseID = @WarehouseID,
+        @Module      = N'Transfer',
+        @PartnerID   = NULL;
+END
+GO
+
+-- 18.2 حفظ / تعديل سند التحويل المخزني باستخدام JSON (مع Idempotency وحماية حالة الترحيل)
+IF OBJECT_ID('[Inventory].[sp_Transfer_Save_JSON]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Transfer_Save_JSON];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_Transfer_Save_JSON]
+    @TransferID      INT           = 0 OUTPUT,
+    @TransferDate    DATETIME,
+    @FromWarehouseID INT,
+    @ToWarehouseID   INT,
+    @UserID          INT,
+    @ShiftID         INT           = NULL,
+    @Notes           NVARCHAR(500) = NULL,
+    @IsPosted        BIT           = 0,
+    @DeviceName      NVARCHAR(120) = NULL,
+    @ClientRequestId NVARCHAR(64)  = NULL,
+    @DetailsJson     NVARCHAR(MAX)
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @CleanRequestId NVARCHAR(64)  = NULLIF(LTRIM(RTRIM(@ClientRequestId)), N'');
+    DECLARE @CleanDevice    NVARCHAR(120) = NULLIF(LTRIM(RTRIM(@DeviceName)), N'');
+
+    -- Idempotency: منع تكرار الحفظ بنفس ClientRequestId
+    IF ISNULL(@TransferID, 0) = 0 AND @CleanRequestId IS NOT NULL
+    BEGIN
+        DECLARE @ExistingId INT;
+        SELECT TOP 1 @ExistingId = TransferID
+        FROM [Inventory].[TransferHeader]
+        WHERE ClientRequestId = @CleanRequestId;
+
+        IF @ExistingId IS NOT NULL
+        BEGIN
+            SET @TransferID = @ExistingId;
+            SELECT @TransferID AS TransferID;
+            RETURN;
+        END
+    END
+
+    IF @FromWarehouseID IS NULL OR @FromWarehouseID <= 0 OR @ToWarehouseID IS NULL OR @ToWarehouseID <= 0
+        THROW 50206, N'يرجى اختيار المخزن المحوَّل منه والمخزن المحوَّل إليه.', 1;
+
+    IF @FromWarehouseID = @ToWarehouseID
+        THROW 50207, N'لا يمكن التحويل من وإلى نفس المستودع.', 1;
+
+    DECLARE @ParsedDetails TABLE (
+        RowOrder  INT IDENTITY(1,1),
+        ProductID INT            NULL,
+        Quantity  DECIMAL(18, 4) NULL,
+        UnitCost  DECIMAL(18, 3) NULL
+    );
+
+    IF @DetailsJson IS NOT NULL AND ISJSON(@DetailsJson) = 1
+    BEGIN
+        INSERT INTO @ParsedDetails (ProductID, Quantity, UnitCost)
+        SELECT
+            ProductID,
+            ISNULL(Quantity, 0),
+            ISNULL(UnitCost, 0)
+        FROM OPENJSON(@DetailsJson)
+        WITH (
+            ProductID INT            '$.ProductID',
+            Quantity  DECIMAL(18, 4) '$.Quantity',
+            UnitCost  DECIMAL(18, 3) '$.UnitCost'
+        );
+    END
+
+    IF NOT EXISTS (SELECT 1 FROM @ParsedDetails WHERE ProductID > 0 AND Quantity > 0)
+        THROW 50208, N'لا يمكن حفظ سند تحويل بدون أصناف وكميات أكبر من صفر.', 1;
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION sp_TransferSave_SP;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        DECLARE @TotalQty DECIMAL(18, 4) = 0;
+        DECLARE @TotalCost DECIMAL(18, 3) = 0;
+
+        SELECT
+            @TotalQty  = ISNULL(SUM(Quantity), 0),
+            @TotalCost = ISNULL(SUM(CAST(Quantity * UnitCost AS DECIMAL(18, 3))), 0)
+        FROM @ParsedDetails
+        WHERE ProductID > 0 AND Quantity > 0;
+
+        DECLARE @ValidShiftID INT = NULL;
+        IF ISNULL(@ShiftID, 0) > 0
+        BEGIN
+            SELECT TOP 1 @ValidShiftID = ShiftID
+            FROM [Sales].[Shifts]
+            WHERE ShiftID = @ShiftID
+              AND Status = 'Open';
+        END
+
+        IF ISNULL(@TransferID, 0) = 0
+        BEGIN
+            INSERT INTO [Inventory].[TransferHeader]
+                (TransferDate, FromWarehouseID, ToWarehouseID, TotalQty, TotalCost, UserID, ShiftID, Notes, IsPosted, DeviceName, ClientRequestId)
+            VALUES
+                (@TransferDate, @FromWarehouseID, @ToWarehouseID, @TotalQty, @TotalCost, @UserID, @ValidShiftID, @Notes, 0, @CleanDevice, @CleanRequestId);
+
+            SET @TransferID = CAST(SCOPE_IDENTITY() AS INT);
+        END
+        ELSE
+        BEGIN
+            IF NOT EXISTS (SELECT 1 FROM [Inventory].[TransferHeader] WHERE TransferID = @TransferID)
+                THROW 50209, N'لم يتم العثور على سند التحويل المخزني المطلوب تعديله.', 1;
+
+            IF EXISTS (SELECT 1 FROM [Inventory].[TransferHeader] WHERE TransferID = @TransferID AND IsPosted = 1)
+                THROW 50201, N'لا يمكن تعديل سند تحويل مخزني مرحّل؛ يرجى إلغاء الترحيل أولاً.', 1;
+
+            UPDATE [Inventory].[TransferHeader]
+            SET TransferDate    = @TransferDate,
+                FromWarehouseID = @FromWarehouseID,
+                ToWarehouseID   = @ToWarehouseID,
+                TotalQty        = @TotalQty,
+                TotalCost       = @TotalCost,
+                UserID          = @UserID,
+                ShiftID         = ISNULL(ShiftID, @ValidShiftID),
+                Notes           = @Notes,
+                DeviceName      = ISNULL(DeviceName, @CleanDevice)
+            WHERE TransferID = @TransferID;
+
+            DELETE FROM [Inventory].[TransferDetails] WHERE TransferID = @TransferID;
+        END
+
+        INSERT INTO [Inventory].[TransferDetails] (TransferID, ProductID, Quantity, UnitCost)
+        SELECT @TransferID, ProductID, Quantity, CASE WHEN UnitCost < 0 THEN 0 ELSE UnitCost END
+        FROM @ParsedDetails
+        WHERE ProductID > 0 AND Quantity > 0
+        ORDER BY RowOrder;
+
+        -- الترحيل الفوري عبر التريجر إذا طلب المستخدم ذلك عند الحفظ
+        IF ISNULL(@IsPosted, 0) = 1
+        BEGIN
+            UPDATE [Inventory].[TransferHeader]
+            SET IsPosted = 1,
+                PostedBy = @UserID,
+                PostedAt = GETDATE()
+            WHERE TransferID = @TransferID AND IsPosted = 0;
+        END
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+
+        SELECT @TransferID AS TransferID;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() = 1
+        BEGIN
+            ROLLBACK TRANSACTION sp_TransferSave_SP;
+        END
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        DECLARE @ErrNum INT = CASE WHEN ERROR_NUMBER() >= 50000 THEN ERROR_NUMBER() ELSE 50204 END;
+        ;THROW @ErrNum, @ErrMsg, 1;
+    END CATCH
+END
+GO
+
+-- 18.3 ترحيل سند تحويل (يفوّض المنطق الذري بالكامل للتريجر)
+IF OBJECT_ID('[Inventory].[sp_Transfer_Post]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Transfer_Post];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_Transfer_Post]
+    @TransferID INT,
+    @UserID     INT = 1
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF NOT EXISTS (SELECT 1 FROM [Inventory].[TransferHeader] WHERE TransferID = @TransferID)
+        THROW 50209, N'لم يتم العثور على سند التحويل المطلوب.', 1;
+
+    IF EXISTS (SELECT 1 FROM [Inventory].[TransferHeader] WHERE TransferID = @TransferID AND IsPosted = 1)
+        THROW 50201, N'سند التحويل المخزني مرحّل مسبقاً.', 1;
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0 SAVE TRANSACTION sp_TransferPost_SP; ELSE BEGIN TRANSACTION;
+
+    BEGIN TRY
+        UPDATE [Inventory].[TransferHeader]
+        SET IsPosted = 1,
+            PostedBy = @UserID,
+            PostedAt = GETDATE()
+        WHERE TransferID = @TransferID AND IsPosted = 0;
+
+        IF @TranCounter = 0 COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0 BEGIN IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION; END
+        ELSE IF XACT_STATE() = 1 ROLLBACK TRANSACTION sp_TransferPost_SP;
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        DECLARE @ErrNum INT = CASE WHEN ERROR_NUMBER() >= 50000 THEN ERROR_NUMBER() ELSE 50204 END;
+        ;THROW @ErrNum, @ErrMsg, 1;
+    END CATCH
+END
+GO
+
+-- 18.4 إلغاء ترحيل سند تحويل (يفوّض عكس الكميات وحذف القيد بالكامل للتريجر)
+IF OBJECT_ID('[Inventory].[sp_Transfer_Unpost]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Transfer_Unpost];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_Transfer_Unpost]
+    @TransferID INT,
+    @UserID     INT = 1
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF NOT EXISTS (SELECT 1 FROM [Inventory].[TransferHeader] WHERE TransferID = @TransferID)
+        THROW 50209, N'لم يتم العثور على سند التحويل المطلوب.', 1;
+
+    IF EXISTS (SELECT 1 FROM [Inventory].[TransferHeader] WHERE TransferID = @TransferID AND IsPosted = 0)
+        THROW 50201, N'سند التحويل غير مرحّل بالفعل.', 1;
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0 SAVE TRANSACTION sp_TransferUnpost_SP; ELSE BEGIN TRANSACTION;
+
+    BEGIN TRY
+        UPDATE [Inventory].[TransferHeader]
+        SET IsPosted = 0
+        WHERE TransferID = @TransferID AND IsPosted = 1;
+
+        IF @TranCounter = 0 COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0 BEGIN IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION; END
+        ELSE IF XACT_STATE() = 1 ROLLBACK TRANSACTION sp_TransferUnpost_SP;
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        DECLARE @ErrNum INT = CASE WHEN ERROR_NUMBER() >= 50000 THEN ERROR_NUMBER() ELSE 50204 END;
+        ;THROW @ErrNum, @ErrMsg, 1;
+    END CATCH
+END
+GO
+
+-- 18.5 حذف سند تحويل (غير مرحّل فقط)
+IF OBJECT_ID('[Inventory].[sp_Transfer_Delete]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Transfer_Delete];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_Transfer_Delete]
+    @TransferID INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF NOT EXISTS (SELECT 1 FROM [Inventory].[TransferHeader] WHERE TransferID = @TransferID)
+        THROW 50209, N'لم يتم العثور على سند التحويل المطلوب.', 1;
+
+    IF EXISTS (SELECT 1 FROM [Inventory].[TransferHeader] WHERE TransferID = @TransferID AND IsPosted = 1)
+        THROW 50205, N'لا يمكن حذف سند تحويل مخزني مرحّل؛ يرجى إلغاء الترحيل أولاً.', 1;
+
+    DELETE FROM [Inventory].[TransferHeader] WHERE TransferID = @TransferID AND IsPosted = 0;
+END
+GO
+
+-- 18.6 جلب سند تحويل كامل مع تفاصيله برحلة واحدة
+IF OBJECT_ID('[Inventory].[sp_Transfer_GetByID]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Transfer_GetByID];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_Transfer_GetByID]
+    @TransferID INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT
+        H.TransferID,
+        H.TransferDate,
+        H.FromWarehouseID,
+        ISNULL(wFrom.WarehouseName, N'') AS FromWarehouseName,
+        H.ToWarehouseID,
+        ISNULL(wTo.WarehouseName, N'') AS ToWarehouseName,
+        H.TotalQty,
+        H.TotalCost,
+        H.UserID,
+        ISNULL(U.FullName, ISNULL(U.Username, N'')) AS UserName,
+        H.ShiftID,
+        H.Notes,
+        H.IsPosted,
+        H.DeviceName,
+        H.ClientRequestId,
+        H.CreatedAt,
+        H.PostedBy,
+        H.PostedAt
+    FROM [Inventory].[TransferHeader] H
+    LEFT JOIN [Settings].[Warehouses] wFrom ON wFrom.WarehouseID = H.FromWarehouseID
+    LEFT JOIN [Settings].[Warehouses] wTo   ON wTo.WarehouseID   = H.ToWarehouseID
+    LEFT JOIN [Security].[Users] U ON U.UserID = H.UserID
+    WHERE H.TransferID = @TransferID;
+
+    SELECT
+        D.DetailID,
+        D.TransferID,
+        D.ProductID,
+        P.Barcode,
+        P.ProductName,
+        P.ProductNameEn,
+        Un.UnitName,
+        ISNULL(P.ProductType, 1) AS ProductType,
+        D.Quantity,
+        D.UnitCost,
+        D.TotalCost,
+        D.WasExploded,
+        ISNULL(PS_From.CurrentQty, 0) AS AvailableQtyInFromWarehouse
+    FROM [Inventory].[TransferDetails] D
+    INNER JOIN [Inventory].[TransferHeader] H ON H.TransferID = D.TransferID
+    INNER JOIN [Inventory].[Products] P ON P.ProductID = D.ProductID
+    LEFT JOIN [Settings].[Units] Un ON Un.UnitID = P.UnitID
+    LEFT JOIN [Inventory].[ProductStock] PS_From
+        ON PS_From.ProductID = D.ProductID AND PS_From.WarehouseID = H.FromWarehouseID
+    WHERE D.TransferID = @TransferID
+    ORDER BY D.DetailID ASC;
+END
+GO
+
+-- 18.7 جلب سجل التحويلات المخزنية بنظام الترقيم Server-Side Pagination
+IF OBJECT_ID('[Inventory].[sp_Transfer_GetPaged]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Transfer_GetPaged];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_Transfer_GetPaged]
+    @PageNumber   INT           = 1,
+    @PageSize     INT           = 20,
+    @FromDate     DATE          = NULL,
+    @ToDate       DATE          = NULL,
+    @WarehouseID  INT           = NULL,
+    @StatusFilter INT           = NULL, -- NULL=الكل, 1=مرحّل, 0=مسودة
+    @SearchText   NVARCHAR(100) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF @PageNumber < 1 SET @PageNumber = 1;
+    IF @PageSize   < 1 SET @PageSize   = 20;
+
+    DECLARE @Offset INT = (@PageNumber - 1) * @PageSize;
+    DECLARE @CleanSearch NVARCHAR(100) = NULLIF(LTRIM(RTRIM(@SearchText)), N'');
+
+    ;WITH Filtered AS (
+        SELECT
+            H.TransferID,
+            H.TransferDate,
+            H.FromWarehouseID,
+            ISNULL(wFrom.WarehouseName, N'') AS FromWarehouseName,
+            H.ToWarehouseID,
+            ISNULL(wTo.WarehouseName, N'') AS ToWarehouseName,
+            H.TotalQty,
+            H.TotalCost,
+            H.UserID,
+            ISNULL(U.FullName, ISNULL(U.Username, N'')) AS UserName,
+            H.ShiftID,
+            H.Notes,
+            H.IsPosted,
+            H.DeviceName,
+            H.CreatedAt
+        FROM [Inventory].[TransferHeader] H
+        LEFT JOIN [Settings].[Warehouses] wFrom ON wFrom.WarehouseID = H.FromWarehouseID
+        LEFT JOIN [Settings].[Warehouses] wTo   ON wTo.WarehouseID   = H.ToWarehouseID
+        LEFT JOIN [Security].[Users] U ON U.UserID = H.UserID
+        WHERE (@FromDate IS NULL OR CAST(H.TransferDate AS DATE) >= @FromDate)
+          AND (@ToDate   IS NULL OR CAST(H.TransferDate AS DATE) <= @ToDate)
+          AND (@WarehouseID IS NULL OR H.FromWarehouseID = @WarehouseID OR H.ToWarehouseID = @WarehouseID)
+          AND (@StatusFilter IS NULL OR H.IsPosted = CAST(@StatusFilter AS BIT))
+          AND (
+              @CleanSearch IS NULL
+              OR CAST(H.TransferID AS NVARCHAR(20)) LIKE N'%' + @CleanSearch + N'%'
+              OR ISNULL(wFrom.WarehouseName, N'') LIKE N'%' + @CleanSearch + N'%'
+              OR ISNULL(wTo.WarehouseName, N'')   LIKE N'%' + @CleanSearch + N'%'
+              OR ISNULL(H.Notes, N'')             LIKE N'%' + @CleanSearch + N'%'
+          )
+    )
+    SELECT
+        TransferID,
+        TransferDate,
+        FromWarehouseID,
+        FromWarehouseName,
+        ToWarehouseID,
+        ToWarehouseName,
+        TotalQty,
+        TotalCost,
+        UserID,
+        UserName,
+        ShiftID,
+        Notes,
+        IsPosted,
+        DeviceName,
+        CreatedAt,
+        COUNT(1) OVER () AS TotalCount
+    FROM Filtered
+    ORDER BY TransferDate DESC, TransferID DESC
+    OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY;
+END
+GO
+
+-- =================================================================================
+-- 19) الربط الذري لبطاقة الصنف (الأرصدة + الحركات داخل/خارج + الرسم البياني)
+-- =================================================================================
+
+-- 19.1 تحديث [Inventory].[sp_ProductCard_GetStockByWarehouse] لإظهار وارد/صادر التحويلات المخزنية
+IF OBJECT_ID('[Inventory].[sp_ProductCard_GetStockByWarehouse]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_ProductCard_GetStockByWarehouse];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_ProductCard_GetStockByWarehouse]
+    @ProductID INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @AlertQty DECIMAL(18, 3) = 0;
+    SELECT @AlertQty = ISNULL(AlertQty, 0)
+    FROM [Inventory].[Products]
+    WHERE ProductID = @ProductID;
+
+    SELECT
+        w.WarehouseID,
+        w.WarehouseName,
+        ISNULL(s.CurrentQty, 0) AS CurrentQty,
+        @AlertQty AS AlertQty,
+
+        -- إجمالي الوارد (مشتريات للمستودع + زيادة الجرد + تحويلات واردة للمستودع)
+        ISNULL((
+            SELECT SUM(id.Quantity)
+            FROM [Sales].[InvoiceDetails] id
+            INNER JOIN [Sales].[InvoiceHeader] ih ON id.InvID = ih.InvID
+            WHERE id.ProductID = @ProductID AND ih.IsPosted = 1 AND ih.InvType = N'Purchase' AND ih.WarehouseID = w.WarehouseID
+        ), 0) +
+        ISNULL((
+            SELECT SUM(std.DifferenceQuantity)
+            FROM [Inventory].[StockTakeDetails] std
+            INNER JOIN [Inventory].[StockTakeHeader] sth ON std.StockTakeID = sth.StockTakeID
+            WHERE std.ProductID = @ProductID AND sth.Status = N'Approved' AND sth.WarehouseID = w.WarehouseID AND std.DifferenceQuantity > 0
+        ), 0) +
+        ISNULL((
+            SELECT SUM(td.Quantity)
+            FROM [Inventory].[TransferDetails] td
+            INNER JOIN [Inventory].[TransferHeader] th ON td.TransferID = th.TransferID
+            WHERE td.ProductID = @ProductID AND th.IsPosted = 1 AND th.ToWarehouseID = w.WarehouseID
+        ), 0) AS IncomingQty,
+
+        -- إجمالي المنصرف (مبيعات + هوالك + عجز جرد + تحويلات صادرة من المستودع)
+        ISNULL((
+            SELECT SUM(id.Quantity)
+            FROM [Sales].[InvoiceDetails] id
+            INNER JOIN [Sales].[InvoiceHeader] ih ON id.InvID = ih.InvID
+            WHERE id.ProductID = @ProductID AND ih.IsPosted = 1 AND ih.InvType = N'Sales' AND ih.WarehouseID = w.WarehouseID
+        ), 0) +
+        ISNULL((
+            SELECT SUM(wd.Quantity)
+            FROM [Inventory].[WastageDetails] wd
+            INNER JOIN [Inventory].[WastageHeader] wh ON wd.WastageID = wh.WastageID
+            WHERE wd.ProductID = @ProductID AND wh.IsPosted = 1 AND wh.WarehouseID = w.WarehouseID
+        ), 0) +
+        ISNULL((
+            SELECT SUM(ABS(std.DifferenceQuantity))
+            FROM [Inventory].[StockTakeDetails] std
+            INNER JOIN [Inventory].[StockTakeHeader] sth ON std.StockTakeID = sth.StockTakeID
+            WHERE std.ProductID = @ProductID AND sth.Status = N'Approved' AND sth.WarehouseID = w.WarehouseID AND std.DifferenceQuantity < 0
+        ), 0) +
+        ISNULL((
+            SELECT SUM(td.Quantity)
+            FROM [Inventory].[TransferDetails] td
+            INNER JOIN [Inventory].[TransferHeader] th ON td.TransferID = th.TransferID
+            WHERE td.ProductID = @ProductID AND th.IsPosted = 1 AND th.FromWarehouseID = w.WarehouseID
+        ), 0) AS OutgoingQty,
+
+        ISNULL((
+            SELECT SUM(wd.Quantity)
+            FROM [Inventory].[WastageDetails] wd
+            INNER JOIN [Inventory].[WastageHeader] wh ON wd.WastageID = wh.WastageID
+            WHERE wd.ProductID = @ProductID AND wh.IsPosted = 1 AND wh.WarehouseID = w.WarehouseID
+        ), 0) AS WastageQty
+    FROM [Settings].[Warehouses] w
+    LEFT JOIN [Inventory].[ProductStock] s ON s.WarehouseID = w.WarehouseID AND s.ProductID = @ProductID
+    ORDER BY w.WarehouseName;
+END
+GO
+
+-- 19.2 تحديث [Inventory].[sp_ProductCard_GetMovements] لإظهار حركات التحويلات في الداخل والخارج
+IF OBJECT_ID('[Inventory].[sp_ProductCard_GetMovements]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_ProductCard_GetMovements];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_ProductCard_GetMovements]
+    @ProductID   INT,
+    @FilterType  NVARCHAR(10) = 'ALL',  -- 'ALL' | 'IN' | 'OUT'
+    @PageNumber  INT          = 1,
+    @PageSize    INT          = 15
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    ;WITH AllMovements AS (
+        -- أ. الفواتير
+        SELECT
+            h.InvID,
+            CAST(h.InvID AS NVARCHAR(50)) AS ReferenceNo,
+            h.InvDate,
+            h.InvType,
+            CASE WHEN h.InvType = N'Purchase' THEN N'IN' ELSE N'OUT' END AS MovementDirection,
+            CASE WHEN h.InvType = N'Purchase' THEN N'فاتورة شراء' ELSE N'فاتورة بيع' END AS InvTypeName,
+            d.Quantity,
+            d.UnitPrice,
+            d.TotalPrice,
+            p.PartnerName
+        FROM [Sales].[InvoiceDetails] d
+        INNER JOIN [Sales].[InvoiceHeader] h ON d.InvID = h.InvID
+        LEFT JOIN [Sales].[Partners] p ON h.PartnerID = p.PartnerID
+        WHERE d.ProductID = @ProductID AND h.IsPosted = 1
+
+        UNION ALL
+
+        -- ب. الهوالك
+        SELECT
+            h.WastageID AS InvID,
+            N'W-' + CAST(h.WastageID AS NVARCHAR(50)) AS ReferenceNo,
+            h.WastageDate AS InvDate,
+            N'Wastage' AS InvType,
+            N'OUT' AS MovementDirection,
+            N'إهلاك بضاعة' AS InvTypeName,
+            d.Quantity,
+            d.CostPrice AS UnitPrice,
+            d.Quantity * d.CostPrice AS TotalPrice,
+            w.WarehouseName AS PartnerName
+        FROM [Inventory].[WastageDetails] d
+        INNER JOIN [Inventory].[WastageHeader] h ON d.WastageID = h.WastageID
+        LEFT JOIN [Settings].[Warehouses] w ON h.WarehouseID = w.WarehouseID
+        WHERE d.ProductID = @ProductID AND h.IsPosted = 1
+
+        UNION ALL
+
+        -- ج. الجرود
+        SELECT
+            h.StockTakeID AS InvID,
+            N'ST-' + CAST(h.StockTakeID AS NVARCHAR(50)) AS ReferenceNo,
+            h.StockTakeDate AS InvDate,
+            N'StockTake' AS InvType,
+            CASE WHEN d.DifferenceQuantity > 0 THEN N'IN' ELSE N'OUT' END AS MovementDirection,
+            CASE WHEN d.DifferenceQuantity > 0 THEN N'تسوية جرد (زيادة)' ELSE N'تسوية جرد (عجز)' END AS InvTypeName,
+            ABS(d.DifferenceQuantity) AS Quantity,
+            d.CostPrice AS UnitPrice,
+            ABS(d.DifferenceQuantity * d.CostPrice) AS TotalPrice,
+            w.WarehouseName AS PartnerName
+        FROM [Inventory].[StockTakeDetails] d
+        INNER JOIN [Inventory].[StockTakeHeader] h ON d.StockTakeID = h.StockTakeID
+        LEFT JOIN [Settings].[Warehouses] w ON h.WarehouseID = w.WarehouseID
+        WHERE d.ProductID = @ProductID AND h.Status = N'Approved' AND d.DifferenceQuantity <> 0
+
+        UNION ALL
+
+        -- د. التحويلات المخزنية (صادر من المخزن المحول منه)
+        SELECT
+            th.TransferID AS InvID,
+            N'TR-' + CAST(th.TransferID AS NVARCHAR(50)) AS ReferenceNo,
+            th.TransferDate AS InvDate,
+            N'TransferOut' AS InvType,
+            N'OUT' AS MovementDirection,
+            N'تحويل مخزني (صادر)' AS InvTypeName,
+            td.Quantity,
+            CAST(COALESCE(NULLIF(td.UnitCost, 0), NULLIF(psFrom.AvgCostPrice, 0), NULLIF(p.PurchasePrice, 0), 0) AS DECIMAL(18, 3)) AS UnitPrice,
+            CAST(COALESCE(NULLIF(td.TotalCost, 0), td.Quantity * COALESCE(NULLIF(td.UnitCost, 0), NULLIF(psFrom.AvgCostPrice, 0), NULLIF(p.PurchasePrice, 0), 0), 0) AS DECIMAL(18, 3)) AS TotalPrice,
+            ISNULL(wFrom.WarehouseName, N'') + N' ← ' + ISNULL(wTo.WarehouseName, N'') AS PartnerName
+        FROM [Inventory].[TransferDetails] td
+        INNER JOIN [Inventory].[TransferHeader] th ON td.TransferID = th.TransferID
+        INNER JOIN [Inventory].[Products] p ON td.ProductID = p.ProductID
+        LEFT JOIN [Inventory].[ProductStock] psFrom ON psFrom.ProductID = td.ProductID AND psFrom.WarehouseID = th.FromWarehouseID
+        LEFT JOIN [Settings].[Warehouses] wFrom ON th.FromWarehouseID = wFrom.WarehouseID
+        LEFT JOIN [Settings].[Warehouses] wTo   ON th.ToWarehouseID   = wTo.WarehouseID
+        WHERE td.ProductID = @ProductID AND th.IsPosted = 1
+
+        UNION ALL
+
+        -- هـ. التحويلات المخزنية (وارد إلى المخزن المحول إليه)
+        SELECT
+            th.TransferID AS InvID,
+            N'TR-' + CAST(th.TransferID AS NVARCHAR(50)) AS ReferenceNo,
+            th.TransferDate AS InvDate,
+            N'TransferIn' AS InvType,
+            N'IN' AS MovementDirection,
+            N'تحويل مخزني (وارد)' AS InvTypeName,
+            td.Quantity,
+            CAST(COALESCE(NULLIF(td.UnitCost, 0), NULLIF(psFrom.AvgCostPrice, 0), NULLIF(p.PurchasePrice, 0), 0) AS DECIMAL(18, 3)) AS UnitPrice,
+            CAST(COALESCE(NULLIF(td.TotalCost, 0), td.Quantity * COALESCE(NULLIF(td.UnitCost, 0), NULLIF(psFrom.AvgCostPrice, 0), NULLIF(p.PurchasePrice, 0), 0), 0) AS DECIMAL(18, 3)) AS TotalPrice,
+            ISNULL(wTo.WarehouseName, N'') + N' (من ' + ISNULL(wFrom.WarehouseName, N'') + N')' AS PartnerName
+        FROM [Inventory].[TransferDetails] td
+        INNER JOIN [Inventory].[TransferHeader] th ON td.TransferID = th.TransferID
+        INNER JOIN [Inventory].[Products] p ON td.ProductID = p.ProductID
+        LEFT JOIN [Inventory].[ProductStock] psFrom ON psFrom.ProductID = td.ProductID AND psFrom.WarehouseID = th.FromWarehouseID
+        LEFT JOIN [Settings].[Warehouses] wFrom ON th.FromWarehouseID = wFrom.WarehouseID
+        LEFT JOIN [Settings].[Warehouses] wTo   ON th.ToWarehouseID   = wTo.WarehouseID
+        WHERE td.ProductID = @ProductID AND th.IsPosted = 1
+    )
+    SELECT
+        InvID,
+        ReferenceNo,
+        InvDate,
+        InvType,
+        MovementDirection,
+        InvTypeName,
+        Quantity,
+        UnitPrice,
+        TotalPrice,
+        PartnerName,
+        COUNT(*) OVER () AS TotalCount
+    FROM AllMovements
+    WHERE (
+            @FilterType = N'ALL'
+         OR (@FilterType = N'IN' AND MovementDirection = N'IN')
+         OR (@FilterType = N'OUT' AND MovementDirection = N'OUT')
+          )
+    ORDER BY InvDate DESC, InvID DESC
+    OFFSET (@PageNumber - 1) * @PageSize ROWS
+    FETCH NEXT @PageSize ROWS ONLY;
+END
+GO
+
+-- 19.3 تحديث الرسم البياني لبطاقة الصنف [Inventory].[sp_ProductCard_GetChartData]
+IF OBJECT_ID('[Inventory].[sp_ProductCard_GetChartData]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_ProductCard_GetChartData];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_ProductCard_GetChartData]
+    @ProductID  INT,
+    @MonthsBack INT = 12
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @FromDate DATE = DATEADD(MONTH, -@MonthsBack, CAST(GETDATE() AS DATE));
+
+    ;WITH DailyTransactions AS (
+        SELECT CAST(h.InvDate AS DATE) AS MovementDate,
+               CASE WHEN h.InvType = N'Purchase' THEN d.Quantity ELSE 0 END AS InQty,
+               CASE WHEN h.InvType = N'Sales'    THEN d.Quantity ELSE 0 END AS OutQty
+        FROM [Sales].[InvoiceDetails] d
+        INNER JOIN [Sales].[InvoiceHeader] h ON d.InvID = h.InvID
+        WHERE d.ProductID = @ProductID AND h.IsPosted = 1 AND CAST(h.InvDate AS DATE) >= @FromDate
+
+        UNION ALL
+
+        SELECT CAST(h.WastageDate AS DATE) AS MovementDate, 0 AS InQty, d.Quantity AS OutQty
+        FROM [Inventory].[WastageDetails] d
+        INNER JOIN [Inventory].[WastageHeader] h ON d.WastageID = h.WastageID
+        WHERE d.ProductID = @ProductID AND h.IsPosted = 1 AND CAST(h.WastageDate AS DATE) >= @FromDate
+
+        UNION ALL
+
+        SELECT CAST(h.StockTakeDate AS DATE) AS MovementDate,
+               CASE WHEN d.DifferenceQuantity > 0 THEN d.DifferenceQuantity ELSE 0 END AS InQty,
+               CASE WHEN d.DifferenceQuantity < 0 THEN ABS(d.DifferenceQuantity) ELSE 0 END AS OutQty
+        FROM [Inventory].[StockTakeDetails] d
+        INNER JOIN [Inventory].[StockTakeHeader] h ON d.StockTakeID = h.StockTakeID
+        WHERE d.ProductID = @ProductID AND h.Status = N'Approved' AND d.DifferenceQuantity <> 0 AND CAST(h.StockTakeDate AS DATE) >= @FromDate
+
+        UNION ALL
+
+        SELECT CAST(th.TransferDate AS DATE) AS MovementDate, td.Quantity AS InQty, td.Quantity AS OutQty
+        FROM [Inventory].[TransferDetails] td
+        INNER JOIN [Inventory].[TransferHeader] th ON td.TransferID = th.TransferID
+        WHERE td.ProductID = @ProductID AND th.IsPosted = 1 AND CAST(th.TransferDate AS DATE) >= @FromDate
+    )
+    SELECT
+        CASE WHEN @MonthsBack <= 1 THEN MovementDate ELSE EOMONTH(MovementDate) END AS MovementDate,
+        SUM(InQty) AS DailyInQty,
+        SUM(OutQty) AS DailyOutQty,
+        SUM(InQty - OutQty) AS NetDayMovement
+    FROM DailyTransactions
+    GROUP BY CASE WHEN @MonthsBack <= 1 THEN MovementDate ELSE EOMONTH(MovementDate) END
+    ORDER BY MovementDate ASC;
+END
+GO
+
+-- =================================================================================
+-- 20) ترقية الصلاحيات التلقائية وتسجيل الدخول لتضمين التحويلات المخزنية وإعدادات التكلفة
+-- =================================================================================
+IF OBJECT_ID('[Security].[sp_Permission_AutoAssignAdmin]', 'P') IS NOT NULL
+    DROP PROCEDURE [Security].[sp_Permission_AutoAssignAdmin];
+GO
+
+CREATE PROCEDURE [Security].[sp_Permission_AutoAssignAdmin]
+    @UserID INT = 1
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @RoleID INT;
+    SELECT @RoleID = RoleID FROM [Security].[Users] WHERE UserID = @UserID;
+
+    IF @RoleID IS NULL
+    BEGIN
+        RAISERROR(N'المستخدم غير موجود بقاعدة البيانات أو ليس لديه دور محدد.', 16, 1);
+        RETURN;
+    END
+
+    DECLARE @Permissions TABLE (FormName NVARCHAR(100));
+    INSERT INTO @Permissions (FormName) VALUES
+    (N'Dashboard'),
+    (N'Sales'),
+    (N'Purchases'),
+    (N'Inventory'),
+    (N'WarehouseTransfers'),
+    (N'InventoryCostingSettings'),
+    (N'InvoiceDashboard'),
+    (N'Accounting'),
+    (N'ChartOfAccounts'),
+    (N'ReceiptVoucher'),
+    (N'PaymentVoucher'),
+    (N'JournalEntries'),
+    (N'AccountStatement'),
+    (N'TrialBalance'),
+    (N'BalanceSheet'),
+    (N'ProfitLoss'),
+    (N'YearEndClose'),
+    (N'Partners'),
+    (N'Quotes'),
+    (N'PurchaseQuotes'),
+    (N'Shifts'),
+    (N'Reports'),
+    (N'SettingsParent'),
+    (N'Settings'),
+    (N'CompanySettings'),
+    (N'UserManagement'),
+    (N'Wastage'),
+    (N'StockTaking'),
+    (N'DailyOrders'),
+    (N'IntegrationSettings'),
+    (N'PaymentGatewayInvoices'),
+    (N'TalabatOrders');
+
+    MERGE [Security].[RolePermissions] AS target
+    USING @Permissions AS source
+    ON (target.RoleID = @RoleID AND target.FormName = source.FormName)
+    WHEN MATCHED THEN
+        UPDATE SET
+            CanView   = 1,
+            CanAdd    = 1,
+            CanEdit   = 1,
+            CanDelete = 1,
+            CanPrint  = 1
+    WHEN NOT MATCHED THEN
+        INSERT (RoleID, FormName, CanView, CanAdd, CanEdit, CanDelete, CanPrint)
+        VALUES (@RoleID, source.FormName, 1, 1, 1, 1, 1);
+
+    UPDATE [Security].[RolePermissions]
+    SET CanView = 1, CanAdd = 1, CanEdit = 1, CanDelete = 1, CanPrint = 1
+    WHERE RoleID = @RoleID;
+END
+GO
+
+IF EXISTS (SELECT 1 FROM [Security].[Users] WHERE UserID = 1)
+    EXEC [Security].[sp_Permission_AutoAssignAdmin] @UserID = 1;
+GO
+
+IF OBJECT_ID('[Security].[sp_User_Login]', 'P') IS NOT NULL
+    DROP PROCEDURE [Security].[sp_User_Login];
+GO
+
+CREATE PROCEDURE [Security].[sp_User_Login]
+    @Username NVARCHAR(50),
+    @PasswordHash NVARCHAR(255)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT
+        Users.UserID,
+        Users.FullName,
+        Users.RoleID,
+        Roles.RoleName,
+        Users.IsActive,
+        CAST(CASE WHEN EXISTS (
+            SELECT 1 FROM [Security].[RolePermissions] rp
+            WHERE rp.RoleID = Users.RoleID AND rp.FormName = N'PaymentGatewayInvoices' AND ISNULL(rp.CanDelete, 0) = 1
+        ) THEN 1 ELSE 0 END AS BIT) AS CanRefundPaymentGateway,
+        CAST(CASE WHEN EXISTS (
+            SELECT 1 FROM [Security].[RolePermissions] rp
+            WHERE rp.RoleID = Users.RoleID AND rp.FormName IN (N'Sales', N'InvoiceDashboard') AND ISNULL(rp.CanDelete, 0) = 1
+        ) THEN 1 ELSE 0 END AS BIT) AS CanDeleteSalesInvoice,
+        CAST(CASE WHEN EXISTS (
+            SELECT 1 FROM [Security].[RolePermissions] rp
+            WHERE rp.RoleID = Users.RoleID AND rp.FormName IN (N'Purchases', N'InvoiceDashboard') AND ISNULL(rp.CanDelete, 0) = 1
+        ) THEN 1 ELSE 0 END AS BIT) AS CanDeletePurchaseInvoice,
+        CAST(ISNULL(wt.CanView, 0)   AS BIT) AS CanViewWarehouseTransfers,
+        CAST(ISNULL(wt.CanAdd, 0)    AS BIT) AS CanAddWarehouseTransfer,
+        CAST(ISNULL(wt.CanEdit, 0)   AS BIT) AS CanEditWarehouseTransfer,
+        CAST(ISNULL(wt.CanDelete, 0) AS BIT) AS CanDeleteWarehouseTransfer,
+        CAST(ISNULL(wt.CanPrint, 0)  AS BIT) AS CanPrintWarehouseTransfer
+    FROM [Security].Users
+    INNER JOIN [Security].Roles ON Users.RoleID = Roles.RoleID
+    OUTER APPLY (
+        SELECT TOP 1 CanView, CanAdd, CanEdit, CanDelete, CanPrint
+        FROM [Security].[RolePermissions] rp
+        WHERE rp.RoleID = Users.RoleID AND rp.FormName = N'WarehouseTransfers'
+    ) wt
+    WHERE Username = @Username AND PasswordHash = @PasswordHash;
+END
+GO
+
+IF OBJECT_ID('[Security].[sp_User_GetAll]', 'P') IS NOT NULL
+    DROP PROCEDURE [Security].[sp_User_GetAll];
+GO
+
+CREATE PROCEDURE [Security].[sp_User_GetAll]
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT u.UserID, u.RoleID, r.RoleName, u.Username, u.FullName, u.IsActive,
+           CAST(CASE WHEN EXISTS (
+               SELECT 1 FROM [Security].[RolePermissions] rp
+               WHERE rp.RoleID = u.RoleID AND rp.FormName = N'PaymentGatewayInvoices' AND ISNULL(rp.CanDelete, 0) = 1
+           ) THEN 1 ELSE 0 END AS BIT) AS CanRefundPaymentGateway,
+           CAST(CASE WHEN EXISTS (
+               SELECT 1 FROM [Security].[RolePermissions] rp
+               WHERE rp.RoleID = u.RoleID AND rp.FormName IN (N'Sales', N'InvoiceDashboard') AND ISNULL(rp.CanDelete, 0) = 1
+           ) THEN 1 ELSE 0 END AS BIT) AS CanDeleteSalesInvoice,
+           CAST(CASE WHEN EXISTS (
+               SELECT 1 FROM [Security].[RolePermissions] rp
+               WHERE rp.RoleID = u.RoleID AND rp.FormName IN (N'Purchases', N'InvoiceDashboard') AND ISNULL(rp.CanDelete, 0) = 1
+           ) THEN 1 ELSE 0 END AS BIT) AS CanDeletePurchaseInvoice,
+           CAST(ISNULL(wt.CanView, 0)   AS BIT) AS CanViewWarehouseTransfers,
+           CAST(ISNULL(wt.CanAdd, 0)    AS BIT) AS CanAddWarehouseTransfer,
+           CAST(ISNULL(wt.CanEdit, 0)   AS BIT) AS CanEditWarehouseTransfer,
+           CAST(ISNULL(wt.CanDelete, 0) AS BIT) AS CanDeleteWarehouseTransfer,
+           CAST(ISNULL(wt.CanPrint, 0)  AS BIT) AS CanPrintWarehouseTransfer,
+           u.CreatedAt
+    FROM [Security].[Users] u
+    INNER JOIN [Security].[Roles] r ON u.RoleID = r.RoleID
+    OUTER APPLY (
+        SELECT TOP 1 CanView, CanAdd, CanEdit, CanDelete, CanPrint
+        FROM [Security].[RolePermissions] rp
+        WHERE rp.RoleID = u.RoleID AND rp.FormName = N'WarehouseTransfers'
+    ) wt
+    ORDER BY u.UserID;
+END
+GO
+
+-- =========================================================================
+-- ترقية منظومة حفظ الشركاء (العملاء والموردين) بمعاملة ذرية وربط مضمون بشجرة الحسابات
+-- 1) إلغاء التريجر [Sales].[trg_Partner_AfterInsert] لمنع الازدواج أو الاعتماد الضمني غير المحمي
+-- 2) تنفيذ إنشاء الحساب وربطه داخل [Sales].[sp_Partner_Save] ضمن Transaction و TRY...CATCH
+-- 3) الحفاظ على AccountID الحالي عند تعديل الشريك ومنع مسحه إلى NULL
+-- =========================================================================
+IF OBJECT_ID('[Sales].[trg_Partner_AfterInsert]', 'TR') IS NOT NULL
+    DROP TRIGGER [Sales].[trg_Partner_AfterInsert];
+GO
+
+IF OBJECT_ID('[Sales].[sp_Partner_GetByID]', 'P') IS NOT NULL
+    DROP PROCEDURE [Sales].[sp_Partner_GetByID];
+GO
+CREATE PROCEDURE [Sales].[sp_Partner_GetByID]
+    @PartnerID INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT
+        p.PartnerID,
+        p.PartnerName,
+        p.PartnerType,
+        p.Phone,
+        p.Address,
+        p.CurrentBalance,
+        p.IsActive,
+        p.AccountID,
+        c.AccountCode
+    FROM [Sales].[Partners] p
+    LEFT JOIN [Accounting].[ChartOfAccounts] c ON p.AccountID = c.AccountID
+    WHERE p.PartnerID = @PartnerID;
+END
+GO
+
+IF OBJECT_ID('[Sales].[sp_Partner_Save]', 'P') IS NOT NULL
+    DROP PROCEDURE [Sales].[sp_Partner_Save];
+GO
+CREATE PROCEDURE [Sales].[sp_Partner_Save]
+    @PartnerID      INT           = 0,
+    @PartnerName    NVARCHAR(150),
+    @PartnerType    NVARCHAR(20),
+    @Phone          NVARCHAR(20)  = NULL,
+    @Address        NVARCHAR(255) = NULL,
+    @AccountID      INT           = NULL,
+    @SuppressResult BIT           = 0,
+    @OutPartnerID   INT           = NULL OUTPUT,
+    @OutAccountID   INT           = NULL OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    SET @PartnerName = LTRIM(RTRIM(ISNULL(@PartnerName, N'')));
+    SET @PartnerType = LTRIM(RTRIM(ISNULL(@PartnerType, N'')));
+
+    IF LEN(@PartnerName) = 0
+    BEGIN
+        RAISERROR(N'اسم الشريك (العميل / المورد) مطلوب.', 16, 1);
+        RETURN;
+    END
+
+    IF @PartnerType NOT IN (N'Customer', N'Supplier', N'Employee', N'Delegate', N'Other')
+    BEGIN
+        RAISERROR(N'نوع الشريك غير صالح.', 16, 1);
+        RETURN;
+    END
+
+    IF @AccountID IS NOT NULL AND @AccountID <= 0
+        SET @AccountID = NULL;
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION sp_Partner_Save_SP;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        IF @AccountID IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM [Accounting].[ChartOfAccounts] WHERE AccountID = @AccountID)
+        BEGIN
+            RAISERROR(N'الحساب المحدد في شجرة الحسابات غير موجود.', 16, 1);
+        END
+
+        IF ISNULL(@PartnerID, 0) = 0
+        BEGIN
+            -- عند الإضافة: إنشاء حساب فرعي في شجرة الحسابات إذا لم يُمرر @AccountID صريح للعملاء والموردين
+            IF @AccountID IS NULL AND @PartnerType IN (N'Customer', N'Supplier')
+            BEGIN
+                DECLARE @ParentCode NVARCHAR(20) = CASE WHEN @PartnerType = N'Customer' THEN N'12' ELSE N'21' END;
+                DECLARE @AccountPrefix NVARCHAR(20) = CASE WHEN @PartnerType = N'Customer' THEN N'عميل - ' ELSE N'مورد - ' END;
+                DECLARE @AccountType NVARCHAR(50) = CASE WHEN @PartnerType = N'Customer' THEN N'Assets' ELSE N'Liabilities' END;
+
+                DECLARE @TargetParentID INT = NULL;
+                SELECT TOP 1 @TargetParentID = AccountID
+                FROM [Accounting].[ChartOfAccounts] WITH (UPDLOCK, HOLDLOCK)
+                WHERE AccountCode = @ParentCode;
+
+                IF @TargetParentID IS NULL
+                BEGIN
+                    RAISERROR(N'الحساب الرئيسي (%s) غير موجود في شجرة الحسابات، تعذر إنشاء حساب للشريك.', 16, 1, @ParentCode);
+                END
+
+                DECLARE @MaxNumericCode BIGINT = NULL;
+                SELECT @MaxNumericCode = MAX(TRY_CAST(AccountCode AS BIGINT))
+                FROM [Accounting].[ChartOfAccounts] WITH (UPDLOCK, HOLDLOCK)
+                WHERE ParentAccountID = @TargetParentID
+                  AND TRY_CAST(AccountCode AS BIGINT) IS NOT NULL;
+
+                DECLARE @NextNumericCode BIGINT = CASE
+                    WHEN @MaxNumericCode IS NULL THEN CASE WHEN @PartnerType = N'Customer' THEN 1201 ELSE 2101 END
+                    ELSE @MaxNumericCode + 1
+                END;
+
+                WHILE EXISTS (
+                    SELECT 1
+                    FROM [Accounting].[ChartOfAccounts] WITH (UPDLOCK, HOLDLOCK)
+                    WHERE AccountCode = CAST(@NextNumericCode AS NVARCHAR(20))
+                )
+                BEGIN
+                    SET @NextNumericCode += 1;
+                END
+
+                DECLARE @NextCode NVARCHAR(20) = CAST(@NextNumericCode AS NVARCHAR(20));
+                DECLARE @CreatedAcc TABLE (AccountID INT NOT NULL);
+
+                INSERT INTO [Accounting].[ChartOfAccounts]
+                    (AccountCode, AccountName, ParentAccountID, AccountType, AccountLevel, IsTransactional)
+                OUTPUT INSERTED.AccountID INTO @CreatedAcc(AccountID)
+                VALUES
+                    (@NextCode, @AccountPrefix + @PartnerName, @TargetParentID, @AccountType, 2, 1);
+
+                SELECT TOP 1 @AccountID = AccountID FROM @CreatedAcc;
+
+                IF @AccountID IS NULL
+                BEGIN
+                    RAISERROR(N'فشل استرجاع رقم الحساب الجديد من شجرة الحسابات لربط الشريك.', 16, 1);
+                END
+            END
+
+            DECLARE @CreatedPartner TABLE (PartnerID INT NOT NULL);
+            INSERT INTO [Sales].[Partners]
+                (PartnerName, PartnerType, Phone, Address, CurrentBalance, IsActive, AccountID)
+            OUTPUT INSERTED.PartnerID INTO @CreatedPartner(PartnerID)
+            VALUES
+                (@PartnerName, @PartnerType, @Phone, @Address, 0, 1, @AccountID);
+
+            SELECT TOP 1 @PartnerID = PartnerID FROM @CreatedPartner;
+
+            IF @PartnerID IS NULL
+            BEGIN
+                RAISERROR(N'فشل استرجاع رقم الشريك الجديد بعد الحفظ.', 16, 1);
+            END
+        END
+        ELSE
+        BEGIN
+            DECLARE @ExistingAccountID INT = NULL;
+            DECLARE @ExistsPartner BIT = 0;
+
+            SELECT
+                @ExistsPartner = 1,
+                @ExistingAccountID = AccountID
+            FROM [Sales].[Partners] WITH (UPDLOCK, HOLDLOCK)
+            WHERE PartnerID = @PartnerID;
+
+            IF @ExistsPartner = 0
+            BEGIN
+                RAISERROR(N'الشريك المحدد غير موجود للتعديل.', 16, 1);
+            END
+
+            -- الحفاظ على AccountID الحالي عند عدم تمرير حساب جديد من شاشة التعديل
+            DECLARE @FinalAccountID INT = COALESCE(@AccountID, @ExistingAccountID);
+
+            UPDATE [Sales].[Partners]
+            SET PartnerName = @PartnerName,
+                PartnerType = @PartnerType,
+                Phone       = @Phone,
+                Address     = @Address,
+                AccountID   = @FinalAccountID
+            WHERE PartnerID = @PartnerID;
+
+            SET @AccountID = @FinalAccountID;
+        END
+
+        SET @OutPartnerID = @PartnerID;
+        SET @OutAccountID = @AccountID;
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+
+        IF ISNULL(@SuppressResult, 0) = 0
+        BEGIN
+            SELECT
+                p.PartnerID,
+                p.AccountID,
+                c.AccountCode
+            FROM [Sales].[Partners] p
+            LEFT JOIN [Accounting].[ChartOfAccounts] c ON p.AccountID = c.AccountID
+            WHERE p.PartnerID = @PartnerID;
+        END
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() <> -1
+        BEGIN
+            ROLLBACK TRANSACTION sp_Partner_Save_SP;
+        END
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE(),
+                @ErrSev INT = ERROR_SEVERITY(),
+                @ErrState INT = ERROR_STATE();
+        RAISERROR(@ErrMsg, @ErrSev, @ErrState);
+    END CATCH
+END
+GO
+
+-- تحديث sp_Integration_EnsureProviderEntityAndAccount لاستدعاء sp_Partner_Save بدلاً من الاعتماد على التريجر الملغى
+IF OBJECT_ID('[Accounting].[sp_Integration_EnsureProviderEntityAndAccount]', 'P') IS NOT NULL
+    DROP PROCEDURE [Accounting].[sp_Integration_EnsureProviderEntityAndAccount];
+GO
+CREATE PROCEDURE [Accounting].[sp_Integration_EnsureProviderEntityAndAccount]
+    @ProviderID INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @ProviderCode NVARCHAR(50),
+            @ProviderNameAr NVARCHAR(150),
+            @ProviderCategory NVARCHAR(50),
+            @LinkedAccountID INT,
+            @CommissionAccountID INT,
+            @PartnerID INT,
+            @ConnectionStatus NVARCHAR(50);
+
+    SELECT
+        @ProviderCode = ProviderCode,
+        @ProviderNameAr = ProviderNameAr,
+        @ProviderCategory = ProviderCategory,
+        @LinkedAccountID = LinkedAccountID,
+        @CommissionAccountID = CommissionAccountID,
+        @PartnerID = PartnerID,
+        @ConnectionStatus = ConnectionStatus
+    FROM [Settings].[IntegrationProviders]
+    WHERE ProviderID = @ProviderID;
+
+    IF @ConnectionStatus NOT IN ('SandboxVerified', 'LiveVerified')
+        RETURN;
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION sp_EnsureProvKnet_SP;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        DECLARE @CommParentID INT = NULL,
+                @CommParentCode NVARCHAR(20) = '65',
+                @CommParentLevel INT = 1;
+
+        SELECT TOP 1
+            @CommParentID = AccountID,
+            @CommParentCode = AccountCode,
+            @CommParentLevel = ISNULL(AccountLevel, 1)
+        FROM [Accounting].[ChartOfAccounts]
+        WHERE AccountCode = '65';
+
+        IF @CommParentID IS NULL
+        BEGIN
+            DECLARE @ExpenseRootID INT = NULL;
+            SELECT TOP 1 @ExpenseRootID = AccountID
+            FROM [Accounting].[ChartOfAccounts]
+            WHERE AccountType = 'Expenses' AND ParentAccountID IS NULL
+            ORDER BY AccountLevel ASC, AccountCode ASC;
+
+            IF @ExpenseRootID IS NULL
+                SELECT TOP 1 @ExpenseRootID = AccountID
+                FROM [Accounting].[ChartOfAccounts]
+                WHERE AccountCode IN ('5', '6', '42', '4') AND AccountType = 'Expenses'
+                ORDER BY AccountLevel ASC;
+
+            INSERT INTO [Accounting].[ChartOfAccounts] (
+                AccountCode, AccountName, ParentAccountID, AccountType, AccountLevel, IsTransactional
+            )
+            VALUES (
+                '65',
+                N'مصروف عمولات بوابات الدفع الإلكتروني',
+                @ExpenseRootID,
+                'Expenses',
+                CASE WHEN @ExpenseRootID IS NULL THEN 0 ELSE 1 END,
+                0
+            );
+            SET @CommParentID = SCOPE_IDENTITY();
+            SET @CommParentCode = '65';
+            SET @CommParentLevel = CASE WHEN @ExpenseRootID IS NULL THEN 0 ELSE 1 END;
+        END
+        ELSE
+        BEGIN
+            UPDATE [Accounting].[ChartOfAccounts]
+            SET IsTransactional = 0
+            WHERE AccountID = @CommParentID AND IsTransactional <> 0;
+        END
+
+        -- أ) حساب عمولة البوابة
+        IF @ProviderCategory = 'PAYMENT_GATEWAY' AND (
+            @CommissionAccountID IS NULL
+            OR @CommissionAccountID = @CommParentID
+            OR NOT EXISTS (SELECT 1 FROM [Accounting].[ChartOfAccounts] WHERE AccountID = @CommissionAccountID AND IsTransactional = 1)
+        )
+        BEGIN
+            SET @CommissionAccountID = NULL;
+
+            IF @ProviderCode IN ('TAP_KNET', 'MYFATOORAH_KNET')
+            BEGIN
+                DECLARE @ParentGatewayCode NVARCHAR(50) = CASE WHEN @ProviderCode = 'TAP_KNET' THEN 'TAP' ELSE 'MYFATOORAH' END;
+                SELECT TOP 1 @CommissionAccountID = p.CommissionAccountID
+                FROM [Settings].[IntegrationProviders] p
+                INNER JOIN [Accounting].[ChartOfAccounts] c ON p.CommissionAccountID = c.AccountID
+                WHERE p.ProviderCode = @ParentGatewayCode
+                  AND c.IsTransactional = 1;
+            END
+
+            IF @CommissionAccountID IS NULL AND @CommParentID IS NOT NULL
+            BEGIN
+                DECLARE @CommTargetName NVARCHAR(150) = CASE
+                    WHEN @ProviderCode = 'TAP_KNET' THEN N'مصروف عمولات - بوابة الدفع Tap Payments'
+                    WHEN @ProviderCode = 'MYFATOORAH_KNET' THEN N'مصروف عمولات - بوابة الدفع MyFatoorah'
+                    ELSE N'مصروف عمولات - ' + @ProviderNameAr
+                END;
+
+                SELECT TOP 1 @CommissionAccountID = AccountID
+                FROM [Accounting].[ChartOfAccounts]
+                WHERE ParentAccountID = @CommParentID
+                  AND (
+                      AccountName = @CommTargetName
+                      OR AccountName = N'مصروف عمولات - ' + @ProviderNameAr
+                      OR (@ProviderCode NOT IN ('TAP_KNET', 'MYFATOORAH_KNET') AND AccountName LIKE N'%' + @ProviderCode + N'%')
+                  )
+                  AND IsTransactional = 1;
+
+                IF @CommissionAccountID IS NULL
+                BEGIN
+                    DECLARE @MaxCommChildCode NVARCHAR(20) = NULL;
+                    SELECT @MaxCommChildCode = MAX(AccountCode)
+                    FROM [Accounting].[ChartOfAccounts]
+                    WHERE ParentAccountID = @CommParentID AND ISNUMERIC(AccountCode) = 1;
+
+                    DECLARE @NewCommChildCode NVARCHAR(20) = CASE
+                        WHEN @MaxCommChildCode IS NULL THEN @CommParentCode + '01'
+                        ELSE CAST((CAST(@MaxCommChildCode AS BIGINT) + 1) AS NVARCHAR(20))
+                    END;
+
+                    WHILE EXISTS (SELECT 1 FROM [Accounting].[ChartOfAccounts] WHERE AccountCode = @NewCommChildCode)
+                        SET @NewCommChildCode = CAST((CAST(@NewCommChildCode AS BIGINT) + 1) AS NVARCHAR(20));
+
+                    INSERT INTO [Accounting].[ChartOfAccounts] (
+                        AccountCode, AccountName, ParentAccountID, AccountType, AccountLevel, IsTransactional
+                    )
+                    VALUES (
+                        @NewCommChildCode,
+                        @CommTargetName,
+                        @CommParentID,
+                        'Expenses',
+                        @CommParentLevel + 1,
+                        1
+                    );
+                    SET @CommissionAccountID = SCOPE_IDENTITY();
+                END
+            END
+
+            IF @CommissionAccountID IS NOT NULL
+            BEGIN
+                UPDATE [Settings].[IntegrationProviders]
+                SET CommissionAccountID = @CommissionAccountID
+                WHERE ProviderID = @ProviderID;
+            END
+        END
+
+        -- ب) منصات التوصيل
+        IF @ProviderCategory = 'DELIVERY_PLATFORM'
+        BEGIN
+            IF @PartnerID IS NULL OR NOT EXISTS (SELECT 1 FROM [Sales].[Partners] WHERE PartnerID = @PartnerID)
+            BEGIN
+                SELECT TOP 1 @PartnerID = PartnerID
+                FROM [Sales].[Partners]
+                WHERE PartnerType = 'Customer'
+                  AND (PartnerName = @ProviderNameAr OR PartnerName LIKE N'%' + @ProviderCode + N'%');
+
+                IF @PartnerID IS NULL
+                BEGIN
+                    DECLARE @DeliveryAddress NVARCHAR(255) = N'منصة طلبات وتوصيل إلكترونية (' + @ProviderCode + N')';
+                    EXEC [Sales].[sp_Partner_Save]
+                        @PartnerID      = 0,
+                        @PartnerName    = @ProviderNameAr,
+                        @PartnerType    = N'Customer',
+                        @Phone          = N'',
+                        @Address        = @DeliveryAddress,
+                        @AccountID      = NULL,
+                        @SuppressResult = 1,
+                        @OutPartnerID   = @PartnerID OUTPUT,
+                        @OutAccountID   = @LinkedAccountID OUTPUT;
+                END
+            END
+
+            SELECT @LinkedAccountID = AccountID FROM [Sales].[Partners] WHERE PartnerID = @PartnerID;
+
+            UPDATE [Settings].[IntegrationProviders]
+            SET PartnerID = @PartnerID,
+                LinkedAccountID = @LinkedAccountID
+            WHERE ProviderID = @ProviderID;
+
+            IF @TranCounter = 0 COMMIT TRANSACTION;
+            RETURN;
+        END
+
+        -- ج) بوابات الدفع (روابط أو دفع مباشر KNET): حساب فرعي مستقل تحت الحساب البنكي/النقدي '11'
+        IF @ProviderCategory = 'PAYMENT_GATEWAY' AND (
+            @LinkedAccountID IS NULL
+            OR NOT EXISTS (SELECT 1 FROM [Accounting].[ChartOfAccounts] WHERE AccountID = @LinkedAccountID AND IsTransactional = 1)
+        )
+        BEGIN
+            DECLARE @CashParentID INT = NULL;
+            SELECT TOP 1 @CashParentID = AccountID FROM [Accounting].[ChartOfAccounts] WHERE AccountCode = '11';
+            IF @CashParentID IS NULL
+                SELECT TOP 1 @CashParentID = AccountID FROM [Accounting].[ChartOfAccounts] WHERE AccountID = 10;
+            IF @CashParentID IS NULL
+                SELECT TOP 1 @CashParentID = AccountID FROM [Accounting].[ChartOfAccounts] WHERE AccountCode = '1102' OR AccountName LIKE N'%البنك%';
+
+            IF @CashParentID IS NOT NULL
+            BEGIN
+                DECLARE @ParentCode NVARCHAR(20), @ParentLevel INT;
+                SELECT @ParentCode = AccountCode, @ParentLevel = ISNULL(AccountLevel, 1)
+                FROM [Accounting].[ChartOfAccounts]
+                WHERE AccountID = @CashParentID;
+
+                DECLARE @TargetBankAccName NVARCHAR(150) = CASE
+                    WHEN @ProviderCode = 'TAP_KNET' THEN N'TapKnet'
+                    WHEN @ProviderCode = 'MYFATOORAH_KNET' THEN N'MyFatoorahKnet'
+                    ELSE @ProviderNameAr
+                END;
+
+                SET @LinkedAccountID = NULL;
+                SELECT TOP 1 @LinkedAccountID = AccountID
+                FROM [Accounting].[ChartOfAccounts]
+                WHERE ParentAccountID = @CashParentID
+                  AND (
+                      AccountName = @TargetBankAccName
+                      OR (@ProviderCode NOT IN ('TAP_KNET', 'MYFATOORAH_KNET') AND (AccountName = @ProviderNameAr OR AccountName LIKE N'%' + @ProviderCode + N'%'))
+                  )
+                  AND IsTransactional = 1;
+
+                IF @LinkedAccountID IS NULL
+                BEGIN
+                    UPDATE [Accounting].[ChartOfAccounts] SET IsTransactional = 0 WHERE AccountID = @CashParentID;
+
+                    DECLARE @MaxChildCode NVARCHAR(20) = NULL;
+                    SELECT @MaxChildCode = MAX(AccountCode)
+                    FROM [Accounting].[ChartOfAccounts]
+                    WHERE ParentAccountID = @CashParentID AND ISNUMERIC(AccountCode) = 1;
+
+                    DECLARE @NewAccountCode NVARCHAR(20) = CASE
+                        WHEN @MaxChildCode IS NULL THEN @ParentCode + '01'
+                        ELSE CAST((CAST(@MaxChildCode AS BIGINT) + 1) AS NVARCHAR(20))
+                    END;
+
+                    WHILE EXISTS (SELECT 1 FROM [Accounting].[ChartOfAccounts] WHERE AccountCode = @NewAccountCode)
+                        SET @NewAccountCode = CAST((CAST(@NewAccountCode AS BIGINT) + 1) AS NVARCHAR(20));
+
+                    INSERT INTO [Accounting].[ChartOfAccounts] (
+                        AccountCode, AccountName, ParentAccountID, AccountType, AccountLevel, IsTransactional
+                    )
+                    VALUES (
+                        @NewAccountCode,
+                        @TargetBankAccName,
+                        @CashParentID,
+                        'Assets',
+                        @ParentLevel + 1,
+                        1
+                    );
+
+                    SET @LinkedAccountID = SCOPE_IDENTITY();
+                END
+
+                IF @LinkedAccountID IS NOT NULL
+                BEGIN
+                    UPDATE [Settings].[IntegrationProviders]
+                    SET LinkedAccountID = @LinkedAccountID
+                    WHERE ProviderID = @ProviderID;
+                END
+            END
+        END
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() <> -1
+        BEGIN
+            ROLLBACK TRANSACTION sp_EnsureProvKnet_SP;
+        END
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE(), @ErrSev INT = ERROR_SEVERITY(), @ErrState INT = ERROR_STATE();
+        RAISERROR(@ErrMsg, @ErrSev, @ErrState);
+    END CATCH
+END
+GO
+
+-- ============================================================================================================
+-- حصر المواد الخام / المكونات المتاحة في شاشة الوصفات بالأصناف الموجودة في المستودع المحدد فقط
+-- ============================================================================================================
+IF OBJECT_ID('[Inventory].[sp_Product_GetForRecipeIngredients]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Product_GetForRecipeIngredients];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_Product_GetForRecipeIngredients]
+    @WarehouseID INT = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @ProductionMode BIT = ISNULL((SELECT TOP 1 ProductionMode FROM [Settings].[CompanySettings]), 0);
+    DECLARE @RecipeMode NVARCHAR(40) = N'AvgCostPrice';
+    IF OBJECT_ID('[Settings].[InventoryCostingSettings]', 'U') IS NOT NULL
+        SELECT TOP 1 @RecipeMode = ISNULL([RecipeCostCalculationMode], N'AvgCostPrice')
+        FROM [Settings].[InventoryCostingSettings] WHERE [SettingID] = 1;
+
+    SELECT
+        p.ProductID,
+        p.ProductName,
+        p.ProductNameEn,
+        p.Barcode,
+        p.CategoryID,
+        c.CatName,
+        p.UnitID,
+        u.UnitName,
+        CAST(
+            CASE
+                WHEN @RecipeMode = N'LastPurchasePrice' AND ISNULL(p.ProductType, 1) IN (0, 1) THEN
+                    CASE
+                        WHEN @WarehouseID IS NOT NULL THEN COALESCE(NULLIF(PS.LastPurchasePrice, 0), NULLIF(PS.AvgCostPrice, 0), NULLIF(MinStock.MinLastCost, 0), NULLIF(MinStock.MinAvgCost, 0), p.PurchasePrice, 0)
+                        ELSE COALESCE(NULLIF(MinStock.MinLastCost, 0), NULLIF(MinStock.MinAvgCost, 0), p.PurchasePrice, 0)
+                    END
+                ELSE
+                    CASE
+                        WHEN @WarehouseID IS NOT NULL THEN COALESCE(NULLIF(PS.AvgCostPrice, 0), NULLIF(PS.LastPurchasePrice, 0), NULLIF(MinStock.MinAvgCost, 0), p.PurchasePrice, 0)
+                        ELSE COALESCE(NULLIF(MinStock.MinAvgCost, 0), NULLIF(MinStock.MinLastCost, 0), p.PurchasePrice, 0)
+                    END
+            END AS DECIMAL(18, 3)
+        ) AS PurchasePrice,
+        p.SalePrice,
+        p.AlertQty,
+        p.IsActive,
+        ISNULL(p.ProductType, 1) AS ProductType
+    FROM [Inventory].[Products] p
+    LEFT JOIN [Settings].[Categories] c ON p.CategoryID = c.CatID
+    LEFT JOIN [Settings].[Units] u ON p.UnitID = u.UnitID
+    LEFT JOIN [Inventory].[ProductStock] PS ON PS.ProductID = p.ProductID AND PS.WarehouseID = @WarehouseID
+    OUTER APPLY (
+        SELECT
+            MIN(NULLIF(AvgCostPrice, 0))      AS MinAvgCost,
+            MIN(NULLIF(LastPurchasePrice, 0)) AS MinLastCost
+        FROM [Inventory].[ProductStock]
+        WHERE ProductID = p.ProductID
+    ) MinStock
+    WHERE p.IsActive = 1
+      AND (@ProductionMode = 0 OR ISNULL(p.ProductType, 1) IN (0, 1, 3))
+      AND (@WarehouseID IS NULL OR PS.StockID IS NOT NULL)
+    ORDER BY p.ProductName;
+END
+GO
+
+-- ============================================================================================================
+-- ضمان إرجاع سعر الوحدة والإجمالي لحركات التحويلات المخزنية في بطاقة الصنف مع الرجوع لتكلفة المستودع عند الحاجة
+-- ============================================================================================================
+IF OBJECT_ID('[Inventory].[sp_ProductCard_GetMovements]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_ProductCard_GetMovements];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_ProductCard_GetMovements]
+    @ProductID   INT,
+    @FilterType  NVARCHAR(10) = 'ALL',  -- 'ALL' | 'IN' | 'OUT'
+    @PageNumber  INT          = 1,
+    @PageSize    INT          = 15
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    ;WITH AllMovements AS (
+        -- أ. الفواتير
+        SELECT
+            h.InvID,
+            CAST(h.InvID AS NVARCHAR(50)) AS ReferenceNo,
+            h.InvDate,
+            h.InvType,
+            CASE WHEN h.InvType = N'Purchase' THEN N'IN' ELSE N'OUT' END AS MovementDirection,
+            CASE WHEN h.InvType = N'Purchase' THEN N'فاتورة شراء' ELSE N'فاتورة بيع' END AS InvTypeName,
+            d.Quantity,
+            d.UnitPrice,
+            d.TotalPrice,
+            p.PartnerName
+        FROM [Sales].[InvoiceDetails] d
+        INNER JOIN [Sales].[InvoiceHeader] h ON d.InvID = h.InvID
+        LEFT JOIN [Sales].[Partners] p ON h.PartnerID = p.PartnerID
+        WHERE d.ProductID = @ProductID AND h.IsPosted = 1
+
+        UNION ALL
+
+        -- ب. الهوالك
+        SELECT
+            h.WastageID AS InvID,
+            N'W-' + CAST(h.WastageID AS NVARCHAR(50)) AS ReferenceNo,
+            h.WastageDate AS InvDate,
+            N'Wastage' AS InvType,
+            N'OUT' AS MovementDirection,
+            N'إهلاك بضاعة' AS InvTypeName,
+            d.Quantity,
+            d.CostPrice AS UnitPrice,
+            d.Quantity * d.CostPrice AS TotalPrice,
+            w.WarehouseName AS PartnerName
+        FROM [Inventory].[WastageDetails] d
+        INNER JOIN [Inventory].[WastageHeader] h ON d.WastageID = h.WastageID
+        LEFT JOIN [Settings].[Warehouses] w ON h.WarehouseID = w.WarehouseID
+        WHERE d.ProductID = @ProductID AND h.IsPosted = 1
+
+        UNION ALL
+
+        -- ج. الجرود
+        SELECT
+            h.StockTakeID AS InvID,
+            N'ST-' + CAST(h.StockTakeID AS NVARCHAR(50)) AS ReferenceNo,
+            h.StockTakeDate AS InvDate,
+            N'StockTake' AS InvType,
+            CASE WHEN d.DifferenceQuantity > 0 THEN N'IN' ELSE N'OUT' END AS MovementDirection,
+            CASE WHEN d.DifferenceQuantity > 0 THEN N'تسوية جرد (زيادة)' ELSE N'تسوية جرد (عجز)' END AS InvTypeName,
+            ABS(d.DifferenceQuantity) AS Quantity,
+            d.CostPrice AS UnitPrice,
+            ABS(d.DifferenceQuantity * d.CostPrice) AS TotalPrice,
+            w.WarehouseName AS PartnerName
+        FROM [Inventory].[StockTakeDetails] d
+        INNER JOIN [Inventory].[StockTakeHeader] h ON d.StockTakeID = h.StockTakeID
+        LEFT JOIN [Settings].[Warehouses] w ON h.WarehouseID = w.WarehouseID
+        WHERE d.ProductID = @ProductID AND h.Status = N'Approved' AND d.DifferenceQuantity <> 0
+
+        UNION ALL
+
+        -- د. التحويلات المخزنية (صادر من المخزن المحول منه)
+        SELECT
+            th.TransferID AS InvID,
+            N'TR-' + CAST(th.TransferID AS NVARCHAR(50)) AS ReferenceNo,
+            th.TransferDate AS InvDate,
+            N'TransferOut' AS InvType,
+            N'OUT' AS MovementDirection,
+            N'تحويل مخزني (صادر)' AS InvTypeName,
+            td.Quantity,
+            CAST(COALESCE(NULLIF(td.UnitCost, 0), NULLIF(psFrom.AvgCostPrice, 0), NULLIF(p.PurchasePrice, 0), 0) AS DECIMAL(18, 3)) AS UnitPrice,
+            CAST(COALESCE(NULLIF(td.TotalCost, 0), td.Quantity * COALESCE(NULLIF(td.UnitCost, 0), NULLIF(psFrom.AvgCostPrice, 0), NULLIF(p.PurchasePrice, 0), 0), 0) AS DECIMAL(18, 3)) AS TotalPrice,
+            ISNULL(wFrom.WarehouseName, N'') + N' ← ' + ISNULL(wTo.WarehouseName, N'') AS PartnerName
+        FROM [Inventory].[TransferDetails] td
+        INNER JOIN [Inventory].[TransferHeader] th ON td.TransferID = th.TransferID
+        INNER JOIN [Inventory].[Products] p ON td.ProductID = p.ProductID
+        LEFT JOIN [Inventory].[ProductStock] psFrom ON psFrom.ProductID = td.ProductID AND psFrom.WarehouseID = th.FromWarehouseID
+        LEFT JOIN [Settings].[Warehouses] wFrom ON th.FromWarehouseID = wFrom.WarehouseID
+        LEFT JOIN [Settings].[Warehouses] wTo   ON th.ToWarehouseID   = wTo.WarehouseID
+        WHERE td.ProductID = @ProductID AND th.IsPosted = 1
+
+        UNION ALL
+
+        -- هـ. التحويلات المخزنية (وارد إلى المخزن المحول إليه)
+        SELECT
+            th.TransferID AS InvID,
+            N'TR-' + CAST(th.TransferID AS NVARCHAR(50)) AS ReferenceNo,
+            th.TransferDate AS InvDate,
+            N'TransferIn' AS InvType,
+            N'IN' AS MovementDirection,
+            N'تحويل مخزني (وارد)' AS InvTypeName,
+            td.Quantity,
+            CAST(COALESCE(NULLIF(td.UnitCost, 0), NULLIF(psFrom.AvgCostPrice, 0), NULLIF(p.PurchasePrice, 0), 0) AS DECIMAL(18, 3)) AS UnitPrice,
+            CAST(COALESCE(NULLIF(td.TotalCost, 0), td.Quantity * COALESCE(NULLIF(td.UnitCost, 0), NULLIF(psFrom.AvgCostPrice, 0), NULLIF(p.PurchasePrice, 0), 0), 0) AS DECIMAL(18, 3)) AS TotalPrice,
+            ISNULL(wTo.WarehouseName, N'') + N' (من ' + ISNULL(wFrom.WarehouseName, N'') + N')' AS PartnerName
+        FROM [Inventory].[TransferDetails] td
+        INNER JOIN [Inventory].[TransferHeader] th ON td.TransferID = th.TransferID
+        INNER JOIN [Inventory].[Products] p ON td.ProductID = p.ProductID
+        LEFT JOIN [Inventory].[ProductStock] psFrom ON psFrom.ProductID = td.ProductID AND psFrom.WarehouseID = th.FromWarehouseID
+        LEFT JOIN [Settings].[Warehouses] wFrom ON th.FromWarehouseID = wFrom.WarehouseID
+        LEFT JOIN [Settings].[Warehouses] wTo   ON th.ToWarehouseID   = wTo.WarehouseID
+        WHERE td.ProductID = @ProductID AND th.IsPosted = 1
+    )
+    SELECT
+        InvID,
+        ReferenceNo,
+        InvDate,
+        InvType,
+        MovementDirection,
+        InvTypeName,
+        Quantity,
+        UnitPrice,
+        TotalPrice,
+        PartnerName,
+        COUNT(*) OVER () AS TotalCount
+    FROM AllMovements
+    WHERE (
+            @FilterType = N'ALL'
+         OR (@FilterType = N'IN' AND MovementDirection = N'IN')
+         OR (@FilterType = N'OUT' AND MovementDirection = N'OUT')
+          )
+    ORDER BY InvDate DESC, InvID DESC
+    OFFSET (@PageNumber - 1) * @PageSize ROWS
+    FETCH NEXT @PageSize ROWS ONLY;
+END
+GO
+
+-- ============================================================================================================
+-- تريجر مزامنة اسم العميل أو المورد مع شجرة الحسابات تلقائياً عند تعديل الاسم فقط ضمن نفس المعاملة الذرية
+-- ============================================================================================================
+IF OBJECT_ID('[Sales].[trg_Partners_AfterUpdate]', 'TR') IS NOT NULL
+    DROP TRIGGER [Sales].[trg_Partners_AfterUpdate];
+GO
+
+CREATE TRIGGER [Sales].[trg_Partners_AfterUpdate]
+ON [Sales].[Partners]
+AFTER UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    -- التنفيذ فقط عند شمول حقل الاسم في التعديل
+    IF NOT UPDATE(PartnerName) RETURN;
+
+    -- التحقق من وجود تغيير فعلي في اسم عميل أو مورد مرتبط بحساب في شجرة الحسابات
+    IF NOT EXISTS (
+        SELECT 1
+        FROM inserted i
+        INNER JOIN deleted d ON i.PartnerID = d.PartnerID
+        WHERE i.AccountID IS NOT NULL
+          AND i.PartnerType IN (N'Customer', N'Supplier')
+          AND LEN(LTRIM(RTRIM(ISNULL(i.PartnerName, N'')))) > 0
+          AND LTRIM(RTRIM(ISNULL(i.PartnerName, N''))) <> LTRIM(RTRIM(ISNULL(d.PartnerName, N'')))
+    )
+        RETURN;
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION trg_PartnerUpd_SP;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        UPDATE c
+        SET c.AccountName = LEFT(
+            CASE
+                WHEN i.PartnerType = N'Customer' THEN N'عميل - ' + LTRIM(RTRIM(i.PartnerName))
+                ELSE N'مورد - ' + LTRIM(RTRIM(i.PartnerName))
+            END,
+            150
+        )
+        FROM [Accounting].[ChartOfAccounts] c
+        INNER JOIN inserted i ON c.AccountID = i.AccountID
+        INNER JOIN deleted d  ON d.PartnerID = i.PartnerID
+        WHERE i.AccountID IS NOT NULL
+          AND i.PartnerType IN (N'Customer', N'Supplier')
+          AND LEN(LTRIM(RTRIM(ISNULL(i.PartnerName, N'')))) > 0
+          AND LTRIM(RTRIM(ISNULL(i.PartnerName, N''))) <> LTRIM(RTRIM(ISNULL(d.PartnerName, N'')))
+          AND ISNULL(c.IsTransactional, 1) = 1
+          AND LTRIM(RTRIM(ISNULL(c.AccountCode, N''))) NOT IN (N'12', N'21');
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() = 1
+        BEGIN
+            ROLLBACK TRANSACTION trg_PartnerUpd_SP;
+        END
+        ELSE IF @@TRANCOUNT > 0
+        BEGIN
+            ROLLBACK TRANSACTION;
+        END
+
+        DECLARE @ErrMsg   NVARCHAR(4000) = ERROR_MESSAGE(),
+                @ErrSev   INT            = ERROR_SEVERITY(),
+                @ErrState INT            = ERROR_STATE();
+        RAISERROR(@ErrMsg, @ErrSev, @ErrState);
+    END CATCH
+END
+GO
+
+
+-- =================================================================================
+-- فهرس مساند لتقارير التوصيل حسب تاريخ التوصيل في [Sales].[TempOrderInfo]
+-- =================================================================================
+IF NOT EXISTS (
+    SELECT 1
+    FROM sys.indexes
+    WHERE name = N'IX_TempOrderInfo_DeliveryDate'
+      AND object_id = OBJECT_ID(N'[Sales].[TempOrderInfo]')
+)
+BEGIN
+    CREATE NONCLUSTERED INDEX [IX_TempOrderInfo_DeliveryDate]
+    ON [Sales].[TempOrderInfo] ([DeliveryDate])
+    INCLUDE ([InvID], [CustomerName], [Phone], [Address], [DeliveryTime]);
+END
+GO
+
+-- =================================================================================
+-- تقرير طلبات التوصيل المرتبطة بجدول [Sales].[TempOrderInfo]
+-- يدعم الفلترة حسب تاريخ التوصيل (DeliveryDate) أو تاريخ الطلب (OrderDate)
+-- مع عرض عدد الطلبات المرحلة/الموصلة وقيمتها وأرقام الفواتير وأسماء العملاء
+-- =================================================================================
+IF OBJECT_ID('[Sales].[sp_Report_TempOrderDeliveries]', 'P') IS NOT NULL
+    DROP PROCEDURE [Sales].[sp_Report_TempOrderDeliveries];
+GO
+
+CREATE PROCEDURE [Sales].[sp_Report_TempOrderDeliveries]
+    @StartDate      DATE,
+    @EndDate        DATE,
+    @DateFilterMode NVARCHAR(20) = N'DeliveryDate',
+    @WarehouseID    INT = 0,
+    @PartnerID      INT = 0,
+    @StatusFilter   INT = -1   -- -1 = الكل، 1 = تم التوصيل/مرحّل (IsPosted = 1)، 0 = قيد التجهيز/مسودة (IsPosted = 0)
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @Mode NVARCHAR(20) = CASE
+        WHEN LOWER(LTRIM(RTRIM(ISNULL(@DateFilterMode, N'')))) = N'orderdate' THEN N'OrderDate'
+        ELSE N'DeliveryDate'
+    END;
+
+    SELECT
+        t.TempOrderID,
+        h.InvID,
+        h.InvDate,
+        t.DeliveryDate,
+        ISNULL(NULLIF(LTRIM(RTRIM(t.DeliveryTime)), ''), N'-') AS DeliveryTime,
+        ISNULL(h.PartnerID, 0) AS PartnerID,
+        COALESCE(
+            NULLIF(LTRIM(RTRIM(t.CustomerName)), N''),
+            NULLIF(LTRIM(RTRIM(p.PartnerName)), N''),
+            N'عميل توصيل'
+        ) AS CustomerName,
+        ISNULL(p.PartnerName, N'-') AS PartnerName,
+        COALESCE(
+            NULLIF(LTRIM(RTRIM(t.Phone)), ''),
+            NULLIF(LTRIM(RTRIM(p.Phone)), ''),
+            N'-'
+        ) AS Phone,
+        ISNULL(NULLIF(LTRIM(RTRIM(t.Address)), N''), N'-') AS Address,
+        ISNULL(w.WarehouseName, N'المخزن الرئيسي') AS WarehouseName,
+        ISNULL(u.FullName, ISNULL(u.Username, N'-')) AS UserName,
+        ISNULL((SELECT COUNT(*) FROM [Sales].[InvoiceDetails] d WHERE d.InvID = h.InvID), 0) AS ItemsCount,
+        ISNULL(h.TotalAmount, 0) AS TotalAmount,
+        ISNULL(h.Discount, 0) AS Discount,
+        ISNULL(h.NetAmount, 0) AS NetAmount,
+        ISNULL(h.PaidAmount, 0) AS PaidAmount,
+        ISNULL(h.Remainder, 0) AS Remainder,
+        CAST(ISNULL(h.IsPosted, 0) AS BIT) AS IsPosted,
+        ISNULL(h.Notes, N'') AS Notes,
+        t.CreatedAt
+    FROM [Sales].[TempOrderInfo] t
+    INNER JOIN [Sales].[InvoiceHeader] h ON t.InvID = h.InvID
+    LEFT JOIN [Sales].[Partners] p ON h.PartnerID = p.PartnerID
+    LEFT JOIN [Settings].[Warehouses] w ON h.WarehouseID = w.WarehouseID
+    LEFT JOIN [Security].[Users] u ON h.UserID = u.UserID
+    WHERE ISNULL(h.InvType, N'Sales') NOT IN (N'Purchase', N'مشتريات')
+      AND (
+            (@Mode = N'DeliveryDate' AND CAST(t.DeliveryDate AS DATE) BETWEEN @StartDate AND @EndDate)
+         OR (@Mode = N'OrderDate'    AND CAST(h.InvDate AS DATE)      BETWEEN @StartDate AND @EndDate)
+      )
+      AND (@WarehouseID = 0 OR @WarehouseID IS NULL OR h.WarehouseID = @WarehouseID)
+      AND (@PartnerID   = 0 OR @PartnerID   IS NULL OR h.PartnerID   = @PartnerID)
+      AND (
+            @StatusFilter = -1
+         OR @StatusFilter IS NULL
+         OR (@StatusFilter = 1 AND ISNULL(h.IsPosted, 0) = 1)
+         OR (@StatusFilter = 0 AND ISNULL(h.IsPosted, 0) = 0)
+      )
+    ORDER BY
+        CASE WHEN @Mode = N'DeliveryDate' THEN CAST(ISNULL(t.DeliveryDate, h.InvDate) AS DATE) ELSE CAST(h.InvDate AS DATE) END DESC,
+        CASE WHEN NULLIF(LTRIM(RTRIM(t.DeliveryTime)), '') IS NULL THEN 1 ELSE 0 END,
+        t.DeliveryTime ASC,
+        h.InvID DESC;
+END
+GO

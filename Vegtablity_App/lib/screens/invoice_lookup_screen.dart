@@ -752,6 +752,9 @@ class InvoiceLookupScreen extends StatelessWidget {
     final String warehouseName = inv['WarehouseName']?.toString() ?? '-';
     final String userName = inv['UserName']?.toString() ?? '-';
     final String paymentAccName = _resolvePaymentAccountName(inv, context);
+    final int shiftId = _parseInt(inv['ShiftID'] ?? inv['shift_id']);
+    final String deviceName =
+        (inv['DeviceName'] ?? inv['device_name'] ?? '').toString().trim();
 
     final double grossTotal =
         _parseDouble(inv['TotalAmount'] ?? inv['original_total']);
@@ -869,6 +872,11 @@ class InvoiceLookupScreen extends StatelessWidget {
                 Icons.account_circle_outlined),
             _buildMetaRow(context.tr('inv_lookup_payment_acc'), paymentAccName,
                 Icons.account_balance_wallet_outlined),
+            if (shiftId > 0)
+              _buildMetaRow(
+                  'رقم الوردية', '#$shiftId', Icons.schedule_outlined),
+            if (deviceName.isNotEmpty)
+              _buildMetaRow('الجهاز المنشئ', deviceName, Icons.devices_outlined),
             if (generalNotes != null && generalNotes.trim().isNotEmpty)
               _buildMetaRow(context.tr('inv_lookup_notes'), generalNotes,
                   Icons.note_outlined),

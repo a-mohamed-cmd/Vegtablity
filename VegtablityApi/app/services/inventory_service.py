@@ -99,10 +99,30 @@ class InventoryService:
         finally:
             conn.close()
 
-    def get_product_stock_cost(self, product_id: int, warehouse_id: int) -> dict:
+    def get_product_stock_cost(self, product_id: int, warehouse_id: int, module: str = "Wastage", partner_id: int = None) -> dict:
         conn = get_db_connection()
         cursor = conn.cursor()
         try:
+            try:
+                cursor.execute(SP.PRODUCT_COST_BY_POLICY, (product_id, warehouse_id, module, partner_id))
+                cols = [c[0] for c in cursor.description]
+                row = cursor.fetchone()
+                if row:
+                    data = dict(zip(cols, row))
+                    return {
+                        "ProductID": product_id,
+                        "WarehouseID": warehouse_id,
+                        "StockQuantity": float(data.get("StockQuantity") or 0.0),
+                        "CostPrice": float(data.get("ResolvedCost") or 0.0),
+                        "AvgCostPrice": float(data.get("AvgCostPrice") or 0.0),
+                        "LastPurchasePrice": float(data.get("LastPurchasePrice") or 0.0),
+                        "PriceSource": data.get("PriceSource") or "",
+                        "PolicyApplied": data.get("PolicyApplied") or module,
+                    }
+            except Exception:
+                # Fallback آمن للنسخ القديمة قبل تنفيذ تحديث SQLVegtablity.sql
+                pass
+
             # Get stock quantity
             cursor.execute(SP.PRODUCT_STOCK_GET, (product_id, warehouse_id))
             qty_row = cursor.fetchone()

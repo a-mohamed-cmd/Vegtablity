@@ -169,6 +169,8 @@ Namespace Helpers
         Public Const SP_INVOICE_GETBYID As String = "[Sales].[sp_Invoice_GetByID]"
         Public Const SP_INVOICE_SAVE As String = "[Sales].[sp_Invoice_Save]"
         Public Const SP_INVOICE_SAVE_XML As String = "[Sales].[sp_Invoice_Save_XML]"
+        Public Const SP_INVOICE_UPDATE_WITH_DELIVERY_XML As String = "[Sales].[sp_Invoice_UpdateWithDelivery_XML]"
+        Public Const SP_INVOICE_SEARCH_BY_PHONE As String = "[Sales].[sp_Invoice_SearchByPhone]"
         Public Const SP_INVOICE_DELETE_BY_ID As String = "[Sales].[sp_Invoice_DeleteByID]"
         Public Const SP_INVOICE_GETPAGED As String = "[Sales].[sp_Invoice_GetPaged]"
         Public Const SP_CANCELLED_INVOICE_GET_PAGED As String = "[Sales].[sp_CancelledInvoice_GetPaged]"
@@ -185,6 +187,7 @@ Namespace Helpers
         ' Sales Schema - Temp Orders
         ' =============================================
         Public Const SP_TEMPORDER_GETDAILYDELIVERIES As String = "[Sales].[sp_TempOrder_GetDailyDeliveries]"
+        Public Const SP_TEMPORDER_GETDAILYDELIVERIES_REPORT As String = "[Sales].[sp_TempOrder_GetDailyDeliveriesReport]"
 
         ' =============================================
         ' Sales Schema - Quotations
@@ -205,6 +208,21 @@ Namespace Helpers
         ' =============================================
         Public Const SP_STOCK_GETBYPRODUCT As String = "[Inventory].[sp_Stock_GetByProduct]"
         Public Const SP_INVENTORY_GETAVGCOSTByPRODUCT As String = "[Inventory].[sp_Inventory_GetAvgCostByProduct]"
+        Public Const SP_INVENTORY_GET_PRODUCT_COST_BY_POLICY As String = "[Inventory].[sp_Inventory_GetProductCostByPolicy]"
+        Public Const SP_INVENTORY_RECALC_RECIPES_WITH_PREVIEW As String = "[Inventory].[sp_InventoryCosting_RecalculateRecipesWithPreview]"
+        Public Const SP_INVENTORY_COSTING_SETTINGS_GET As String = "[Settings].[sp_InventoryCostingSettings_Get]"
+        Public Const SP_INVENTORY_COSTING_SETTINGS_SAVE As String = "[Settings].[sp_InventoryCostingSettings_Save]"
+
+        ' =============================================
+        ' Inventory Schema - Warehouse Transfers (التحويلات المخزنية)
+        ' =============================================
+        Public Const SP_TRANSFER_GET_PRODUCT_COST As String = "[Inventory].[sp_Transfer_GetProductCost]"
+        Public Const SP_TRANSFER_SAVE_JSON As String = "[Inventory].[sp_Transfer_Save_JSON]"
+        Public Const SP_TRANSFER_POST As String = "[Inventory].[sp_Transfer_Post]"
+        Public Const SP_TRANSFER_UNPOST As String = "[Inventory].[sp_Transfer_Unpost]"
+        Public Const SP_TRANSFER_DELETE As String = "[Inventory].[sp_Transfer_Delete]"
+        Public Const SP_TRANSFER_GET_BY_ID As String = "[Inventory].[sp_Transfer_GetByID]"
+        Public Const SP_TRANSFER_GET_PAGED As String = "[Inventory].[sp_Transfer_GetPaged]"
 
         ' =============================================
         ' Sales Schema - Invoice Dashboard
@@ -335,5 +353,6 @@ Namespace Helpers
         Public Const SP_PAYMENTLINK_GETINVOICEQUICKINFO As String = "[Sales].[sp_InvoicePaymentLink_GetInvoiceQuickInfo]"
         Public Const SP_TALABATORDER_SAVEORUPDATE As String = "[Sales].[sp_TalabatOrder_SaveOrUpdate]"
         Public Const SP_TALABATORDER_GETFILTERED As String = "[Sales].[sp_TalabatOrder_GetFiltered]"
+        Public Const SP_REPORT_TEMPORDER_DELIVERIES As String = "[Sales].[sp_Report_TempOrderDeliveries]"
     End Class
 End Namespace

@@ -39,6 +39,7 @@
                                          Margin="3,2"
                                          DisplayMemberPath="SearchText"
                                          Watermark="اختر أو ابحث عن الصنف..."
+                                         PreviewKeyDown="ProductDropdown_PreviewKeyDown"
                                          SearchChanged="ProductDropdown_SearchChanged"
                                          ItemSelected="ProductDropdown_ItemSelected"
                                          ConfirmedAndMoveNext="ProductDropdown_ConfirmedAndMoveNext"/>
@@ -56,7 +57,9 @@
                      TextAlignment="Center"
                      HorizontalContentAlignment="Center"
                      VerticalContentAlignment="Center"
-                     Style="{DynamicResource ModernTextBoxStyle}"/>
+                     Style="{DynamicResource ModernTextBoxStyle}"
+                     helpers:TextBoxBehavior.SelectAllOnFocus="True"
+                     PreviewKeyDown="UnitBox_PreviewKeyDown"/>
 
             <!-- 3: Quoted Price NumericMathBox -->
             <controls:NumericMathBox x:Name="QuotedPriceBox"
@@ -68,7 +71,8 @@
                                      BoxFontWeight="Bold"
                                      TextForeground="#2563EB"
                                      ValueChanged="QuotedPriceBox_ValueChanged"
-                                     EnterCommitted="QuotedPriceBox_EnterCommitted"/>
+                                     EnterCommitted="QuotedPriceBox_EnterCommitted"
+                                     PreviewKeyDown="QuotedPriceBox_PreviewKeyDown"/>
 
             <!-- 4: Delete Button -->
             <Button x:Name="DeleteButton"

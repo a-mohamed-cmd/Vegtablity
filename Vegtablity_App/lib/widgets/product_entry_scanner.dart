@@ -14,6 +14,7 @@ enum CatalogSearchMode {
   targetProducts, // أصناف هدف الوصفة (2, 3) - sp_Product_GetForRecipeTarget(includeAll: true) - "اختيار منتج من القائمة"
   purchase,       // مشتريات (0, 1) - sp_Product_GetForPurchase - "كتالوج مواد المشتريات"
   sales,          // مبيعات (2) - sp_Product_GetForSales - "كتالوج منتجات المبيعات"
+  all,            // جميع الأصناف (0, 1, 2, 3) - للتحويلات المخزنية
 }
 
 class ProductEntryScanner extends StatefulWidget {
@@ -245,6 +246,13 @@ class _ProductEntryScannerState extends State<ProductEntryScanner> {
                                 DropdownMenuItem(value: 1, child: Text('📦 مادة عادية (صنف قياسي)')),
                                 DropdownMenuItem(value: 3, child: Text('⚙️ مادة مؤقتة (وسيطة)')),
                               ];
+                            } else if (widget.searchMode == CatalogSearchMode.all) {
+                              return const [
+                                DropdownMenuItem(value: 0, child: Text('🌾 مادة أولية (خام)')),
+                                DropdownMenuItem(value: 1, child: Text('📦 مادة عادية (صنف قياسي)')),
+                                DropdownMenuItem(value: 2, child: Text('🏭 منتج مصنع (نهائي)')),
+                                DropdownMenuItem(value: 3, child: Text('⚙️ منتج وسيط (نصف تصنيع)')),
+                              ];
                             } else {
                               return const [
                                 DropdownMenuItem(value: 2, child: Text('🏭 منتج مصنع (نهائي)')),
@@ -447,6 +455,8 @@ class _ProductEntryScannerState extends State<ProductEntryScanner> {
           return 'مسح باركود المشتريات 📷';
         case CatalogSearchMode.sales:
           return 'مسح باركود المبيعات 📷';
+        case CatalogSearchMode.all:
+          return 'مسح باركود الأصناف 📷';
       }
     }();
 
@@ -624,11 +634,20 @@ class _CatalogSelectorState extends State<_CatalogSelector> {
         case CatalogSearchMode.sales:
           response = await widget.apiService.getProductsForSales();
           break;
+        case CatalogSearchMode.all:
+          response = await widget.apiService.getProducts();
+          break;
       }
 
       if (response.statusCode == 200) {
+        final rawData = response.data;
+        final List<Map<String, dynamic>> list = rawData is List
+            ? List<Map<String, dynamic>>.from(rawData)
+            : (rawData is Map && rawData['items'] is List)
+                ? List<Map<String, dynamic>>.from(rawData['items'])
+                : <Map<String, dynamic>>[];
         setState(() {
-          _allProducts = List<Map<String, dynamic>>.from(response.data);
+          _allProducts = list;
           _filteredProducts = _allProducts;
           _loading = false;
         });
@@ -673,6 +692,8 @@ class _CatalogSelectorState extends State<_CatalogSelector> {
           return 'كتالوج مواد المشتريات (أولية وعادية)';
         case CatalogSearchMode.sales:
           return 'كتالوج منتجات المبيعات (منتجات مصنعة)';
+        case CatalogSearchMode.all:
+          return 'كتالوج جميع الأصناف';
       }
     }();
 
@@ -686,6 +707,8 @@ class _CatalogSelectorState extends State<_CatalogSelector> {
           return 'ابحث باسم المادة أو الباركود...';
         case CatalogSearchMode.sales:
           return 'ابحث باسم المنتج أو الباركود...';
+        case CatalogSearchMode.all:
+          return 'ابحث باسم الصنف أو الباركود...';
       }
     }();
 

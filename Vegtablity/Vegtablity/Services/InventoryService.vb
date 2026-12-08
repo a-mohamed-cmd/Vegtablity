@@ -29,6 +29,81 @@ Namespace Services
             End Using
         End Function
 
+        ''' <summary>جلب إعدادات تسعير وتكلفة المخزون الموحدة مع التدرج الافتراضي الآمن عند عدم التحديث بعد.</summary>
+        Public Function GetInventoryCostingSettings() As InventoryCostingSettings
+            Try
+                Using conn As IDbConnection = _dbHelper.GetConnection()
+                    Dim res = conn.QueryFirstOrDefault(Of InventoryCostingSettings)(
+                        Helpers.StoredProcedures.SP_INVENTORY_COSTING_SETTINGS_GET,
+                        commandType:=CommandType.StoredProcedure)
+                    If res IsNot Nothing Then Return res
+                End Using
+            Catch
+            End Try
+            Return New InventoryCostingSettings()
+        End Function
+
+        ''' <summary>حفظ واعتماد سياسات تسعير وتكلفة المخزون والوصفات.</summary>
+        Public Sub SaveInventoryCostingSettings(settings As InventoryCostingSettings, Optional updatedBy As String = "Admin")
+            If settings Is Nothing Then Throw New ArgumentNullException(NameOf(settings))
+            Using conn As IDbConnection = _dbHelper.GetConnection()
+                conn.Execute(
+                    Helpers.StoredProcedures.SP_INVENTORY_COSTING_SETTINGS_SAVE,
+                    New With {
+                        .PurchaseInvoicePriceMode = settings.PurchaseInvoicePriceMode,
+                        .TransferRawNormalCostMode = settings.TransferRawNormalCostMode,
+                        .TransferManufacturedCostMode = settings.TransferManufacturedCostMode,
+                        .WastageCostMode = settings.WastageCostMode,
+                        .StockTakeCostMode = settings.StockTakeCostMode,
+                        .RecipeCostCalculationMode = settings.RecipeCostCalculationMode,
+                        .UpdatedBy = updatedBy
+                    },
+                    commandType:=CommandType.StoredProcedure)
+            End Using
+        End Sub
+
+        ''' <summary>تحديد سعر/تكلفة الصنف آلياً وفق ترتيب الأولوية وسياسة القسم المختارة.</summary>
+        Public Function GetProductCostByPolicy(productID As Integer, warehouseID As Integer, moduleName As String, Optional partnerID As Integer? = Nothing) As ProductCostResolutionResult
+            Try
+                Using conn As IDbConnection = _dbHelper.GetConnection()
+                    Dim res = conn.QueryFirstOrDefault(Of ProductCostResolutionResult)(
+                        Helpers.StoredProcedures.SP_INVENTORY_GET_PRODUCT_COST_BY_POLICY,
+                        New With {
+                            .ProductID = productID,
+                            .WarehouseID = warehouseID,
+                            .Module = moduleName,
+                            .PartnerID = partnerID
+                        },
+                        commandType:=CommandType.StoredProcedure)
+                    If res IsNot Nothing Then Return res
+                End Using
+            Catch
+            End Try
+
+            Dim fallbackCost = Math.Max(0D, GetAvgCostByProduct(productID, warehouseID))
+            Return New ProductCostResolutionResult With {
+                .ResolvedCost = fallbackCost,
+                .AvgCostPrice = fallbackCost,
+                .PriceSource = If(fallbackCost > 0D, "AvgCostPriceFallback", "ZeroFallback"),
+                .PolicyApplied = moduleName
+            }
+        End Function
+
+        ''' <summary>إعادة احتساب تكلفة الوصفات باستخدام نفس محرك التريجر الموحّد مع استخراج مقارنة قبل/بعد.</summary>
+        Public Function RecalculateRecipesWithPreview() As RecipeCostRecalcResult
+            Dim result As New RecipeCostRecalcResult()
+            Using conn As IDbConnection = _dbHelper.GetConnection()
+                Using multi = conn.QueryMultiple(
+                    Helpers.StoredProcedures.SP_INVENTORY_RECALC_RECIPES_WITH_PREVIEW,
+                    commandType:=CommandType.StoredProcedure)
+                    Dim summary = multi.ReadFirstOrDefault(Of RecipeCostRecalcSummary)()
+                    If summary IsNot Nothing Then result.Summary = summary
+                    result.Items = multi.Read(Of RecipeCostComparisonItem)().ToList()
+                End Using
+            End Using
+            Return result
+        End Function
+
         Public Function GetAllProducts() As List(Of Product)
             Using conn As IDbConnection = _dbHelper.GetConnection()
                 Return conn.Query(Of Product)(

@@ -13,6 +13,11 @@ class AuthProvider extends ChangeNotifier {
   bool _canRefundPaymentGateway = false;
   bool _canDeleteSalesInvoice = false;
   bool _canDeletePurchaseInvoice = false;
+  bool _canViewWarehouseTransfers = false;
+  bool _canAddWarehouseTransfer = false;
+  bool _canEditWarehouseTransfer = false;
+  bool _canDeleteWarehouseTransfer = false;
+  bool _canPrintWarehouseTransfer = false;
   String? _errorMessage;
 
   AuthProvider(this._apiService) {
@@ -32,6 +37,11 @@ class AuthProvider extends ChangeNotifier {
   bool get canRefundPaymentGateway => _canRefundPaymentGateway;
   bool get canDeleteSalesInvoice => _canDeleteSalesInvoice;
   bool get canDeletePurchaseInvoice => _canDeletePurchaseInvoice;
+  bool get canViewWarehouseTransfers => _canViewWarehouseTransfers;
+  bool get canAddWarehouseTransfer => _canAddWarehouseTransfer;
+  bool get canEditWarehouseTransfer => _canEditWarehouseTransfer;
+  bool get canDeleteWarehouseTransfer => _canDeleteWarehouseTransfer;
+  bool get canPrintWarehouseTransfer => _canPrintWarehouseTransfer;
   bool canDeleteInvoice(String? invType) {
     final t = (invType ?? '').trim().toLowerCase();
     return t == 'purchase'
@@ -64,6 +74,16 @@ class AuthProvider extends ChangeNotifier {
             prefs.getBool('can_delete_sales_invoice') ?? false;
         final savedCanDeletePurchase =
             prefs.getBool('can_delete_purchase_invoice') ?? false;
+        final savedCanViewTrf =
+            prefs.getBool('can_view_warehouse_transfers') ?? false;
+        final savedCanAddTrf =
+            prefs.getBool('can_add_warehouse_transfer') ?? false;
+        final savedCanEditTrf =
+            prefs.getBool('can_edit_warehouse_transfer') ?? false;
+        final savedCanDeleteTrf =
+            prefs.getBool('can_delete_warehouse_transfer') ?? false;
+        final savedCanPrintTrf =
+            prefs.getBool('can_print_warehouse_transfer') ?? false;
         if (savedToken != null && savedToken.isNotEmpty) {
           _apiService.updateToken(savedToken);
           try {
@@ -76,6 +96,11 @@ class AuthProvider extends ChangeNotifier {
             _canRefundPaymentGateway = savedCanRefund;
             _canDeleteSalesInvoice = savedCanDeleteSales;
             _canDeletePurchaseInvoice = savedCanDeletePurchase;
+            _canViewWarehouseTransfers = savedCanViewTrf;
+            _canAddWarehouseTransfer = savedCanAddTrf;
+            _canEditWarehouseTransfer = savedCanEditTrf;
+            _canDeleteWarehouseTransfer = savedCanDeleteTrf;
+            _canPrintWarehouseTransfer = savedCanPrintTrf;
             await refreshCurrentUserPermissions();
           } catch (e) {
             if (_apiService.getToken() == savedToken) {
@@ -86,6 +111,11 @@ class AuthProvider extends ChangeNotifier {
               _canRefundPaymentGateway = savedCanRefund;
               _canDeleteSalesInvoice = savedCanDeleteSales;
               _canDeletePurchaseInvoice = savedCanDeletePurchase;
+              _canViewWarehouseTransfers = savedCanViewTrf;
+              _canAddWarehouseTransfer = savedCanAddTrf;
+              _canEditWarehouseTransfer = savedCanEditTrf;
+              _canDeleteWarehouseTransfer = savedCanDeleteTrf;
+              _canPrintWarehouseTransfer = savedCanPrintTrf;
             }
           }
         }
@@ -115,6 +145,16 @@ class AuthProvider extends ChangeNotifier {
             data['can_delete_sales_invoice'] == true;
         _canDeletePurchaseInvoice =
             data['can_delete_purchase_invoice'] == true;
+        _canViewWarehouseTransfers =
+            data['can_view_warehouse_transfers'] == true;
+        _canAddWarehouseTransfer =
+            data['can_add_warehouse_transfer'] == true;
+        _canEditWarehouseTransfer =
+            data['can_edit_warehouse_transfer'] == true;
+        _canDeleteWarehouseTransfer =
+            data['can_delete_warehouse_transfer'] == true;
+        _canPrintWarehouseTransfer =
+            data['can_print_warehouse_transfer'] == true;
 
         final prefs = await SharedPreferences.getInstance();
         if (_userId != null) await prefs.setInt('user_id', _userId!);
@@ -125,6 +165,16 @@ class AuthProvider extends ChangeNotifier {
             'can_delete_sales_invoice', _canDeleteSalesInvoice);
         await prefs.setBool(
             'can_delete_purchase_invoice', _canDeletePurchaseInvoice);
+        await prefs.setBool(
+            'can_view_warehouse_transfers', _canViewWarehouseTransfers);
+        await prefs.setBool(
+            'can_add_warehouse_transfer', _canAddWarehouseTransfer);
+        await prefs.setBool(
+            'can_edit_warehouse_transfer', _canEditWarehouseTransfer);
+        await prefs.setBool(
+            'can_delete_warehouse_transfer', _canDeleteWarehouseTransfer);
+        await prefs.setBool(
+            'can_print_warehouse_transfer', _canPrintWarehouseTransfer);
         notifyListeners();
       }
     } catch (_) {
@@ -148,6 +198,16 @@ class AuthProvider extends ChangeNotifier {
         _canRefundPaymentGateway = data['can_refund_payment_gateway'] == true;
         _canDeleteSalesInvoice = data['can_delete_sales_invoice'] == true;
         _canDeletePurchaseInvoice = data['can_delete_purchase_invoice'] == true;
+        _canViewWarehouseTransfers =
+            data['can_view_warehouse_transfers'] == true;
+        _canAddWarehouseTransfer =
+            data['can_add_warehouse_transfer'] == true;
+        _canEditWarehouseTransfer =
+            data['can_edit_warehouse_transfer'] == true;
+        _canDeleteWarehouseTransfer =
+            data['can_delete_warehouse_transfer'] == true;
+        _canPrintWarehouseTransfer =
+            data['can_print_warehouse_transfer'] == true;
         
         // Update token in apiService
         _apiService.updateToken(_token);
@@ -166,6 +226,16 @@ class AuthProvider extends ChangeNotifier {
             'can_delete_sales_invoice', _canDeleteSalesInvoice);
         await prefs.setBool(
             'can_delete_purchase_invoice', _canDeletePurchaseInvoice);
+        await prefs.setBool(
+            'can_view_warehouse_transfers', _canViewWarehouseTransfers);
+        await prefs.setBool(
+            'can_add_warehouse_transfer', _canAddWarehouseTransfer);
+        await prefs.setBool(
+            'can_edit_warehouse_transfer', _canEditWarehouseTransfer);
+        await prefs.setBool(
+            'can_delete_warehouse_transfer', _canDeleteWarehouseTransfer);
+        await prefs.setBool(
+            'can_print_warehouse_transfer', _canPrintWarehouseTransfer);
 
         _isLoading = false;
         notifyListeners();
@@ -190,6 +260,11 @@ class AuthProvider extends ChangeNotifier {
     _canRefundPaymentGateway = false;
     _canDeleteSalesInvoice = false;
     _canDeletePurchaseInvoice = false;
+    _canViewWarehouseTransfers = false;
+    _canAddWarehouseTransfer = false;
+    _canEditWarehouseTransfer = false;
+    _canDeleteWarehouseTransfer = false;
+    _canPrintWarehouseTransfer = false;
     _apiService.updateToken(null);
 
     final prefs = await SharedPreferences.getInstance();
@@ -200,6 +275,11 @@ class AuthProvider extends ChangeNotifier {
     await prefs.remove('can_refund_payment_gateway');
     await prefs.remove('can_delete_sales_invoice');
     await prefs.remove('can_delete_purchase_invoice');
+    await prefs.remove('can_view_warehouse_transfers');
+    await prefs.remove('can_add_warehouse_transfer');
+    await prefs.remove('can_edit_warehouse_transfer');
+    await prefs.remove('can_delete_warehouse_transfer');
+    await prefs.remove('can_print_warehouse_transfer');
     await prefs.remove('active_shift_id');
 
     notifyListeners();

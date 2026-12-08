@@ -244,6 +244,55 @@ class InvoiceService:
         finally:
             conn.close()
 
+    def get_daily_orders_report(self, delivery_date: str) -> dict:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        try:
+            cursor.execute(SP.TEMPORDER_GETDAILYDELIVERIES_REPORT, (delivery_date,))
+
+            while cursor.description is None:
+                if not cursor.nextset():
+                    break
+
+            orders = []
+            if cursor.description is not None:
+                order_cols = [col[0] for col in cursor.description]
+                for row in cursor.fetchall():
+                    ord_dict = dict(zip(order_cols, row))
+                    ord_dict["Details"] = []
+                    orders.append(ord_dict)
+
+            details_by_inv = {}
+            if cursor.nextset() and cursor.description is not None:
+                det_cols = [col[0] for col in cursor.description]
+                for row in cursor.fetchall():
+                    d_dict = dict(zip(det_cols, row))
+                    inv_id = d_dict.get("InvID")
+                    if inv_id is not None:
+                        details_by_inv.setdefault(inv_id, []).append(d_dict)
+
+            for ord_dict in orders:
+                ord_dict["Details"] = details_by_inv.get(ord_dict.get("InvID"), [])
+
+            items_summary = []
+            if cursor.nextset() and cursor.description is not None:
+                sum_cols = [col[0] for col in cursor.description]
+                for row in cursor.fetchall():
+                    items_summary.append(dict(zip(sum_cols, row)))
+
+            return {
+                "date": delivery_date,
+                "total_orders": len(orders),
+                "total_amount": round(sum(float(o.get("NetAmount") or 0.0) for o in orders), 3),
+                "total_paid": round(sum(float(o.get("PaidAmount") or 0.0) for o in orders), 3),
+                "total_remainder": round(sum(float(o.get("Remainder") or 0.0) for o in orders), 3),
+                "order_numbers": [o.get("InvID") for o in orders if o.get("InvID") is not None],
+                "orders": orders,
+                "items_summary": items_summary,
+            }
+        finally:
+            conn.close()
+
     def get_daily_orders(self, delivery_date: str):
         conn = get_db_connection()
         cursor = conn.cursor()
@@ -323,7 +372,7 @@ class InvoiceService:
             raise Exception("Failed to save invoice — no valid InvID returned from database")
         return int(inv_id)
 
-    def save_invoice(self, invoice: InvoiceCreate, user_id: int):
+    def save_invoice(self, invoice: InvoiceCreate, user_id: int, device_name: str = None):
         details_xml = self._build_details_xml(invoice.Details)
 
         conn = get_db_connection()
@@ -374,6 +423,8 @@ class InvoiceService:
                 resolved_warehouse_id = fb_wh[0]
 
         try:
+            resolved_device_name = self._clean_opt_str(getattr(invoice, "DeviceName", None) or device_name)
+            resolved_request_id = self._clean_opt_str(getattr(invoice, "ClientRequestId", None))
             cursor.execute(SP.INVOICE_SAVE_XML, (
                 invoice.InvID or 0,
                 invoice.InvType,
@@ -392,11 +443,14 @@ class InvoiceService:
                 resolved_payment_account_id,
                 active_shift_id,
                 details_xml,
-                invoice.TempCustomerName,
-                invoice.TempPhone,
-                invoice.TempAddress,
-                invoice.TempDeliveryDate,
-                invoice.TempDeliveryTime,
+                self._clean_opt_str(invoice.TempCustomerName),
+                self._clean_opt_str(invoice.TempPhone),
+                self._clean_opt_str(invoice.TempAddress),
+                self._clean_opt_date(invoice.TempDeliveryDate),
+                self._clean_opt_str(invoice.TempDeliveryTime),
+                1 if getattr(invoice, "ClearDeliveryInfo", False) else 0,
+                resolved_device_name,
+                resolved_request_id,
             ))
 
             inv_id = self._extract_inv_id(cursor)
@@ -416,7 +470,7 @@ class InvoiceService:
         finally:
             conn.close()
 
-    def update_invoice_with_delivery(self, inv_id: int, invoice: InvoiceUpdateWithDelivery, user_id: int) -> int:
+    def update_invoice_with_delivery(self, inv_id: int, invoice: InvoiceUpdateWithDelivery, user_id: int, device_name: str = None) -> int:
         """
         نقطة خدمة منفصلة لتعديل الفاتورة مع بيانات التوصيل عند تفعيل EnableDailyOrders.
         تعتمد كلياً على الإجراءات المخزنة (Stored Procedures) فقط وضمن Transaction ذري واحد.
@@ -430,6 +484,8 @@ class InvoiceService:
             resolved_payment_account_id = invoice.PaymentSplits[0].PaymentAccountID
 
         active_shift_id = invoice.ShiftID or _shift_service.get_active_shift_id(user_id)
+        resolved_device_name = self._clean_opt_str(getattr(invoice, "DeviceName", None) or device_name)
+        resolved_request_id = self._clean_opt_str(getattr(invoice, "ClientRequestId", None))
 
         conn = get_db_connection()
         cursor = conn.cursor()
@@ -458,6 +514,8 @@ class InvoiceService:
                 self._clean_opt_date(invoice.TempDeliveryDate),
                 self._clean_opt_str(invoice.TempDeliveryTime),
                 1 if getattr(invoice, "ClearDeliveryInfo", False) else 0,
+                resolved_device_name,
+                resolved_request_id,
             ))
 
             updated_id = self._extract_inv_id(cursor)

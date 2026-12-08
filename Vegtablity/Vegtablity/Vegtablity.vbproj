@@ -331,6 +331,7 @@
     <Compile Include="ViewModels\PurchaseInvoiceViewModel.vb" />
     <Compile Include="ViewModels\SalesInvoiceViewModel.vb" />
     <Compile Include="ViewModels\InvoiceDashboardViewModel.vb" />
+    <Compile Include="ViewModels\WarehouseTransferDashboardViewModel.vb" />
     <Compile Include="ViewModels\CustomerJournalDebtAgingViewModel.vb" />
     <Compile Include="ViewModels\ReportsViewModel.vb" />
     <Compile Include="Models\Unit.vb" />
@@ -345,6 +346,7 @@
     <Compile Include="Helpers\CurrencyToLetters.vb" />
     <Compile Include="Helpers\ArabicTextHelper.vb" />
     <Compile Include="Helpers\SearchFilterHelper.vb" />
+    <Compile Include="Helpers\RowNavigationHelper.vb" />
     <Compile Include="Helpers\TextBoxBehavior.vb" />
     <Compile Include="Helpers\BooleanInverterConverter.vb" />
     <Compile Include="Helpers\ReportExporter.vb" />
@@ -377,6 +379,7 @@
     <Compile Include="Helpers\InvoicePrinter.vb" />
     <Compile Include="Helpers\InvoicePrinterCustom.vb" />
     <Compile Include="Helpers\JournalPrinter.vb" />
+    <Compile Include="Helpers\DailyOrdersReportPrinter.vb" />
     <Compile Include="Helpers\ExcelImporter.vb" />
     <Compile Include="Views\LicenseWindow.xaml.vb">
       <DependentUpon>LicenseWindow.xaml</DependentUpon>
@@ -468,6 +471,9 @@
     <Compile Include="Views\InvoiceDashboardPage.xaml.vb">
       <DependentUpon>InvoiceDashboardPage.xaml</DependentUpon>
     </Compile>
+    <Compile Include="Views\WarehouseTransferDashboardPage.xaml.vb">
+      <DependentUpon>WarehouseTransferDashboardPage.xaml</DependentUpon>
+    </Compile>
     <Compile Include="ViewModels\CancelledInvoiceDetailsViewModel.vb" />
     <Compile Include="Views\CancelledInvoiceDetailsPage.xaml.vb">
       <DependentUpon>CancelledInvoiceDetailsPage.xaml</DependentUpon>
@@ -526,6 +532,15 @@
     <Compile Include="ViewModels\HREndOfServiceViewModel.vb" />
     <Compile Include="ViewModels\HRAlertsViewModel.vb" />
     <Compile Include="ViewModels\HRSettingsViewModel.vb" />
+    <Compile Include="Helpers\WarehouseTransferPrinter.vb" />
+    <Compile Include="Models\WarehouseTransfer.vb" />
+    <Compile Include="Services\WarehouseTransferService.vb" />
+    <Compile Include="ViewModels\WarehouseTransferViewModel.vb" />
+    <Compile Include="Views\WarehouseTransferPage.xaml.vb">
+      <DependentUpon>WarehouseTransferPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Models\InventoryCostingSettings.vb" />
+    <Compile Include="ViewModels\InventoryCostingSettingsViewModel.vb" />
     <Compile Include="Controls\DynamicFieldEditorControl.xaml.vb">
       <DependentUpon>DynamicFieldEditorControl.xaml</DependentUpon>
     </Compile>
@@ -588,6 +603,9 @@
     </Compile>
     <Compile Include="Views\HRSettingsPage.xaml.vb">
       <DependentUpon>HRSettingsPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Views\InventoryCostingSettingsPage.xaml.vb">
+      <DependentUpon>InventoryCostingSettingsPage.xaml</DependentUpon>
     </Compile>
     <Compile Include="Models\Integrations\IntegrationModels.vb" />
     <Compile Include="Services\Integrations\IPaymentGatewayProvider.vb" />
@@ -755,6 +773,14 @@
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>
+    <Page Include="Views\WarehouseTransferPage.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="Views\WarehouseTransferDashboardPage.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
     <Page Include="Views\QuotePage.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
@@ -852,6 +878,10 @@
       <Generator>MSBuild:Compile</Generator>
     </Page>
     <Page Include="Views\HRSettingsPage.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="Views\InventoryCostingSettingsPage.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>

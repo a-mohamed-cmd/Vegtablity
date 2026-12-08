@@ -460,5 +460,32 @@ Namespace Services
             End Try
         End Function
 
+        ' 17 & 18. TempOrder Delivery Reports (By DeliveryDate / By OrderDate)
+        Public Function GetTempOrderDeliveryReport(startDate As DateTime,
+                                                   endDate As DateTime,
+                                                   dateFilterMode As String,
+                                                   Optional warehouseId As Integer = 0,
+                                                   Optional partnerId As Integer = 0,
+                                                   Optional statusFilter As Integer = -1) As List(Of ReportTempOrderDelivery)
+            Try
+                Using conn As IDbConnection = _dbHelper.GetConnection()
+                    Return conn.Query(Of ReportTempOrderDelivery)(
+                        StoredProcedures.SP_REPORT_TEMPORDER_DELIVERIES,
+                        New With {
+                            .StartDate = startDate.Date,
+                            .EndDate = endDate.Date,
+                            .DateFilterMode = If(String.IsNullOrWhiteSpace(dateFilterMode), "DeliveryDate", dateFilterMode),
+                            .WarehouseID = warehouseId,
+                            .PartnerID = partnerId,
+                            .StatusFilter = statusFilter
+                        },
+                        commandType:=CommandType.StoredProcedure
+                    ).AsList()
+                End Using
+            Catch ex As Exception
+                Throw New Exception("Error loading temp order delivery report: " & ex.Message, ex)
+            End Try
+        End Function
+
     End Class
 End Namespace

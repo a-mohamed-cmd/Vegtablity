@@ -9,7 +9,10 @@ import 'printing/shift_report_print_designer.dart';
 import 'printing/voucher_print_designer.dart';
 import 'printing/recipe_print_designer.dart';
 import 'printing/inventory_print_designer.dart';
+import 'printing/warehouse_transfer_print_designer.dart';
 import 'printing/barcode_print_designer.dart';
+import 'printing/daily_orders_report_print_designer.dart';
+import '../models/daily_orders_report_model.dart';
 
 /// ViewModel & Central Printer Service Dispatcher
 class PrinterService extends ChangeNotifier {
@@ -300,6 +303,67 @@ class PrinterService extends ChangeNotifier {
   }
 
   // =========================================================================
+  // 3B. PRINT DAILY DELIVERY ORDERS REPORT (طباعة تقرير الطلبات اليومية المجمع)
+  // =========================================================================
+
+  Future<bool> printDailyOrdersReport(
+    DailyOrdersReportModel report, {
+    bool includeSummary = true,
+    bool includeIndividualOrders = true,
+    bool? isArabic,
+  }) async {
+    try {
+      await _loadSettings();
+      if (_companySettings == null) await _loadCompanySettings();
+      final prefs = await SharedPreferences.getInstance();
+      final String? openWarehouseName =
+          prefs.getString('selected_warehouse_name');
+      final String langCode = prefs.getString('app_language_code') ?? 'ar';
+      final bool arabic = isArabic ?? (langCode == 'ar');
+
+      final int loops =
+          (_connectionType == 'Network') ? _printCopies.clamp(1, 10) : 1;
+
+      for (int i = 0; i < loops; i++) {
+        if (_connectionType == 'Bluetooth' || _connectionType == 'None') {
+          await DailyOrdersReportPrintDesigner.printSunmiDailyOrdersReport(
+            report: report,
+            companySettings: _companySettings,
+            paperSize: _paperSize,
+            openWarehouseName: openWarehouseName,
+            isArabic: arabic,
+            includeSummary: includeSummary,
+            includeIndividualOrders: includeIndividualOrders,
+          );
+        } else if (_connectionType == 'Network') {
+          final List<int> printBytes =
+              await DailyOrdersReportPrintDesigner.buildDailyOrdersReportBytes(
+            report: report,
+            companySettings: _companySettings,
+            paperSize: _paperSize,
+            openWarehouseName: openWarehouseName,
+            isArabic: arabic,
+            networkPrintMode: _networkPrintMode,
+            includeSummary: includeSummary,
+            includeIndividualOrders: includeIndividualOrders,
+          );
+          if (printBytes.isNotEmpty) {
+            final socket = await Socket.connect(_ipAddress, _port,
+                timeout: const Duration(seconds: 8));
+            socket.add(printBytes);
+            await socket.flush();
+            await socket.close();
+          }
+        }
+      }
+      return true;
+    } catch (e) {
+      if (kDebugMode) print('Error in printDailyOrdersReport: $e');
+      return false;
+    }
+  }
+
+  // =========================================================================
   // 4. PRINT RECIPE RECEIPT (طباعة وصفات التصنيع والمنتجات)
   // =========================================================================
 
@@ -495,6 +559,48 @@ class PrinterService extends ChangeNotifier {
       return true;
     } catch (e) {
       if (kDebugMode) print('Error in printWastageReceipt: $e');
+      return false;
+    }
+  }
+
+  Future<bool> printWarehouseTransfer(
+    Map<String, dynamic> data, {
+    bool? isArabic,
+    bool isReprint = false,
+  }) async {
+    try {
+      if (_companySettings == null) await _loadCompanySettings();
+      final prefs = await SharedPreferences.getInstance();
+      final String langCode = prefs.getString('app_language_code') ?? 'ar';
+      final bool arabic = isArabic ?? (langCode == 'ar');
+      final int loops = (_connectionType == 'Network') ? _printCopies.clamp(1, 10) : 1;
+
+      for (int i = 0; i < loops; i++) {
+        if (_connectionType == 'Bluetooth' || _connectionType == 'None') {
+          await WarehouseTransferPrintDesigner.printSunmiTransfer(
+            data: data,
+            companySettings: _companySettings,
+            paperSize: _paperSize,
+            isArabic: arabic,
+          );
+        } else if (_connectionType == 'Network') {
+          final socket = await Socket.connect(_ipAddress, _port,
+              timeout: const Duration(seconds: 5));
+          final List<int> printBytes =
+              await WarehouseTransferPrintDesigner.renderTransferToCanvasEscPos(
+            data: data,
+            companySettings: _companySettings,
+            paperSize: _paperSize,
+            isArabic: arabic,
+          );
+          socket.add(printBytes);
+          await socket.flush();
+          await socket.close();
+        }
+      }
+      return true;
+    } catch (e) {
+      if (kDebugMode) print('Error in printWarehouseTransfer: $e');
       return false;
     }
   }

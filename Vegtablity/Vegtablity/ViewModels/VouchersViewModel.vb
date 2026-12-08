@@ -13,11 +13,18 @@ Namespace ViewModels
 
         Public Event ReceiptLoaded(accountID As Integer?, accountName As String)
         Public Event PaymentLoaded(accountID As Integer?, accountName As String)
+        Public Event ReceiptPartnerLoaded(partnerID As Integer?, partnerName As String)
+        Public Event PaymentPartnerLoaded(partnerID As Integer?, partnerName As String)
+        Public Event ReceiptPaymentMethodLoaded(paymentMethodID As String, paymentMethodName As String)
+        Public Event PaymentPaymentMethodLoaded(paymentMethodID As String, paymentMethodName As String)
+        Public Event ReceiptNewReady()
+        Public Event PaymentNewReady()
 
         ' ===== سندات القبض =====
         Private _receipts As ObservableCollection(Of Voucher)
         Private _selectedReceipt As Voucher
         Private _isEditingReceipt As Boolean
+        Private _pinReceiptAfterSave As Boolean
         Private _receiptSearchText As String
 
         Private _editReceiptDate As DateTime
@@ -33,6 +40,7 @@ Namespace ViewModels
         Private _payments As ObservableCollection(Of Voucher)
         Private _selectedPayment As Voucher
         Private _isEditingPayment As Boolean
+        Private _pinPaymentAfterSave As Boolean
         Private _paymentSearchText As String
 
         Private _editPaymentDate As DateTime
@@ -48,6 +56,8 @@ Namespace ViewModels
         Private _partners As ObservableCollection(Of Partner)
         Private _accounts As ObservableCollection(Of Account)
         Private _paymentMethods As ObservableCollection(Of Account)
+        Private _filteredPaymentMethods As ObservableCollection(Of Account)
+        Private _filteredPartnerTypes As ObservableCollection(Of String)
 
         ' ===== Quick Add Partner =====
         Private _isAddingNewPartner As Boolean
@@ -78,6 +88,7 @@ Namespace ViewModels
 
         Public Sub New()
             PartnerTypesList = New ObservableCollection(Of String)({"Customer", "Supplier", "Employee", "Delegate", "Other"})
+            FilteredPartnerTypes = New ObservableCollection(Of String)(PartnerTypesList)
             EditReceiptDate = DateTime.Now
             EditPaymentDate = DateTime.Now
 
@@ -185,8 +196,10 @@ Namespace ViewModels
                 Dim context As String = If(obj IsNot Nothing, obj.ToString(), "Receipt")
                 If context = "Receipt" Then
                     EditReceiptPartnerID = newId
+                    RaiseEvent ReceiptPartnerLoaded(newId, ResolvePartnerDisplayText(newId, p.PartnerName))
                 Else
                     EditPaymentPartnerID = newId
+                    RaiseEvent PaymentPartnerLoaded(newId, ResolvePartnerDisplayText(newId, p.PartnerName))
                 End If
                 
                 IsAddingNewPartner = False
@@ -205,6 +218,29 @@ Namespace ViewModels
                 SetProperty(_partners, value)
             End Set
         End Property
+
+        Private _filteredPartners As ObservableCollection(Of Partner)
+        Public Property FilteredPartners As ObservableCollection(Of Partner)
+            Get
+                Return _filteredPartners
+            End Get
+            Set(value As ObservableCollection(Of Partner))
+                _filteredPartners = value
+                OnPropertyChanged()
+            End Set
+        End Property
+
+        Public Sub FilterPartners(searchText As String)
+            FilteredPartners = New ObservableCollection(Of Partner)(Services.PartnerService.FilterPartners(Partners, searchText))
+        End Sub
+
+        Public Function ResolvePartnerDisplayText(partnerID As Integer?, Optional fallbackName As String = Nothing) As String
+            If partnerID.HasValue AndAlso partnerID.Value > 0 AndAlso Partners IsNot Nothing Then
+                Dim found = Partners.FirstOrDefault(Function(p) p.PartnerID = partnerID.Value)
+                If found IsNot Nothing Then Return found.SearchText
+            End If
+            Return fallbackName
+        End Function
 
         
         Private _filteredAccounts As ObservableCollection(Of Account)
@@ -248,11 +284,65 @@ Namespace ViewModels
             End Set
         End Property
 
+        Public Property FilteredPaymentMethods As ObservableCollection(Of Account)
+            Get
+                Return _filteredPaymentMethods
+            End Get
+            Set(value As ObservableCollection(Of Account))
+                SetProperty(_filteredPaymentMethods, value)
+            End Set
+        End Property
+
+        Public Property FilteredPartnerTypes As ObservableCollection(Of String)
+            Get
+                Return _filteredPartnerTypes
+            End Get
+            Set(value As ObservableCollection(Of String))
+                SetProperty(_filteredPartnerTypes, value)
+            End Set
+        End Property
+
+        Public Sub FilterPaymentMethods(searchText As String)
+            If PaymentMethods Is Nothing Then
+                FilteredPaymentMethods = New ObservableCollection(Of Account)()
+                Return
+            End If
+            If String.IsNullOrWhiteSpace(searchText) Then
+                FilteredPaymentMethods = PaymentMethods
+            Else
+                Dim lower = searchText.Trim().ToLower()
+                FilteredPaymentMethods = New ObservableCollection(Of Account)(
+                    PaymentMethods.Where(Function(a) (a.AccountName IsNot Nothing AndAlso a.AccountName.ToLower().Contains(lower)) OrElse
+                                                     (a.AccountCode IsNot Nothing AndAlso a.AccountCode.ToLower().Contains(lower))))
+            End If
+        End Sub
+
+        Public Sub FilterPartnerTypes(searchText As String)
+            If PartnerTypesList Is Nothing Then
+                FilteredPartnerTypes = New ObservableCollection(Of String)()
+                Return
+            End If
+            If String.IsNullOrWhiteSpace(searchText) Then
+                FilteredPartnerTypes = PartnerTypesList
+            Else
+                Dim lower = searchText.Trim().ToLower()
+                FilteredPartnerTypes = New ObservableCollection(Of String)(
+                    PartnerTypesList.Where(Function(t) t IsNot Nothing AndAlso t.ToLower().Contains(lower)))
+            End If
+        End Sub
+
+        Public Function ResolvePaymentMethodDisplayText(paymentMethod As String) As String
+            If String.IsNullOrWhiteSpace(paymentMethod) OrElse PaymentMethods Is Nothing Then Return Nothing
+            Dim acc = PaymentMethods.FirstOrDefault(Function(a) a.AccountID.ToString() = paymentMethod.Trim())
+            Return If(acc IsNot Nothing, acc.AccountName, Nothing)
+        End Function
+
         Private Sub LoadLookups()
             Try
                 ' تحميل كل الشركاء بمختلف أنواعهم
                 Dim allPartners = _partnerService.GetAllPartners("All")
                 Partners = New ObservableCollection(Of Partner)(allPartners)
+                FilteredPartners = New ObservableCollection(Of Partner)(allPartners)
 
                 ' تحميل الحسابات القابلة للقيد فقط مع استبعاد حسابات بوابات الدفع لتفادي التضارب مع روابط الدفع
                 Dim allAccounts = _accountingService.GetAllAccounts()
@@ -264,9 +354,11 @@ Namespace ViewModels
 
                 Accounts = New ObservableCollection(Of Account)(
                     allAccounts.Where(Function(a) a.IsTransactional AndAlso Not gatewayAccountIds.Contains(a.AccountID)))
+                FilteredAccounts = Accounts
 
                 ' تحميل حسابات طريقة الدفع (النقدية والبنوك بدون حسابات بوابات الدفع)
                 PaymentMethods = New ObservableCollection(Of Account)(cashWithoutGateways)
+                FilteredPaymentMethods = PaymentMethods
                 
                 EnrichPaymentMethodNames(Receipts)
                 EnrichPaymentMethodNames(Payments)
@@ -314,8 +406,19 @@ Namespace ViewModels
                     IsEditingReceipt = True
                     ReceiptAmountError = Nothing
                     RaiseEvent ReceiptLoaded(value.AccountID, value.AccountName)
+                    RaiseEvent ReceiptPartnerLoaded(value.PartnerID, ResolvePartnerDisplayText(value.PartnerID, value.PartnerName))
+                    RaiseEvent ReceiptPaymentMethodLoaded(value.PaymentMethod, ResolvePaymentMethodDisplayText(value.PaymentMethod))
                 End If
                 NotifyReceiptButtonStates()
+            End Set
+        End Property
+
+        Public Property PinReceiptAfterSave As Boolean
+            Get
+                Return _pinReceiptAfterSave
+            End Get
+            Set(value As Boolean)
+                SetProperty(_pinReceiptAfterSave, value)
             End Set
         End Property
 
@@ -738,8 +841,19 @@ Namespace ViewModels
                     IsEditingPayment = True
                     PaymentAmountError = Nothing
                     RaiseEvent PaymentLoaded(value.AccountID, value.AccountName)
+                    RaiseEvent PaymentPartnerLoaded(value.PartnerID, ResolvePartnerDisplayText(value.PartnerID, value.PartnerName))
+                    RaiseEvent PaymentPaymentMethodLoaded(value.PaymentMethod, ResolvePaymentMethodDisplayText(value.PaymentMethod))
                 End If
                 NotifyPaymentButtonStates()
+            End Set
+        End Property
+
+        Public Property PinPaymentAfterSave As Boolean
+            Get
+                Return _pinPaymentAfterSave
+            End Get
+            Set(value As Boolean)
+                SetProperty(_pinPaymentAfterSave, value)
             End Set
         End Property
 
@@ -1441,6 +1555,9 @@ Namespace ViewModels
             IsEditingReceipt = False
             ReceiptAmountError = Nothing
             RaiseEvent ReceiptLoaded(Nothing, Nothing)
+            RaiseEvent ReceiptPartnerLoaded(Nothing, Nothing)
+            RaiseEvent ReceiptPaymentMethodLoaded(EditReceiptPaymentMethod, ResolvePaymentMethodDisplayText(EditReceiptPaymentMethod))
+            RaiseEvent ReceiptNewReady()
             NotifyReceiptButtonStates()
         End Sub
 
@@ -1475,10 +1592,16 @@ Namespace ViewModels
                 Dim currentID = If(v.VoucherID = 0, savedId, v.VoucherID)
                 ReceiptStatusMessage = If(v.VoucherID = 0, Errors.SystemMessages.Vouchers.ReceiptAddedSuccess, Errors.SystemMessages.Vouchers.ReceiptUpdatedSuccess)
                 LoadReceipts()
-                SelectedReceipt = Receipts.FirstOrDefault(Function(r) r.VoucherID = currentID)
-                NotifyReceiptButtonStates()
-                ' إخفاء لوحة تفاصيل السند تلقائياً بعد الحفظ
-                IsReceiptEditorExpanded = False
+                If PinReceiptAfterSave Then
+                    ' تثبيت صفحة الإدخال لإدخال سند آخر مباشرة
+                    ExecuteNewReceipt(Nothing)
+                    IsReceiptEditorExpanded = True
+                Else
+                    SelectedReceipt = Receipts.FirstOrDefault(Function(r) r.VoucherID = currentID)
+                    NotifyReceiptButtonStates()
+                    ' إخفاء لوحة تفاصيل السند تلقائياً بعد الحفظ
+                    IsReceiptEditorExpanded = False
+                End If
             Catch ex As Exception
                 ReceiptStatusMessage = "خطأ: " & ex.Message
                 Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.Vouchers.SaveReceiptError, "VouchersViewModel")
@@ -1621,6 +1744,9 @@ Namespace ViewModels
             IsEditingPayment = False
             PaymentAmountError = Nothing
             RaiseEvent PaymentLoaded(Nothing, Nothing)
+            RaiseEvent PaymentPartnerLoaded(Nothing, Nothing)
+            RaiseEvent PaymentPaymentMethodLoaded(EditPaymentPaymentMethod, ResolvePaymentMethodDisplayText(EditPaymentPaymentMethod))
+            RaiseEvent PaymentNewReady()
             NotifyPaymentButtonStates()
         End Sub
 
@@ -1655,10 +1781,16 @@ Namespace ViewModels
                 Dim currentID = If(v.VoucherID = 0, savedId, v.VoucherID)
                 PaymentStatusMessage = If(v.VoucherID = 0, Errors.SystemMessages.Vouchers.PaymentAddedSuccess, Errors.SystemMessages.Vouchers.PaymentUpdatedSuccess)
                 LoadPayments()
-                SelectedPayment = Payments.FirstOrDefault(Function(p) p.VoucherID = currentID)
-                NotifyPaymentButtonStates()
-                ' إخفاء لوحة تفاصيل السند تلقائياً بعد الحفظ
-                IsPaymentEditorExpanded = False
+                If PinPaymentAfterSave Then
+                    ' تثبيت صفحة الإدخال لإدخال سند آخر مباشرة
+                    ExecuteNewPayment(Nothing)
+                    IsPaymentEditorExpanded = True
+                Else
+                    SelectedPayment = Payments.FirstOrDefault(Function(p) p.VoucherID = currentID)
+                    NotifyPaymentButtonStates()
+                    ' إخفاء لوحة تفاصيل السند تلقائياً بعد الحفظ
+                    IsPaymentEditorExpanded = False
+                End If
             Catch ex As Exception
                 PaymentStatusMessage = "خطأ: " & ex.Message
                 Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.Vouchers.SavePaymentError, "VouchersViewModel")

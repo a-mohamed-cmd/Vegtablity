@@ -122,6 +122,13 @@ Namespace Controls
             Me.Margin = New Thickness(0, 0, 0, 0)
         End Sub
 
+        Public Overloads Sub Focus()
+            If DateTextBox IsNot Nothing Then
+                DateTextBox.Focus()
+                DateTextBox.SelectAll()
+            End If
+        End Sub
+
         ' ══════════════════════════════════════════════════════
         '  Property Changed Callbacks
         ' ══════════════════════════════════════════════════════

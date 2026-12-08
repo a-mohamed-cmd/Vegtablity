@@ -30,6 +30,7 @@ Namespace ViewModels
         Private _historySearchText As String = ""
 
         ' ── Collections ────────────────────────────────────────
+        Public Property AllPartners As List(Of Partner)
         Private _filteredPartners As ObservableCollection(Of Partner)
         Public Property FilteredPartners As ObservableCollection(Of Partner)
             Get
@@ -52,6 +53,16 @@ Namespace ViewModels
             End Get
             Set(value As ObservableCollection(Of PurchaseQuoteDetail))
                 SetProperty(_filteredQuoteItems, value)
+            End Set
+        End Property
+
+        Private _isArrowNavigationEnabled As Boolean = False
+        Public Property IsArrowNavigationEnabled As Boolean
+            Get
+                Return _isArrowNavigationEnabled
+            End Get
+            Set(value As Boolean)
+                SetProperty(_isArrowNavigationEnabled, value)
             End Set
         End Property
 
@@ -275,6 +286,7 @@ Namespace ViewModels
                 Else
                     results = _partnerService.GetAllPartners("Supplier")
                 End If
+                AllPartners = New List(Of Partner)(results)
                 FilteredPartners = New ObservableCollection(Of Partner)(results)
 
                 ' ✅ تحميل الأصناف مرة واحدة فقط — لا استدعاء DB عند التنقل بين الصفحات
@@ -284,21 +296,17 @@ Namespace ViewModels
             End Try
         End Sub
 
+        ''' <summary>فلترة قائمة الشركاء محلياً في الذاكرة بحسب نص البحث دون استعلام قاعدة البيانات مع كل حرف</summary>
         Public Sub ApplyPartnerFilter(Optional searchText As String = "")
-            Dim txt = searchText.Trim()
             Try
-                Dim settingsSvc As New Services.SettingsService()
-                Dim compInfo = settingsSvc.GetCompanyInfo()
-                Dim isUnified = If(compInfo IsNot Nothing, compInfo.UnifiedPartnerSearch, True)
-                
-                Dim results As System.Collections.Generic.List(Of Partner)
-                If isUnified Then
-                    results = _partnerService.SearchAllPartners(txt)
-                Else
-                    results = _partnerService.SearchPartners("Supplier", txt)
+                If AllPartners Is Nothing Then
+                    Dim settingsSvc As New Services.SettingsService()
+                    Dim compInfo = settingsSvc.GetCompanyInfo()
+                    Dim isUnified = If(compInfo IsNot Nothing, compInfo.UnifiedPartnerSearch, True)
+                    AllPartners = If(isUnified, _partnerService.SearchAllPartners(""), _partnerService.GetAllPartners("Supplier"))
                 End If
 
-                FilteredPartners = New ObservableCollection(Of Partner)(results)
+                FilteredPartners = New ObservableCollection(Of Partner)(Services.PartnerService.FilterPartners(AllPartners, searchText))
                 OnPropertyChanged(NameOf(FilteredPartners))
             Catch
             End Try

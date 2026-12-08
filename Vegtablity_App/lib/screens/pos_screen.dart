@@ -64,6 +64,7 @@ class _PosScreenState extends State<PosScreen> {
   Map<String, dynamic>? _selectedPartner;
   List<IntegrationProviderModel> _configuredGateways = [];
   bool _gatewaysChecked = false;
+  bool _isSubmittingInvoice = false;
 
   // Mutable delivery info state (populated from TempOrderScreen or editingInvoice)
   String? _tempCustomerName;
@@ -1564,6 +1565,9 @@ class _PosScreenState extends State<PosScreen> {
 
   Future<void> _handlePaymentAndPrint(PosProvider posProvider, double total,
       {List<Map<String, dynamic>>? paymentSplits}) async {
+    if (_isSubmittingInvoice) return;
+    _isSubmittingInvoice = true;
+    try {
     // Capture ALL UI context objects and translation strings BEFORE any async gaps
     final printerService = Provider.of<PrinterService>(context, listen: false);
     final settingsProv = Provider.of<SettingsProvider>(context, listen: false);
@@ -1572,6 +1576,38 @@ class _PosScreenState extends State<PosScreen> {
     final warnMsgTpl = context.tr('pos_save_success_warn');
     final okMsgTpl = context.tr('pos_save_success_ok');
     final failedMsg = posProvider.errorMessage ?? context.tr('pos_save_failed');
+
+    // تأمين الحماية من تكرار حفظ نفس الفاتورة خلال 30 ثانية دون قصد
+    final String draftFingerprint = posProvider.computeDraftFingerprint(
+      invoiceType: widget.type,
+      partnerId: _selectedPartner?['PartnerID'] is int
+          ? _selectedPartner!['PartnerID'] as int
+          : int.tryParse(_selectedPartner?['PartnerID']?.toString() ?? ''),
+      tempPhone: _tempPhone,
+    );
+    if (widget.editingInvoice == null &&
+        posProvider.isDuplicateRecentSubmission(draftFingerprint)) {
+      final confirmDup = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('تنبيه حماية من التكرار'),
+          content: const Text(
+            'بيانات هذه الفاتورة مطابقة تماماً لآخر فاتورة تم حفظها قبل قليل.\nهل تريد حفظها كفاتورة جديدة أم المراجعة؟',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('مراجعة'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('نعم، حفظ جديد'),
+            ),
+          ],
+        ),
+      );
+      if (confirmDup != true || !mounted) return;
+    }
 
     double paid = _isCash ? total : 0.0;
     double remainder = _isCash ? 0.0 : total;
@@ -1767,12 +1803,14 @@ class _PosScreenState extends State<PosScreen> {
             tempDeliveryDate: canUseDelivery ? _tempDeliveryDate : null,
             tempDeliveryTime: canUseDelivery ? _tempDeliveryTime : null,
             tempNotes: _tempNotes,
+            clearDeliveryInfo: _deliveryCleared,
             existingInvId: editId,
             invDate: origInvDate,
             shiftId: origShiftId,
           );
 
     if (newInvId != null) {
+      posProvider.markSubmittedFingerprint(draftFingerprint);
       // اعتماد رقم الفاتورة الفعلي (InvID) الراجع من الخادم بعد إتمام الحفظ قبل الطباعة
       invoiceToPrint['InvID'] = newInvId;
       invoiceToPrint['id'] = newInvId;
@@ -1928,6 +1966,9 @@ class _PosScreenState extends State<PosScreen> {
         failedMsg,
         source: 'PosScreen.SaveInvoice',
       );
+    }
+    } finally {
+      _isSubmittingInvoice = false;
     }
   }
 

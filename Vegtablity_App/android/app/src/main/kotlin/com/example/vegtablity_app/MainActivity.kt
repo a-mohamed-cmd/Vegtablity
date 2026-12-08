@@ -61,6 +61,9 @@ class MainActivity : FlutterActivity() {
                     "openAppSettings" -> {
                         result.success(launchAppDetailsSettings())
                     }
+                    "getDeviceName" -> {
+                        result.success(resolveReadableDeviceName())
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -94,6 +97,31 @@ class MainActivity : FlutterActivity() {
             "isDebugSigned" to isApkDebugSigned(),
             "sdkInt" to Build.VERSION.SDK_INT
         )
+    }
+
+    private fun resolveReadableDeviceName(): String {
+        return try {
+            val globalName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
+                Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME)
+            } else {
+                null
+            }
+            if (!globalName.isNullOrBlank()) {
+                globalName.trim()
+            } else {
+                val manufacturer = (Build.MANUFACTURER ?: "").trim()
+                val model = (Build.MODEL ?: "").trim()
+                when {
+                    model.isNotEmpty() && manufacturer.isNotEmpty() &&
+                        model.lowercase().startsWith(manufacturer.lowercase()) -> model
+                    model.isNotEmpty() && manufacturer.isNotEmpty() -> "$manufacturer $model"
+                    model.isNotEmpty() -> model
+                    else -> "Android-POS"
+                }
+            }
+        } catch (_: Exception) {
+            (Build.MODEL ?: "Android-POS").trim()
+        }
     }
 
     private fun launchUnknownSourcesSettings(): Boolean {

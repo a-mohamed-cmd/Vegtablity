@@ -80,7 +80,10 @@ Namespace Controls
         Private Sub SyncProductFromDataContext()
             Dim detail = TryCast(Me.DataContext, RecipeDetail)
             If detail Is Nothing Then
-                ProductDropdown.ClearSelection()
+                If ProductDropdown.SelectedItem IsNot Nothing Then
+                    ProductDropdown.SelectedItem = Nothing
+                End If
+                ProductDropdown.SetDisplayText(String.Empty)
                 Return
             End If
 
@@ -96,7 +99,10 @@ Namespace Controls
                 Dim txt = If(Not String.IsNullOrEmpty(detail.IngredientName), detail.IngredientName, detail.IngredientBarcode)
                 ProductDropdown.SetDisplayText(txt)
             Else
-                ProductDropdown.ClearSelection()
+                If ProductDropdown.SelectedItem IsNot Nothing Then
+                    ProductDropdown.SelectedItem = Nothing
+                End If
+                ProductDropdown.SetDisplayText(String.Empty)
             End If
         End Sub
 

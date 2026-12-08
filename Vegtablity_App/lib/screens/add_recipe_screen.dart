@@ -25,6 +25,7 @@ class AddRecipeScreen extends StatefulWidget {
 class _AddRecipeScreenState extends State<AddRecipeScreen> {
   int? _selectedProductID;
   final TextEditingController _notesController = TextEditingController();
+  final TextEditingController _yieldQtyController = TextEditingController(text: '1');
 
   int? _activeWarehouseId;
   String? _activeWarehouseName;
@@ -44,6 +45,7 @@ class _AddRecipeScreenState extends State<AddRecipeScreen> {
   @override
   void dispose() {
     _notesController.dispose();
+    _yieldQtyController.dispose();
     for (var item in _ingredientItems) {
       if (item['QtyController'] is TextEditingController) {
         (item['QtyController'] as TextEditingController).dispose();
@@ -69,6 +71,10 @@ class _AddRecipeScreenState extends State<AddRecipeScreen> {
       if (current != null && mounted) {
         setState(() {
           _notesController.text = current.notes ?? '';
+          _yieldQtyController.text =
+              current.yieldQty == current.yieldQty.roundToDouble()
+                  ? current.yieldQty.toInt().toString()
+                  : current.yieldQty.toString();
           _ingredientItems.clear();
           for (var detail in current.details) {
             final qtyCtrl = TextEditingController(text: detail.qty.toString());
@@ -87,7 +93,12 @@ class _AddRecipeScreenState extends State<AddRecipeScreen> {
     }
   }
 
-  double get _totalRecipeCost {
+  double get _yieldQty {
+    final parsed = double.tryParse(_yieldQtyController.text.trim()) ?? 0.0;
+    return parsed > 0 ? parsed : 0.0;
+  }
+
+  double get _batchTotalCost {
     double total = 0.0;
     for (var item in _ingredientItems) {
       final double qty = (item['Qty'] as num?)?.toDouble() ?? 0.0;
@@ -95,6 +106,12 @@ class _AddRecipeScreenState extends State<AddRecipeScreen> {
       total += (qty * unitCost);
     }
     return total;
+  }
+
+  double get _totalRecipeCost {
+    final y = _yieldQty;
+    if (y <= 0) return 0.0;
+    return _batchTotalCost / y;
   }
 
   void _addIngredient(Map<String, dynamic> prod) {
@@ -182,6 +199,15 @@ class _AddRecipeScreenState extends State<AddRecipeScreen> {
       return;
     }
 
+    final double parsedYield = _yieldQty;
+    if (parsedYield <= 0) {
+      SnapMessageService.showWarning(
+        context,
+        'يرجى إدخال الكمية المنتجة من الوصفة (أكبر من صفر)',
+      );
+      return;
+    }
+
     final cleanDetails = _ingredientItems.map((item) => {
       'IngredientProductID': item['IngredientProductID'],
       'Qty': (item['Qty'] as num).toDouble(),
@@ -206,6 +232,7 @@ class _AddRecipeScreenState extends State<AddRecipeScreen> {
       _notesController.text.trim(),
       cleanDetails,
       warehouseId: _activeWarehouseId,
+      yieldQty: parsedYield,
     );
 
     setState(() {
@@ -216,7 +243,7 @@ class _AddRecipeScreenState extends State<AddRecipeScreen> {
       if (mounted) {
         SnapMessageService.showSuccess(
           context,
-          '✅ تم حفظ الوصفة وتحديث التكاليف بنجاح 👌',
+          '✅ تم حفظ الوصفة وتحديث تكلفة الوحدة (${_totalRecipeCost.toStringAsFixed(2)}) بنجاح 👌',
         );
       }
 
@@ -230,12 +257,16 @@ class _AddRecipeScreenState extends State<AddRecipeScreen> {
           'ProductName': targetProd['ProductName'] ?? targetProd['name'] ?? widget.initialProductName ?? 'منتج مصنع',
           'WarehouseName': _activeWarehouseName ?? '',
           'Notes': _notesController.text.trim(),
+          'YieldQty': parsedYield,
+          'produced_quantity': parsedYield,
+          'BatchTotalCost': _batchTotalCost,
           'TotalCost': _totalRecipeCost,
           'Details': _ingredientItems.map((item) => {
             'IngredientBarcode': item['IngredientBarcode'],
             'IngredientName': item['IngredientName'],
             'UnitName': item['UnitName'],
             'Qty': item['Qty'],
+            'PerUnitQty': parsedYield > 0 ? ((item['Qty'] as double) / parsedYield) : 0.0,
             'UnitCost': item['UnitCost'],
             'LineCost': (item['Qty'] as double) * (item['UnitCost'] as double),
           }).toList(),
@@ -355,15 +386,39 @@ class _AddRecipeScreenState extends State<AddRecipeScreen> {
 
                   const SizedBox(height: 10),
 
-                  // 2. Notes Field
-                  TextField(
-                    controller: _notesController,
-                    decoration: InputDecoration(
-                      labelText: 'ملاحظات وتوجيهات الوصفة (اختياري)',
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                      prefixIcon: const Icon(Icons.note, color: Colors.teal),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    ),
+                  // 2. Yield Qty & Notes Fields
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: TextField(
+                          controller: _yieldQtyController,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          textAlign: TextAlign.center,
+                          decoration: InputDecoration(
+                            labelText: 'الكمية المنتجة *',
+                            hintText: '1',
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                            prefixIcon: const Icon(Icons.production_quantity_limits, color: Colors.orange),
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                          ),
+                          onChanged: (_) => setState(() {}),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 3,
+                        child: TextField(
+                          controller: _notesController,
+                          decoration: InputDecoration(
+                            labelText: 'ملاحظات (اختياري)',
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                            prefixIcon: const Icon(Icons.note, color: Colors.teal),
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
 
                   const SizedBox(height: 12),
@@ -400,23 +455,42 @@ class _AddRecipeScreenState extends State<AddRecipeScreen> {
                   const SizedBox(height: 10),
 
                   // 4. Ingredients List Header & Live Summary
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text(
-                        'مكونات الوصفة (${_ingredientItems.length}):',
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'مكونات الوصفة (${_ingredientItems.length}):',
+                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: Colors.blue[50],
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: Colors.blue),
+                            ),
+                            child: Text(
+                              'تكلفة الخلطة: ${_batchTotalCost.toStringAsFixed(2)}',
+                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.blue),
+                            ),
+                          ),
+                        ],
                       ),
+                      const SizedBox(height: 6),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                         decoration: BoxDecoration(
                           color: Colors.green[50],
-                          borderRadius: BorderRadius.circular(20),
+                          borderRadius: BorderRadius.circular(12),
                           border: Border.all(color: Colors.green),
                         ),
                         child: Text(
-                          'الإجمالي: ${_totalRecipeCost.toStringAsFixed(2)} د.أ',
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.green),
+                          'تكلفة الوحدة الواحدة (تُحفظ كمتوسط تكلفة): ${_totalRecipeCost.toStringAsFixed(3)} د.أ',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.green),
                         ),
                       ),
                     ],
@@ -471,6 +545,11 @@ class _AddRecipeScreenState extends State<AddRecipeScreen> {
                                               'التكلفة: ${unitCost.toStringAsFixed(2)} / ${item['UnitName']}',
                                               style: const TextStyle(fontSize: 12, color: Colors.grey),
                                             ),
+                                            if (_yieldQty > 0)
+                                              Text(
+                                                'حصة الوحدة: ${(((item['Qty'] as num?)?.toDouble() ?? 0.0) / _yieldQty).toStringAsFixed(4)}',
+                                                style: const TextStyle(fontSize: 11, color: Colors.blueGrey),
+                                              ),
                                           ],
                                         ),
                                       ),

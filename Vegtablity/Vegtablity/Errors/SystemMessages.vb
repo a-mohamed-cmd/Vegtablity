@@ -684,6 +684,33 @@ Namespace Errors
                 Return $"هل أنت متأكد من رفض طلب Talabat رقم #{orderCode}؟"
             End Function
         End Class
+
+        Public NotInheritable Class InventoryCosting
+            Public Const NoPermission As String = "عفواً، ليس لديك صلاحية تعديل إعدادات تكلفة وتسعير المخزون."
+            Public Const LoadError As String = "تعذر تحميل إعدادات تكلفة وتسعير المخزون"
+            Public Const SaveSuccess As String = "✅ تم حفظ واعتماد إعدادات تسعير وتكلفة المخزون وتحديث الوصفات بنجاح."
+            Public Const SaveError As String = "تعذر حفظ إعدادات تكلفة المخزون أو إعادة احتساب الوصفات"
+            Public Const RecalcStarted As String = "جاري إعادة احتساب تكلفة الوصفات وتحديث أسعار المخزون..."
+            Public Const TriggerLastPriceRollbackTitle As String = "فشل ترحيل فاتورة المشتريات — تم التراجع الذري الكامل"
+            Public Const PurchaseQuotePriorityNotice As String = "ℹ️ تم استخدام سعر عرض الأسعار النشط للمورد (أولوية إجبارية)."
+        End Class
+
+        Public NotInheritable Class WarehouseTransfers
+            Public Const NoPermissionView As String = "عفواً، ليس لديك صلاحية عرض شاشة التحويلات المخزنية."
+            Public Const NoPermissionAdd As String = "عفواً، ليس لديك صلاحية إنشاء سند تحويل مخزني جديد."
+            Public Const NoPermissionEdit As String = "عفواً، ليس لديك صلاحية تعديل أو ترحيل التحويلات المخزنية."
+            Public Const NoPermissionDelete As String = "عفواً، ليس لديك صلاحية حذف سندات التحويل المخزنية."
+            Public Const SelectDifferentWarehouses As String = "يرجى اختيار المخزن المحوَّل منه والمخزن المحوَّل إليه بحيث يكونان مختلفين."
+            Public Const AddAtLeastOneItem As String = "يرجى إضافة صنف واحد على الأقل بكمية أكبر من صفر في سند التحويل."
+            Public Const PostedCannotEdit As String = "لا يمكن تعديل سند تحويل مخزني مرحّل؛ يرجى إلغاء الترحيل أولاً."
+            Public Const SaveSuccess As String = "✅ تم حفظ سند التحويل المخزني بنجاح."
+            Public Const PostSuccess As String = "🚀 تم ترحيل سند التحويل المخزني وتحديث أرصدة المخازن والقيد المحاسبي بنجاح."
+            Public Const UnpostSuccess As String = "↩️ تم إلغاء ترحيل سند التحويل وإرجاع الكميات وحذف القيد المحاسبي."
+            Public Const DeleteSuccess As String = "✅ تم حذف سند التحويل المخزني بنجاح."
+            Public Const ConfirmDelete As String = "هل أنت متأكد من حذف سند التحويل المخزني غير المرحّل نهائياً؟"
+            Public Const ConfirmPost As String = "هل تريد ترحيل سند التحويل الآن؟ سيتم خصم الكميات من المخزن المحوَّل منه وإضافتها للمخزن المحوَّل إليه وإنشاء القيد المحاسبي."
+            Public Const ConfirmUnpost As String = "هل تريد إلغاء ترحيل سند التحويل؟ سيتم إرجاع الكميات في المخازن وحذف القيد المحاسبي."
+        End Class
     End Class
 
 End Namespace

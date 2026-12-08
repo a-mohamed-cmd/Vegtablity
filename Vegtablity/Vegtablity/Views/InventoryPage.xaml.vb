@@ -152,6 +152,11 @@ Namespace Views
                                                                 vm.SelectedStockTake = New StockTakeHeader() With {.StockTakeID = invID}
                                                             End If
                                                             parent.NavigateTo(page, keepCurrentInStack:=True)
+                                                        ElseIf invTypeCode = 5 Then                     ' WarehouseTransfer
+                                                            Dim page = New WarehouseTransferPage()
+                                                            Dim vm = TryCast(page.DataContext, ViewModels.WarehouseTransferViewModel)
+                                                            vm?.LoadTransferById(invID)
+                                                            parent.NavigateTo(page, keepCurrentInStack:=True)
                                                         End If
                                                     End Sub
 

@@ -11,5 +11,12 @@ class Partner(BaseModel):
     AccountID: Optional[int] = None
     AccountCode: Optional[str] = None
 
+class PartnerCreateRequest(BaseModel):
+    PartnerName: str
+    PartnerType: str = "Supplier"
+    Phone: Optional[str] = None
+    Address: Optional[str] = None
+    AccountID: Optional[int] = None
+
 class PartnerSearchResponse(BaseModel):
     partners: List[Partner]

@@ -67,12 +67,22 @@
 
                 <StackPanel Grid.Column="0">
                     <TextBlock Text="الطلبات اليومية للتوصيل" FontSize="24" FontWeight="Bold" Foreground="#2C3E50"/>
-                    <TextBlock Text="متابعة وجدولة طلبات الشحن والتسليم للعملاء" FontSize="13" Foreground="#7F8C8D" Margin="0,4,0,0"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                        <TextBlock Text="متابعة وجدولة طلبات الشحن والتسليم للعملاء" FontSize="13" Foreground="#7F8C8D" VerticalAlignment="Center"/>
+                        <Border Margin="14,0,0,0" Background="#F0FDFA" BorderBrush="#99F6E4" BorderThickness="1" CornerRadius="8" Padding="8,3"
+                                Visibility="{Binding CanPrintReport, Converter={StaticResource BoolToVis}}">
+                            <TextBlock FontSize="12" FontWeight="Bold" Foreground="#0F766E">
+                                <Run Text="الطلبات: "/><Run Text="{Binding TotalOrdersCount, Mode=OneWay}"/>
+                                <Run Text="  •  الأصناف المجمعة: "/><Run Text="{Binding AggregatedProductsCount, Mode=OneWay}"/>
+                                <Run Text="  •  الإجمالي: "/><Run Text="{Binding TotalOrdersAmount, StringFormat={}{0:N3}, Mode=OneWay}"/><Run Text=" د.ك"/>
+                            </TextBlock>
+                        </Border>
+                    </StackPanel>
                 </StackPanel>
 
-                <!-- Filter Controls (Date selection & Refresh) -->
+                <!-- Filter Controls (Date selection, Print Report & Refresh) -->
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                    <StackPanel Margin="0,0,16,0" VerticalAlignment="Center">
+                    <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
                         <TextBlock Text="تاريخ التوصيل" FontSize="11" Foreground="#7F8C8D" Margin="0,0,0,2"/>
                         <!-- Textbox DatePicker based on project standards -->
                         <TextBox x:Name="TxtDeliveryDate" Text="{Binding SelectedDateText, UpdateSourceTrigger=PropertyChanged}"
@@ -82,6 +92,20 @@
                                  Style="{DynamicResource ModernTextBoxStyle}"
                                  helpers:WatermarkHelper.Watermark="يوم/شهر/سنة"/>
                     </StackPanel>
+
+                    <Button Command="{Binding PrintReportCommand}" Background="#0F766E" Foreground="White" BorderThickness="0"
+                            Padding="14,0" Height="40" Margin="0,14,10,0" Cursor="Hand"
+                            ToolTip="طباعة تقرير مجمع بالأصناف والطلبات وتفاصيل التوصيل لهذا التاريخ">
+                        <Button.Resources>
+                            <Style TargetType="Border">
+                                <Setter Property="CornerRadius" Value="6"/>
+                            </Style>
+                        </Button.Resources>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                            <TextBlock Text="🖨" FontSize="14" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <TextBlock Text="طباعة التقرير المجمّع" FontSize="13" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
 
                     <Button Command="{Binding RefreshCommand}" Background="#ECF0F1" BorderBrush="#BDC3C7" BorderThickness="1" 
                             Width="80" Height="40" Margin="0,14,0,0" Cursor="Hand" ToolTip="تحديث قائمة الطلبات">
@@ -126,34 +150,40 @@
                                         <!-- Header Grid -->
                                         <Grid Width="960" Margin="10,6">
                                             <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="140"/> <!-- Delivery Time -->
-                                                <ColumnDefinition Width="140"/> <!-- Phone -->
-                                                <ColumnDefinition Width="140"/> <!-- Net Amount -->
-                                                <ColumnDefinition Width="120"/> <!-- Payment Status -->
+                                                <ColumnDefinition Width="90"/>  <!-- InvID -->
+                                                <ColumnDefinition Width="125"/> <!-- Delivery Time -->
+                                                <ColumnDefinition Width="135"/> <!-- Phone -->
+                                                <ColumnDefinition Width="130"/> <!-- Net Amount -->
+                                                <ColumnDefinition Width="100"/> <!-- Payment Status -->
                                                 <ColumnDefinition Width="*"/>   <!-- Address -->
                                             </Grid.ColumnDefinitions>
-                                            
+
+                                            <!-- 0. Invoice No -->
+                                            <Border Grid.Column="0" Background="#EEF2FF" CornerRadius="6" Padding="8,3" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding InvID, StringFormat='#{0}'}" FontSize="13" FontWeight="Bold" Foreground="#4F46E5"/>
+                                            </Border>
+
                                             <!-- 1. Delivery Time -->
-                                            <StackPanel Grid.Column="0" Orientation="Horizontal">
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal">
                                                 <TextBlock Text="🕒" FontSize="15" Margin="0,0,6,0" VerticalAlignment="Center"/>
                                                 <TextBlock Text="{Binding DeliveryTime}" FontSize="15" FontWeight="Bold" Foreground="#2C3E50" VerticalAlignment="Center"/>
                                             </StackPanel>
 
                                             <!-- 2. Phone -->
-                                            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                            <StackPanel Grid.Column="2" Orientation="Horizontal">
                                                 <TextBlock Text="📞" FontSize="15" Margin="0,0,6,0" VerticalAlignment="Center"/>
                                                 <TextBlock Text="{Binding Phone}" FontSize="14" Foreground="#34495E" VerticalAlignment="Center"/>
                                             </StackPanel>
 
                                             <!-- 3. Net Amount -->
-                                            <StackPanel Grid.Column="2" Orientation="Horizontal">
+                                            <StackPanel Grid.Column="3" Orientation="Horizontal">
                                                 <TextBlock Text="💰" FontSize="15" Margin="0,0,6,0" VerticalAlignment="Center"/>
                                                 <TextBlock Text="{Binding NetAmount, StringFormat='{}{0:N3}'}" FontSize="15" FontWeight="Bold" Foreground="#16A085" VerticalAlignment="Center"/>
                                                 <TextBlock Text=" د.ك" FontSize="11" Foreground="#7F8C8D" VerticalAlignment="Center"/>
                                             </StackPanel>
 
                                             <!-- 4. Payment Status -->
-                                            <Border Grid.Column="3" CornerRadius="6" Padding="8,4" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                            <Border Grid.Column="4" CornerRadius="6" Padding="8,4" HorizontalAlignment="Left" VerticalAlignment="Center">
                                                 <Border.Style>
                                                     <Style TargetType="Border">
                                                         <Setter Property="Background" Value="#E8F8F5"/>
@@ -179,7 +209,7 @@
                                             </Border>
 
                                             <!-- 5. Address -->
-                                            <StackPanel Grid.Column="4" Orientation="Horizontal">
+                                            <StackPanel Grid.Column="5" Orientation="Horizontal">
                                                 <TextBlock Text="📍" FontSize="15" Margin="0,0,6,0" VerticalAlignment="Center"/>
                                                 <TextBlock Text="{Binding Address}" FontSize="14" Foreground="#5D6D7E" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                                             </StackPanel>

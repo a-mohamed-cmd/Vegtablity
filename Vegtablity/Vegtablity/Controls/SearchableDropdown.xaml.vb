@@ -362,11 +362,10 @@ Namespace Controls
 
             UpdateActionButtonsVisibility()
 
+            ' أعد التركيز للـ TextBox أولاً ثم أطلق أحداث الاختيار والانتقال للحقل التالي
+            SearchBox.Focus()
             RaiseEvent ItemSelected(Me, item)
             RaiseEvent ConfirmedAndMoveNext(Me, EventArgs.Empty)
-
-            ' أعد التركيز للـ TextBox
-            SearchBox.Focus()
         End Sub
 
         ' ══════════════════════════════════════════════════════

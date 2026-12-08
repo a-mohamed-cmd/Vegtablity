@@ -66,5 +66,20 @@ Namespace Services
                     commandType:=CommandType.StoredProcedure).AsList()
             End Using
         End Function
+
+        ''' <summary>
+        ''' فلترة قائمة الشركاء في الذاكرة بالاسم أو الهاتف أو كود الحساب دون الاتصال بقاعدة البيانات مع كل حرف.
+        ''' </summary>
+        Public Shared Function FilterPartners(source As IEnumerable(Of Partner), Optional searchText As String = "") As List(Of Partner)
+            If source Is Nothing Then Return New List(Of Partner)()
+            Dim txt = If(searchText, "").Trim()
+            If String.IsNullOrEmpty(txt) Then Return source.ToList()
+            Return source.Where(Function(p) p IsNot Nothing AndAlso
+                                            ((Not String.IsNullOrEmpty(p.PartnerName) AndAlso p.PartnerName.IndexOf(txt, StringComparison.OrdinalIgnoreCase) >= 0) OrElse
+                                             (Not String.IsNullOrEmpty(p.Phone) AndAlso p.Phone.IndexOf(txt, StringComparison.OrdinalIgnoreCase) >= 0) OrElse
+                                             (Not String.IsNullOrEmpty(p.AccountCode) AndAlso p.AccountCode.IndexOf(txt, StringComparison.OrdinalIgnoreCase) >= 0) OrElse
+                                             p.SearchText.IndexOf(txt, StringComparison.OrdinalIgnoreCase) >= 0 OrElse
+                                             p.PartnerID.ToString().Equals(txt, StringComparison.Ordinal))).ToList()
+        End Function
     End Class
 End Namespace

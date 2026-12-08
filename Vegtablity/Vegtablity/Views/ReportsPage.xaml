@@ -168,7 +168,7 @@
                         </Border>
                         <StackPanel VerticalAlignment="Center">
                             <TextBlock Text="التقارير الشاملة" FontSize="15" FontWeight="Bold" Foreground="#0F172A"/>
-                            <TextBlock Text="17 تقرير تحليلي متكامل" FontSize="10.5" Foreground="#64748B"/>
+                            <TextBlock Text="{Binding ReportsCountSubtitle}" FontSize="10.5" Foreground="#64748B"/>
                         </StackPanel>
                     </StackPanel>
 
@@ -242,6 +242,12 @@
                     <ListBoxItem Content="📥 تقرير فواتير المشتريات"/>
                     <!-- 16 (NEW) -->
                     <ListBoxItem Content="⏳ أعمار ديون العملاء (القيود)"/>
+                    <!-- 17 (TempOrder - By Delivery Date) -->
+                    <ListBoxItem Content="🚚 طلبات التوصيل (تاريخ التوصيل)"
+                                 Visibility="{Binding IsTempOrderEnabled, Converter={StaticResource BoolToVis}}"/>
+                    <!-- 18 (TempOrder - By Order Date) -->
+                    <ListBoxItem Content="📦 طلبات التوصيل (تاريخ الطلب)"
+                                 Visibility="{Binding IsTempOrderEnabled, Converter={StaticResource BoolToVis}}"/>
                 </ListBox>
             </Grid>
         </Border>
@@ -366,7 +372,7 @@
                                                          ItemSelected="WarehouseDropdown_ItemSelected"/>
                         </StackPanel>
 
-                        <!-- Contextual Partner / Customer / Supplier SearchableDropdown (Tabs 4, 10, 11, 12, 15) -->
+                        <!-- Contextual Partner / Customer / Supplier SearchableDropdown (Tabs 4, 10, 11, 12, 15, 16, 17, 18) -->
                         <StackPanel Orientation="Horizontal"
                                     Margin="0,2,12,2"
                                     VerticalAlignment="Center"
@@ -379,6 +385,53 @@
                                                          Watermark="{Binding PartnerFilterWatermark}"
                                                          SearchChanged="PartnerDropdown_SearchChanged"
                                                          ItemSelected="PartnerDropdown_ItemSelected"/>
+                        </StackPanel>
+
+                        <!-- Contextual Delivery Status Filter (Tabs 17, 18) -->
+                        <StackPanel Orientation="Horizontal"
+                                    Margin="0,2,12,2"
+                                    VerticalAlignment="Center"
+                                    Visibility="{Binding ShowDeliveryStatusFilter, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="حالة الطلب:" VerticalAlignment="Center" Margin="0,0,6,0" FontWeight="Bold" FontSize="12" Foreground="#1E40AF"/>
+                            <Button Content="الكل" Command="{Binding SetDeliveryStatusCommand}" CommandParameter="-1">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource PresetBtn}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding DeliveryStatusFilter}" Value="-1">
+                                                <Setter Property="Background" Value="#2563EB"/>
+                                                <Setter Property="Foreground" Value="White"/>
+                                                <Setter Property="BorderBrush" Value="#2563EB"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                            <Button Content="✅ تم التوصيل" Command="{Binding SetDeliveryStatusCommand}" CommandParameter="1">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource PresetBtn}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding DeliveryStatusFilter}" Value="1">
+                                                <Setter Property="Background" Value="#059669"/>
+                                                <Setter Property="Foreground" Value="White"/>
+                                                <Setter Property="BorderBrush" Value="#059669"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                            <Button Content="⏳ مسودة" Command="{Binding SetDeliveryStatusCommand}" CommandParameter="0" Margin="0">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource PresetBtn}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding DeliveryStatusFilter}" Value="0">
+                                                <Setter Property="Background" Value="#D97706"/>
+                                                <Setter Property="Foreground" Value="White"/>
+                                                <Setter Property="BorderBrush" Value="#D97706"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
                         </StackPanel>
 
                         <!-- Contextual Product SearchableDropdown (Tab 7) -->

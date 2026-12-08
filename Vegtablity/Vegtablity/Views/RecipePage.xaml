@@ -57,6 +57,7 @@
                 </StackPanel>
 
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="حفظ الوصفة 💾" Command="{Binding SaveRecipeCommand}" Style="{StaticResource ModernButtonStyle}" Background="#2563EB" Foreground="White" FontWeight="Bold" Padding="15,8" Margin="0,0,8,0" Cursor="Hand"/>
                     <Button Content="جديد ✨" Command="{Binding NewRecipeCommand}" Style="{StaticResource ModernButtonStyle}" Background="#3B82F6" Foreground="White" FontWeight="Bold" Padding="15,8" Margin="0,0,8,0" Cursor="Hand"/>
                     <Button Content="تصدير PDF 📄" Click="BtnExportPdf_Click" Style="{StaticResource ModernButtonStyle}" Background="#DC2626" Foreground="White" FontWeight="Bold" Padding="15,8" Margin="0,0,8,0" Cursor="Hand" ToolTip="تصدير تفاصيل الوصفة إلى ملف PDF"/>
                     <Button Content="تصدير Excel 📊" Click="BtnExportExcel_Click" Style="{StaticResource ModernButtonStyle}" Background="#16A34A" Foreground="White" FontWeight="Bold" Padding="15,8" Margin="0,0,8,0" Cursor="Hand" ToolTip="تصدير تفاصيل الوصفة إلى ملف Excel"/>
@@ -220,17 +221,18 @@
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
-                    <!-- Product Selection, Warehouse, Notes Header + Add Row Button -->
+                    <!-- Product Selection, Warehouse, YieldQty, Notes Header + Add Row Button -->
                     <Grid Grid.Row="0" Margin="0,0,0,20">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="1.2*"/>
-                            <ColumnDefinition Width="1.1*"/>
-                            <ColumnDefinition Width="1.5*"/>
+                            <ColumnDefinition Width="1.0*"/>
+                            <ColumnDefinition Width="0.85*"/>
+                            <ColumnDefinition Width="1.2*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
 
                         <!-- Col 0: Manufactured Product -->
-                        <StackPanel Grid.Column="0" Margin="0,0,15,0">
+                        <StackPanel Grid.Column="0" Margin="0,0,12,0">
                             <TextBlock Text="المنتج المراد تحديد وصفته *" FontWeight="Bold" Foreground="#334155" Margin="0,0,0,5"/>
                             <controls:SearchableDropdown
                                 x:Name="ProductTargetDropdown"
@@ -239,27 +241,46 @@
                                 Watermark="ابحث بالاسم أو الباركود..."
                                 Height="38"
                                 SearchChanged="ProductTargetDropdown_SearchChanged"
-                                ItemSelected="ProductTargetDropdown_ItemSelected"/>
+                                ItemSelected="ProductTargetDropdown_ItemSelected"
+                                ConfirmedAndMoveNext="ProductTargetDropdown_MoveNext"/>
                         </StackPanel>
 
-                        <!-- Col 1: Warehouse -->
-                        <StackPanel Grid.Column="1" Margin="0,0,15,0">
+                        <!-- Col 1: Warehouse (أداة SearchableDropdown الذكية) -->
+                        <StackPanel Grid.Column="1" Margin="0,0,12,0">
                             <TextBlock Text="المستودع *" FontWeight="Bold" Foreground="#334155" Margin="0,0,0,5"/>
-                            <ComboBox ItemsSource="{Binding Warehouses}"
-                                      SelectedValuePath="WarehouseID"
-                                      DisplayMemberPath="WarehouseName"
-                                      SelectedValue="{Binding SelectedWarehouseID, UpdateSourceTrigger=PropertyChanged}"
-                                      Height="38" FontSize="14" VerticalContentAlignment="Center"/>
+                            <controls:SearchableDropdown
+                                x:Name="WarehouseDropdown"
+                                ItemsSource="{Binding FilteredWarehouses}"
+                                DisplayMemberPath="WarehouseName"
+                                Watermark="اختر المستودع..."
+                                Height="38"
+                                SearchChanged="WarehouseDropdown_SearchChanged"
+                                ItemSelected="WarehouseDropdown_ItemSelected"
+                                ConfirmedAndMoveNext="WarehouseDropdown_MoveNext"/>
                         </StackPanel>
 
-                        <!-- Col 2: Notes -->
-                        <StackPanel Grid.Column="2" Margin="0,0,15,0">
+                        <!-- Col 2: Yield Qty (الكمية المنتجة من الوصفة باستخدام NumericMathBox) -->
+                        <StackPanel Grid.Column="2" Margin="0,0,12,0">
+                            <TextBlock Text="الكمية المنتجة (الناتج) *" FontWeight="Bold" Foreground="#0284C7" Margin="0,0,0,5"/>
+                            <controls:NumericMathBox x:Name="YieldQtyBox"
+                                                     Value="{Binding YieldQty, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                     DecimalPlaces="4"
+                                                     AllowNegative="False"
+                                                     Height="38"
+                                                     BoxFontSize="14"
+                                                     BoxFontWeight="Bold"
+                                                     TextForeground="#0369A1"
+                                                     ToolTip="أدخل الكمية الإجمالية التي تنتجها هذه الوصفة (مثال: 10 كيلو أو 24 قطعة)"/>
+                        </StackPanel>
+
+                        <!-- Col 3: Notes -->
+                        <StackPanel Grid.Column="3" Margin="0,0,12,0">
                             <TextBlock Text="ملاحظات التحضير والوصفة" FontWeight="Bold" Foreground="#334155" Margin="0,0,0,5"/>
                             <TextBox Text="{Binding Notes, UpdateSourceTrigger=PropertyChanged}" Height="38" FontSize="14" VerticalContentAlignment="Center" Padding="8,0"/>
                         </StackPanel>
 
-                        <!-- Col 3: Add Row Button -->
-                        <Button Grid.Column="3" VerticalAlignment="Bottom"
+                        <!-- Col 4: Add Row Button -->
+                        <Button Grid.Column="4" VerticalAlignment="Bottom"
                                 Content="➕ إضافة صف جديد"
                                 Command="{Binding AddIngredientCommand}"
                                 Click="AddRowButton_Click"
@@ -273,27 +294,30 @@
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <!-- 0: Barcode -->
-                                <ColumnDefinition Width="140"/>
+                                <ColumnDefinition Width="125"/>
                                 <!-- 1: Product SearchableDropdown (Expanding) -->
                                 <ColumnDefinition Width="*"/>
                                 <!-- 2: Unit Name -->
-                                <ColumnDefinition Width="90"/>
-                                <!-- 3: Quantity -->
+                                <ColumnDefinition Width="80"/>
+                                <!-- 3: Batch Qty -->
+                                <ColumnDefinition Width="95"/>
+                                <!-- 4: Per-Unit Qty -->
+                                <ColumnDefinition Width="85"/>
+                                <!-- 5: Unit Cost -->
                                 <ColumnDefinition Width="100"/>
-                                <!-- 4: Unit Cost -->
+                                <!-- 6: Total Cost -->
                                 <ColumnDefinition Width="110"/>
-                                <!-- 5: Total Cost -->
-                                <ColumnDefinition Width="120"/>
-                                <!-- 6: Delete Action -->
+                                <!-- 7: Delete Action -->
                                 <ColumnDefinition Width="40"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="كود الصنف / الباركود" FontWeight="Bold" Foreground="#334155" Margin="5,0"/>
+                            <TextBlock Grid.Column="0" Text="كود الصنف" FontWeight="Bold" Foreground="#334155" Margin="5,0"/>
                             <TextBlock Grid.Column="1" Text="المادة الخام / المكون" FontWeight="Bold" Foreground="#334155" Margin="5,0"/>
                             <TextBlock Grid.Column="2" Text="الوحدة" FontWeight="Bold" Foreground="#334155" TextAlignment="Center"/>
-                            <TextBlock Grid.Column="3" Text="الكمية" FontWeight="Bold" Foreground="#334155" TextAlignment="Center"/>
-                            <TextBlock Grid.Column="4" Text="سعر تكلفة الوحدة" FontWeight="Bold" Foreground="#0284C7" TextAlignment="Center"/>
-                            <TextBlock Grid.Column="5" Text="إجمالي التكلفة" FontWeight="Bold" Foreground="#16A34A" TextAlignment="Center"/>
-                            <TextBlock Grid.Column="6" Text="حذف" FontWeight="Bold" Foreground="#EF4444" TextAlignment="Center"/>
+                            <TextBlock Grid.Column="3" Text="كمية الخلطة" FontWeight="Bold" Foreground="#334155" TextAlignment="Center"/>
+                            <TextBlock Grid.Column="4" Text="حصة الوحدة" FontWeight="Bold" Foreground="#0369A1" TextAlignment="Center"/>
+                            <TextBlock Grid.Column="5" Text="سعر الوحدة" FontWeight="Bold" Foreground="#0284C7" TextAlignment="Center"/>
+                            <TextBlock Grid.Column="6" Text="إجمالي التكلفة" FontWeight="Bold" Foreground="#16A34A" TextAlignment="Center"/>
+                            <TextBlock Grid.Column="7" Text="حذف" FontWeight="Bold" Foreground="#EF4444" TextAlignment="Center"/>
                         </Grid>
                     </Border>
 
@@ -314,20 +338,23 @@
                         </ScrollViewer>
                     </Border>
 
-                    <!-- Total & Save Footer -->
+                    <!-- Total Cost Footer -->
                     <Grid Grid.Row="3" Margin="0,15,0,0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-
-                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="التكلفة الإجمالية للوصفة: " FontSize="16" FontWeight="Bold" Foreground="#1E293B"/>
-                            <TextBlock Text="{Binding TotalRecipeCost, StringFormat={}{0:N2}}" FontSize="18" FontWeight="Bold" Foreground="#16A34A"/>
-                            <TextBlock Text="{Binding CurrencySymbol, StringFormat=' {0}'}" FontSize="18" FontWeight="Bold" Foreground="#16A34A"/>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border Background="#F1F5F9" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="12,6" Margin="0,0,12,0">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="تكلفة الخلطة الكاملة: " FontSize="13.5" FontWeight="SemiBold" Foreground="#475569"/>
+                                    <TextBlock Text="{Binding BatchTotalCost, StringFormat={}{0:N3}}" FontSize="14.5" FontWeight="Bold" Foreground="#0F172A"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Background="#ECFDF5" BorderBrush="#A7F3D0" BorderThickness="1" CornerRadius="8" Padding="14,6">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="تكلفة الوحدة الواحدة (المعتمدة بالمخزون): " FontSize="14" FontWeight="Bold" Foreground="#065F46"/>
+                                    <TextBlock Text="{Binding TotalRecipeCost, StringFormat={}{0:N3}}" FontSize="17" FontWeight="Black" Foreground="#16A34A"/>
+                                    <TextBlock Text="{Binding CurrencySymbol, StringFormat=' {0}'}" FontSize="15" FontWeight="Bold" Foreground="#16A34A"/>
+                                </StackPanel>
+                            </Border>
                         </StackPanel>
-
-                        <Button Grid.Column="1" Content="حفظ الوصفة وتحديث المخزون 💾" Command="{Binding SaveRecipeCommand}" Style="{StaticResource ModernButtonStyle}" Background="#2563EB" Foreground="White" FontSize="15" FontWeight="Bold" Padding="25,10" Cursor="Hand"/>
                     </Grid>
                 </Grid>
             </Border>

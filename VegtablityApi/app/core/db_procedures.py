@@ -82,6 +82,12 @@ class StoredProcedures:
     # Retrieves average cost of a product for a specific warehouse
     PRODUCT_AVGCOST_GET = "EXEC [Inventory].[sp_Inventory_GetAvgCostByProduct] @ProductID=?, @WarehouseID=?"
 
+    # Resolves product cost/price dynamically per InventoryCostingSettings & pricing priority
+    PRODUCT_COST_BY_POLICY = "EXEC [Inventory].[sp_Inventory_GetProductCostByPolicy] @ProductID=?, @WarehouseID=?, @Module=?, @PartnerID=?"
+
+    # Retrieves centralized Inventory Costing Settings
+    INVENTORY_COSTING_SETTINGS_GET = "EXEC [Settings].[sp_InventoryCostingSettings_Get]"
+
     # Product filtering procedures
     PRODUCT_GET_FOR_PURCHASE = "EXEC [Inventory].[sp_Product_GetForPurchase]"
     PRODUCT_GET_FOR_SALES = "EXEC [Inventory].[sp_Product_GetForSales]"
@@ -91,7 +97,7 @@ class StoredProcedures:
     # Recipe procedures
     RECIPE_GET_ALL = "EXEC [Inventory].[sp_Recipe_GetAll]"
     RECIPE_GET_BY_PRODUCT = "EXEC [Inventory].[sp_Recipe_GetByProduct] @ProductID=?, @WarehouseID=?"
-    RECIPE_SAVE_XML = "EXEC [Inventory].[sp_Recipe_Save_XML] @ProductID=?, @Notes=?, @DetailsXML=?, @WarehouseID=?"
+    RECIPE_SAVE_XML = "EXEC [Inventory].[sp_Recipe_Save_XML] @ProductID=?, @Notes=?, @DetailsXML=?, @WarehouseID=?, @YieldQty=?"
     RECIPE_DELETE = "EXEC [Inventory].[sp_Recipe_Delete] @RecipeID=?"
 
 
@@ -104,6 +110,12 @@ class StoredProcedures:
     
     # Retrieves all partners of a specific type
     PARTNER_GET_ALL = "{CALL [Sales].[sp_Partner_GetAll] (?)}"
+
+    # Retrieves a single partner by ID
+    PARTNER_GET_BY_ID = "EXEC [Sales].[sp_Partner_GetByID] @PartnerID=?"
+
+    # Creates or updates a partner (Customer / Supplier) - same SP used by WPF
+    PARTNER_SAVE = "EXEC [Sales].[sp_Partner_Save] @PartnerID=?, @PartnerName=?, @PartnerType=?, @Phone=?, @Address=?, @AccountID=?"
     
     # Retrieves vendors that have active purchase quotes
     PURCHASE_ACTIVE_PARTNERS = "EXEC [Purchases].[sp_PurchaseQuote_GetActivePartners]"
@@ -152,6 +164,7 @@ class StoredProcedures:
     
     # Retrieves daily delivery orders by date
     TEMPORDER_GETDAILYDELIVERIES = "EXEC [Sales].[sp_TempOrder_GetDailyDeliveries] @DeliveryDate=?"
+    TEMPORDER_GETDAILYDELIVERIES_REPORT = "EXEC [Sales].[sp_TempOrder_GetDailyDeliveriesReport] @DeliveryDate=?"
     
     # Saves a new invoice and its line items using XML format
     INVOICE_SAVE_XML = """
@@ -179,7 +192,10 @@ class StoredProcedures:
             @TempPhone = ?,
             @TempAddress = ?,
             @TempDeliveryDate = ?,
-            @TempDeliveryTime = ?;
+            @TempDeliveryTime = ?,
+            @ClearDeliveryInfo = ?,
+            @DeviceName = ?,
+            @ClientRequestId = ?;
         SELECT CAST(@InvID AS INT) AS InvID;
     """
 
@@ -209,7 +225,9 @@ class StoredProcedures:
             @TempAddress = ?,
             @TempDeliveryDate = ?,
             @TempDeliveryTime = ?,
-            @ClearDeliveryInfo = ?;
+            @ClearDeliveryInfo = ?,
+            @DeviceName = ?,
+            @ClientRequestId = ?;
     """
 
     # =========================================================================
@@ -392,6 +410,36 @@ class StoredProcedures:
             @ItemsJson=?, @RawPayloadJson=?, @RejectionReason=?, @UserID=?, @AutoCreateSalesInvoice=?
     """
     TALABAT_ORDER_GET_FILTERED = "EXEC [Sales].[sp_TalabatOrder_GetFiltered] @OrderStatus=?, @StartDate=?, @EndDate=?, @SearchText=?"
+
+    # =========================================================================
+    # Warehouse Transfers (التحويلات المخزنية)
+    # =========================================================================
+    TRANSFER_GET_PRODUCT_COST = "EXEC [Inventory].[sp_Transfer_GetProductCost] @ProductID=?, @WarehouseID=?"
+    TRANSFER_SAVE_JSON = """
+        DECLARE @OutTransferID INT = ?;
+        EXEC [Inventory].[sp_Transfer_Save_JSON]
+            @TransferID = @OutTransferID OUTPUT,
+            @TransferDate = ?,
+            @FromWarehouseID = ?,
+            @ToWarehouseID = ?,
+            @UserID = ?,
+            @ShiftID = ?,
+            @Notes = ?,
+            @IsPosted = ?,
+            @DeviceName = ?,
+            @ClientRequestId = ?,
+            @DetailsJson = ?;
+    """
+    TRANSFER_POST = "EXEC [Inventory].[sp_Transfer_Post] @TransferID=?, @UserID=?"
+    TRANSFER_UNPOST = "EXEC [Inventory].[sp_Transfer_Unpost] @TransferID=?, @UserID=?"
+    TRANSFER_DELETE = "EXEC [Inventory].[sp_Transfer_Delete] @TransferID=?"
+    TRANSFER_GET_BY_ID = "EXEC [Inventory].[sp_Transfer_GetByID] @TransferID=?"
+    TRANSFER_GET_PAGED = """
+        EXEC [Inventory].[sp_Transfer_GetPaged]
+            @PageNumber=?, @PageSize=?, @FromDate=?, @ToDate=?,
+            @WarehouseID=?, @StatusFilter=?, @SearchText=?
+    """
+
 
 
 

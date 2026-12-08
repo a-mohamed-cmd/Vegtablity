@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../services/api_service.dart';
 import '../core/localization/app_localizations.dart';
 import '../core/utils/app_snackbar.dart';
+import '../widgets/quick_add_partner_dialog.dart';
 import 'pos_screen.dart';
 
 class PartnerSelectionScreen extends StatefulWidget {
@@ -94,6 +95,23 @@ class _PartnerSelectionScreenState extends State<PartnerSelectionScreen> {
     });
   }
 
+  Future<void> _openQuickAddSupplier() async {
+    final created = await showDialog<Map<String, dynamic>>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const QuickAddPartnerDialog(partnerType: 'Supplier'),
+    );
+    if (created == null || !mounted) return;
+
+    setState(() {
+      _partners.insert(0, created);
+      _searchController.clear();
+      _filteredPartners = List<dynamic>.from(_partners);
+    });
+    AppSnackBar.showSuccess(context, context.tr('ps_add_partner_success'));
+    _selectPartner(created);
+  }
+
   void _selectPartner(Map<String, dynamic> partner) {
     if (widget.isSelectionOnly) {
       // If we opened this screen as a sub-route to change the customer/supplier, we return the chosen partner!
@@ -147,6 +165,12 @@ class _PartnerSelectionScreenState extends State<PartnerSelectionScreen> {
           ),
         ),
         actions: [
+          if (!isSales)
+            IconButton(
+              icon: const Icon(Icons.add_circle_outline_rounded),
+              tooltip: context.tr('ps_add_supplier_tooltip'),
+              onPressed: _openQuickAddSupplier,
+            ),
           IconButton(
             icon: const Icon(Icons.refresh_rounded),
             onPressed: _fetchPartners,
@@ -171,30 +195,59 @@ class _PartnerSelectionScreenState extends State<PartnerSelectionScreen> {
                 ),
               ],
             ),
-            child: TextField(
-              controller: _searchController,
-              focusNode: _focusNode,
-              textAlign: TextAlign.right,
-              decoration: InputDecoration(
-                hintText: isSales
-                    ? context.tr('ps_search_customer_hint')
-                    : context.tr('ps_search_supplier_hint'),
-                hintStyle: const TextStyle(color: Color(0xFF94A3B8)),
-                prefixIcon: Icon(Icons.search_rounded, color: accentColor),
-                filled: true,
-                fillColor: const Color(0xFFF1F5F9),
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide.none,
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _searchController,
+                    focusNode: _focusNode,
+                    textAlign: TextAlign.right,
+                    decoration: InputDecoration(
+                      hintText: isSales
+                          ? context.tr('ps_search_customer_hint')
+                          : context.tr('ps_search_supplier_hint'),
+                      hintStyle: const TextStyle(color: Color(0xFF94A3B8)),
+                      prefixIcon: Icon(Icons.search_rounded, color: accentColor),
+                      filled: true,
+                      fillColor: const Color(0xFFF1F5F9),
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 12),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: BorderSide.none,
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: BorderSide(color: accentColor, width: 1.4),
+                      ),
+                    ),
+                    onChanged: _filterPartners,
+                  ),
                 ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide(color: accentColor, width: 1.4),
-                ),
-              ),
-              onChanged: _filterPartners,
+                if (!isSales) ...[
+                  const SizedBox(width: 10),
+                  Tooltip(
+                    message: context.tr('ps_add_supplier_tooltip'),
+                    child: Material(
+                      color: accentColor,
+                      borderRadius: BorderRadius.circular(14),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: _openQuickAddSupplier,
+                        child: const SizedBox(
+                          width: 48,
+                          height: 48,
+                          child: Icon(
+                            Icons.add_rounded,
+                            color: Colors.white,
+                            size: 26,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
 

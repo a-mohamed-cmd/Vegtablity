@@ -152,15 +152,57 @@ END
 
 ---
 
-## 7. قائمة التحقق قبل تسليم أي تعديل (Verification Checklist)
+## 7. الالتزام الصارم بأدوات مجلد `Controls` بدلاً من الأدوات العامة (UI Controls Standard)
+
+في تطبيق **WPF** (`d:\VB.NET\backup\Vegtablity\Vegtablity\Vegtablity\Controls\`)، **يُمنع منعاً باتاً** استخدام أدوات الإدخال العامة الافتراضية (`TextBox`, `ComboBox`, `DatePicker`, `DataGrid`) في المواضع التي تتوافر لها أداة مخصصة في مجلد `Controls`:
+
+1. **إدخال الأرقام والمبالغ والكميات — إلزامية `NumericMathBox`:**
+   - **يجب استخدام [NumericMathBox.xaml.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Controls/NumericMathBox.xaml.vb) في كل موضع يتم فيه إدخال أو تعديل أرقام** (الكميات، أسعار الشراء والبيع والتكلفة، الخصومات، المبالغ المدفوعة، إجماليات السندات والفواتير، الأعداد الصحيحة `IntValue`، الفلاتر الرقمية).
+   - يُمنع كتابة `TextBox` عادي مع `PreviewTextInput` يدوي؛ لأن `NumericMathBox` توفر التحديد التلقائي عند التركيز، ودعم العمليات الحسابية المباشرة (`+`, `-`, `*`, `/`, `%`, `()`)، ودقة العملة (`DecimalPlaces="3"` لـ `KWD` أو `0` للأعداد الصحيحة)، وتوحيد الأرقام العربية/الفارسية.
+
+2. **القوائم والبحث والاختيار — إلزامية `SearchableDropdown` والبحث في الذاكرة:**
+   - **يجب استخدام [SearchableDropdown.xaml.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Controls/SearchableDropdown.xaml.vb)** لاختيار العملاء، الموردين، المستلم/المسلم في السندات، الحسابات، المستودعات، الموظفين، والأصناف بدلاً من `ComboBox` التقليدي.
+   - **منع الاستعلام عند كل حرف:** يجب تحميل القوائم المرجعية (`AllPartners`, `Accounts`, `Warehouses`, `Products`) **مرة واحدة** عند تحميل الصفحة أو عند الإضافة، وتنفيذ التصفية (`FilterPartners`, `FilterWarehouses`, ...) محلياً في الذاكرة عبر `SearchChanged` دون إرسال استعلام SQL مع كل حرف يُكتب.
+
+3. **إدخال التواريخ — إلزامية `DateBoxControl`:**
+   - **يجب استخدام [DateBoxControl.xaml.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Controls/DateBoxControl.xaml.vb)** بدلاً من `DatePicker` أو تكرار `LostFocus` في الصفحات.
+
+4. **أدوات السطور والملخصات والبطاقات الجاهزة (إعادة الاستخدام ومنع `DataGrid` في الإدخال):**
+   - في شاشات الإدخال والعرض المرتبطة، يجب إعادة استخدام أدوات `Controls/` المعتمدة وتوسيعها عند اللزوم بدلاً من بناء واجهات عامة متكررة:
+     - سطور الفواتير وإجمالياتها: `InvoiceItemRowControl` و `InvoiceTotalsCardControl` (نفس تصميم وسطّر فاتورة المبيعات في الوحدات الشبيهة كالتحويلات المخزنية).
+     - سطور الوحدات الأخرى: `QuoteItemRowControl`, `RecipeItemRowControl`, `WastageItemRowControl`, `StockTakeItemRowControl`, `VoucherRowControl`, `VoucherSmartFilterControl`, `JournalRowControl`, `ReportRowControl`, `PartnerCardControl`, `PaymentGatewayLinkRowControl`, `PayrollRowControl`, `AttendanceRowControl`, `LeaveRowControl`, `EndOfServiceRowControl`, `DocumentAlertRowControl`, `SalesDiscountProductRowControl`, `SetupReadinessBannerControl`, `AccountTreeControl`.
+
+---
+
+## 8. ضوابط ثابتة لجودة الكود والأمان ومنع التكرار والتوثيق المرجعي
+
+1. **تأمين العمليات الحرجة ومنع التكرار (`Idempotency & Concurrency`):**
+   - أي مستند حفظ رئيسي (فواتير، سندات، تحويلات) يلتزم بحماية عدم التكرار على مستوى الواجهة (`_isSaving` / `_isSubmittingInvoice`)، وبصمة التحقق من المدخلات المالية والكمية، وحفظ اسم الجهاز (`DeviceName`) ومفتاح عدم التكرار (`ClientRequestId` مع فهرس فريد مصفى في SQL).
+2. **التوافق الرجعي وعدم الإضرار بالنسخ القائمة (`Backward Compatibility`):**
+   - أي معامل جديد يُضاف إلى `Stored Procedure` يجب أن يملك قيمة افتراضية (`= NULL` أو `= 0`)، وأي تعديل يجب أن يحافظ على المسارات القائمة دون تراجع في الأداء أو تعارض مع النسخ السابقة.
+3. **عدم تكرار المنطق (`DRY`) وتوحيد رسائل الخطأ:**
+   - الدوال المشتركة (مثل `FilterPartners`, `FilterWarehouses`, محركات الطباعة) تُوضع في خدمات/مساعدات مشتركة بدلاً من نسخها في كل ViewModel.
+   - عرض الأخطاء والرسائل الإرشادية يتم حصراً عبر `SnapMessageService` (WPF) و `DbErrorHelper` / `AppSnackBar` (Flutter).
+4. **الالتزام الإلزامي بتحديث خطة التطوير [Plans/Pos.md](file:///d:/VB.NET/backup/Vegtablity/Plans/Pos.md) بعد كل تعديل أو إضافة:**
+   - **بمجرد الانتهاء من تنفيذ أي تعديل أو ميزة جديدة في المشروع، يجب فوراً تحديث ملف [Pos.md](file:///d:/VB.NET/backup/Vegtablity/Plans/Pos.md)**:
+     - تحديث قسمي الفهرس العام (`1. الصفحات وعناصر التحكم`، `2. الكلاسات والخدمات`، `3. الإجراءات المخزنة وتعديلات SQL`) ودليل الأقسام الشامل (`4.`).
+     - إضافة قسم مرقم جديد موثّق بالروابط الفعلية للملفات والكلاسات والجداول والـ Triggers و الـ Stored Procedures المنفذة.
+
+---
+
+## 9. قائمة التحقق قبل تسليم أي تعديل (Verification Checklist)
 
 1. **SQL (`SQLVegtablity.sql`):**
    - فحص عبر `TSql160Parser` بنتيجة `TSQL_ERRORS=0`.
    - مراجعة `git diff --stat` للتأكد من `0 deletions` غير مقصودة والحفاظ على كامل الملف.
 2. **WPF (VB.NET):**
+   - التحقق من استخدام أدوات `Controls/` (`NumericMathBox`, `SearchableDropdown`, `DateBoxControl`, `InvoiceItemRowControl`...).
    - البناء عبر `MSBuild.exe` بدون أخطاء، والتأكد من تسجيل أي ملف `.vb` جديد داخل `Vegtablity.vbproj` وأي إجراء جديد داخل `StoredProcedures.vb`.
 3. **FastAPI (Python):**
    - التحقق عبر `py_compile` وتشغيل الاختبارات المعنية دون أي SQL نصي مضاف.
 4. **Flutter (Dart):**
    - الفحص عبر `flutter analyze --no-pub` بدون أخطاء برمجية، ومراعاة الدقة العشرية (`3` خانات للعملة `KWD`) وعرض رسائل الخطأ عبر `DbErrorHelper`.
+5. **التوثيق (`Plans/Pos.md`):**
+   - التأكد من إضافة ملخص التعديلات والإضافات المنفذة في قسم جديد داخل [Pos.md](file:///d:/VB.NET/backup/Vegtablity/Plans/Pos.md) وتحديث الفهرس العام.
 
+الحفظ والتعديل في storedprocedure يتبع اسلوب json,transaction

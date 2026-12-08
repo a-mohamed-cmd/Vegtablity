@@ -41,6 +41,16 @@ Namespace ViewModels
             End Set
         End Property
 
+        Private _isArrowNavigationEnabled As Boolean = False
+        Public Property IsArrowNavigationEnabled As Boolean
+            Get
+                Return _isArrowNavigationEnabled
+            End Get
+            Set(value As Boolean)
+                SetProperty(_isArrowNavigationEnabled, value)
+            End Set
+        End Property
+
         Public Event RequestSnackbar As Action(Of String)
         Public Event InvoiceLoaded(partnerID As Integer?, partnerName As String)
         Public Event FocusQuoteItemRequested(item As QuoteDetail)
@@ -92,21 +102,17 @@ Namespace ViewModels
             End If
         End Sub
 
+        ''' <summary>فلترة قائمة الشركاء محلياً في الذاكرة بحسب نص البحث دون استعلام قاعدة البيانات مع كل حرف</summary>
         Public Sub ApplyPartnerFilter(Optional searchText As String = "")
-            Dim txt = searchText.Trim()
             Try
-                Dim settingsSvc As New Vegtablity.Services.SettingsService()
-                Dim compInfo = settingsSvc.GetCompanyInfo()
-                Dim isUnified = If(compInfo IsNot Nothing, compInfo.UnifiedPartnerSearch, True)
-                
-                Dim results As System.Collections.Generic.List(Of Partner)
-                If isUnified Then
-                    results = _partnerService.SearchAllPartners(txt)
-                Else
-                    results = _partnerService.SearchPartners("Customer", txt)
+                If AllPartners Is Nothing Then
+                    Dim settingsSvc As New Vegtablity.Services.SettingsService()
+                    Dim compInfo = settingsSvc.GetCompanyInfo()
+                    Dim isUnified = If(compInfo IsNot Nothing, compInfo.UnifiedPartnerSearch, True)
+                    AllPartners = If(isUnified, _partnerService.SearchAllPartners(""), _partnerService.GetAllPartners("Customer"))
                 End If
 
-                FilteredPartners = New ObservableCollection(Of Partner)(results)
+                FilteredPartners = New ObservableCollection(Of Partner)(Services.PartnerService.FilterPartners(AllPartners, searchText))
                 OnPropertyChanged(NameOf(FilteredPartners))
             Catch
             End Try

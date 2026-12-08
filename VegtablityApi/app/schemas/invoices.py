@@ -34,6 +34,9 @@ class InvoiceCreate(BaseModel):
     TempAddress: Optional[str] = None
     TempDeliveryDate: Optional[str] = None
     TempDeliveryTime: Optional[str] = None
+    ClearDeliveryInfo: Optional[bool] = False
+    DeviceName: Optional[str] = None
+    ClientRequestId: Optional[str] = None
     Details: List[InvoiceDetail]
     PaymentSplits: Optional[List[PaymentSplitItem]] = None
 

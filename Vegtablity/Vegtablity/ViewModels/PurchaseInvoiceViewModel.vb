@@ -16,6 +16,7 @@ Namespace ViewModels
         Private ReadOnly _warehouseService As WarehouseService
         Private ReadOnly _accountingService As AccountingService
         Private ReadOnly _purchaseQuoteService As PurchaseQuoteService  ' ← عروض أسعار الموردين
+        Private ReadOnly _inventoryService As New Services.InventoryService()
 
         ' --- Collections for UI Dropdowns ---
         Public Property AllPartners As List(Of Partner)          ' المصدر الكامل (لا يتغير)
@@ -54,21 +55,16 @@ Namespace ViewModels
             End If
         End Sub
 
+        ''' <summary>فلترة قائمة الشركاء محلياً في الذاكرة بحسب نص البحث دون استعلام قاعدة البيانات مع كل حرف</summary>
         Public Sub ApplyPartnerFilter(Optional searchText As String = "")
-            Dim txt = searchText.Trim()
-            
-            Dim settingsSvc As New Vegtablity.Services.SettingsService()
-            Dim compInfo = settingsSvc.GetCompanyInfo()
-            Dim isUnified = If(compInfo IsNot Nothing, compInfo.UnifiedPartnerSearch, True)
-
-            Dim partnerList As System.Collections.Generic.List(Of Partner)
-            If isUnified Then
-                partnerList = _partnerService.SearchAllPartners(txt)
-            Else
-                partnerList = _partnerService.SearchPartners("Supplier", txt)
+            If AllPartners Is Nothing Then
+                Dim settingsSvc As New Vegtablity.Services.SettingsService()
+                Dim compInfo = settingsSvc.GetCompanyInfo()
+                Dim isUnified = If(compInfo IsNot Nothing, compInfo.UnifiedPartnerSearch, True)
+                AllPartners = If(isUnified, _partnerService.SearchAllPartners(), _partnerService.GetAllPartners("Supplier"))
             End If
 
-            FilteredPartners = New ObservableCollection(Of Partner)(partnerList)
+            FilteredPartners = New ObservableCollection(Of Partner)(Services.PartnerService.FilterPartners(AllPartners, searchText))
             OnPropertyChanged(NameOf(FilteredPartners))
         End Sub
 
@@ -283,6 +279,9 @@ Namespace ViewModels
                 .ReferenceNo = "",
                 .Discount = 0,
                 .PaidAmount = 0,
+                .ShiftID = Nothing,
+                .DeviceName = SafeMachineName(),
+                .ClientRequestId = Guid.NewGuid().ToString("N"),
                 .Details = New ObservableCollection(Of InvoiceDetail)()
             }
             If Warehouses.Any() Then
@@ -327,6 +326,7 @@ Namespace ViewModels
         End Sub
 
         Private Function CanExecuteSave(parameter As Object) As Boolean
+            If _isSaving Then Return False
             If CurrentInvoice Is Nothing OrElse CurrentInvoice.IsPosted Then Return False
             If CurrentInvoice.InvID = 0 AndAlso Not CurrentPermissions.CanAdd Then Return False
             If CurrentInvoice.InvID > 0 AndAlso Not CurrentPermissions.CanEdit Then Return False
@@ -337,7 +337,14 @@ Namespace ViewModels
             Return True
         End Function
 
+        Private _lastSavedFingerprint As String = String.Empty
+        Private _lastSavedUtc As DateTime = DateTime.MinValue
+
         Private Sub ExecuteSave(parameter As Object)
+            If _isSaving Then Return
+            _isSaving = True
+            OnPropertyChanged(NameOf(IsSaving))
+            System.Windows.Input.CommandManager.InvalidateRequerySuggested()
             Try
                 Dim emptyRows = _allInvoiceDetails.Where(Function(d) d.ProductID = 0).ToList()
                 For Each row In emptyRows
@@ -356,8 +363,43 @@ Namespace ViewModels
                     Return
                 End If
 
-                CurrentInvoice.Details = New ObservableCollection(Of InvoiceDetail)(_allInvoiceDetails)
+                CurrentInvoice.Details = New ObservableCollection(Of InvoiceDetail)(validDetails)
                 RecalculateTotals()
+
+                Dim boundsErr = ValidateFinancialBounds(CurrentInvoice)
+                If Not String.IsNullOrEmpty(boundsErr) Then
+                    Errors.SnapMessageService.ShowWarning(boundsErr, "تحقق من القيم المالية")
+                    Return
+                End If
+
+                Dim dupNames = FindDuplicateProductNames(validDetails)
+                If dupNames.Count > 0 Then
+                    Dim dupMsg = "تنبيه: تم إدخال نفس الصنف في أكثر من سطر داخل الفاتورة:" & vbCrLf &
+                                 String.Join(vbCrLf, dupNames.Select(Function(n) "  • " & n)) & vbCrLf & vbCrLf &
+                                 "هل تريد المتابعة والحفظ أم مراجعة الأصناف؟"
+                    If Not Errors.SnapMessageService.Confirm(dupMsg, "فحص تكرار الأصناف", Errors.SnapConfirmIntent.WarningAction, "نعم، متابعة والحفظ", "مراجعة") Then
+                        Return
+                    End If
+                End If
+
+                Dim currentFingerprint = ComputeInvoiceFingerprint(CurrentInvoice, validDetails)
+                If CurrentInvoice.InvID = 0 AndAlso
+                   Not String.IsNullOrEmpty(_lastSavedFingerprint) AndAlso
+                   String.Equals(currentFingerprint, _lastSavedFingerprint, StringComparison.Ordinal) AndAlso
+                   (DateTime.UtcNow - _lastSavedUtc).TotalSeconds <= 45 Then
+                    If Not Errors.SnapMessageService.Confirm(
+                        "تنبيه حماية من التكرار: بيانات هذه الفاتورة مطابقة تماماً لآخر فاتورة تم حفظها قبل قليل." & vbCrLf & "هل تريد حفظها كفاتورة جديدة على أي حال؟",
+                        "تأكيد منع التكرار", Errors.SnapConfirmIntent.WarningAction, "نعم، حفظ كفاتورة جديدة", "إلغاء ومراجعة") Then
+                        Return
+                    End If
+                End If
+
+                If String.IsNullOrWhiteSpace(CurrentInvoice.DeviceName) Then
+                    CurrentInvoice.DeviceName = SafeMachineName()
+                End If
+                If CurrentInvoice.InvID = 0 AndAlso String.IsNullOrWhiteSpace(CurrentInvoice.ClientRequestId) Then
+                    CurrentInvoice.ClientRequestId = Guid.NewGuid().ToString("N")
+                End If
 
                 If Services.Session.CurrentUser IsNot Nothing Then
                     CurrentInvoice.UserID = Services.Session.CurrentUser.UserID
@@ -366,13 +408,27 @@ Namespace ViewModels
                 Dim invId = _invoiceService.SaveInvoice(CurrentInvoice)
                 If CurrentInvoice.InvID = 0 Then
                     CurrentInvoice.InvID = invId
+                    Dim freshInvoice = _invoiceService.GetInvoiceByID(invId)
+                    If freshInvoice IsNot Nothing Then
+                        CurrentInvoice.ReferenceNo = freshInvoice.ReferenceNo
+                        CurrentInvoice.CreatedAt = freshInvoice.CreatedAt
+                        CurrentInvoice.DeviceName = freshInvoice.DeviceName
+                        CurrentInvoice.ShiftID = freshInvoice.ShiftID
+                    End If
                 End If
+
+                _lastSavedFingerprint = currentFingerprint
+                _lastSavedUtc = DateTime.UtcNow
 
                 UpdateDetailsPagination()
                 OnPropertyChanged(NameOf(CanShowDeleteButton))
                 RaiseEvent RequestSnackbar("✅ تم حفظ الفاتورة بنجاح")
             Catch ex As Exception
                 Helpers.SnackbarService.ShowError(ex, "تعذر حفظ الفاتورة")
+            Finally
+                _isSaving = False
+                OnPropertyChanged(NameOf(IsSaving))
+                System.Windows.Input.CommandManager.InvalidateRequerySuggested()
             End Try
         End Sub
 
@@ -529,18 +585,26 @@ Namespace ViewModels
                         ' Keep existing quantity if already set, otherwise default to 1
                         If detail.Quantity <= 0 Then detail.Quantity = 1
 
-                        ' ── تحديد السعر: عرض الأسعار أولاً ثم السعر الافتراضي ──
+                        ' ── تحديد السعر: الأولوية الإجبارية لعرض أسعار المورد النشط، ثم سياسة تسعير المخزون ──
                         Dim resolvedPrice As Decimal = prod.PurchasePrice  ' الافتراضي
+                        Dim quoteApplied As Boolean = False
 
-                        ' هل يوجد مورد محدد على الفاتورة الحالية؟
+                        ' هل يوجد مورد محدد على الفاتورة الحالية؟ (الأولوية الأولى إجبارية لعرض السعر النشط)
                         If CurrentInvoice IsNot Nothing AndAlso CurrentInvoice.PartnerID.HasValue Then
                             Dim quotePrice = _purchaseQuoteService.GetProductPriceForPartner(
                                                 CurrentInvoice.PartnerID.Value, detail.ProductID)
                             If quotePrice.HasValue AndAlso quotePrice.Value > 0 Then
                                 resolvedPrice = quotePrice.Value  ' ← سعر عرض الأسعار
-                            Else
-                                ' ⚠️ الصنف غير مدرج في عرض أسعار هذا المورد — نُبلّغ المستخدم
-                                RaiseEvent RequestSnackbar($"⚠️ الصنف [{prod.ProductName}] غير موجود في عرض أسعار المورد — تم استخدام سعر الشراء الافتراضي")
+                                quoteApplied = True
+                            End If
+                        End If
+
+                        If Not quoteApplied Then
+                            Dim whId As Integer = If(CurrentInvoice IsNot Nothing AndAlso CurrentInvoice.WarehouseID.HasValue, CurrentInvoice.WarehouseID.Value, 1)
+                            Dim policyResult = _inventoryService.GetProductCostByPolicy(detail.ProductID, whId, "Purchase", Nothing)
+                            resolvedPrice = If(policyResult IsNot Nothing AndAlso policyResult.ResolvedCost > 0D, policyResult.ResolvedCost, prod.PurchasePrice)
+                            If CurrentInvoice IsNot Nothing AndAlso CurrentInvoice.PartnerID.HasValue Then
+                                RaiseEvent RequestSnackbar($"⚠️ الصنف [{prod.ProductName}] غير موجود في عرض أسعار المورد — تم استخدام السعر وفق إعدادات تسعير المخزون")
                             End If
                         End If
 

@@ -91,6 +91,12 @@
     *   [SyncCenterScreen](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/screens/sync_center_screen.dart) & [SyncViewModel](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/viewmodels/sync_viewmodel.dart) & [OfflineSyncService](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/services/offline_sync_service.dart) - منظومة مركز المزامنة المستقلة بنمط MVVM لإدارة ومزامنة العمليات المحفوظة بدون إنترنت (فواتير، سندات، هالك، جرد مخزني) بشكل جماعي أو منفرد لكل عملية مع شريط مؤشر تقدم مباشر وتقرير تفصيلي لما تم مزامنته.
     *   [payment_link_issue_dialog.dart](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/widgets/payment_link_issue_dialog.dart) - أداة حوار مستقلة (`showConsolidatedPaymentLinkDialog`) لإصدار روابط الدفع المنفردة والمجمعة لعدة فواتير غير محصلة مع اختيار البوابة وتعبئة بيانات العميل ومشاركة الرابط عبر WhatsApp وعرض وطباعة QR.
     *   [ReceiptVoucherScreen](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/screens/receipt_voucher_screen.dart) & [PaymentVoucherScreen](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/screens/payment_voucher_screen.dart) & [GeneralReceiptVoucherScreen](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/screens/general_receipt_voucher_screen.dart) & [GeneralPaymentVoucherScreen](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/screens/general_payment_voucher_screen.dart) - عزل حسابات بوابات الدفع عن سندات الصرف والقبض والمشتريات، ودعم إصدار رابط دفع مجمع في شاشة تحصيلات العملاء دون إنشاء سند قبض لمنع ازدواجية القيود، مع ترقية التصميم البصري (Modern Light Theme & Gradient AppBar) وإصلاح توازن الأقواس البرمجية في قائمة الحسابات بشاشة سند القبض.
+    *   [PosScreen](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/screens/pos_screen.dart) & [DeliverySummaryCard](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/widgets/delivery_summary_card.dart) - اعتماد بطاقة بيانات التوصيل المدمجة في شاشة الفاتورة (`temp_order` مع إخفائها في وضع `direct`)، وتنظيف بيانات توصيل العميل `_clearDeliveryInfo` تلقائياً بعد الحفظ/الطباعة لمنع تداخل بيانات العملاء، وحماية الإرسال ضد التكرار (`_isSubmittingInvoice` وبصمة الفاتورة).
+    *   [SalesInvoicePage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/SalesInvoicePage.xaml) & [SalesInvoicePage.xaml.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/SalesInvoicePage.xaml.vb) & [PurchaseInvoicePage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/PurchaseInvoicePage.xaml) - إضافة كارت ونافذة إدخال/تعديل بيانات التوصيل المربوطة بخاصية `temp_order` ذرياً في WPF عند الإنشاء أو فتح فاتورة قديمة، وإظهار شارة رقم الوردية (`HasShiftID`) واسم الجهاز المنشئ (`HasDeviceName`) شرطياً في ترويسة الفاتورة.
+    *   [ReceiptVoucherPage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/ReceiptVoucherPage.xaml) & [PaymentVoucherPage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/PaymentVoucherPage.xaml) & [VouchersPage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/VouchersPage.xaml) - استبدال `ComboBox` حقل المستلم/المستلم منه بأداة [SearchableDropdown](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Controls/SearchableDropdown.xaml.vb) الذكية مع الفلترة اللحظية في الذاكرة.
+    *   [DailyOrdersPage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/DailyOrdersPage.xaml) & [DailyOrdersScreen](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/screens/daily_orders_screen.dart) - إضافة زر وبطاقة ملخص وطباعة تقرير الطلبات اليومية المجمع والتفصيلي في WPF (A4) وتطبيق Flutter (80mm / 58mm) بنمط MVVM.
+    *   [PartnerSelectionScreen](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/screens/supplier_selection_screen.dart) & [QuickAddPartnerDialog](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/widgets/quick_add_partner_dialog.dart) - إضافة زر `+` في قائمة موردي فاتورة المشتريات بـ Flutter لفتح حوار منبثق لإضافة مورد جديد عبر نفس SP الخاص بـ WPF (`sp_Partner_Save`) واختياره تلقائياً فور الحفظ.
+    *   [InventoryCostingSettingsPage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/InventoryCostingSettingsPage.xaml) & [InventoryCostingSettingsPage.xaml.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/InventoryCostingSettingsPage.xaml.vb) - صفحة إعدادات تسعير وتكلفة المخزون والوصفات في قسم المخازن باستخدام `SearchableDropdown` و`SetupReadinessBannerControl` ومؤشر تقدم التحديث المباشر ومقارنة أسعار الوصفات (قبل / بعد).
 
 ---
 
@@ -141,6 +147,11 @@
     *   [MyFatoorahProvider.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Services/Integrations/MyFatoorahProvider.vb) & [MyFatoorahGatewayService](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/services/integrations/myfatoorah_gateway_service.dart) & [IntegrationPosService](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/services/integrations/integration_service.dart) - العزل الكامل لبوابة MyFatoorah API v2 في كلاسات مستقلة على مستوى WPF و Flutter (`SendOrExecutePaymentAsync`, `GetPaymentStatus`, `MakeRefund`, `GetRefundStatus`)، مع آلية `cacheGatewayAccountIds` و `filterOutGatewayAccounts` لعزل حسابات البوابات عن السندات والمشتريات.
     *   [IntegrationSettingsViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/Integrations/IntegrationSettingsViewModel.vb) & [IntegrationSettingsPage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/Integrations/IntegrationSettingsPage.xaml) - فصل قوائم الحسابات المتاحة لكل قائمة منسدلة (`AvailableDebitAccounts`, `AvailableCreditAccounts`, `AvailableCommissionAccounts`, `AvailableRefundDebitAccounts`, `AvailableRefundCreditAccounts`) وإعادة ربطها ديناميكياً عند البحث والاختيار.
     *   [VoucherPrintDesigner](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/services/printing/voucher_print_designer.dart) - تحسين طباعة جدول الفواتير المسددة بالسند باستخدام عمودين (`addTwoColumnRow`) في القوالب الحرارية.
+    *   [DailyOrdersReportPrinter.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Helpers/DailyOrdersReportPrinter.vb) & [DailyOrdersViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/DailyOrdersViewModel.vb) & [OrderService.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Services/OrderService.vb) - محرك وخدمة ومتحكم تقرير الطلبات اليومية المجمع والتفصيلي في WPF (جدول الأصناف المجمع بالكمية وعدد الطلبات + جدول تفاصيل الطلبات والفواتير والتوصيل).
+    *   [DailyOrdersReportPrintDesigner](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/services/printing/daily_orders_report_print_designer.dart) & [DailyOrdersViewModel](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/viewmodels/daily_orders_viewmodel.dart) & [DailyOrdersReportModel](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/models/daily_orders_report_model.dart) - منظومة MVVM القابلة لإعادة الاستخدام في Flutter لطباعة تقرير وملخص الطلبات اليومية بمقاسي `80mm` و`58mm` (Sunmi / Bluetooth ESC/POS / Network Direct & Raster) عبر [PrinterService](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/services/printer_service.dart).
+    *   [DeviceIdentityHelper](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/core/utils/device_identity_helper.dart) & [MainActivity.kt](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/android/app/src/main/kotlin/com/example/vegtablity_app/MainActivity.kt) - جلب اسم الجهاز المنشئ للفاتورة (`getDeviceName`) وتوليد معرف عدم التكرار (`newRequestId`) وربطهما مع `DeviceName` و`ClientRequestId` في [PosProvider](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/providers/pos_provider.dart) و[BaseInvoiceViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/BaseInvoiceViewModel.vb) و[InvoiceService.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Services/InvoiceService.vb) و[invoice_service.py](file:///d:/VB.NET/backup/Vegtablity/VegtablityApi/app/services/invoice_service.py).
+    *   [PartnerService.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Services/PartnerService.vb) & [Partner.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Models/Partner.vb) & [partner_service.py](file:///d:/VB.NET/backup/Vegtablity/VegtablityApi/app/services/partner_service.py) & [partners.py](file:///d:/VB.NET/backup/Vegtablity/VegtablityApi/app/routes/partners.py) - إضافة دالة الفلترة في الذاكرة `FilterPartners` لإلغاء ثقل البحث لكل حرف في الفواتير وعروض الأسعار والسندات، وإضافة مسار `POST /partners/` بالـ FastAPI المرتبط بـ `[Sales].[sp_Partner_Save]`.
+    *   [InventoryCostingSettings.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Models/InventoryCostingSettings.vb) & [InventoryCostingSettingsViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/InventoryCostingSettingsViewModel.vb) & [InventoryService.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Services/InventoryService.vb) & [SetupReadinessHelper.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Helpers/SetupReadinessHelper.vb) - إدارة سياسات تسعير المخزون (المشتريات، التحويلات، الهوالك، الجرد، الوصفات)، وتكامل فحص الجاهزية `IsInventoryCostingApproved` وأولوية التسعير الموحدة ورسائل `@errors` في [SystemMessages.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Errors/SystemMessages.vb).
 
 ---
 
@@ -169,7 +180,15 @@
 *   **إجراءات بوابات الدفع، عزل حسابات الدفع، وضبط إغلاق الوردية في [SQLVegtablity.sql](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/SQL/SQLVegtablity.sql):**
     *   `[Accounting].[sp_GetPaymentAccounts]` — جلب حسابات الصندوق والبنوك (`AccountCode LIKE '11%'`) مع استبعاد حسابات بوابات الدفع افتراضياً (`@IncludePaymentGateways = 0` للسندات والمشتريات، و `= 1` للمبيعات).
     *   `[Accounting].[sp_Integration_EnsureProviderEntityAndAccount]` — التوليد التلقائي لحساب البوابة الفرعي تحت الحساب الرئيسي `'11'` وحساب مصروف العمولات الفرعي تحت `'65'` (`مصروف عمولات - <اسم البوابة>`).
-    *   `[Sales].[sp_Shift_Close]` — إزالة إنشاء قيد فرق الكاش المكرر من الإجراء والاكتفاء بالتوليد التلقائي عبر التريجر `[Sales].[trg_Shifts_StatusChange]` عند تحول الحالة إلى `'Closed'`.
+    *   `[Sales].[sp_Shift_Close]` — إزالة إنشاء قيد فرق الكاش المكرر من الإجراء المخزن والاكتفاء بالتوليد التلقائي عبر التريجر `[Sales].[trg_Shifts_StatusChange]` عند تحول الحالة إلى `'Closed'`.
+*   **تأمين الفواتير، الربط الذري للتوصيل، وتقرير الطلبات اليومية في [SQLVegtablity.sql](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/SQL/SQLVegtablity.sql):**
+    *   `[Sales].[InvoiceHeader]` (`DeviceName`, `ClientRequestId`, `UX_InvoiceHeader_ClientRequestId`) — حفظ اسم الجهاز المنشئ للفاتورة وفهرس عدم تكرار فريد مصفى (`WHERE ClientRequestId IS NOT NULL`) لمنع حفظ نفس الفاتورة مرتين.
+    *   `[Sales].[sp_Invoice_Save_XML]` & `[Sales].[sp_Invoice_UpdateWithDelivery_XML]` — دعم `@DeviceName`، `@ClientRequestId` (Idempotency Check قبل الإدراج)، `@ClearDeliveryInfo`، والتحديث الذري للفاتورة مع بيانات التوصيل في معاملة واحدة (`Transaction`).
+    *   `[Sales].[sp_TempOrder_GetDailyDeliveriesReport]` — إجراء مخزن موحد يرجع في استدعاء واحد 3 مجموعات نتائج: ملخص الأصناف المجمع، رؤوس الطلبات والفواتير والتوصيل، وتفاصيل منتجات كل طلب.
+*   **التسعير المزدوج، إعدادات تكلفة المخزون، وحماية التريجر في [SQLVegtablity.sql](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/SQL/SQLVegtablity.sql):**
+    *   `[Inventory].[ProductStock].LastPurchasePrice` + `[Inventory].[sp_ProductStock_UpdateLastPurchasePrice]` — تحديث آخر سعر شراء للوحدة للأصناف `(0, 1)` عند ترحيل المشتريات واستعادته عند إلغاء الترحيل من داخل `[Sales].[trg_Invoice_Post]`.
+    *   `[Sales].[trg_Invoice_Post]` + `[Inventory].[sp_Update_Manufactured_Costs]` — حماية ذرية كاملة بـ `SAVE TRANSACTION trg_InvPost_SP` و`THROW 503xx` المرتبطة بـ `@errors`، وقراءة سياسة الوصفات ديناميكياً (`AvgCostPrice` / `LastPurchasePrice`).
+    *   `[Settings].[InventoryCostingSettings]` (مع Auto-Seed للبيانات التلقائية)، `sp_InventoryCostingSettings_Get/Save`، `[Inventory].[sp_Inventory_GetProductCostByPolicy]`، و`[Inventory].[sp_InventoryCosting_RecalculateRecipesWithPreview]`.
 
 ---
 
@@ -270,6 +289,9 @@
 | **91** | [عرض الأرقام في صفحة كشف الحساب بـ 3 أرقام عشرية بدون تقريب كما في قاعدة البيانات](#83-عرض-الأرقام-في-صفحة-كشف-الحساب-بـ-3-أرقام-عشرية-بدون-تقريب-كما-في-قاعدة-البيانات-accountstatementpage) | دقة 3 خانات عشرية بدون تقريب في الشاشة و PDF و CSV و SQL |
 | **92** | [العزل المعماري لبوابة MyFatoorah، شجرة حسابات البوابات (11/65)، وإصدار الروابط المجمعة من سند القبض ومنع تكرار قيد الوردية](#92-العزل-المعماري-لبوابة-myfatoorah-api-v2-شجرة-حسابات-البوابات-1165-وإصدار-الروابط-المجمعة-من-سند-القبض) | عزل MyFatoorah (WPF/FastAPI/Flutter) + `sp_GetPaymentAccounts` + `payment_link_issue_dialog` + `sp_Shift_Close` |
 | **93** | [توثيق القواعد الهندسية المعمارية (`Plans/rolles.md`) وترقية واجهات `Vegtablity_App` وطباعة السندات](#93-توثيق-القواعد-الهندسية-المعمارية-plansrollesmd-وترقية-واجهات-vegtablity_app-وطباعة-السندات) | توثيق MVVM/SQL Rules + Modern Light UI + طباعة جدول الفواتير بالسندات |
+| **94** | [الربط الذري لتوصيل الفواتير (`temp_order`) في WPF، تنظيف بيانات العميل بـ Flutter، إظهار الوردية واسم الجهاز، تأمين منع التكرار، وطباعة تقرير الطلبات اليومية](#94-الربط-الذري-لتوصيل-الفواتير-temp_order-في-wpf-تنظيف-بيانات-العميل-بـ-flutter-إظهار-الوردية-واسم-الجهاز-تأمين-منع-التكرار-وطباعة-تقرير-الطلبات-اليومية) | كارت توصيل WPF + `_clearDeliveryInfo` + `ShiftID` & `DeviceName` + `ClientRequestId` + طباعة تقرير الطلبات اليومية (A4 و 80/58mm MVVM) |
+| **95** | [إضافة مورد سريع (`+`) في Flutter، حل ثقل البحث في الفواتير وعروض الأسعار، تحويل المستلم بالسندات لـ `SearchableDropdown`، وتحديث `rolles.md` وخطة التحويلات المخزنية](#95-إضافة-مورد-سريع--في-flutter-حل-ثقل-البحث-في-الفواتير-وعروض-الأسعار-تحويل-المستلم-بالسندات-لـ-searchabledropdown-وتحديث-rollesmd-وخطة-التحويلات-المخزنية) | `QuickAddPartnerDialog` + `POST /partners/` + `PartnerService.FilterPartners` + سندات `SearchableDropdown` + `Plans/warehouse_transfers_plan.md` |
+| **96** | [التسعير المزدوج (`LastPurchasePrice` + `AvgCostPrice`)، حماية تريجر المشتريات المرتبطة بـ `@errors`، وصفحة إعدادات تكلفة المخزون ونظام الجاهزية](#96-التسعير-المزدوج-lastpurchaseprice--avgcostprice-حماية-تريجر-المشتريات-المرتبطة-بـ-errors-وصفحة-إعدادات-تكلفة-المخزون-ونظام-الجاهزية) | `LastPurchasePrice` + `sp_ProductStock_UpdateLastPurchasePrice` + `InventoryCostingSettingsPage` + `SetupReadiness` + أولوية التسعير |
 
 ---
 
@@ -3374,81 +3396,6 @@
    * عند تنفيذ عملية الحفظ (`ExecuteSave`)، يتم حفظ كافة الأصناف من هذه القائمة الرئيسية مباشرة.
    * لذلك تم إنشاء قائمة مستقلة تماماً مخصصة للبحث فقط باسم `FilteredQuoteItems` تغذي أداة `SearchableDropdown` عبر الدالة `ApplyQuoteItemFilter(searchText)` دون حذف أو تصفية أي عنصر من `_allQuoteDetails` أو `_allDetails`.
 2. **الانتقال الذكي لصفحة الصنف وتحديده (`SelectQuoteItemForEdit`):**
-   * عند اختيار الصنف من القائمة المنسدلة، تحسب الدالة `SelectQuoteItemForEdit` موقع الصنف في القائمة الرئيسية وتنتقل تلقائياً إلى الصفحة التي تحتوي عليه (`targetPage = idx \ PAGE_SIZE`).
-   * تطلق الحدث `FocusQuoteItemRequested(item)` الذي تستقبله الواجهة للعثور على السطر المقابل [QuoteItemRowControl.xaml.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Controls/QuoteItemRowControl.xaml.vb) واستدعاء `HighlightAndFocusPrice()`.
-3. **التحديث اللحظي للسعر والتمييز البصري (`HighlightAndFocusPrice` & `QuotedPriceBox_TextChanged`):**
-   * يقوم السطر بالتمرير التلقائي (`BringIntoView`)، وتلوين خلفية السطر باللون الأزرق الفاتح (`#DBEAFE`) وإطار أزرق بارز (`#3B82F6`) لمدة 2.5 ثانية، مع وضع المؤشر وتحديد النص بالكامل داخل خانة السعر `QuotedPriceBox`.
-   * تمت إضافة معالج `QuotedPriceBox_TextChanged` ليقوم بتحديث قيمة `QuotedPrice` / `UnitPrice` داخل الكائن الأصلي في الذاكرة لحظياً بمجرد كتابة السعر الجديد، مما يضمن حفظ التعديل حتى لو ضغط المستخدم على زر **"💾 حفظ واعتماد"** مباشرة دون الضغط على `Enter` أو `Tab`.
-
----
-
-### ج- ملخص الملفات المعدلة:
-* **النماذج (Models):**
-  * [QuoteDetail.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Models/QuoteDetail.vb) و [PurchaseQuoteDetail.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Models/PurchaseQuoteDetail.vb): إضافة الخاصية النصية `SearchText` لعرض `اسم الصنف [الباركود] — (السعر)` في أداة البحث السريع وتحديثها تلقائياً عند تغير الاسم أو الباركود أو السعر.
-* **نماذج العرض (ViewModels):**
-  * [QuoteViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/QuoteViewModel.vb) و [PurchaseQuoteViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/PurchaseQuoteViewModel.vb): إضافة `FilteredQuoteItems`، `ApplyQuoteItemFilter`، `SelectQuoteItemForEdit`، والحدث `FocusQuoteItemRequested`.
-* **أدوات التحكم والواجهات (Controls & Views):**
-  * [QuoteItemRowControl.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Controls/QuoteItemRowControl.xaml) و [QuoteItemRowControl.xaml.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Controls/QuoteItemRowControl.xaml.vb): تسمية إطار السطر `RowBorder`، وإضافة `QuotedPriceBox_TextChanged` و `HighlightAndFocusPrice()`.
-  * [QuotePage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/QuotePage.xaml) و [QuotePage.xaml.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/QuotePage.xaml.vb): إضافة أداة `QuoteItemSearchDropdown` في شريط جدول الأصناف وربط أحداث البحث والاختيار والتركيز.
-  * [PurchaseQuotePage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/PurchaseQuotePage.xaml) و [PurchaseQuotePage.xaml.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/PurchaseQuotePage.xaml.vb): إضافة أداة `QuoteItemSearchDropdown` في شريط جدول أصناف المشتريات وربط أحداثها.
-
-> [!TIP]
-> للبحث عن أي صنف داخل عرض سعر كبير وتعديل سعره بسرعة: اكتب جزءاً من اسم الصنف أو الباركود في خانة **"🔍 بحث سريع في العرض"** أعلى جدول الأصناف ثم اضغط `Enter` لاختياره؛ سينتقل الجدول تلقائياً لصفحة الصنف ويظلل السطر باللون الأزرق ويحدد خانة السعر لتكتب السعر الجديد فوراً، وعند الضغط على **"💾 حفظ واعتماد"** يتم حفظ السعر الجديد مع بقاء كافة الأصناف الأخرى في جميع الصفحات محفوظة بالكامل دون أي تغيير.
-
----
-
-## 81. استبدال ComboBox بأداة SearchableDropdown في صفحة التقارير [ReportsPage] بنفس المنطق دون التأثير على أداء التقرير
-
-### أ- الهدف من التعديل:
-استبدال جميع عناصر `ComboBox` التقليدية في شاشة التقارير الشاملة ([ReportsPage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/ReportsPage.xaml)) بأداة القائمة المنسدلة الذكية القابلة للبحث ([SearchableDropdown.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Controls/SearchableDropdown.xaml)) بنفس المنطق تماماً، لتسهيل البحث الفوري عن العملاء والموردين والأصناف والمستودعات دون المساس بأداء تحميل أو استخراج أي من التقارير الـ 14.
-
----
-
-### ب- القوائم التي تم استبدالها في [ReportsPage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/ReportsPage.xaml):
-1. **فلتر العميل العام (`PartnerFilterDropdown`):**
-   * لتصفية التقارير حسب العميل/المورد مع دعم البحث بالاسم أو رقم الهاتف أو كود الحساب، والعودة التلقائية لخيار `"الكل (جميع العملاء والموردين)"` (`SelectedPartnerID = 0`) عند مسح الحقل بزر `✕`.
-2. **فلتر المستودع في تقرير جرد وتقييم المخزون - تبويب 5 (`WarehouseFilterDropdown5`):**
-   * لتصفية الجرد حسب المستودع أو `"الكل"` (`SelectedWarehouseID = 0`).
-3. **فلتر الصنف والمستودع في تقرير حركة صنف في مستودع - تبويب 7 (`ProductFilterDropdown7` & `WarehouseFilterDropdown7`):**
-   * البحث اللحظي في الأصناف بالاسم العربي أو الإنجليزي أو الباركود (`DisplayMemberPath="SearchText"`).
-   * اختيار المستودع مع المزامنة التلقائية بين قوائم المستودعات في التبويبات المختلفة.
-4. **فلتر المستودع في تقرير الهالك والتوالف - تبويب 13 (`WarehouseFilterDropdown13`):**
-   * لتصفية تقرير الهالك حسب المستودع أو `"الكل"`.
-
----
-
-### ج- الحفاظ على سرعة وأداء التقارير في [ReportsViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/ReportsViewModel.vb):
-* يتم جلب قوائم العملاء (`_allPartners`) والأصناف (`_allProducts`) والمستودعات (`_allWarehouses`) **مرة واحدة فقط** عند فتح الصفحة وحفظها في الذاكرة.
-* تعمل دوال التصفية `ApplyPartnerFilter` و `ApplyProductFilter` و `ApplyWarehouseFilter` في الذاكرة (`In-Memory LINQ`) بسرعة فورية دون أي استدعاء إضافي لقاعدة البيانات ودون إعادة تشغيل استعلام التقرير إلا عند طلب المستخدم ("تحديث البيانات" / "بحث") أو تبديل التبويب.
-
-> [!TIP]
-> عند الرغبة في إلغاء تصفية العميل أو المستودع والعودة لعرض **"الكل"** في صفحة التقارير، يكفي الضغط على زر المسح `✕` داخل أداة `SearchableDropdown` وسيتم تلقائياً إعادة ضبط الفلتر إلى `0` (الكل).
-
-
----
-
-## 82. التطوير الشامل لصفحة التقارير: تقرير مبيعات الفروع والمخازن، شريط الإجماليات، وأداة ReportRowControl وطي القائمة الجانبية
-
-### أ- إضافة تقرير مبيعات الفروع والمخازن (`🏬 مبيعات الفروع والمخازن` - تبويب 14):
-1. **قاعدة البيانات والإجراء المخزن ([SQLVegtablity.sql](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/SQL/SQLVegtablity.sql) & [StoredProcedures.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Helpers/StoredProcedures.vb)):**
-   * إنشاء الإجراء المخزن `[Reports].[sp_Report_WarehouseSales]` (`SP_REPORT_WAREHOUSESALES`) الذي يربط جدول رؤوس الفواتير `[Sales].[InvoiceHeader]` بجدول المستودعات والفروع `[Settings].[Warehouses]` عبر العمود `WarehouseID` مع احتساب تكلفة البضاعة المباعة من تفاصيل الفواتير.
-   * يعرض التقرير لكل فرع/مخزن:
-     - اسم وكود الفرع/المخزن (`WarehouseName`, `WarehouseID`)
-     - عدد فواتير المبيعات (`InvoiceCount`)
-     - إجمالي المبيعات قبل الخصم (`TotalGrossSales`) والخصومات (`TotalDiscounts`)
-     - صافي المبيعات (`TotalNetSales`)
-     - إجمالي المحصل المدفوع (`TotalPaid`) والآجل المتبقي (`TotalRemainder`)
-     - إجمالي التكلفة (`TotalCost`) وصافي الربح (`NetProfit`) وهامش الربح (`ProfitMarginPercent`)
-     - حصة الفرع المئوية من إجمالي المبيعات العامة (`SalesSharePercent %`)
-2. **طبقة الخدمة والنموذج ([ReportService.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Services/ReportService.vb) & [ReportModels.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Models/ReportModels.vb)):**
-   * إضافة الكلاس `ReportWarehouseSales` والدالة `GetWarehouseSales(startDate, endDate, warehouseID)` مع دعم الاستعلام الاحتياطي التلقائي لضمان عمل التقرير فوراً حتى قبل إعادة تشغيل ملف الـ SQL يدوياً.
-   * تحديث دوال التقارير في [ReportService.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Services/ReportService.vb#L76-L214) (`GetQuotationsStatus`, `GetSlowMovingStock`, `GetInventoryValuation`, `GetStockMovement`, `GetExpensesAnalysis`, `GetUnpaidInvoicesAging`) لحساب `ItemsCount` الفعلي لعروض الأسعار من جدول `[Sales].[QuotationDetails]`، وتفادي تعارض باراميتر `@MonthsInactive` مع `@ThresholdDays` في تقرير الأصناف الراكدة وتقييم المخزون، وحساب الرصيد التراكمي لحركة الصنف.
-
----
-
-### ب- شريط الإجماليات العلوي أعلى كل تقرير (`SummaryMetrics`):
-* تم تزويد جميع التقارير الـ 15 (من التبويب `0` إلى `14`) بشريط بطاقات إجماليات ديناميكي (`SummaryMetrics As ObservableCollection(Of ReportSummaryMetric)`) يظهر أعلى جدول النتائج مباشرة في [ReportsPage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/ReportsPage.xaml).
-* يعرض الشريط أهم 3 إلى 4 مؤشرات إجمالية مخصصة لكل تقرير (مثل: عدد السجلات/الفواتير، صافي المبيعات، إجمالي التكلفة، صافي الربح وهامشه، إجمالي المحصل والآجل، تقييم المخزون، أو تكلفة الهالك) مع أيقونات وألوان دلالية واضحة.
   - إضافة الدالتين المشتركتين [`TruncateTo3Decimals`](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Models/ReportModels.vb#L283-L285) (`Math.Truncate(val * 1000D) / 1000D`) و [`FormatExact3Decimals`](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Models/ReportModels.vb#L287-L290) في الكلاس [`AccountStatementReport`](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Models/ReportModels.vb#L277-L355) والكلاس [`AccountStatementItem`](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Models/ReportModels.vb#L357-L413).
   - توفير خصائص العرض النصية الجاهزة بدون تقريب: `DebitAmountText`, `CreditAmountText`, `BalanceText`, `OpeningBalanceText`, `TotalDebitText`, `TotalCreditText`, و `EndingBalanceText`.
 
@@ -3751,6 +3698,196 @@
   - إضافة دالة `addTwoColumnRow` لعرض جدول الفواتير المسددة بالسند بشكل منسق في عمودين (`رقم الفاتورة` | `المبلغ المسدد`) مع توحيد استخلاص المبالغ والملاحظات والبيان.
 
 
+---
+
+## 94. الربط الذري لتوصيل الفواتير (`temp_order`) في WPF، تنظيف بيانات العميل بـ Flutter، إظهار الوردية واسم الجهاز، تأمين منع التكرار، وطباعة تقرير الطلبات اليومية
+
+### أ. قاعدة البيانات ([SQLVegtablity.sql](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/SQL/SQLVegtablity.sql#L22465-L23029))
+- **تحديث جدول الفواتير `[Sales].[InvoiceHeader]`**:
+  - إضافة عمود `DeviceName NVARCHAR(120) NULL` لحفظ اسم الجهاز المنشئ للفاتورة من التطبيقين (`WPF` و `Flutter`).
+  - إضافة عمود `ClientRequestId NVARCHAR(64) NULL` وإنشاء الفهرس الفريد المصفى `UX_InvoiceHeader_ClientRequestId` (`WHERE ClientRequestId IS NOT NULL`) لمنع حفظ نفس الفاتورة مرتين على مستوى قاعدة البيانات دون التأثير على الفواتير القديمة أو أداء الاستعلامات.
+- **تحديث `[Sales].[sp_Invoice_Save_XML]` و `[Sales].[sp_Invoice_UpdateWithDelivery_XML]`**:
+  - دعم المعاملات `@DeviceName` و `@ClientRequestId` و `@ClearDeliveryInfo BIT = 0`.
+  - تطبيق فحص `Idempotency` في `[Sales].[sp_Invoice_Save_XML]`: عند قدوم نفس `@ClientRequestId` لمحالة إدراج جديدة، يُرجع الإجراء رقم الفاتورة المحفوظة مسبقاً دون تكرار القيد أو السطور.
+  - تنفيذ حفظ/تحديث الفاتورة وبيانات التوصيل `[Sales].[TempOrderInfo]` ذرياً داخل معاملة واحدة (`Transaction`) مع دعم مسح بيانات التوصيل عند تفعيل `@ClearDeliveryInfo = 1`.
+- **إنشاء الإجراء المخزن الموحد `[Sales].[sp_TempOrder_GetDailyDeliveriesReport]`**:
+  - إجراء محسن للأداء يعيد في استدعاء واحد (Single Round-Trip) 3 مجموعات نتائج لطلبات تاريخ محدد:
+    1. **ملخص الطلبات العام وملخص الأصناف المجمع:** عدد الطلبات، وأرقام الفواتير، والكمية الإجمالية وعدد الطلبات التي تحتوي كل صنف (`DISTINCT InvoiceID`).
+    2. **رؤوس الطلبات وتفاصيل التوصيل:** رقم الفاتورة، نوع الفاتورة، العميل، الهاتف، العنوان، موعد ووقت التوصيل، ملاحظات التوصيل، الإجمالي، حالة الدفع، ورقم الوردية واسم الجهاز.
+    3. **تفاصيل الأصناف داخل كل طلب** مربوطة برقم الفاتورة.
+
+### ب. الخادم الخلفي (`VegtablityApi`)
+- **[db_procedures.py](file:///d:/VB.NET/backup/Vegtablity/VegtablityApi/app/core/db_procedures.py)**: إضافة استدعاء `TEMPORDER_GETDAILYDELIVERIES_REPORT` وتحديث استدعاءات `INVOICE_SAVE_XML` و `INVOICE_UPDATE_WITH_DELIVERY_XML` لتمرير `@DeviceName` و `@ClientRequestId` و `@ClearDeliveryInfo`.
+- **[schemas/invoices.py](file:///d:/VB.NET/backup/Vegtablity/VegtablityApi/app/schemas/invoices.py)**: إضافة الحقول الاختيارية `ClearDeliveryInfo`, `DeviceName`, `ClientRequestId` مع التوافق الرجعي الكامل للنسخ القديمة.
+- **[services/invoice_service.py](file:///d:/VB.NET/backup/Vegtablity/VegtablityApi/app/services/invoice_service.py) & [routes/invoices.py](file:///d:/VB.NET/backup/Vegtablity/VegtablityApi/app/routes/invoices.py)**:
+  - تمرير `DeviceName` من جسم الطلب أو ترويسة `X-Device-Name` تلقائياً إلى الإجراءات المخزنة.
+  - إضافة نقطة النهاية `GET /invoices/daily-orders/report` لخدمة تقرير الطلبات اليومية المجمع والتفصيلي.
+
+### ج. نقاط البيع وبيانات التوصيل وتأمين الفواتير في `Vegtablity_App`
+- **تنظيف بيانات توصيل العميل بعد الحفظ والطباعة ([pos_screen.dart](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/screens/pos_screen.dart#L221-L234))**:
+  - إضافة الدالة `_clearDeliveryInfo` لتصفير حقول التوصيل في الكارت المدمج (`DeliverySummaryCard`: اسم العميل المؤقت، الهاتف، العنوان، التاريخ، الوقت، والملاحظات) مباشرة بعد إتمام حفظ وطباعة فاتورة جديدة (بما فيها حالات الخروج المبكر للدفع الإلكتروني KNET) لمنع تسرب بيانات عميل سابق إلى الفاتورة التالية في وضع `temp_order`.
+- **تعريف الجهاز ومنع تكرار الفواتير والأخطاء المالية**:
+  - إضافة `"getDeviceName"` في [MainActivity.kt](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/android/app/src/main/kotlin/com/example/vegtablity_app/MainActivity.kt) على قناة `PERMISSION_CHANNEL` وإنشاء الكلاس المساعد [device_identity_helper.dart](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/core/utils/device_identity_helper.dart) (`DeviceIdentityHelper.getDeviceName()` و `newRequestId()`).
+  - تحديث [api_service.dart](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/services/api_service.dart) لإرسال ترويسة `X-Device-Name` ودعم `getDailyOrdersReport`.
+  - تحديث [pos_provider.dart](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/providers/pos_provider.dart) و [pos_screen.dart](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/screens/pos_screen.dart) و [partner_billing_screen.dart](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/screens/partner_billing_screen.dart) بقفل منع إعادة الإرسال (`_isSubmittingInvoice` / `_isLoading`)، وتوليد `_currentRequestId` وبصمة مسودة الفاتورة (`computeDraftFingerprint` / `isDuplicateRecentSubmission`) مع مسح السلة والطلب فقط بعد تأكيد الحفظ (`_finalizeCartAfterSave`).
+- **عرض الوردية واسم الجهاز في تفاصيل الفاتورة ([invoice_lookup_screen.dart](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/screens/invoice_lookup_screen.dart))**:
+  - إظهار رقم الوردية (`ShiftID`) واسم الجهاز المنشئ (`DeviceName`) في ترويسة وتفاصيل الفاتورة عند توفرهما فقط، وإخفاء مؤشرهما عند عدم التوفر.
+
+### د. طباعة تقرير الطلبات اليومية المجمع والتفصيلي في `Vegtablity_App` بنمط MVVM (80mm / 58mm)
+- **فصل النماذج والمنطق وإمكانية إعادة الاستخدام في تقارير قادمة (`Summary of Delivery`)**:
+  - إنشاء نموذج التقرير الموحد **[daily_orders_report_model.dart](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/models/daily_orders_report_model.dart)** (`DailyOrdersReportModel`, `DailyOrderEntry`, `DailyOrderDetailEntry`, `DailyOrderProductSummary`).
+  - إنشاء فئة التصميم الحراري المستقلة **[daily_orders_report_print_designer.dart](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/services/printing/daily_orders_report_print_designer.dart)** (`DailyOrdersReportPrintDesigner`) لتدعم أوتوماتيكياً مقاسي الورق **`80mm`** و **`58mm`** وجميع أنماط الطابعات المحددة في إعدادات الطباعة (`Sunmi` و `Bluetooth ESC/POS` و `Network Direct` و `Network Canvas Raster`).
+  - ربط التصميم في **[printer_service.dart](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/services/printer_service.dart)** عبر `printDailyOrdersReport`.
+  - إنشاء **[daily_orders_viewmodel.dart](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/viewmodels/daily_orders_viewmodel.dart)** وتسجيله في **[main.dart](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/main.dart)**، وترقية **[daily_orders_screen.dart](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/screens/daily_orders_screen.dart)** ليعمل بنمط MVVM مع بطاقة ملخص قابلة للطي وزر/قائمة لطباعة ملخص وتفاصيل طلبات اليوم.
+
+### هـ. الربط الذري للتوصيل، إظهار الوردية واسم الجهاز، وتقرير الطلبات اليومية في WPF
+- **كارت بيانات التوصيل والتعديل الذري في فواتير المبيعات**:
+  - تحديث **[StoredProcedures.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Helpers/StoredProcedures.vb)**، **[InvoiceHeader.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Models/InvoiceHeader.vb)** (`ShiftID`, `HasShiftID`, `DeviceName`, `HasDeviceName`, `ClientRequestId`, وحقول `TempCustomerName`..`ClearDeliveryInfo`)، و **[InvoiceService.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Services/InvoiceService.vb)**.
+  - تحديث **[BaseInvoiceViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/BaseInvoiceViewModel.vb)** و **[SalesInvoiceViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/SalesInvoiceViewModel.vb)** و **[PurchaseInvoiceViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/PurchaseInvoiceViewModel.vb)** لدعم:
+    - تفعيل أيقونة وكارت بيانات التوصيل عند تمكين ميزة `temp_order`، وعرض البيانات المدخلة مكان الأيقونة مع إتاحة إعادة تعديلها أو مسحها، والربط الذري مع تعديل الفواتير القديمة عبر `UpdateInvoiceWithDelivery`.
+    - إظهار رقم الوردية (`HasShiftID`) واسم الجهاز (`HasDeviceName`) عند فتح فاتورة من لوحة الفواتير بشرط وجود القيمة وإخفاء الأيقونة إذا لم توجد.
+    - تأمين إدخال الفواتير ضد التكرار (`_isSaving`, `ClientRequestId`, بصمة الحفظ، والتحقق المالي/الكمي قبل الإرسال) وتسجيل `Environment.MachineName` في `DeviceName`.
+  - تحديث واجهات **[SalesInvoicePage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/SalesInvoicePage.xaml)** و **[SalesInvoicePage.xaml.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/SalesInvoicePage.xaml.vb)** و **[PurchaseInvoicePage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/PurchaseInvoicePage.xaml)**.
+- **طباعة تقرير الطلبات اليومية في WPF (A4)**:
+  - إنشاء محرك الطباعة المنسق **[DailyOrdersReportPrinter.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Helpers/DailyOrdersReportPrinter.vb)** (ومسجل في **[Vegtablity.vbproj](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Vegtablity.vbproj)**) لطباعة جدول الأصناف المجمع (الصنف، إجمالي الكمية، عدد الطلبات) وجدول الطلبات والتوصيل وتفاصيل المنتجات وأرقام الفواتير.
+  - تحديث **[DailyOrder.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Models/DailyOrder.vb)** و **[OrderService.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Services/OrderService.vb)** و **[DailyOrdersViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/DailyOrdersViewModel.vb)** و **[DailyOrdersPage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/DailyOrdersPage.xaml)** لإضافة زر طباعة التقرير اليومي المجمع والمنسق.
+
+
+---
+
+## 95. إضافة مورد سريع (`+`) في Flutter، حل ثقل البحث في الفواتير وعروض الأسعار، تحويل المستلم بالسندات لـ `SearchableDropdown`، وتحديث `rolles.md` وخطة التحويلات المخزنية
+
+### أ. إضافة مورد سريع (`+`) في فاتورة المشتريات بتطبيق `Vegtablity_App` و`VegtablityApi`
+- **الخادم الخلفي (`VegtablityApi` — استخدام نفس SP الخاص بـ WPF)**:
+  - إضافة الثوابت `PARTNER_SAVE` (`[Sales].[sp_Partner_Save]`) و`PARTNER_GET_BY_ID` (`[Sales].[sp_Partner_GetByID]`) في **[db_procedures.py](file:///d:/VB.NET/backup/Vegtablity/VegtablityApi/app/core/db_procedures.py#L105-L112)**.
+  - إضافة نموذج `PartnerCreateRequest` في **[schemas/partners.py](file:///d:/VB.NET/backup/Vegtablity/VegtablityApi/app/schemas/partners.py#L15-L21)**، ودالة `create_partner` في **[partner_service.py](file:///d:/VB.NET/backup/Vegtablity/VegtablityApi/app/services/partner_service.py#L69-L135)** (تحفظ عبر `sp_Partner_Save` وتسترجع السجل الكامل بالـ `AccountID` و`AccountCode` المولّد من التريجر `[Sales].[trg_Partner_AfterInsert]`)، ومسار `POST /partners/` في **[routes/partners.py](file:///d:/VB.NET/backup/Vegtablity/VegtablityApi/app/routes/partners.py#L20-L39)**.
+- **تطبيق الموبايل (`Vegtablity_App`)**:
+  - إضافة `createPartner` في **[api_service.dart](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/services/api_service.dart#L216-L231)** ومفاتيح التعريب في **[app_localizations.dart](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/core/localization/app_localizations.dart)**.
+  - إنشاء أداة الحوار المنبثقة المستقلة **[quick_add_partner_dialog.dart](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/widgets/quick_add_partner_dialog.dart)** (`QuickAddPartnerDialog`).
+  - تحديث **[supplier_selection_screen.dart](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/screens/supplier_selection_screen.dart)** لإظهار زر `+` في وضع المشتريات (`!isSales`) بالشريط العلوي وبجانب البحث، وفتح النافذة المنبثقة، وعند نجاح الإضافة يتم إدراج المورد في القائمة وتحديده تلقائياً في فاتورة المشتريات.
+
+### ب. حل مشكلة ثقل البحث في قائمة العملاء والموردين داخل WPF (In-Memory Partner Filtering)
+- **التشخيص:** كانت دالة `ApplyPartnerFilter` في فواتير البيع والشراء وعروض الأسعار تفتح اتصالاً بـ `SettingsService.GetCompanyInfo()` واتصالاً ثانياً بـ `PartnerService.SearchAllPartners` / `SearchPartners` على قاعدة البيانات **مع كل حرف يتم إدخاله**.
+- **الإصلاح المشترك بدون استعلامات متكررة:**
+  - إضافة الدالة المشتركة **`PartnerService.FilterPartners`** في **[PartnerService.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Services/PartnerService.vb#L70-L83)** وتحديث `SearchText` في **[Partner.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Models/Partner.vb#L74-L93)** لدعم تسميات الموظف والمندوب مع الحفاظ التام على `(ع)` و`(م)`.
+  - تحويل `ApplyPartnerFilter` لاستخدام القائمة المحملة مسبقاً `AllPartners` في الذاكرة عبر `PartnerService.FilterPartners` داخل كل من: **[SalesInvoiceViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/SalesInvoiceViewModel.vb#L59-L68)**، **[PurchaseInvoiceViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/PurchaseInvoiceViewModel.vb#L57-L66)**، **[QuoteViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/QuoteViewModel.vb#L95-L108)**، و**[PurchaseQuoteViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/PurchaseQuoteViewModel.vb#L280-L304)**.
+
+### ج. تحويل حقل المستلم / المستلم منه في سندات القبض والصرف بـ WPF إلى `SearchableDropdown`
+- تحديث **[VouchersViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/VouchersViewModel.vb)** بإضافة `FilteredPartners`, `FilterPartners`, `ResolvePartnerDisplayText`, وأحداث مزامنة الاختيار `ReceiptPartnerLoaded` / `PaymentPartnerLoaded`.
+- استبدال `ComboBox` الخاص بـ **المستلم منه / المستلم** بالأداة الذكية **[SearchableDropdown](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Controls/SearchableDropdown.xaml.vb)** في الشاشات الثلاث: **[ReceiptVoucherPage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/ReceiptVoucherPage.xaml#L291-L302)** (و[code-behind](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/ReceiptVoucherPage.xaml.vb))، **[PaymentVoucherPage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/PaymentVoucherPage.xaml#L291-L302)** (و[code-behind](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/PaymentVoucherPage.xaml.vb))، و**[VouchersPage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/VouchersPage.xaml)** (و[code-behind](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/VouchersPage.xaml.vb)).
+
+### د. ترقية القواعد الهندسية (`Plans/rolles.md`) وإعداد الخطة التفصيلية للتحويلات المخزنية
+- تحديث **[rolles.md](file:///d:/VB.NET/backup/Vegtablity/Plans/rolles.md#L153-L194)** بإضافة البنود الإلزامية الثابتة: الالتزام بأدوات `Controls/` (`NumericMathBox` لجميع الحقول الرقمية، `SearchableDropdown` بالبحث المحلي، `DateBoxControl`، وأدوات السطور مثل `InvoiceItemRowControl`)، وتأمين عدم التكرار والتوافق الرجعي، والإلزام بتحديث **[Pos.md](file:///d:/VB.NET/backup/Vegtablity/Plans/Pos.md)** فور إتمام أي تعديل أو إضافة.
+- إعداد الخطة المعمارية التفصيلية لنظام التحويلات المخزنية في ملف مستقل **[warehouse_transfers_plan.md](file:///d:/VB.NET/backup/Vegtablity/Plans/warehouse_transfers_plan.md)** شاملاً كامل المحادثة والقرارات المعتمدة: عمود `LastPurchasePrice` المحدّث عبر SP داخل التريجر للأصناف `0,1`، صفحة إعدادات تسعير وتكلفة المخزون مع مؤشر مراحل التحديث ومقارنة أسعار الوصفات (`قبل` مقابل `بعد`) عبر محرك التريجر الموحد دون ازدواجية، أولوية عرض السعر النشط للمورد في المشتريات، التريجر والقيود المحاسبية (`From AccountID -> To AccountID`)، بطاقة الصنف، وصلاحيات `WarehouseTransfers` في WPF وFlutter (`SettingsScreen` + `HomeScreen`).
 
 
 
+---
+
+## 96. التسعير المزدوج (`LastPurchasePrice` + `AvgCostPrice`)، حماية تريجر المشتريات المرتبطة بـ `@errors`، وصفحة إعدادات تكلفة المخزون ونظام الجاهزية
+
+### أ. قاعدة البيانات ([SQLVegtablity.sql](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/SQL/SQLVegtablity.sql#L23030-L23700))
+- **عمود `LastPurchasePrice` في `[Inventory].[ProductStock]`**: إضافة `LastPurchasePrice DECIMAL(18,3) NULL` وتعبئته تأسيسياً للأصناف العادية (`1`) والأولية (`0`) من أحدث فاتورة شراء مرحّلة بكل مستودع دون المساس بـ `AvgCostPrice`.
+- **Event SP `[Inventory].[sp_ProductStock_UpdateLastPurchasePrice]`**:
+  - يحدّث `LastPurchasePrice` عند ترحيل فاتورة المشتريات (`0 -> 1`) للأصناف `ProductType IN (0, 1)` بسعر الوحدة في الفاتورة، ويعيده إلى سعر أحدث فاتورة شراء ما زالت مرحّلة عند إلغاء الترحيل (`1 -> 0`).
+  - مزود بـ `SAVE TRANSACTION sp_ProdLastPrice_SP` ورسائل `THROW 50301..50303` للتفاعل المباشر مع `UnifiedErrorTranslator` / `DatabaseErrorHelper` / `SnapMessageService`.
+- **حماية التريجر المنسق `[Sales].[trg_Invoice_Post]` وترقية `[Inventory].[sp_Update_Manufactured_Costs]`**:
+  - تغليف التريجر بالكامل بـ `SAVE TRANSACTION trg_InvPost_SP` و`BEGIN TRY ... BEGIN CATCH` (وتشغيل `sp_ProductStock_UpdateLastPurchasePrice` قبل `sp_Invoice_Post_Inventory` لتحديث تكلفة المصنعات بالسعر المحدث) بحيث تفشل عملية الترحيل بالكامل ذرياً عند أي خطأ في أي SP فرعي دون أي تعديل على الكمية أو السعر أو `IsPosted`.
+  - ترقية `[Inventory].[sp_Update_Manufactured_Costs]` لقالب `SAVE TRANSACTION` وقراءة سياسة الوصفات `RecipeCostCalculationMode` ديناميكياً وتحديث `[Inventory].[sp_Product_GetForRecipeIngredients]`.
+- **جدول وإجراءات `[Settings].[InventoryCostingSettings]` (مع Auto-Seed تلقائي)**:
+  - حفظ تلقائي لإعدادات النظام الافتراضية ذات الأولوية عند النشر (`PurchaseInvoicePriceMode`, `TransferRawNormalCostMode`, `TransferManufacturedCostMode`, `WastageCostMode`, `StockTakeCostMode`, `RecipeCostCalculationMode`, `IsApproved`, `UpdatedBy`).
+  - إنشاء **`[Inventory].[sp_Inventory_GetProductCostByPolicy]`** لتوحيد ترتيب أولوية التسعير في الشاشات (عرض السعر النشط للمورد أولاً إجبارياً في المشتريات ثم السياسة المختارة)، و**`[Inventory].[sp_InventoryCosting_RecalculateRecipesWithPreview]`** لتشغيل نفس محرك التريجر `sp_Update_Manufactured_Costs` دون ازدواجية واستخراج مقارنة أسعار الوصفات (`OldCost` مقابل `NewCost`).
+
+### ب. تطبيق سطح المكتب `WPF` وإدارة الجاهزية والرسائل (`Errors` & `SetupReadiness`)
+- **[InventoryCostingSettingsPage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/InventoryCostingSettingsPage.xaml)** و**[InventoryCostingSettingsViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/InventoryCostingSettingsViewModel.vb)** و**[InventoryCostingSettings.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Models/InventoryCostingSettings.vb)** (مسجلة في **[Vegtablity.vbproj](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Vegtablity.vbproj)**):
+  - شاشة مستقلة تحت قسم «إدارة المخزون» خاضعة لصلاحيات `InventoryCostingSettings` في **[UserManagementViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/UserManagementViewModel.vb)** و**[DashboardViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/DashboardViewModel.vb)**.
+  - تحصر خيارات **`TransferManufacturedCostMode`** للمصنّع النهائي والوسيط (`2, 3`) بين **`RecipeCost`** و**`AvgCostPrice`** فقط (مع توضيح أن الوصفات تحدّث `ProductStock.AvgCostPrice` بسعر الوصفة للوحدة ويُستخدم في التحويلات وتكلفة البيع `COGS`).
+  - تستخدم `SearchableDropdown` و`SetupReadinessBannerControl` وتعرض عند الحفظ **مؤشر تقدم المراحل (`0% -> 100%`) وعدد الوصفات المتأثرة وقائمة مقارنة الأسعار قبل التحديث وبعده**، إضافةً إلى **بطاقة توضيح تدرج أولوية الحساب التفاعلية (`ShowPriorityExplanation` / `PriorityExplanationItems` / `CostingPriorityExplanationItem`)** فور الحفظ بلغة عربية واضحة خالية من أي أسماء إجراءات مخزنة أو جداول أو أعمدة قاعدة البيانات.
+- **الربط مع فحص الجاهزية ورسائل الإشعارات وأولوية التسعير**:
+  - تحديث **[SetupReadinessHelper.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Helpers/SetupReadinessHelper.vb#L157-L164)** (`IsInventoryCostingApproved`) و**[SettingsViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/SettingsViewModel.vb#L459-L474)** و**[SystemMessages.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Errors/SystemMessages.vb#L689-L699)** و**[StoredProcedures.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Helpers/StoredProcedures.vb#L209-L214)**.
+  - تحديث **[PurchaseInvoiceViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/PurchaseInvoiceViewModel.vb#L587-L611)** (أولوية إجبارية لعرض السعر النشط للمورد ثم `GetProductCostByPolicy`)، و**[WastageViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/WastageViewModel.vb)**، و**[StockTakeViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/StockTakeViewModel.vb)**.
+
+### ج. التكامل مع الخادم الخلفي (`VegtablityApi`) وتطبيق الموبايل (`Vegtablity_App`)
+- تحديث **[db_procedures.py](file:///d:/VB.NET/backup/Vegtablity/VegtablityApi/app/core/db_procedures.py)** و**[inventory_service.py](file:///d:/VB.NET/backup/Vegtablity/VegtablityApi/app/services/inventory_service.py)** و**[routes/inventory.py](file:///d:/VB.NET/backup/Vegtablity/VegtablityApi/app/routes/inventory.py)** لتوجيه `/inventory/stock-cost` عبر `sp_Inventory_GetProductCostByPolicy` (مع معاملات `module` و`partner_id` والاحتفاظ بـ Fallback رجعي كامل).
+- تحديث **[api_service.dart](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/services/api_service.dart#L451-L465)** و**[stocktake_provider.dart](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/providers/stocktake_provider.dart#L87-L90)** ليعتمد الجرد والتوالف في الجوال نفس سياسات التسعير المركزية تلقائياً.
+
+### د. تدرج أولوية التسعير الحتمي لكل وحدة ونوع صنف في `[Inventory].[sp_Inventory_GetProductCostByPolicy]`
+- **الحساب المبدئي للمتغيرات (`@WarehouseID`, `@ProductID`)**:
+  - قراءة السياسات من `[Settings].[InventoryCostingSettings]` (`SettingID = 1`) مع التهيئة التلقائية إن لم توجد.
+  - `@CatalogPrice` ← `Products.PurchasePrice`.
+  - `@LastPurchase` ← `ProductStock.LastPurchasePrice` في `@WarehouseID` ← أحدث `LastPurchasePrice > 0` من أي مخزن ← (للأنواع `0, 1`) أحدث سعر شراء مرحّل من فواتير المشتريات.
+  - `@AvgCost` ← `ProductStock.AvgCostPrice` في `@WarehouseID` ← أحدث `AvgCostPrice > 0` من أي مخزن.
+  - `@RecipeCost` ← `Recipes.TotalCost` (للأنواع `2, 3`).
+  - `@QuotePrice` ← سعر عرض المورد النشط (`UnitPrice`) عند `@Module = 'Purchase'` و`@PartnerID > 0` مع صلاحية التاريخ (`ExpiryDate IS NULL OR >= Today`).
+- **تسلسل الأولوية حسب الوحدة (`@Module`) ونوع الصنف (`ProductType`)**:
+  *(في نهاية أي مسار عند غياب أي سعر في كل المستويات، يُسجّل السعر تلقائياً كـ **`0`** بمصدر `ZeroFallback` لتفادي أي خطأ؛ وعند إدخال أو صيانة سعر أي مكوّن لاحقاً في `Products.PurchasePrice` أو المشتريات، يتشغّل التريجر الذري [`[Inventory].[trg_Products_OnPriceChange]`](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/SQL/SQLVegtablity.sql) أو تريجر الفواتير لتحديث `RecipeDetails.Cost` و`Recipes.TotalCost` و`ProductStock.AvgCostPrice` تلقائياً)*:
+  1. **فاتورة المشتريات (`Purchase`)**: **عرض السعر النشط للمورد (`@QuotePrice > 0`) إجبارياً أولاً** ← ثم حسب `PurchaseInvoicePriceMode`:
+     - `LastPurchasePrice`: `@LastPurchase` ← `@AvgCost` ← `@CatalogPrice` ← `0`
+     - `AvgCostPrice`: `@AvgCost` ← `@LastPurchase` ← `@CatalogPrice` ← `0`
+     - `ProductPurchasePrice`: `@CatalogPrice` ← `0`
+  2. **التحويلات المخزنية (`Transfer`)**:
+     - **العادية والأولية (`ProductType IN (0, 1)`)** حسب `TransferRawNormalCostMode`:
+       - `LastPurchasePrice`: `@LastPurchase` ← `@AvgCost` ← `@CatalogPrice` ← `0`
+       - `AvgCostPrice`: `@AvgCost` ← `@LastPurchase` ← `@CatalogPrice` ← `0`
+     - **المصنّعة النهائية والوسيطة (`ProductType IN (2, 3)`)** حسب `TransferManufacturedCostMode` *(خياران فقط: `RecipeCost` أو `AvgCostPrice`، حيث تحدّث الوصفات `ProductStock.AvgCostPrice` بسعر الوصفة للوحدة ويُعتمد في التحويلات وتكلفة البيع `COGS`)*:
+       - `RecipeCost`: `@RecipeCost` ← `@AvgCost` ← `@CatalogPrice` ← `0`
+       - `AvgCostPrice`: `@AvgCost` ← `@RecipeCost` ← `@CatalogPrice` ← `0`
+  3. **الهوالك والجرد (`Wastage` / `StockTake`)** حسب `WastageCostMode` / `StockTakeCostMode`:
+     - `LastPurchasePrice` + `ProductType IN (0, 1)`: `@LastPurchase` ← `@AvgCost` ← `@CatalogPrice` ← `0`
+     - `AvgCostPrice` أو `ProductType IN (2, 3)`: `@AvgCost` ← `@LastPurchase` ← (`@RecipeCost` إن كان `2, 3`) ← `@CatalogPrice` ← `0`
+  4. **الوصفات (`Recipe` و`sp_Update_Manufactured_Costs` و`sp_Recipe_GetByProduct`)** حسب `RecipeCostCalculationMode`:
+     - `LastPurchasePrice` + `ProductType IN (0, 1)`: `@LastPurchase` ← `@AvgCost` ← `@CatalogPrice` ← `0`
+     - `AvgCostPrice` أو المكون الوسيط (`ProductType = 3` في التحديث التصاعدي): `@AvgCost` ← `@LastPurchase` ← `@CatalogPrice` ← `0`
+- **صيانة الأسعار والتحديث التلقائي للوصفات (`trg_Products_OnPriceChange`)**:
+  - ترقية `[Inventory].[sp_Update_Manufactured_Costs]` لتحديث `[Inventory].[RecipeDetails].Cost` و`[Inventory].[Recipes].TotalCost` ثم تحديث **`[Inventory].[ProductStock].AvgCostPrice`** للأصناف المصنّعة (`2, 3`).
+  - ترقية `[Inventory].[sp_Recipe_GetByProduct]` لتوحيد احتساب أسعار مكونات الوصفة من `InventoryCostingSettings` مع الرجوع الآمن إلى `0`.
+  - إضافة التريجر الذري `[Inventory].[trg_Products_OnPriceChange]` على `[Inventory].[Products]` (محمي بـ `TRIGGER_NESTLEVEL()` و`SAVE TRANSACTION` و`TRY...CATCH`) لتحديث الوصفات و`ProductStock.AvgCostPrice` تلقائياً فور صيانة سعر شراء أي صنف مستخدم في الوصفات، مع ضمان التحديث كذلك بعد ترحيل/إلغاء ترحيل المشتريات في `[Sales].[trg_Invoice_Post]`.
+
+---
+
+## 97. ترقية التنقل بالأسهم الأربعة (↑ ↓ ← →) والانتقال التلقائي بين الصفحات في الفواتير وعروض الأسعار
+تم تعميم وترقية محرك التنقل بالأسهم مع الالتزام الكامل بأدوات `Controls/` وعدم تكرار الكود، وربطه ذرياً بجميع شاشات الفواتير وعروض الأسعار (عملاء وموردين):
+
+### أ. المساعد الموحّد وأدوات التحكم (`Helpers` & `Controls`)
+- **[RowNavigationHelper.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Helpers/RowNavigationHelper.vb)** (مسجل في **[Vegtablity.vbproj](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Vegtablity.vbproj#L348)**):
+  - `CrossPageNavigationEventArgs` و`ResolveDirection` لتفسير الأسهم الأربعة (`Up`/`Down`/`Left`/`Right`) وفق اتجاه `FlowDirection="RightToLeft"` (`Left` للتقدم عموداً و`Right` للرجوع عموداً).
+  - `HandleCrossPageNavigation` و`FocusBoundaryRow` للانتقال التلقائي إلى الصفحة التالية (الصف الأول `0`) عند النزول من آخر صف بالصفحة الحالية، وإلى الصفحة السابقة (آخر صف) عند الصعود من الصف الأول، مع التركيز في نفس العمود.
+- **[NumericMathBox.xaml.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Controls/NumericMathBox.xaml.vb#L483-L486)**:
+  - إضافة `CommitPendingInput()` لتثبيت وتقييم أي معادلة رياضية أو قيمة مدخلة فوراً وإطلاق `ValueChanged` قبل مغادرة الخلية بالأسهم.
+- **[InvoiceItemRowControl.xaml.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Controls/InvoiceItemRowControl.xaml.vb)** و**[QuoteItemRowControl.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Controls/QuoteItemRowControl.xaml)** / **[QuoteItemRowControl.xaml.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Controls/QuoteItemRowControl.xaml.vb)**:
+  - دعم الأسهم الأربعة `0..5` (الفواتير) و`0..3` (عروض الأسعار) عند تفعيل `IsArrowNavigationEnabled` (مع الحفاظ على تصفح القائمة المنسدلة لـ `ProductDropdown` عندما تكون مفتوحة `IsDropdownOpen`).
+  - تنفيذ الإجراءات المنطقية لكل خلية عند المغادرة (`CommitCellLogicalActions`): التحقق وتعبئة بيانات الصنف بالباركود عبر `TryCommitBarcodeFromText()`، وتثبيت وتحديث الكمية والسعر وإجماليات الفاتورة/العرض عبر `CommitPendingInput()`.
+  - إطلاق حدث `RequestCrossPageNavigation` عند حدود أول وآخر صف في الصفحة.
+
+### ب. الربط الذري في شاشات المبيعات والمشتريات وعروض الأسعار
+- **فواتير المبيعات والمشتريات**: تحديث **[SalesInvoicePage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/SalesInvoicePage.xaml)** / **[SalesInvoicePage.xaml.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/SalesInvoicePage.xaml.vb)** و**[PurchaseInvoicePage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/PurchaseInvoicePage.xaml)** / **[PurchaseInvoicePage.xaml.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/PurchaseInvoicePage.xaml.vb)** بربط `RequestCrossPageNavigation` مع `RowNavigationHelper.HandleCrossPageNavigation`.
+- **عروض أسعار العملاء والموردين**: إضافة خاصية `IsArrowNavigationEnabled` إلى **[QuoteViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/QuoteViewModel.vb)** و**[PurchaseQuoteViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/PurchaseQuoteViewModel.vb)**، وإضافة خيار `التنقل بالأسهم` وربط `IsArrowNavigationEnabled` و`RequestCrossPageNavigation` في **[QuotePage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/QuotePage.xaml)** / **[QuotePage.xaml.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/QuotePage.xaml.vb)** و**[PurchaseQuotePage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/PurchaseQuotePage.xaml)** / **[PurchaseQuotePage.xaml.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/PurchaseQuotePage.xaml.vb)**.
+
+---
+
+## 98. ترقية نظام الوصفات بإضافة الكمية المنتجة للوصفة (`YieldQty`) وتحديث التكلفة والخصم النسبي (مكتمل على كافة الطبقات)
+- تم تنفيذ الترقية الكاملة في قاعدة البيانات (**[SQLVegtablity.sql](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/SQL/SQLVegtablity.sql)**): إضافة `YieldQty` (> 0، افتراضي `1`) و`BatchTotalCost` إلى `[Inventory].[Recipes]`، وتحديث `sp_Update_Manufactured_Costs` لحساب تكلفة الوحدة الواحدة (`BatchTotalCost / YieldQty`) وحفظها في `ProductStock.AvgCostPrice` عبر 5 مستويات تصنيع، وتحديث `[Sales].[sp_Invoice_Post_Inventory]` و`trg_Transfer_Post` لخصم مكونات (`0, 1, 3`) نسبياً بالمعادلة `Qty × (RD.Qty / YieldQty)`.
+- تم تنفيذ الترقية في FastAPI (**[recipe_service.py](file:///d:/VB.NET/backup/Vegtablity/VegtablityApi/app/services/recipe_service.py)**، **[recipes.py](file:///d:/VB.NET/backup/Vegtablity/VegtablityApi/app/routes/recipes.py)**) وفي WPF (**[Recipe.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Models/Recipe.vb)**، **[RecipeService.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Services/RecipeService.vb)**، **[RecipeViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/RecipeViewModel.vb)**، **[RecipePage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/RecipePage.xaml)**، **[RecipeItemRowControl.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Controls/RecipeItemRowControl.xaml)**) وفي Flutter (**[recipe_model.dart](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/models/recipe_model.dart)**، **[recipe_provider.dart](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/providers/recipe_provider.dart)**، **[add_recipe_screen.dart](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/screens/add_recipe_screen.dart)**، **[recipe_management_screen.dart](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/screens/recipe_management_screen.dart)**، **[recipe_print_designer.dart](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/services/printing/recipe_print_designer.dart)**).
+
+## 99. إكمال المرحلة الثانية: منظومة التحويلات المخزنية بين المستودعات (`WarehouseTransfers`) عبر SQL وFastAPI وWPF وFlutter
+- **قاعدة البيانات (`SQLVegtablity.sql`)**: إنشاء جدولي `[Inventory].[TransferHeader]` و`[Inventory].[TransferDetails]` مع `WasExploded` و`TotalCost` وفهارس `UX_TransferHeader_ClientRequestId`، وتريجر `trg_Transfer_Post` (`SAVE TRANSACTION` + `TRY...CATCH`) لخصم/إضافة المخزون والتفكيك التلقائي للمنتجات المصنعة عبر الوصفة (`YieldQty`) وإنشاء وعكس القيد المحاسبي المتوازن (`Dr ToWarehouse -> Cr FromWarehouse`)، وتريجر `trg_Transfer_PreventDeletePosted`، وإجراءات MVVM (`sp_Transfer_*`)، وتحديث إجراءات بطاقة الصنف (`sp_ProductCard_GetStockByWarehouse`, `GetMovements`, `GetChartData`)، ودمج صلاحية `WarehouseTransfers` في `sp_Permission_AutoAssignAdmin` و`sp_User_Login` و`sp_User_GetAll`.
+- **خادم API (`VegtablityApi`)**: إضافة **[transfers.py](file:///d:/VB.NET/backup/Vegtablity/VegtablityApi/app/schemas/transfers.py)** و**[transfer_service.py](file:///d:/VB.NET/backup/Vegtablity/VegtablityApi/app/services/transfer_service.py)** و**[transfers.py](file:///d:/VB.NET/backup/Vegtablity/VegtablityApi/app/routes/transfers.py)** وتحديث **[auth_service.py](file:///d:/VB.NET/backup/Vegtablity/VegtablityApi/app/services/auth_service.py)** و**[auth.py](file:///d:/VB.NET/backup/Vegtablity/VegtablityApi/app/routes/auth.py)** لفرض صلاحيات التحويلات المخزنية وإرجاعها في تسجيل الدخول و`/auth/me`.
+- **تطبيق سطح المكتب (WPF)**: إضافة **[WarehouseTransfer.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Models/WarehouseTransfer.vb)** و**[WarehouseTransferService.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Services/WarehouseTransferService.vb)** و**[WarehouseTransferViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/WarehouseTransferViewModel.vb)** و**[WarehouseTransferPage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/WarehouseTransferPage.xaml)** و**[WarehouseTransferPrinter.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Helpers/WarehouseTransferPrinter.vb)** وربطها في **[DashboardViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/DashboardViewModel.vb)** و**[UserManagementViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/UserManagementViewModel.vb)**.
+- **تطبيق الموبايل (`Vegtablity_App`)**: إضافة **[warehouse_transfer_model.dart](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/models/warehouse_transfer_model.dart)** و**[warehouse_transfer_viewmodel.dart](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/viewmodels/warehouse_transfer_viewmodel.dart)** و**[warehouse_transfers_list_screen.dart](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/screens/inventory/warehouse_transfers_list_screen.dart)** و**[warehouse_transfer_screen.dart](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/screens/inventory/warehouse_transfer_screen.dart)** و**[warehouse_transfer_print_designer.dart](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/services/printing/warehouse_transfer_print_designer.dart)** وربط الصلاحيات والظهور المشروط في **[auth_provider.dart](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/providers/auth_provider.dart)** و**[settings_screen.dart](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/screens/settings_screen.dart)** و**[home_screen.dart](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/screens/home_screen.dart)**.
+
+## 100. إصلاح ذري لإضافة وتعديل الشركاء (`sp_Partner_Save`) وإلغاء التريجر المكرر لشجرة الحسابات
+- **قاعدة البيانات ([SQLVegtablity.sql](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/SQL/SQLVegtablity.sql))**: إسقاط التريجر `[Sales].[trg_Partner_AfterInsert]` لمنع ازدواج إنشاء الحسابات، وترقية `[Sales].[sp_Partner_Save]` بمعاملة ذرية (`TRANSACTION / SAVE TRANSACTION` + `SET XACT_ABORT ON` + `TRY...CATCH`) مع قفل تسلسل الأكواد (`UPDLOCK, HOLDLOCK` + `TRY_CAST`) واستخدام `OUTPUT INSERTED.AccountID` لإنشاء وربط حساب العميل/المورد قبل إدراج الشريك، والحفاظ على `AccountID` الحالي عبر `COALESCE(@AccountID, @ExistingAccountID)` عند التعديل دون المساس بالربط اليدوي للبيانات السابقة، مع تحديث `[Accounting].[sp_Integration_EnsureProviderEntityAndAccount]` و`[Sales].[sp_Partner_GetByID]`.
+- **تطبيق WPF وFastAPI**: تمرير `AccountID` عند تعديل العميل/المورد في **[PartnersViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/PartnersViewModel.vb)**، وتحديث قراءة السجل العائد في **[partner_service.py](file:///d:/VB.NET/backup/Vegtablity/VegtablityApi/app/services/partner_service.py)**.
+
+## 101. ترقية شاشات سندات القبض والصرف بالتثبيت بعد الحفظ والأدوات الذكية والتنقل بـ `Enter`
+- إضافة خيار **تثبيت شاشة الإدخال بعد الحفظ** (`PinReceiptAfterSave` / `PinPaymentAfterSave`) في **[VouchersViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/VouchersViewModel.vb)** لإبقاء لوحة الإدخال مفتوحة وتجهيز سند جديد فارغ مع إعادة التركيز تلقائياً لحقل التاريخ.
+- استبدال قوائم `ComboBox` (طريقة الدفع ونوع الشريك) بـ `SearchableDropdown` وضمان اعتماد `DateBoxControl` و`NumericMathBox` عبر **[ReceiptVoucherPage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/ReceiptVoucherPage.xaml)** و**[PaymentVoucherPage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/PaymentVoucherPage.xaml)** و**[VouchersPage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/VouchersPage.xaml)**.
+- إصلاح إعادة التركيز في **[SearchableDropdown.xaml.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Controls/SearchableDropdown.xaml.vb)** وتفعيل الانتقال المتسلسل بمفتاح `Enter` ولوحة المفاتيح من التاريخ ← المستلم ← الحساب ← المبلغ (`NumericMathBox`) ← طريقة الدفع ← الوصف ← زر الحفظ.
+
+## 102. الإخفاء التلقائي للشريط الجانبي (`Sidebar`) وتوسيط إشعارات `Errors/` أسفل منتصف الشاشة
+- جعل الوضع الافتراضي للشريط الجانبي مخفياً (`IsSidebarExpanded = False` في **[DashboardViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/DashboardViewModel.vb)** والحالة الأولية لـ `FloatingSidebarHost` في **[DashboardWindow.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/DashboardWindow.xaml)**)، بحيث يظهر فقط عند الضغط على زر الفتح (`≡`) ويُخفى تلقائياً فور فتح أي صفحة منه.
+- تعديل محاذاة `ToastStackPanel` في **[SnapMessageHostControl.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Errors/SnapMessageHostControl.xaml)** إلى `HorizontalAlignment="Center"` و`VerticalAlignment="Bottom"` لتظهر رسائل وإشعارات النظام في منتصف أسفل الشاشة.
+
+## 103. لوحة سجل التحويلات المخزنية (`WarehouseTransferDashboardPage`) بنفس تصميم لوحة الفواتير
+- إنشاء **[WarehouseTransferDashboardViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/WarehouseTransferDashboardViewModel.vb)** و**[WarehouseTransferDashboardPage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/WarehouseTransferDashboardPage.xaml)** و**[WarehouseTransferDashboardPage.xaml.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/WarehouseTransferDashboardPage.xaml.vb)** وتحديث **[WarehouseTransfer.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Models/WarehouseTransfer.vb)** لتكون نقطة الدخول الافتراضية من الشريط الجانبي في **[DashboardViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/DashboardViewModel.vb)**.
+- تمييز اللوحة بألوان الفيروزي/الزمردي مع أزرار تصفية **الكل / 📤 صادر / 📥 وارد** وأداة `SearchableDropdown` لاختيار المستودع وحالة **مرحّل / مسودة** وإحصائيات قابلة للطي، بالإضافة إلى بحث فوري ذكي في الذاكرة عبر كافة بيانات الجدول بدون إعادة الاتصال بقاعدة البيانات، وزر عودة للسجل في **[WarehouseTransferPage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/WarehouseTransferPage.xaml)**.
