@@ -1,0 +1,565 @@
+<UserControl x:Class="Views.QuoteDashboardPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+      xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+      xmlns:viewmodels="clr-namespace:Vegtablity.ViewModels"
+      mc:Ignorable="d"
+      d:DesignHeight="780" d:DesignWidth="1200"
+      FlowDirection="RightToLeft"
+      Loaded="Page_Loaded">
+
+    <UserControl.DataContext>
+        <viewmodels:QuoteDashboardViewModel />
+    </UserControl.DataContext>
+
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+
+        <!-- Borderless icon-only action button style for DataGrid rows -->
+        <Style x:Key="RowIconButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="Width" Value="34"/>
+            <Setter Property="Height" Value="34"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="FontSize" Value="16"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="IconBg"
+                                Background="{TemplateBinding Background}"
+                                BorderThickness="0"
+                                CornerRadius="8"
+                                RenderTransformOrigin="0.5,0.5">
+                            <Border.RenderTransform>
+                                <ScaleTransform ScaleX="1" ScaleY="1"/>
+                            </Border.RenderTransform>
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="IconBg" Property="Background" Value="#E2E8F0"/>
+                                <Setter TargetName="IconBg" Property="RenderTransform">
+                                    <Setter.Value>
+                                        <ScaleTransform ScaleX="1.12" ScaleY="1.12"/>
+                                    </Setter.Value>
+                                </Setter>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="IconBg" Property="RenderTransform">
+                                    <Setter.Value>
+                                        <ScaleTransform ScaleX="0.95" ScaleY="0.95"/>
+                                    </Setter.Value>
+                                </Setter>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Pill Radio Filter Style -->
+        <Style x:Key="PillRadioStyle" TargetType="RadioButton">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Foreground" Value="#475569"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Padding" Value="14,7"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="PillBorder"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="8"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="PillBorder" Property="Background" Value="#E2E8F0"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="PillBorder" Property="Background" Value="#4F46E5"/>
+                                <Setter Property="Foreground" Value="White"/>
+                                <Setter Property="FontWeight" Value="Bold"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Stats Panel Expand / Collapse Storyboards -->
+        <Storyboard x:Key="ExpandStats">
+            <DoubleAnimation Storyboard.TargetName="StatsPanel"
+                             Storyboard.TargetProperty="Height"
+                             To="140" Duration="0:0:0.35">
+                <DoubleAnimation.EasingFunction>
+                    <CubicEase EasingMode="EaseOut"/>
+                </DoubleAnimation.EasingFunction>
+            </DoubleAnimation>
+            <DoubleAnimation Storyboard.TargetName="StatsPanel"
+                             Storyboard.TargetProperty="Opacity"
+                             From="0" To="1" Duration="0:0:0.3"/>
+        </Storyboard>
+
+        <Storyboard x:Key="CollapseStats" Completed="CollapseStats_Completed">
+            <DoubleAnimation Storyboard.TargetName="StatsPanel"
+                             Storyboard.TargetProperty="Opacity"
+                             To="0" Duration="0:0:0.2"/>
+            <DoubleAnimation Storyboard.TargetName="StatsPanel"
+                             Storyboard.TargetProperty="Height"
+                             To="0" Duration="0:0:0.3" BeginTime="0:0:0.1">
+                <DoubleAnimation.EasingFunction>
+                    <CubicEase EasingMode="EaseIn"/>
+                </DoubleAnimation.EasingFunction>
+            </DoubleAnimation>
+        </Storyboard>
+    </UserControl.Resources>
+
+    <Grid Background="#F0F4F8">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>   <!-- Title bar -->
+            <RowDefinition Height="Auto"/>   <!-- Collapsible Stats Cards -->
+            <RowDefinition Height="Auto"/>   <!-- Filter bar -->
+            <RowDefinition Height="*"/>      <!-- Quotes list -->
+            <RowDefinition Height="Auto"/>   <!-- Pagination bar -->
+        </Grid.RowDefinitions>
+
+        <!-- ═══ 1. TITLE BAR ═══ -->
+        <Border Grid.Row="0" BorderBrush="#E0E6ED" BorderThickness="0,0,0,1" Padding="24,18">
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                    <GradientStop Color="#FFFFFF" Offset="0"/>
+                    <GradientStop Color="#F8FAFC" Offset="1"/>
+                </LinearGradientBrush>
+            </Border.Background>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Background="#EEF2FF" CornerRadius="12" Padding="12" Margin="0,0,14,0">
+                        <TextBlock Text="📑" FontSize="28" VerticalAlignment="Center"/>
+                    </Border>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="سجل عروض الأسعار" FontSize="26" FontWeight="Black" Foreground="#0F172A"/>
+                        <TextBlock Text="استعراض وإدارة عروض أسعار العملاء والموردين وفتحها للتعديل" FontSize="13" Foreground="#64748B" Margin="0,4,0,0"/>
+                    </StackPanel>
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Command="{Binding NewCustomerQuoteCommand}"
+                            Visibility="{Binding CanAddCustomerQuote, Converter={StaticResource BoolToVis}}"
+                            Margin="0,0,10,0" Cursor="Hand" ToolTip="إنشاء عرض سعر عميل جديد">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="bg" CornerRadius="10" Padding="16,10">
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                            <GradientStop Color="#6366F1" Offset="0"/>
+                                            <GradientStop Color="#4F46E5" Offset="1"/>
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                    <Border.Effect>
+                                        <DropShadowEffect Color="#4F46E5" BlurRadius="12" Opacity="0.28" ShadowDepth="3"/>
+                                    </Border.Effect>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="➕" Foreground="White" FontSize="14" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                        <TextBlock Text="عرض سعر عميل" Foreground="White" FontSize="14" FontWeight="Bold" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="bg" Property="Opacity" Value="0.9"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
+
+                    <Button Command="{Binding NewSupplierQuoteCommand}"
+                            Visibility="{Binding CanAddSupplierQuote, Converter={StaticResource BoolToVis}}"
+                            Margin="0,0,10,0" Cursor="Hand" ToolTip="إنشاء عرض سعر مورد جديد">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="bg" CornerRadius="10" Padding="16,10">
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                            <GradientStop Color="#0EA5E9" Offset="0"/>
+                                            <GradientStop Color="#0284C7" Offset="1"/>
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                    <Border.Effect>
+                                        <DropShadowEffect Color="#0284C7" BlurRadius="12" Opacity="0.28" ShadowDepth="3"/>
+                                    </Border.Effect>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="➕" Foreground="White" FontSize="14" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                        <TextBlock Text="عرض سعر مورد" Foreground="White" FontSize="14" FontWeight="Bold" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="bg" Property="Opacity" Value="0.9"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
+
+                    <Button Command="{Binding RefreshCommand}" Margin="0,0,10,0" Cursor="Hand" ToolTip="تحديث البيانات">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="bg" CornerRadius="10" Padding="14,10" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1">
+                                    <TextBlock Text="🔄 تحديث" Foreground="#334155" FontSize="13" FontWeight="Bold" VerticalAlignment="Center"/>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="bg" Property="Background" Value="#F1F5F9"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
+
+                    <Button x:Name="ToggleStatsBtn" Click="ToggleStatsBtn_Click" Cursor="Hand" ToolTip="إظهار أو إخفاء ملخص الإحصائيات">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="bg" CornerRadius="10" Padding="14,10" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="📊" FontSize="14" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="StatsBtnLabel" Text="إظهار الإحصائيات" Foreground="#334155" FontSize="13" FontWeight="Bold" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="bg" Property="Background" Value="#F1F5F9"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- ═══ 2. COLLAPSIBLE STATS CARDS ═══ -->
+        <Grid x:Name="StatsPanel" Grid.Row="1" Height="0" Opacity="0" Visibility="Collapsed" Margin="24,14,24,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Card 1: Total Quotes -->
+            <Border Grid.Column="0" Background="White" CornerRadius="14" Padding="18" Margin="0,0,10,0" BorderBrush="#E2E8F0" BorderThickness="1">
+                <Grid>
+                    <StackPanel>
+                        <TextBlock Text="إجمالي العروض" Foreground="#64748B" FontSize="13" FontWeight="SemiBold"/>
+                        <TextBlock Text="{Binding TotalQuotesCount}" Foreground="#0F172A" FontSize="28" FontWeight="Black" Margin="0,8,0,0"/>
+                    </StackPanel>
+                    <Border Background="#EEF2FF" CornerRadius="10" Width="44" Height="44" HorizontalAlignment="Right" VerticalAlignment="Top">
+                        <TextBlock Text="📑" FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                </Grid>
+            </Border>
+
+            <!-- Card 2: Customer Quotes -->
+            <Border Grid.Column="1" Background="White" CornerRadius="14" Padding="18" Margin="5,0,5,0" BorderBrush="#E2E8F0" BorderThickness="1">
+                <Grid>
+                    <StackPanel>
+                        <TextBlock Text="عروض العملاء" Foreground="#64748B" FontSize="13" FontWeight="SemiBold"/>
+                        <TextBlock Text="{Binding CustomerQuotesCount}" Foreground="#4F46E5" FontSize="28" FontWeight="Black" Margin="0,8,0,0"/>
+                    </StackPanel>
+                    <Border Background="#E0E7FF" CornerRadius="10" Width="44" Height="44" HorizontalAlignment="Right" VerticalAlignment="Top">
+                        <TextBlock Text="📈" FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                </Grid>
+            </Border>
+
+            <!-- Card 3: Supplier Quotes -->
+            <Border Grid.Column="2" Background="White" CornerRadius="14" Padding="18" Margin="5,0,5,0" BorderBrush="#E2E8F0" BorderThickness="1">
+                <Grid>
+                    <StackPanel>
+                        <TextBlock Text="عروض الموردين" Foreground="#64748B" FontSize="13" FontWeight="SemiBold"/>
+                        <TextBlock Text="{Binding SupplierQuotesCount}" Foreground="#0284C7" FontSize="28" FontWeight="Black" Margin="0,8,0,0"/>
+                    </StackPanel>
+                    <Border Background="#E0F2FE" CornerRadius="10" Width="44" Height="44" HorizontalAlignment="Right" VerticalAlignment="Top">
+                        <TextBlock Text="🛒" FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                </Grid>
+            </Border>
+
+            <!-- Card 4: Active Quotes -->
+            <Border Grid.Column="3" Background="White" CornerRadius="14" Padding="18" Margin="10,0,0,0" BorderBrush="#E2E8F0" BorderThickness="1">
+                <Grid>
+                    <StackPanel>
+                        <TextBlock Text="العروض الفعالة" Foreground="#64748B" FontSize="13" FontWeight="SemiBold"/>
+                        <TextBlock Text="{Binding ActiveQuotesCount}" Foreground="#059669" FontSize="28" FontWeight="Black" Margin="0,8,0,0"/>
+                    </StackPanel>
+                    <Border Background="#D1FAE5" CornerRadius="10" Width="44" Height="44" HorizontalAlignment="Right" VerticalAlignment="Top">
+                        <TextBlock Text="✅" FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- ═══ 3. FILTER BAR ═══ -->
+        <Border Grid.Row="2" Background="White" CornerRadius="14" Margin="24,16,24,14" Padding="16,12" BorderBrush="#E2E8F0" BorderThickness="1">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Type Filter Pills -->
+                <Border Grid.Column="0" Background="#F1F5F9" CornerRadius="10" Padding="4" Margin="0,0,12,0">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton Content="الكل" GroupName="QuoteTypeFilter" Style="{StaticResource PillRadioStyle}"
+                                     IsChecked="{Binding FilterAllTypes, Mode=TwoWay}"/>
+                        <RadioButton Content="📈 عروض العملاء" GroupName="QuoteTypeFilter" Style="{StaticResource PillRadioStyle}"
+                                     IsChecked="{Binding FilterCustomerQuotes, Mode=TwoWay}"/>
+                        <RadioButton Content="🛒 عروض الموردين" GroupName="QuoteTypeFilter" Style="{StaticResource PillRadioStyle}"
+                                     IsChecked="{Binding FilterSupplierQuotes, Mode=TwoWay}"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Status Filter Pills -->
+                <Border Grid.Column="1" Background="#F1F5F9" CornerRadius="10" Padding="4" Margin="0,0,12,0">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton Content="كل الحالات" GroupName="QuoteStatusFilter" Style="{StaticResource PillRadioStyle}"
+                                     IsChecked="{Binding FilterAllStatus, Mode=TwoWay}"/>
+                        <RadioButton Content="✔ فعال" GroupName="QuoteStatusFilter" Style="{StaticResource PillRadioStyle}"
+                                     IsChecked="{Binding FilterActive, Mode=TwoWay}"/>
+                        <RadioButton Content="⏸ غير فعال / منتهي" GroupName="QuoteStatusFilter" Style="{StaticResource PillRadioStyle}"
+                                     IsChecked="{Binding FilterInactive, Mode=TwoWay}"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Search Box -->
+                <Grid Grid.Column="2">
+                    <Border Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="10" Padding="12,0">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="🔍" VerticalAlignment="Center" FontSize="14" Foreground="#64748B" Margin="0,0,8,0"/>
+                            <TextBox Grid.Column="1" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                                     BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center"
+                                     Height="38" FontSize="13.5" Foreground="#0F172A"/>
+                            <Button Grid.Column="2" Content="✕" Command="{Binding ClearSearchCommand}"
+                                    Background="Transparent" BorderThickness="0" Foreground="#94A3B8"
+                                    Cursor="Hand" FontWeight="Bold" Padding="6,2" ToolTip="مسح البحث"/>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </Grid>
+        </Border>
+
+        <!-- ═══ 4. QUOTES DATAGRID ═══ -->
+        <Border Grid.Row="3" Background="White" CornerRadius="14" Margin="24,0,24,0" BorderBrush="#E2E8F0" BorderThickness="1" ClipToBounds="True">
+            <Grid>
+                <DataGrid x:Name="dgQuotes"
+                          ItemsSource="{Binding Quotes}"
+                          SelectedItem="{Binding SelectedQuote, Mode=TwoWay}"
+                          AutoGenerateColumns="False"
+                          IsReadOnly="True"
+                          CanUserAddRows="False"
+                          CanUserDeleteRows="False"
+                          SelectionMode="Single"
+                          HeadersVisibility="Column"
+                          GridLinesVisibility="Horizontal"
+                          HorizontalGridLinesBrush="#F1F5F9"
+                          BorderThickness="0"
+                          Background="White"
+                          RowHeight="52"
+                          ColumnHeaderHeight="44"
+                          MouseDoubleClick="DgQuotes_MouseDoubleClick">
+                    <DataGrid.ColumnHeaderStyle>
+                        <Style TargetType="DataGridColumnHeader">
+                            <Setter Property="Background" Value="#F8FAFC"/>
+                            <Setter Property="Foreground" Value="#475569"/>
+                            <Setter Property="FontWeight" Value="Bold"/>
+                            <Setter Property="FontSize" Value="13"/>
+                            <Setter Property="Padding" Value="14,0"/>
+                            <Setter Property="BorderBrush" Value="#E2E8F0"/>
+                            <Setter Property="BorderThickness" Value="0,0,0,1"/>
+                        </Style>
+                    </DataGrid.ColumnHeaderStyle>
+                    <DataGrid.RowStyle>
+                        <Style TargetType="DataGridRow">
+                            <Setter Property="Background" Value="White"/>
+                            <Setter Property="BorderThickness" Value="0"/>
+                            <Style.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter Property="Background" Value="#F8FAFC"/>
+                                </Trigger>
+                                <Trigger Property="IsSelected" Value="True">
+                                    <Setter Property="Background" Value="#EEF2FF"/>
+                                    <Setter Property="Foreground" Value="#1E1B4B"/>
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </DataGrid.RowStyle>
+                    <DataGrid.CellStyle>
+                        <Style TargetType="DataGridCell">
+                            <Setter Property="BorderThickness" Value="0"/>
+                            <Setter Property="Padding" Value="14,0"/>
+                            <Setter Property="VerticalContentAlignment" Value="Center"/>
+                            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                            <Style.Triggers>
+                                <Trigger Property="IsSelected" Value="True">
+                                    <Setter Property="Background" Value="Transparent"/>
+                                    <Setter Property="Foreground" Value="#1E1B4B"/>
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </DataGrid.CellStyle>
+
+                    <DataGrid.Columns>
+                        <!-- رقم العرض -->
+                        <DataGridTemplateColumn Header="رقم العرض" Width="120">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <Border Background="#F1F5F9" CornerRadius="6" Padding="10,4" HorizontalAlignment="Left">
+                                        <TextBlock Text="{Binding QuoteNumberDisplay}" FontWeight="Bold" Foreground="#0F172A" FontSize="13"/>
+                                    </Border>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+
+                        <!-- النوع -->
+                        <DataGridTemplateColumn Header="النوع" Width="150">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <Border CornerRadius="12" Padding="10,4" HorizontalAlignment="Left">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="Background" Value="#E0F2FE"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsCustomerQuote}" Value="True">
+                                                        <Setter Property="Background" Value="#EEF2FF"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <TextBlock Text="{Binding QuoteTypeLabel}" FontWeight="Bold" FontSize="12">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="#0369A1"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsCustomerQuote}" Value="True">
+                                                            <Setter Property="Foreground" Value="#4338CA"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </Border>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+
+                        <!-- العميل / المورد -->
+                        <DataGridTextColumn Header="العميل / المورد" Binding="{Binding PartnerName}" Width="*" MinWidth="180" FontWeight="SemiBold"/>
+
+                        <!-- تاريخ العرض -->
+                        <DataGridTextColumn Header="تاريخ العرض" Binding="{Binding QuoteDate, StringFormat={}{0:yyyy-MM-dd}}" Width="125"/>
+
+                        <!-- تاريخ الانتهاء -->
+                        <DataGridTextColumn Header="تاريخ الانتهاء" Binding="{Binding ExpiryDateDisplay}" Width="125"/>
+
+                        <!-- الحالة -->
+                        <DataGridTemplateColumn Header="الحالة" Width="135">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <Border CornerRadius="12" Padding="10,4" HorizontalAlignment="Left">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="Background" Value="#FEE2E2"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding StatusText}" Value="فعال">
+                                                        <Setter Property="Background" Value="#D1FAE5"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding StatusText}" Value="غير فعال">
+                                                        <Setter Property="Background" Value="#F1F5F9"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <TextBlock Text="{Binding StatusText}" FontWeight="Bold" FontSize="12">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="#B91C1C"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding StatusText}" Value="فعال">
+                                                            <Setter Property="Foreground" Value="#047857"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding StatusText}" Value="غير فعال">
+                                                            <Setter Property="Foreground" Value="#475569"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </Border>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+
+                        <!-- ملاحظات -->
+                        <DataGridTextColumn Header="ملاحظات" Binding="{Binding Notes}" Width="*" MinWidth="140" Foreground="#64748B"/>
+
+                        <!-- الإجراءات -->
+                        <DataGridTemplateColumn Header="الإجراءات" Width="110">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                        <Button Content="👁️" Tag="{Binding}" Click="OpenQuoteBtn_Click"
+                                                Style="{StaticResource RowIconButtonStyle}" ToolTip="فتح وتعديل عرض السعر"/>
+                                        <Button Content="🗑️" Tag="{Binding}" Click="DeleteQuoteBtn_Click"
+                                                Visibility="{Binding CanDeleteQuote, Converter={StaticResource BoolToVis}}"
+                                                Style="{StaticResource RowIconButtonStyle}" Foreground="#DC2626" ToolTip="حذف عرض السعر"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                    </DataGrid.Columns>
+                </DataGrid>
+
+                <!-- Empty State -->
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
+                            Visibility="{Binding HasNoResults, Converter={StaticResource BoolToVis}}">
+                    <TextBlock Text="📑" FontSize="46" HorizontalAlignment="Center" Opacity="0.45"/>
+                    <TextBlock Text="لا توجد عروض أسعار مطابقة للبحث" FontSize="16" FontWeight="Bold" Foreground="#64748B" Margin="0,10,0,4" HorizontalAlignment="Center"/>
+                    <TextBlock Text="جرّب تغيير الفلتر أو إنشاء عرض سعر جديد" FontSize="13" Foreground="#94A3B8" HorizontalAlignment="Center"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- ═══ 5. PAGINATION BAR ═══ -->
+        <Border Grid.Row="4" Margin="24,12,24,18" Background="White" CornerRadius="12" Padding="16,10" BorderBrush="#E2E8F0" BorderThickness="1">
+            <Grid>
+                <TextBlock Text="{Binding PageLabel}" VerticalAlignment="Center" Foreground="#475569" FontWeight="SemiBold" FontSize="13"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Content="السابق" Command="{Binding PrevPageCommand}" IsEnabled="{Binding CanGoPrev}"
+                            Style="{DynamicResource ModernButtonStyle}" Background="#64748B" Padding="14,6" Margin="0,0,8,0"/>
+                    <Button Content="التالي" Command="{Binding NextPageCommand}" IsEnabled="{Binding CanGoNext}"
+                            Style="{DynamicResource ModernButtonStyle}" Background="#4F46E5" Padding="14,6"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

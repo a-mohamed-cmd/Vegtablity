@@ -335,7 +335,14 @@
                                 
                                 <StackPanel Grid.Column="0">
                                     <TextBlock Text="المستودع (يخصم منه) *" Foreground="#64748B" Margin="0,0,0,5" FontWeight="Bold"/>
-                                    <ComboBox ItemsSource="{Binding Warehouses}" SelectedValue="{Binding CurrentWastage.WarehouseID, UpdateSourceTrigger=PropertyChanged}" SelectedValuePath="WarehouseID" DisplayMemberPath="WarehouseName" Height="40" VerticalContentAlignment="Center" FontSize="14"/>
+                                    <controls:SearchableDropdown x:Name="WarehouseDropdown"
+                                                                 ItemsSource="{Binding FilteredWarehouses}"
+                                                                 DisplayMemberPath="WarehouseName"
+                                                                 Watermark="اختر المستودع..."
+                                                                 Height="40"
+                                                                 IsEnabled="{Binding IsWastageEditable}"
+                                                                 SearchChanged="WarehouseDropdown_SearchChanged"
+                                                                 ItemSelected="WarehouseDropdown_ItemSelected"/>
                                 </StackPanel>
                                 
                                 <StackPanel Grid.Column="2">

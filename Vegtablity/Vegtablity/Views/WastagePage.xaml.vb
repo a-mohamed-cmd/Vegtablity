@@ -23,8 +23,45 @@ Namespace Views
             RemoveHandler Me.Loaded, AddressOf Page_Loaded
             Dim vm = TryCast(Me.DataContext, WastageViewModel)
             If vm IsNot Nothing Then
+                RemoveHandler vm.RequestSnackbar, AddressOf ShowSnackbar
                 AddHandler vm.RequestSnackbar, AddressOf ShowSnackbar
+                RemoveHandler vm.WastageLoaded, AddressOf OnWastageLoaded
+                AddHandler vm.WastageLoaded, AddressOf OnWastageLoaded
             End If
+            SyncWarehouseDropdown()
+        End Sub
+
+        Private Sub OnWastageLoaded()
+            SyncWarehouseDropdown()
+        End Sub
+
+        Private Sub SyncWarehouseDropdown()
+            Dim vm = TryCast(Me.DataContext, WastageViewModel)
+            If vm Is Nothing OrElse vm.CurrentWastage Is Nothing Then
+                WarehouseDropdown.ClearSelection()
+                Return
+            End If
+
+            Dispatcher.BeginInvoke(New Action(Sub()
+                Dim wh = vm.Warehouses.FirstOrDefault(Function(w) w.WarehouseID = vm.CurrentWastage.WarehouseID)
+                If wh IsNot Nothing Then
+                    WarehouseDropdown.SelectedItem = wh
+                Else
+                    WarehouseDropdown.ClearSelection()
+                End If
+            End Sub), DispatcherPriority.Loaded)
+        End Sub
+
+        Private Sub WarehouseDropdown_SearchChanged(sender As Object, searchText As String)
+            Dim vm = TryCast(Me.DataContext, WastageViewModel)
+            If vm IsNot Nothing Then vm.ApplyWarehouseFilter(searchText)
+        End Sub
+
+        Private Sub WarehouseDropdown_ItemSelected(sender As Object, item As Object)
+            Dim wh = TryCast(item, Warehouse)
+            Dim vm = TryCast(Me.DataContext, WastageViewModel)
+            If vm Is Nothing OrElse vm.CurrentWastage Is Nothing Then Return
+            vm.CurrentWastage.WarehouseID = If(wh IsNot Nothing, wh.WarehouseID, 0)
         End Sub
 
         ' =====================================================

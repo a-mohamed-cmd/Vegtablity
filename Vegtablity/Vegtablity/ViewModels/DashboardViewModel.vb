@@ -462,6 +462,7 @@ Namespace ViewModels
 
             allItems.Add(New MenuItem With {.Title = "العملاء والموردين", .Icon = "👥", .FormName = "Partners", .IsVisible = True})
             allItems.Add(New MenuItem With {.Title = "لوحة الفواتير", .Icon = "🧾", .FormName = "InvoiceDashboard", .IsVisible = True})
+            allItems.Add(New MenuItem With {.Title = "سجل عروض الأسعار", .Icon = "📑", .FormName = "QuoteDashboard", .IsVisible = True})
             allItems.Add(New MenuItem With {.Title = "الطلبات اليومية", .Icon = "🚚", .FormName = "DailyOrders", .IsVisible = True})
             allItems.Add(New MenuItem With {.Title = "التقارير", .Icon = "📈", .FormName = "Reports", .IsVisible = True})
 
@@ -516,7 +517,14 @@ Namespace ViewModels
                               Dim canView As Boolean = False
                               If Services.Session.CurrentUser IsNot Nothing Then
                                   Try
-                                      canView = _permissionService.CanViewForm(Services.Session.CurrentUser.RoleID, item.FormName)
+                                      If item.FormName = "QuoteDashboard" Then
+                                          Dim roleID = Services.Session.CurrentUser.RoleID
+                                          canView = _permissionService.CanViewForm(roleID, "QuoteDashboard") OrElse
+                                                    _permissionService.CanViewForm(roleID, "Quotes") OrElse
+                                                    _permissionService.CanViewForm(roleID, "PurchaseQuotes")
+                                      Else
+                                          canView = _permissionService.CanViewForm(Services.Session.CurrentUser.RoleID, item.FormName)
+                                      End If
                                   Catch
                                       canView = True ' Fallback
                                   End Try
@@ -652,6 +660,10 @@ Namespace ViewModels
 
                 Case "WarehouseTransfers"
                     CurrentPage = New Views.WarehouseTransferDashboardPage()
+                    IsHomePage = False
+
+                Case "QuoteDashboard"
+                    CurrentPage = New Views.QuoteDashboardPage()
                     IsHomePage = False
 
                 Case "UserManagement"
@@ -855,6 +867,10 @@ Namespace ViewModels
 
                     Case "InvoiceDashboard"
                         CurrentPage = New Views.InvoiceDashboardPage()
+                        IsHomePage = False
+
+                    Case "QuoteDashboard"
+                        CurrentPage = New Views.QuoteDashboardPage()
                         IsHomePage = False
 
                     Case "Reports"

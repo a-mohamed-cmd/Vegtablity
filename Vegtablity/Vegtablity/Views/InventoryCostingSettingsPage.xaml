@@ -82,6 +82,8 @@
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="14"/>
                         <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="14"/>
+                        <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
                     <!-- 1. فاتورة المشتريات -->
@@ -183,6 +185,24 @@
                                                          SearchChanged="StockTakeModeDropdown_SearchChanged"
                                                          ItemSelected="StockTakeModeDropdown_ItemSelected"/>
                             <TextBlock Text="{Binding StockTakePolicyDescription}" TextWrapping="Wrap" FontSize="11.5" Foreground="#64748B" Margin="0,8,0,0"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 7. التحكم بعرض الأصناف في أداة عرض الأصناف بالتحويلات المخزنية -->
+                    <Border Grid.Row="6" Grid.Column="0" Grid.ColumnSpan="3" Background="White" CornerRadius="12" Padding="16" BorderBrush="#99F6E4" BorderThickness="1.2">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                <TextBlock Text="📦 التحكم بعرض الأصناف في أداة عرض الأصناف — التحويلات المخزنية" FontSize="14.5" FontWeight="Bold" Foreground="#0F766E" VerticalAlignment="Center"/>
+                                <Border Background="#CCFBF1" CornerRadius="6" Padding="8,2" Margin="10,0,0,0" VerticalAlignment="Center">
+                                    <TextBlock Text="الوضع التلقائي: مفعّل" FontSize="11" FontWeight="Bold" Foreground="#0F766E"/>
+                                </Border>
+                            </StackPanel>
+                            <CheckBox IsChecked="{Binding FilterTransferProductsByWarehouseStock, Mode=TwoWay}"
+                                      IsEnabled="{Binding CanEditSettings}"
+                                      Content="تفعيل عرض الأصناف في شاشة التحويلات المخزنية بناءً على الأصناف التي لها كمية متوفرة (> 0) في المخزن المحوَّل منه فقط"
+                                      FontSize="13" FontWeight="SemiBold" Foreground="#1E293B" VerticalContentAlignment="Center"/>
+                            <TextBlock TextWrapping="Wrap" FontSize="11.5" Foreground="#64748B" Margin="0,8,0,0"
+                                       Text="عند التفعيل (الوضع التلقائي): تُعرض في أداة اختيار الأصناف بالتحويلات المخزنية فقط الأصناف النشطة التي يتوفر لها رصيد أكبر من صفر في المخزن المحوَّل منه (المصدر). وعند إلغاء التفعيل: يظل الوضع العادي بعرض كافة الأصناف النشطة."/>
                         </StackPanel>
                     </Border>
                 </Grid>

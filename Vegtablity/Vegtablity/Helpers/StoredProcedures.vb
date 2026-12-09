@@ -223,6 +223,8 @@ Namespace Helpers
         Public Const SP_TRANSFER_DELETE As String = "[Inventory].[sp_Transfer_Delete]"
         Public Const SP_TRANSFER_GET_BY_ID As String = "[Inventory].[sp_Transfer_GetByID]"
         Public Const SP_TRANSFER_GET_PAGED As String = "[Inventory].[sp_Transfer_GetPaged]"
+        Public Const SP_CANCELLED_TRANSFER_GET_PAGED As String = "[Inventory].[sp_CancelledTransfer_GetPaged]"
+        Public Const SP_CANCELLED_TRANSFER_GET_BY_ID As String = "[Inventory].[sp_CancelledTransfer_GetByID]"
 
         ' =============================================
         ' Sales Schema - Invoice Dashboard

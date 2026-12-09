@@ -148,14 +148,6 @@ Namespace Views
                 Sub(row) row.FocusColumn(e.ColumnIndex))
         End Sub
 
-        Private Sub HistoryButton_Click(sender As Object, e As RoutedEventArgs)
-            HistoryModal.Visibility = Visibility.Visible
-        End Sub
-
-        Private Sub CloseHistoryButton_Click(sender As Object, e As RoutedEventArgs)
-            HistoryModal.Visibility = Visibility.Collapsed
-        End Sub
-
         Private Sub BackToDashboardButton_Click(sender As Object, e As RoutedEventArgs)
             Dim parent = TryCast(Window.GetWindow(Me), DashboardWindow)
             If parent Is Nothing Then Return

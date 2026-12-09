@@ -234,16 +234,14 @@ Namespace Views
             End If
         End Sub
 
-        Private Sub HistoryButton_Click(sender As Object, e As RoutedEventArgs)
-            HistoryModal.Visibility = Visibility.Visible
-        End Sub
-
-        Private Sub CloseHistory_Click(sender As Object, e As RoutedEventArgs)
-            HistoryModal.Visibility = Visibility.Collapsed
-        End Sub
-
-        Private Sub HistoryEdit_Click(sender As Object, e As RoutedEventArgs)
-            HistoryModal.Visibility = Visibility.Collapsed
+        Private Sub BackToDashboardButton_Click(sender As Object, e As RoutedEventArgs)
+            Dim parent = TryCast(Window.GetWindow(Me), DashboardWindow)
+            If parent Is Nothing Then Return
+            If parent.CanGoBack Then
+                parent.GoBack()
+            Else
+                parent.NavigateTo(New QuoteDashboardPage(), keepCurrentInStack:=False)
+            End If
         End Sub
 
         Private Sub TextBox_GotFocus(sender As Object, e As RoutedEventArgs)

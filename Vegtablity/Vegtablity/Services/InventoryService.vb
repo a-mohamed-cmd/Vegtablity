@@ -56,7 +56,8 @@ Namespace Services
                         .WastageCostMode = settings.WastageCostMode,
                         .StockTakeCostMode = settings.StockTakeCostMode,
                         .RecipeCostCalculationMode = settings.RecipeCostCalculationMode,
-                        .UpdatedBy = updatedBy
+                        .UpdatedBy = updatedBy,
+                        .FilterTransferProductsByWarehouseStock = settings.FilterTransferProductsByWarehouseStock
                     },
                     commandType:=CommandType.StoredProcedure)
             End Using

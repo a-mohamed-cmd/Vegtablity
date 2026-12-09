@@ -331,6 +331,7 @@
     <Compile Include="ViewModels\PurchaseInvoiceViewModel.vb" />
     <Compile Include="ViewModels\SalesInvoiceViewModel.vb" />
     <Compile Include="ViewModels\InvoiceDashboardViewModel.vb" />
+    <Compile Include="ViewModels\QuoteDashboardViewModel.vb" />
     <Compile Include="ViewModels\WarehouseTransferDashboardViewModel.vb" />
     <Compile Include="ViewModels\CustomerJournalDebtAgingViewModel.vb" />
     <Compile Include="ViewModels\ReportsViewModel.vb" />
@@ -471,6 +472,9 @@
     <Compile Include="Views\InvoiceDashboardPage.xaml.vb">
       <DependentUpon>InvoiceDashboardPage.xaml</DependentUpon>
     </Compile>
+    <Compile Include="Views\QuoteDashboardPage.xaml.vb">
+      <DependentUpon>QuoteDashboardPage.xaml</DependentUpon>
+    </Compile>
     <Compile Include="Views\WarehouseTransferDashboardPage.xaml.vb">
       <DependentUpon>WarehouseTransferDashboardPage.xaml</DependentUpon>
     </Compile>
@@ -491,6 +495,7 @@
       <DependentUpon>ProductCardControl.xaml</DependentUpon>
     </Compile>
     <!-- Quotations Feature -->
+    <Compile Include="Models\QuoteDashboardItem.vb" />
     <Compile Include="Models\QuoteHeader.vb" />
     <Compile Include="Models\QuoteDetail.vb" />
     <Compile Include="Services\QuoteService.vb" />
@@ -535,6 +540,7 @@
     <Compile Include="Helpers\WarehouseTransferPrinter.vb" />
     <Compile Include="Models\WarehouseTransfer.vb" />
     <Compile Include="Services\WarehouseTransferService.vb" />
+    <Compile Include="Services\CancelledTransferService.vb" />
     <Compile Include="ViewModels\WarehouseTransferViewModel.vb" />
     <Compile Include="Views\WarehouseTransferPage.xaml.vb">
       <DependentUpon>WarehouseTransferPage.xaml</DependentUpon>
@@ -754,6 +760,10 @@
       <Generator>MSBuild:Compile</Generator>
     </Page>
     <Page Include="Views\InvoiceDashboardPage.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="Views\QuoteDashboardPage.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>

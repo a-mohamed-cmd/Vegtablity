@@ -48,9 +48,7 @@ Namespace Views
         End Sub
 
         Private Sub OnViewModelPropertyChanged(sender As Object, e As System.ComponentModel.PropertyChangedEventArgs)
-            If e.PropertyName = "HistoryPage" Then
-                AnimateGrid(dgHistory)
-            ElseIf e.PropertyName = "DetailsPage" Then
+            If e.PropertyName = "DetailsPage" Then
                 AnimateGrid(DetailsItemsControl)
             End If
         End Sub
@@ -70,16 +68,14 @@ Namespace Views
             Errors.SnapMessageService.ShowFromLegacyMessage(message, Nothing, "QuotePage")
         End Sub
 
-        Private Sub HistoryButton_Click(sender As Object, e As RoutedEventArgs)
-            HistoryModal.Visibility = Visibility.Visible
-        End Sub
-
-        Private Sub CloseHistoryButton_Click(sender As Object, e As RoutedEventArgs)
-            HistoryModal.Visibility = Visibility.Collapsed
-        End Sub
-
-        Private Sub EditFromHistory_Click(sender As Object, e As RoutedEventArgs)
-            HistoryModal.Visibility = Visibility.Collapsed
+        Private Sub BackToDashboardButton_Click(sender As Object, e As RoutedEventArgs)
+            Dim parent = TryCast(Window.GetWindow(Me), DashboardWindow)
+            If parent Is Nothing Then Return
+            If parent.CanGoBack Then
+                parent.GoBack()
+            Else
+                parent.NavigateTo(New QuoteDashboardPage(), keepCurrentInStack:=False)
+            End If
         End Sub
 
         ' --- Grid Interactions (Simulating SalesInvoicePage UX) ---

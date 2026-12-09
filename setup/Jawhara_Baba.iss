@@ -28,9 +28,9 @@ ChangesAssociations=yes
 DisableProgramGroupPage=yes
 ; Uncomment the following line to run in non administrative install mode (install for current user only).
 ;PrivilegesRequired=lowest
-OutputDir=D:\VB.NET\backup\Vegtablity\setup\Output
+OutputDir=D:\VB.NET\backup\Vegtablity_V2\setup\Output
 OutputBaseFilename=Jawhara_SetupV2.3.0
-SetupIconFile=D:\VB.NET\backup\Vegtablity\Vegtablity\lettuce.ico
+SetupIconFile=D:\VB.NET\backup\Vegtablity_V2\Vegtablity\lettuce.ico
 SolidCompression=yes
 WizardStyle=modern dynamic
 
@@ -41,31 +41,31 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-Source: "D:\VB.NET\backup\Vegtablity\TenantConfigs\dbconfig_JawharaDB.dat"; DestDir: "{app}"; DestName: "dbconfig.dat"; Flags: onlyifdoesntexist uninsneveruninstall
-Source: "D:\VB.NET\backup\Vegtablity\Vegtablity\Vegtablity\bin\Release\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
-Source: "D:\VB.NET\backup\Vegtablity\Vegtablity\Vegtablity\bin\Release\ClosedXML.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "D:\VB.NET\backup\Vegtablity\Vegtablity\Vegtablity\bin\Release\Dapper.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "D:\VB.NET\backup\Vegtablity\Vegtablity\Vegtablity\bin\Release\DocumentFormat.OpenXml.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "D:\VB.NET\backup\Vegtablity\Vegtablity\Vegtablity\bin\Release\ExcelNumberFormat.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "D:\VB.NET\backup\Vegtablity\Vegtablity\Vegtablity\bin\Release\Irony.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "D:\VB.NET\backup\Vegtablity\Vegtablity\Vegtablity\bin\Release\LiveCharts.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "D:\VB.NET\backup\Vegtablity\Vegtablity\Vegtablity\bin\Release\LiveCharts.pdb"; DestDir: "{app}"; Flags: ignoreversion
-Source: "D:\VB.NET\backup\Vegtablity\Vegtablity\Vegtablity\bin\Release\LiveCharts.Wpf.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "D:\VB.NET\backup\Vegtablity\Vegtablity\Vegtablity\bin\Release\LiveCharts.Wpf.pdb"; DestDir: "{app}"; Flags: ignoreversion
-Source: "D:\VB.NET\backup\Vegtablity\Vegtablity\Vegtablity\bin\Release\PdfSharp.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "D:\VB.NET\backup\Vegtablity\Vegtablity\Vegtablity\bin\Release\PdfSharp.xml"; DestDir: "{app}"; Flags: ignoreversion
-Source: "D:\VB.NET\backup\Vegtablity\Vegtablity\Vegtablity\bin\Release\SixLabors.Fonts.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "D:\VB.NET\backup\Vegtablity\Vegtablity\Vegtablity\bin\Release\System.Buffers.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "D:\VB.NET\backup\Vegtablity\Vegtablity\Vegtablity\bin\Release\System.CodeDom.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "D:\VB.NET\backup\Vegtablity\Vegtablity\Vegtablity\bin\Release\System.IO.Packaging.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "D:\VB.NET\backup\Vegtablity\Vegtablity\Vegtablity\bin\Release\System.Memory.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "D:\VB.NET\backup\Vegtablity\Vegtablity\Vegtablity\bin\Release\System.Numerics.Vectors.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "D:\VB.NET\backup\Vegtablity\Vegtablity\Vegtablity\bin\Release\System.Runtime.CompilerServices.Unsafe.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "D:\VB.NET\backup\Vegtablity\Vegtablity\Vegtablity\bin\Release\Vegtablity.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "D:\VB.NET\backup\Vegtablity\Vegtablity\Vegtablity\bin\Release\Vegtablity.exe.config"; DestDir: "{app}"; Flags: ignoreversion
-Source: "D:\VB.NET\backup\Vegtablity\Vegtablity\Vegtablity\bin\Release\Vegtablity.pdb"; DestDir: "{app}"; Flags: ignoreversion
-Source: "D:\VB.NET\backup\Vegtablity\Vegtablity\Vegtablity\bin\Release\Vegtablity.xml"; DestDir: "{app}"; Flags: ignoreversion
-Source: "D:\VB.NET\backup\Vegtablity\Vegtablity\Vegtablity\bin\Release\XLParser.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\VB.NET\backup\Vegtablity_V2\TenantConfigs\dbconfig_JawharaDB.dat"; DestDir: "{app}"; DestName: "dbconfig.dat"; Flags: onlyifdoesntexist uninsneveruninstall
+Source: "D:\VB.NET\backup\Vegtablity_V2\Vegtablity\Vegtablity\bin\Release\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\VB.NET\backup\Vegtablity_V2\Vegtablity\Vegtablity\bin\Release\ClosedXML.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\VB.NET\backup\Vegtablity_V2\Vegtablity\Vegtablity\bin\Release\Dapper.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\VB.NET\backup\Vegtablity_V2\Vegtablity\Vegtablity\bin\Release\DocumentFormat.OpenXml.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\VB.NET\backup\Vegtablity_V2\Vegtablity\Vegtablity\bin\Release\ExcelNumberFormat.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\VB.NET\backup\Vegtablity_V2\Vegtablity\Vegtablity\bin\Release\Irony.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\VB.NET\backup\Vegtablity_V2\Vegtablity\Vegtablity\bin\Release\LiveCharts.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\VB.NET\backup\Vegtablity_V2\Vegtablity\Vegtablity\bin\Release\LiveCharts.pdb"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\VB.NET\backup\Vegtablity_V2\Vegtablity\Vegtablity\bin\Release\LiveCharts.Wpf.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\VB.NET\backup\Vegtablity_V2\Vegtablity\Vegtablity\bin\Release\LiveCharts.Wpf.pdb"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\VB.NET\backup\Vegtablity_V2\Vegtablity\Vegtablity\bin\Release\PdfSharp.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\VB.NET\backup\Vegtablity_V2\Vegtablity\Vegtablity\bin\Release\PdfSharp.xml"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\VB.NET\backup\Vegtablity_V2\Vegtablity\Vegtablity\bin\Release\SixLabors.Fonts.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\VB.NET\backup\Vegtablity_V2\Vegtablity\Vegtablity\bin\Release\System.Buffers.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\VB.NET\backup\Vegtablity_V2\Vegtablity\Vegtablity\bin\Release\System.CodeDom.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\VB.NET\backup\Vegtablity_V2\Vegtablity\Vegtablity\bin\Release\System.IO.Packaging.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\VB.NET\backup\Vegtablity_V2\Vegtablity\Vegtablity\bin\Release\System.Memory.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\VB.NET\backup\Vegtablity_V2\Vegtablity\Vegtablity\bin\Release\System.Numerics.Vectors.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\VB.NET\backup\Vegtablity_V2\Vegtablity\Vegtablity\bin\Release\System.Runtime.CompilerServices.Unsafe.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\VB.NET\backup\Vegtablity_V2\Vegtablity\Vegtablity\bin\Release\Vegtablity.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\VB.NET\backup\Vegtablity_V2\Vegtablity\Vegtablity\bin\Release\Vegtablity.exe.config"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\VB.NET\backup\Vegtablity_V2\Vegtablity\Vegtablity\bin\Release\Vegtablity.pdb"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\VB.NET\backup\Vegtablity_V2\Vegtablity\Vegtablity\bin\Release\Vegtablity.xml"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\VB.NET\backup\Vegtablity_V2\Vegtablity\Vegtablity\bin\Release\XLParser.dll"; DestDir: "{app}"; Flags: ignoreversion
 ; NOTE: Don't use "Flags: ignoreversion" on any shared system files
 
 [Registry]

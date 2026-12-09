@@ -15,9 +15,13 @@ Namespace ViewModels
         Inherits BaseInvoiceViewModel
 
         Private ReadOnly _transferService As New WarehouseTransferService()
+        Private ReadOnly _cancelledTransferService As New CancelledTransferService()
         Private ReadOnly _warehouseService As New WarehouseService()
         Private ReadOnly _productService As New ProductService()
+        Private ReadOnly _inventoryService As New InventoryService()
         Private ReadOnly _permissionService As New PermissionService()
+        Private _filterProductsByWarehouseStock As Boolean = True
+        Private _allActiveProductsCache As New List(Of Product)()
 
         Private ReadOnly _bridgeHeader As New InvoiceHeader()
 
@@ -30,9 +34,16 @@ Namespace ViewModels
         Public Property AllWarehouses As New List(Of Warehouse)()
         Public Property FilteredFromWarehouses As New ObservableCollection(Of Warehouse)()
         Public Property FilteredToWarehouses As New ObservableCollection(Of Warehouse)()
-        Public Property Products As New ObservableCollection(Of Product)()
 
-        Public Property HistoryTransfers As New ObservableCollection(Of TransferHeader)()
+        Private _products As New ObservableCollection(Of Product)()
+        Public Property Products As ObservableCollection(Of Product)
+            Get
+                Return _products
+            End Get
+            Set(value As ObservableCollection(Of Product))
+                SetProperty(_products, value)
+            End Set
+        End Property
 
         Private _currentTransfer As New TransferHeader()
         Public Property CurrentTransfer As TransferHeader
@@ -52,6 +63,7 @@ Namespace ViewModels
                     AddHandler _currentTransfer.PropertyChanged, AddressOf OnTransferHeaderPropertyChanged
                     TransferDateText = _currentTransfer.TransferDate.ToString("dd/MM/yyyy")
                 End If
+                LoadProductsForCurrentWarehouse()
                 RaiseAllTransferStateProperties()
             End Set
         End Property
@@ -89,6 +101,7 @@ Namespace ViewModels
         Public ReadOnly Property CanShowDeleteButton As Boolean
             Get
                 Return CurrentTransfer IsNot Nothing AndAlso CurrentTransfer.TransferID > 0 AndAlso Not CurrentTransfer.IsPosted AndAlso
+                       Not CurrentTransfer.IsCancelled AndAlso
                        (CurrentPermissions Is Nothing OrElse CurrentPermissions.CanDelete)
             End Get
         End Property
@@ -99,88 +112,35 @@ Namespace ViewModels
             End Get
         End Property
 
-        ' History Pagination & Filters
+        Public ReadOnly Property IsTransferCancelled As Boolean
+            Get
+                Return CurrentTransfer IsNot Nothing AndAlso CurrentTransfer.IsCancelled
+            End Get
+        End Property
+
         Public ReadOnly Property IsTransferPosted As Boolean
             Get
-                Return CurrentTransfer IsNot Nothing AndAlso CurrentTransfer.IsPosted
+                Return CurrentTransfer IsNot Nothing AndAlso CurrentTransfer.IsPosted AndAlso Not CurrentTransfer.IsCancelled
             End Get
         End Property
 
         Public ReadOnly Property IsEditAllowed As Boolean
             Get
-                Return CurrentTransfer IsNot Nothing AndAlso Not CurrentTransfer.IsPosted
+                Return CurrentTransfer IsNot Nothing AndAlso Not CurrentTransfer.IsPosted AndAlso Not CurrentTransfer.IsCancelled
             End Get
         End Property
 
-        Private _historyPage As Integer = 1
-        Public Property HistoryPage As Integer
+        Public ReadOnly Property IsTransferLocked As Boolean
             Get
-                Return _historyPage
-            End Get
-            Set(value As Integer)
-                SetProperty(_historyPage, Math.Max(1, value))
-            End Set
-        End Property
-
-        Private _historyTotalCount As Integer = 0
-        Public Property HistoryTotalCount As Integer
-            Get
-                Return _historyTotalCount
-            End Get
-            Set(value As Integer)
-                If SetProperty(_historyTotalCount, value) Then
-                    OnPropertyChanged(NameOf(HistoryPageLabel))
-                    OnPropertyChanged(NameOf(CanGoNextHistory))
-                    OnPropertyChanged(NameOf(CanGoPrevHistory))
-                End If
-            End Set
-        End Property
-
-        Public ReadOnly Property HistoryTotalPages As Integer
-            Get
-                Return Math.Max(1, CInt(Math.Ceiling(HistoryTotalCount / 15.0)))
+                Return CurrentTransfer Is Nothing OrElse CurrentTransfer.IsPosted OrElse CurrentTransfer.IsCancelled
             End Get
         End Property
 
-        Public ReadOnly Property HistoryPageLabel As String
+        Public ReadOnly Property CanShowPostButton As Boolean
             Get
-                Return $"صفحة {HistoryPage} من {HistoryTotalPages} ({HistoryTotalCount} سند)"
+                Return CurrentTransfer IsNot Nothing AndAlso CurrentTransfer.TransferID > 0 AndAlso
+                       Not CurrentTransfer.IsPosted AndAlso Not CurrentTransfer.IsCancelled
             End Get
-        End Property
-
-        Public ReadOnly Property CanGoNextHistory As Boolean
-            Get
-                Return HistoryPage < HistoryTotalPages
-            End Get
-        End Property
-
-        Public ReadOnly Property CanGoPrevHistory As Boolean
-            Get
-                Return HistoryPage > 1
-            End Get
-        End Property
-
-        Private _historySearchText As String = String.Empty
-        Public Property HistorySearchText As String
-            Get
-                Return _historySearchText
-            End Get
-            Set(value As String)
-                SetProperty(_historySearchText, value)
-            End Set
-        End Property
-
-        Private _historyStatusIndex As Integer = 0 ' 0=All, 1=Posted, 2=Draft
-        Public Property HistoryStatusIndex As Integer
-            Get
-                Return _historyStatusIndex
-            End Get
-            Set(value As Integer)
-                If SetProperty(_historyStatusIndex, value) Then
-                    HistoryPage = 1
-                    ExecuteLoadHistory(Nothing)
-                End If
-            End Set
         End Property
 
         Public Property NewCommand As ICommand
@@ -192,11 +152,8 @@ Namespace ViewModels
         Public Property UnpostCommand As ICommand
         Public Property DeleteTransferCommand As ICommand
         Public Property PrintCommand As ICommand
-        Public Property LoadHistoryCommand As ICommand
-        Public Property SearchHistoryCommand As ICommand
-        Public Property NextHistoryPageCommand As ICommand
-        Public Property PrevHistoryPageCommand As ICommand
-        Public Property LoadTransferCommand As ICommand
+        Public Property DownloadTemplateCommand As ICommand
+        Public Property ImportExcelCommand As ICommand
 
         Public Event TransferLoaded As Action
 
@@ -206,25 +163,13 @@ Namespace ViewModels
             AddItemCommand = New RelayCommand(AddressOf ExecuteAddItem, Function(o) IsEditAllowed)
             RemoveItemCommand = New RelayCommand(AddressOf ExecuteRemoveItem, Function(o) IsEditAllowed)
             SaveCommand = New RelayCommand(AddressOf ExecuteSaveDraft, Function(o) IsEditAllowed AndAlso Not IsSaving)
-            PostCommand = New RelayCommand(AddressOf ExecutePost, Function(o) IsEditAllowed AndAlso Not IsSaving)
-            SaveAndPostCommand = New RelayCommand(AddressOf ExecutePost, Function(o) IsEditAllowed AndAlso Not IsSaving)
+            PostCommand = New RelayCommand(AddressOf ExecutePost, Function(o) CanShowPostButton AndAlso Not IsSaving)
+            SaveAndPostCommand = New RelayCommand(AddressOf ExecutePost, Function(o) CanShowPostButton AndAlso Not IsSaving)
             UnpostCommand = New RelayCommand(AddressOf ExecuteUnpost, Function(o) IsTransferPosted AndAlso Not IsSaving)
             DeleteTransferCommand = New RelayCommand(AddressOf ExecuteDelete, Function(o) CanShowDeleteButton AndAlso Not IsSaving)
             PrintCommand = New RelayCommand(AddressOf ExecutePrint, Function(o) CurrentTransfer IsNot Nothing AndAlso (CurrentPermissions Is Nothing OrElse CurrentPermissions.CanPrint))
-            LoadHistoryCommand = New RelayCommand(AddressOf ExecuteLoadHistory)
-            SearchHistoryCommand = New RelayCommand(Sub(o)
-                                                        HistoryPage = 1
-                                                        ExecuteLoadHistory(Nothing)
-                                                    End Sub)
-            NextHistoryPageCommand = New RelayCommand(Sub(o)
-                                                          HistoryPage += 1
-                                                          ExecuteLoadHistory(Nothing)
-                                                      End Sub, Function(o) CanGoNextHistory)
-            PrevHistoryPageCommand = New RelayCommand(Sub(o)
-                                                          HistoryPage -= 1
-                                                          ExecuteLoadHistory(Nothing)
-                                                      End Sub, Function(o) CanGoPrevHistory)
-            LoadTransferCommand = New RelayCommand(AddressOf ExecuteLoadTransferFromHistory)
+            DownloadTemplateCommand = New RelayCommand(AddressOf ExecuteDownloadTemplate, Function(o) CurrentPermissions Is Nothing OrElse CurrentPermissions.CanAdd)
+            ImportExcelCommand = New RelayCommand(AddressOf ExecuteImportExcel, Function(o) IsEditAllowed AndAlso Not IsSaving)
 
             LoadPermissions("WarehouseTransfers")
             If CurrentPermissions Is Nothing Then
@@ -235,8 +180,11 @@ Namespace ViewModels
         End Sub
 
         Private Sub RaiseAllTransferStateProperties()
+            OnPropertyChanged(NameOf(IsTransferCancelled))
             OnPropertyChanged(NameOf(IsTransferPosted))
             OnPropertyChanged(NameOf(IsEditAllowed))
+            OnPropertyChanged(NameOf(IsTransferLocked))
+            OnPropertyChanged(NameOf(CanShowPostButton))
             OnPropertyChanged(NameOf(CanShowDeleteButton))
             OnPropertyChanged(NameOf(TotalItemsCount))
             CommandManager.InvalidateRequerySuggested()
@@ -246,6 +194,9 @@ Namespace ViewModels
             If e.PropertyName = NameOf(TransferHeader.IsPosted) OrElse e.PropertyName = NameOf(TransferHeader.TransferID) Then
                 RaiseAllTransferStateProperties()
             ElseIf e.PropertyName = NameOf(TransferHeader.FromWarehouseID) Then
+                If _filterProductsByWarehouseStock Then
+                    LoadProductsForCurrentWarehouse()
+                End If
                 RefreshCostsForSelectedFromWarehouse()
             End If
         End Sub
@@ -256,14 +207,39 @@ Namespace ViewModels
                 ApplyFromWarehouseFilter(String.Empty)
                 ApplyToWarehouseFilter(String.Empty)
 
-                Products.Clear()
-                For Each p In _productService.GetAllProducts()
-                    If p IsNot Nothing AndAlso p.IsActive Then
-                        Products.Add(p)
-                    End If
-                Next
+                Dim costingSettings = _inventoryService.GetInventoryCostingSettings()
+                _filterProductsByWarehouseStock = If(costingSettings IsNot Nothing, costingSettings.FilterTransferProductsByWarehouseStock, True)
+                If Not _filterProductsByWarehouseStock Then
+                    _allActiveProductsCache = _productService.GetAllProducts().
+                        Where(Function(p) p IsNot Nothing AndAlso p.IsActive).ToList()
+                End If
             Catch ex As Exception
                 SnackbarService.ShowError(ex, "تعذر تحميل بيانات المستودعات والأصناف")
+            End Try
+        End Sub
+
+        Private Sub LoadProductsForCurrentWarehouse()
+            Try
+                If _filterProductsByWarehouseStock Then
+                    Dim fromWh = If(CurrentTransfer IsNot Nothing, CurrentTransfer.FromWarehouseID, CType(Nothing, Integer?))
+                    If fromWh.HasValue AndAlso fromWh.Value > 0 Then
+                        Dim list = _productService.GetProductsForRecipeIngredients(
+                            fromWh.Value,
+                            includeManufactured:=True,
+                            onlyPositiveStock:=True)
+                        Products = New ObservableCollection(Of Product)(If(list, New List(Of Product)()))
+                    Else
+                        Products = New ObservableCollection(Of Product)()
+                    End If
+                Else
+                    If _allActiveProductsCache.Count = 0 Then
+                        _allActiveProductsCache = _productService.GetAllProducts().
+                            Where(Function(p) p IsNot Nothing AndAlso p.IsActive).ToList()
+                    End If
+                    Products = New ObservableCollection(Of Product)(_allActiveProductsCache)
+                End If
+            Catch ex As Exception
+                SnackbarService.ShowError(ex, "تعذر تحميل قائمة الأصناف للمستودع المحدد")
             End Try
         End Sub
 
@@ -490,11 +466,129 @@ Namespace ViewModels
             If Not Errors.SnapMessageService.Confirm(Errors.SystemMessages.WarehouseTransfers.ConfirmDelete, "حذف سند التحويل", Errors.SnapConfirmIntent.DangerDelete) Then Return
 
             Try
-                _transferService.DeleteTransfer(CurrentTransfer.TransferID)
+                Dim uid = If(Session.CurrentUser IsNot Nothing, Session.CurrentUser.UserID, 1)
+                _transferService.DeleteTransfer(CurrentTransfer.TransferID, uid)
                 Errors.SnapMessageService.ShowSuccess(Errors.SystemMessages.WarehouseTransfers.DeleteSuccess)
                 ExecuteNew(Nothing)
             Catch ex As Exception
                 Errors.SnapMessageService.ShowError(ex, "تعذر حذف سند التحويل المخزني", NameOf(WarehouseTransferViewModel))
+            End Try
+        End Sub
+
+        Private Sub ExecuteDownloadTemplate(obj As Object)
+            Try
+                ExcelImporter.DownloadTemplate("warehouse_transfer_template.xlsx", "تحويل مخزني")
+            Catch ex As Exception
+                Errors.SnapMessageService.ShowError(ex, "تعذر تنزيل قالب Excel للتحويل المخزني.", NameOf(WarehouseTransferViewModel))
+            End Try
+        End Sub
+
+        Private Sub ExecuteImportExcel(obj As Object)
+            If Not IsEditAllowed Then Return
+            Try
+                Dim importedRows = ExcelImporter.ReadExcelRows()
+                If importedRows Is Nothing OrElse importedRows.Count = 0 Then Return
+
+                Dim fromWh = If(CurrentTransfer IsNot Nothing AndAlso CurrentTransfer.FromWarehouseID.HasValue, CurrentTransfer.FromWarehouseID.Value, 0)
+                Dim currentList = If(Products, New ObservableCollection(Of Product)())
+                Dim allDbProducts As List(Of Product) = Nothing
+
+                Dim unknownNames As New List(Of String)()
+                Dim importedCount As Integer = 0
+                Dim newDetails As New List(Of InvoiceDetail)()
+
+                For Each row In importedRows
+                    Dim cleanBarcode = If(row.Barcode, String.Empty).Trim()
+                    Dim cleanName = If(row.ProductName, String.Empty).Trim()
+                    If String.IsNullOrWhiteSpace(cleanBarcode) AndAlso String.IsNullOrWhiteSpace(cleanName) Then Continue For
+
+                    Dim matched As Product = Nothing
+                    If Not String.IsNullOrWhiteSpace(cleanBarcode) Then
+                        matched = currentList.FirstOrDefault(Function(p) p.Barcode IsNot Nothing AndAlso p.Barcode.Trim().Equals(cleanBarcode, StringComparison.OrdinalIgnoreCase))
+                    End If
+                    If matched Is Nothing AndAlso Not String.IsNullOrWhiteSpace(cleanName) Then
+                        matched = currentList.FirstOrDefault(Function(p) (p.ProductName IsNot Nothing AndAlso p.ProductName.Trim().Equals(cleanName, StringComparison.OrdinalIgnoreCase)) OrElse
+                                                                         (p.ProductNameEn IsNot Nothing AndAlso p.ProductNameEn.Trim().Equals(cleanName, StringComparison.OrdinalIgnoreCase)))
+                    End If
+
+                    If matched Is Nothing AndAlso Not _filterProductsByWarehouseStock Then
+                        If Not String.IsNullOrWhiteSpace(cleanBarcode) Then
+                            matched = _productService.GetProductByBarcode(cleanBarcode)
+                        End If
+                        If matched Is Nothing Then
+                            If allDbProducts Is Nothing Then allDbProducts = _productService.GetAllProducts()
+                            If Not String.IsNullOrWhiteSpace(cleanBarcode) Then
+                                matched = allDbProducts.FirstOrDefault(Function(p) p.Barcode IsNot Nothing AndAlso p.Barcode.Trim().Equals(cleanBarcode, StringComparison.OrdinalIgnoreCase))
+                            End If
+                            If matched Is Nothing AndAlso Not String.IsNullOrWhiteSpace(cleanName) Then
+                                matched = allDbProducts.FirstOrDefault(Function(p) (p.ProductName IsNot Nothing AndAlso p.ProductName.Trim().Equals(cleanName, StringComparison.OrdinalIgnoreCase)) OrElse
+                                                                                   (p.ProductNameEn IsNot Nothing AndAlso p.ProductNameEn.Trim().Equals(cleanName, StringComparison.OrdinalIgnoreCase)))
+                            End If
+                        End If
+                    End If
+
+                    If matched Is Nothing OrElse matched.ProductID <= 0 Then
+                        unknownNames.Add(If(Not String.IsNullOrWhiteSpace(cleanName), cleanName, cleanBarcode))
+                        Continue For
+                    End If
+
+                    If Not currentList.Any(Function(p) p.ProductID = matched.ProductID) Then
+                        currentList.Add(matched)
+                    End If
+
+                    Dim qty = If(row.Quantity > 0D, row.Quantity, 1D)
+                    Dim detail As New InvoiceDetail() With {
+                        .ProductID = matched.ProductID,
+                        .Barcode = If(Not String.IsNullOrWhiteSpace(matched.Barcode), matched.Barcode, cleanBarcode),
+                        .ProductName = matched.ProductName,
+                        .ProductNameEn = matched.ProductNameEn,
+                        .UnitName = matched.UnitName,
+                        .Quantity = qty
+                    }
+
+                    If fromWh > 0 Then
+                        Dim costRes = _transferService.GetProductCostForTransfer(matched.ProductID, fromWh)
+                        If costRes IsNot Nothing Then
+                            detail.UnitPrice = If(row.UnitPrice > 0D, row.UnitPrice, costRes.ResolvedCost)
+                            detail.CostPrice = costRes.StockQuantity
+                        Else
+                            detail.UnitPrice = If(row.UnitPrice > 0D, row.UnitPrice, matched.PurchasePrice)
+                        End If
+                    Else
+                        detail.UnitPrice = If(row.UnitPrice > 0D, row.UnitPrice, matched.PurchasePrice)
+                    End If
+
+                    detail.CalculateTotal()
+                    newDetails.Add(detail)
+                    importedCount += 1
+                Next
+
+                If newDetails.Count > 0 Then
+                    Dim emptyPlaceholders = _allInvoiceDetails.Where(Function(d) d.ProductID = 0).ToList()
+                    For Each ep In emptyPlaceholders
+                        RemoveHandler ep.PropertyChanged, AddressOf OnDetailPropertyChanged
+                        _allInvoiceDetails.Remove(ep)
+                    Next
+
+                    For Each d In newDetails
+                        AddHandler d.PropertyChanged, AddressOf OnDetailPropertyChanged
+                        _allInvoiceDetails.Add(d)
+                    Next
+                End If
+
+                _detailsPage = Math.Max(0, DetailsTotalPages - 1)
+                UpdateDetailsPagination()
+                RecalculateTotals()
+
+                If unknownNames.Count > 0 Then
+                    Dim preview = String.Join("، ", unknownNames.Take(5))
+                    Dim extra = If(unknownNames.Count > 5, $" (+{unknownNames.Count - 5})", String.Empty)
+                    Errors.SnapMessageService.ShowWarning($"تم استيراد {importedCount} صنف، وتجاهل {unknownNames.Count} صنف غير متاح أو غير موجود بالمخزن المصدر: {preview}{extra}", "استيراد Excel")
+                ElseIf importedCount > 0 Then
+                    Errors.SnapMessageService.ShowSuccess($"تم استيراد {importedCount} صنف من ملف Excel بنجاح.")
+                End If
+            Catch ex As Exception
+                Errors.SnapMessageService.ShowError(ex, "تعذر استيراد أصناف التحويل من ملف Excel.", NameOf(WarehouseTransferViewModel))
             End Try
         End Sub
 
@@ -507,7 +601,16 @@ Namespace ViewModels
         Public Sub LoadTransferById(transferID As Integer)
             Dim loaded = _transferService.GetTransferByID(transferID)
             If loaded Is Nothing Then Return
+            ApplyLoadedTransfer(loaded)
+        End Sub
 
+        Public Sub LoadCancelledTransfer(archiveID As Integer?, originalTransferID As Integer)
+            Dim loaded = _cancelledTransferService.GetCancelledTransferById(archiveID, originalTransferID)
+            If loaded Is Nothing Then Return
+            ApplyLoadedTransfer(loaded)
+        End Sub
+
+        Private Sub ApplyLoadedTransfer(loaded As TransferHeader)
             For Each d In _allInvoiceDetails
                 RemoveHandler d.PropertyChanged, AddressOf OnDetailPropertyChanged
             Next
@@ -524,38 +627,6 @@ Namespace ViewModels
             UpdateDetailsPagination()
             RecalculateTotals()
             RaiseEvent TransferLoaded()
-        End Sub
-
-        Private Sub ExecuteLoadTransferFromHistory(obj As Object)
-            Dim item = TryCast(obj, TransferHeader)
-            If item IsNot Nothing AndAlso item.TransferID > 0 Then
-                LoadTransferById(item.TransferID)
-            End If
-        End Sub
-
-        Private Sub ExecuteLoadHistory(obj As Object)
-            Try
-                Dim statusParam As Integer? = Nothing
-                If HistoryStatusIndex = 1 Then statusParam = 1
-                If HistoryStatusIndex = 2 Then statusParam = 0
-
-                Dim paged = _transferService.GetTransfersPaged(
-                    HistoryPage,
-                    15,
-                    Nothing,
-                    Nothing,
-                    Nothing,
-                    statusParam,
-                    If(String.IsNullOrWhiteSpace(HistorySearchText), Nothing, HistorySearchText.Trim()))
-
-                HistoryTransfers.Clear()
-                For Each t In paged.Items
-                    HistoryTransfers.Add(t)
-                Next
-                HistoryTotalCount = paged.TotalCount
-            Catch ex As Exception
-                SnackbarService.ShowError(ex, "تعذر جلب سجل التحويلات المخزنية")
-            End Try
         End Sub
     End Class
 End Namespace

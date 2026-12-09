@@ -78,8 +78,8 @@
 
                         <!-- Action Buttons -->
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                            <Button Content="📜 سجل العروض" Command="{Binding LoadHistoryCommand}" Click="HistoryButton_Click"
-                                    Style="{DynamicResource ModernButtonStyle}" Background="#334155" Margin="0,0,10,0"/>
+                            <Button Content="← العودة للسجل" Click="BackToDashboardButton_Click"
+                                    Style="{DynamicResource ModernButtonStyle}" Background="#64748B" Margin="0,0,10,0"/>
 
                             <Button Content="➕ عرض جديد" Command="{Binding NewCommand}"
                                     Style="{DynamicResource ModernButtonStyle}" Background="#2563EB" Margin="0,0,10,0"
@@ -312,62 +312,5 @@
                 <TextBlock x:Name="SnackbarText" Foreground="White" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
             </StackPanel>
         </Border>
-
-        <!-- History Modal -->
-        <Grid x:Name="HistoryModal" Background="#80000000" Visibility="Collapsed" Panel.ZIndex="100">
-            <Border Background="White" CornerRadius="12" Margin="100" Padding="25" VerticalAlignment="Center">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                        <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
-                    <TextBlock Text="سجل عروض المشتريات" FontSize="20" FontWeight="Bold" Margin="0,0,0,10"/>
-                    
-                    <!-- Search Box -->
-                    <Border Grid.Row="0" HorizontalAlignment="Right" VerticalAlignment="Center" 
-                            Background="#F1F5F9" CornerRadius="8" Padding="10,5" Margin="0,0,0,15">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="🔍 بحث: " VerticalAlignment="Center" Foreground="#64748B" Margin="0,0,5,0"/>
-                            <TextBox Width="250" Text="{Binding HistorySearchText, UpdateSourceTrigger=PropertyChanged}" 
-                                     Style="{DynamicResource ModernTextBoxStyle}" BorderThickness="0" Background="Transparent"/>
-                        </StackPanel>
-                    </Border>
-
-                    <DataGrid Grid.Row="1" ItemsSource="{Binding QuotesHistory}" AutoGenerateColumns="False" IsReadOnly="True">
-                        <DataGrid.Columns>
-                            <DataGridTextColumn Header="الرقم" Binding="{Binding PurchaseQuoteID}" Width="60"/>
-                            <DataGridTextColumn Header="المورد" Binding="{Binding PartnerName}" Width="*"/>
-                            <DataGridTextColumn Header="التاريخ" Binding="{Binding QuoteDate, StringFormat=dd/MM/yyyy}" Width="100"/>
-                            <DataGridTemplateColumn Header="إجراء" Width="80">
-                                <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <Button Content="تعديل" Command="{Binding DataContext.EditQuoteCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Click="HistoryEdit_Click"/>
-                                    </DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
-                        </DataGrid.Columns>
-                    </DataGrid>
-                    <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Stretch" Margin="0,15,0,0">
-                        <Button Content="إغلاق" Click="CloseHistory_Click" HorizontalAlignment="Left" 
-                                Style="{StaticResource ModernButtonStyle}" Background="#64748B"/>
-                        
-                        <!-- History Pagination Controls -->
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="150,0,0,0">
-                            <Button Content="← السابق" Command="{Binding PrevHistoryPageCommand}" 
-                                    IsEnabled="{Binding CanGoPrevHistory}"
-                                    Style="{StaticResource ModernButtonStyle}" Background="#3B82F6" Margin="0,0,10,0"/>
-                            
-                            <TextBlock Text="{Binding HistoryPageLabel}" VerticalAlignment="Center" 
-                                       FontWeight="Bold" Foreground="#475569" Margin="10,0"/>
-                            
-                            <Button Content="التالي →" Command="{Binding NextHistoryPageCommand}" 
-                                    IsEnabled="{Binding CanGoNextHistory}"
-                                    Style="{StaticResource ModernButtonStyle}" Background="#3B82F6" Margin="10,0,0,0"/>
-                        </StackPanel>
-                    </StackPanel>
-                </Grid>
-            </Border>
-        </Grid>
     </Grid>
 </UserControl>

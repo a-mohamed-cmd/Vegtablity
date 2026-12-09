@@ -80,11 +80,11 @@ Namespace Services
             End Using
         End Sub
 
-        Public Sub DeleteTransfer(transferID As Integer)
+        Public Sub DeleteTransfer(transferID As Integer, Optional userID As Integer? = Nothing)
             Using conn As IDbConnection = _dbHelper.GetConnection()
                 conn.Execute(
                     Helpers.StoredProcedures.SP_TRANSFER_DELETE,
-                    New With {.TransferID = transferID},
+                    New With {.TransferID = transferID, .UserID = userID},
                     commandType:=CommandType.StoredProcedure)
             End Using
         End Sub

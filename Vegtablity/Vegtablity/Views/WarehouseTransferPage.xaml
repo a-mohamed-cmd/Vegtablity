@@ -43,6 +43,10 @@
                             Visibility="{Binding IsEditAllowed, Converter={StaticResource BoolToVis}}">
                         <TextBlock Text="✎ مسودة قابلة للتعديل" Foreground="#92400E" FontWeight="SemiBold" FontSize="13"/>
                     </Border>
+                    <Border Margin="12,0,0,0" Padding="10,5" CornerRadius="12" Background="#FEE2E2" BorderBrush="#FECACA" BorderThickness="1" VerticalAlignment="Center"
+                            Visibility="{Binding IsTransferCancelled, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Text="{Binding CurrentTransfer.CancelledBadgeText, Mode=OneWay}" Foreground="#B91C1C" FontWeight="Bold" FontSize="12.5"/>
+                    </Border>
                     <Border Margin="10,0,0,0" Padding="9,5" CornerRadius="12" Background="#EDE9FE" BorderBrush="#DDD6FE" BorderThickness="1" VerticalAlignment="Center"
                             Visibility="{Binding CurrentTransfer.HasShiftID, Converter={StaticResource BoolToVis}}">
                         <TextBlock Text="{Binding CurrentTransfer.ShiftBadgeText, Mode=OneWay}" Foreground="#5B21B6" FontWeight="Bold" FontSize="12"/>
@@ -56,8 +60,13 @@
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button Content="← العودة للسجل" Click="BackToDashboardButton_Click"
                             Style="{DynamicResource ModernButtonStyle}" Background="#475569" Margin="0,0,8,0"/>
-                    <Button Content="📜 سجل التحويلات" Command="{Binding LoadHistoryCommand}" Click="HistoryButton_Click"
-                            Style="{DynamicResource ModernButtonStyle}" Background="#6366F1" Margin="0,0,8,0"/>
+                    <Button Content="📋" Command="{Binding DownloadTemplateCommand}"
+                            Style="{DynamicResource ModernButtonStyle}" Background="#0891B2" Margin="0,0,6,0" Padding="12,8"
+                            ToolTip="تنزيل قالب Excel للتحويل المخزني"/>
+                    <Button Content="📂" Command="{Binding ImportExcelCommand}"
+                            Style="{DynamicResource ModernButtonStyle}" Background="#059669" Margin="0,0,8,0" Padding="12,8"
+                            Visibility="{Binding IsEditAllowed, Converter={StaticResource BoolToVis}}"
+                            ToolTip="استيراد أصناف التحويل من ملف Excel"/>
                     <Button Content="➕ سند جديد" Command="{Binding NewCommand}" Click="NewTransferButton_Click"
                             Style="{DynamicResource ModernButtonStyle}" Background="#3B82F6" Margin="0,0,8,0"/>
                     <Button Content="💾 حفظ مسودة" Command="{Binding SaveCommand}"
@@ -73,7 +82,7 @@
                             Visibility="{Binding CanShowDeleteButton, Converter={StaticResource BoolToVis}}"/>
                     <Button Content="🚀 ترحيل التحويل" Command="{Binding PostCommand}"
                             Style="{DynamicResource ModernButtonStyle}" Background="#F59E0B"
-                            Visibility="{Binding IsEditAllowed, Converter={StaticResource BoolToVis}}"/>
+                            Visibility="{Binding CanShowPostButton, Converter={StaticResource BoolToVis}}"/>
                 </StackPanel>
             </Grid>
         </Border>
@@ -247,6 +256,7 @@
                         <TextBlock Text="تفاصيل أصناف التحويل المخزني" FontSize="16.5" FontWeight="SemiBold" Foreground="#334155" VerticalAlignment="Center"/>
                         <Button Content="➕ إضافة صف صنف" Command="{Binding AddItemCommand}" Click="AddItemButton_Click"
                                 Style="{DynamicResource ModernButtonStyle}" Background="#E0F2FE" Foreground="#0284C7"
+                                Visibility="{Binding IsEditAllowed, Converter={StaticResource BoolToVis}}"
                                 Margin="14,0,0,0" Padding="14,5"/>
                     </StackPanel>
                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
@@ -291,7 +301,7 @@
                             <DataTemplate>
                                 <controls:InvoiceItemRowControl
                                     ProductsList="{Binding DataContext.Products, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                    IsLocked="{Binding DataContext.IsTransferPosted, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                    IsLocked="{Binding DataContext.IsTransferLocked, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                     IsArrowNavigationEnabled="{Binding DataContext.IsArrowNavigationEnabled, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                     RequestAddNewRow="TransferItemRow_RequestAddNewRow"
                                     RequestDeleteRow="TransferItemRow_RequestDeleteRow"
@@ -319,88 +329,5 @@
                 </Border>
             </Grid>
         </Border>
-
-        <!-- 4. History Overlay Modal -->
-        <Grid x:Name="HistoryModal" Grid.RowSpan="3" Visibility="Collapsed" Panel.ZIndex="100">
-            <Border Background="#900F172A" MouseLeftButtonDown="CloseHistoryButton_Click"/>
-            <Border Background="White" CornerRadius="14" Padding="20" Width="960" MaxHeight="640" VerticalAlignment="Center" HorizontalAlignment="Center">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                        <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
-
-                    <Grid Grid.Row="0" Margin="0,0,0,12">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Text="📜 سجل التحويلات المخزنية" FontSize="19" FontWeight="Bold" Foreground="#0F172A"/>
-                        <Button Grid.Column="1" Content="✕ إغلاق" Click="CloseHistoryButton_Click"
-                                Style="{DynamicResource ModernButtonStyle}" Background="#F1F5F9" Foreground="#334155" Padding="12,5"/>
-                    </Grid>
-
-                    <Grid Grid.Row="1" Margin="0,0,0,12">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="160"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBox Text="{Binding HistorySearchText, UpdateSourceTrigger=PropertyChanged}"
-                                 Height="36" Padding="10,0" VerticalContentAlignment="Center"
-                                 Style="{DynamicResource ModernTextBoxStyle}"
-                                 helpers:WatermarkHelper.Watermark="بحث برقم السند أو اسم المستودع أو الملاحظات..."/>
-                        <ComboBox Grid.Column="1" SelectedIndex="{Binding HistoryStatusIndex, Mode=TwoWay}"
-                                  Height="36" Margin="10,0,0,0" Style="{DynamicResource ModernComboBoxStyle}">
-                            <ComboBoxItem Content="الكل"/>
-                            <ComboBoxItem Content="مرحّل فقط"/>
-                            <ComboBoxItem Content="مسودة فقط"/>
-                        </ComboBox>
-                        <Button Grid.Column="2" Content="🔍 بحث" Command="{Binding SearchHistoryCommand}"
-                                Style="{DynamicResource ModernButtonStyle}" Background="#3B82F6" Margin="10,0,0,0" Padding="18,0" Height="36"/>
-                    </Grid>
-
-                    <ListView Grid.Row="2" ItemsSource="{Binding HistoryTransfers}" BorderBrush="#E2E8F0" BorderThickness="1">
-                        <ListView.View>
-                            <GridView>
-                                <GridViewColumn Header="رقم السند" Width="80" DisplayMemberBinding="{Binding TransferID}"/>
-                                <GridViewColumn Header="التاريخ" Width="120" DisplayMemberBinding="{Binding TransferDate, StringFormat=yyyy/MM/dd HH:mm}"/>
-                                <GridViewColumn Header="من المستودع" Width="170" DisplayMemberBinding="{Binding FromWarehouseName}"/>
-                                <GridViewColumn Header="إلى المستودع" Width="170" DisplayMemberBinding="{Binding ToWarehouseName}"/>
-                                <GridViewColumn Header="الكمية" Width="90" DisplayMemberBinding="{Binding TotalQty, StringFormat=N3}"/>
-                                <GridViewColumn Header="التكلفة" Width="100" DisplayMemberBinding="{Binding TotalCost, StringFormat=N3}"/>
-                                <GridViewColumn Header="الحالة" Width="90" DisplayMemberBinding="{Binding StatusText}"/>
-                                <GridViewColumn Header="فتح" Width="80">
-                                    <GridViewColumn.CellTemplate>
-                                        <DataTemplate>
-                                            <Button Content="فتح"
-                                                    Command="{Binding DataContext.LoadTransferCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                    CommandParameter="{Binding}"
-                                                    Click="CloseHistoryButton_Click"
-                                                    Style="{DynamicResource ModernButtonStyle}" Background="#3B82F6" Padding="10,3" FontSize="11"/>
-                                        </DataTemplate>
-                                    </GridViewColumn.CellTemplate>
-                                </GridViewColumn>
-                            </GridView>
-                        </ListView.View>
-                    </ListView>
-
-                    <Grid Grid.Row="3" Margin="0,12,0,0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <Button Grid.Column="0" Content="→ السابق" Command="{Binding PrevHistoryPageCommand}" IsEnabled="{Binding CanGoPrevHistory}"
-                                Style="{DynamicResource ModernButtonStyle}" Background="#94A3B8" Padding="14,5"/>
-                        <TextBlock Grid.Column="1" Text="{Binding HistoryPageLabel}" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="Bold" Foreground="#475569"/>
-                        <Button Grid.Column="2" Content="التالي ←" Command="{Binding NextHistoryPageCommand}" IsEnabled="{Binding CanGoNextHistory}"
-                                Style="{DynamicResource ModernButtonStyle}" Background="#3B82F6" Padding="14,5"/>
-                    </Grid>
-                </Grid>
-            </Border>
-        </Grid>
     </Grid>
 </UserControl>

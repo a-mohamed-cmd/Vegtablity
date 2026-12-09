@@ -28,7 +28,6 @@ Namespace ViewModels
         End Property
 
         Public Property Products As ObservableCollection(Of Product)
-        Public Property QuotesHistory As ObservableCollection(Of QuoteHeader)
 
         Private _filteredQuoteItems As New ObservableCollection(Of QuoteDetail)()
         ''' <summary>قائمة الأصناف الموجودة حالياً داخل عرض السعر للبحث السريع والتنقل الفوري دون التأثير على القائمة الأصلية</summary>
@@ -122,13 +121,10 @@ Namespace ViewModels
         Public Property NewCommand As ICommand
         Public Property AddItemCommand As ICommand
         Public Property RemoveItemCommand As ICommand
-        Public Property LoadHistoryCommand As ICommand
         Public Property EditQuoteCommand As ICommand
         
         Public Property NextProductPageCommand As ICommand
         Public Property PrevProductPageCommand As ICommand
-        Public Property NextHistoryPageCommand As ICommand
-        Public Property PrevHistoryPageCommand As ICommand
         Public Property NextDetailsPageCommand As ICommand
         Public Property PrevDetailsPageCommand As ICommand
         Public Property AddItemByBarcodeCommand As ICommand
@@ -144,10 +140,6 @@ Namespace ViewModels
         Private _productPage As Integer = 0
         Private _productTotalCount As Integer = 0
         Private _selectedProductsMap As New Dictionary(Of Integer, Product)()
-        
-        ' History Pagination
-        Private _historyPage As Integer = 0
-        Private _historyTotalCount As Integer = 0
         
         ' Details Pagination
         Private _detailsPage As Integer = 0
@@ -199,44 +191,6 @@ Namespace ViewModels
             End Get
         End Property
 
-        ' History Properties
-        Public Property HistoryPage As Integer
-            Get
-                Return _historyPage
-            End Get
-            Set(value As Integer)
-                SetProperty(_historyPage, value)
-                UpdateHistoryPagination()
-                OnPropertyChanged(NameOf(HistoryPageLabel))
-                OnPropertyChanged(NameOf(CanGoNextHistory))
-                OnPropertyChanged(NameOf(CanGoPrevHistory))
-            End Set
-        End Property
-
-        Public ReadOnly Property HistoryTotalPages As Integer
-            Get
-                Return Math.Max(1, CInt(Math.Ceiling(_historyTotalCount / PAGE_SIZE)))
-            End Get
-        End Property
-
-        Public ReadOnly Property HistoryPageLabel As String
-            Get
-                Return $"صفحة {HistoryPage + 1} من {HistoryTotalPages}"
-            End Get
-        End Property
-
-        Public ReadOnly Property CanGoNextHistory As Boolean
-            Get
-                Return HistoryPage < HistoryTotalPages - 1
-            End Get
-        End Property
-
-        Public ReadOnly Property CanGoPrevHistory As Boolean
-            Get
-                Return HistoryPage > 0
-            End Get
-        End Property
-
         ' Details Properties
         Public Property DetailsPage As Integer
             Get
@@ -282,19 +236,6 @@ Namespace ViewModels
             End Get
         End Property
 
-        Private _historySearch As String = ""
-        Public Property HistorySearch As String
-            Get
-                Return _historySearch
-            End Get
-            Set(value As String)
-                If SetProperty(_historySearch, value) Then
-                    HistoryPage = 0
-                    ' No need to call update here as HistoryPage setter does it
-                End If
-            End Set
-        End Property
-
         Private _barcodeSearch As String = ""
         Public Property BarcodeSearch As String
             Get
@@ -317,13 +258,11 @@ Namespace ViewModels
             AllPartners = New List(Of Partner)()
             FilteredPartners = New ObservableCollection(Of Partner)()
             Products = New ObservableCollection(Of Product)()
-            QuotesHistory = New ObservableCollection(Of QuoteHeader)()
 
             SaveCommand = New RelayCommand(AddressOf ExecuteSave, AddressOf CanExecuteSave)
             NewCommand = New RelayCommand(AddressOf ExecuteNew)
             AddItemCommand = New RelayCommand(AddressOf ExecuteAddItem)
             RemoveItemCommand = New RelayCommand(AddressOf ExecuteRemoveItem, AddressOf CanExecuteRemoveItem)
-            LoadHistoryCommand = New RelayCommand(AddressOf ExecuteLoadHistory)
             EditQuoteCommand = New RelayCommand(AddressOf ExecuteEditQuote)
             AddItemByBarcodeCommand = New RelayCommand(AddressOf ExecuteAddItemByBarcode)
             ExportCsvCommand = New RelayCommand(AddressOf ExecuteExportCsv, AddressOf CanExport)
@@ -333,8 +272,6 @@ Namespace ViewModels
             
             NextProductPageCommand = New RelayCommand(Sub() ProductPage += 1, Function() CanGoNextProduct)
             PrevProductPageCommand = New RelayCommand(Sub() ProductPage -= 1, Function() CanGoPrevProduct)
-            NextHistoryPageCommand = New RelayCommand(Sub() HistoryPage += 1, Function() CanGoNextHistory)
-            PrevHistoryPageCommand = New RelayCommand(Sub() HistoryPage -= 1, Function() CanGoPrevHistory)
 
             NextDetailsPageCommand = New RelayCommand(Sub() DetailsPage += 1, Function() CanGoNextDetails)
             PrevDetailsPageCommand = New RelayCommand(Sub() DetailsPage -= 1, Function() CanGoPrevDetails)
@@ -449,36 +386,6 @@ Namespace ViewModels
             OnPropertyChanged(NameOf(ProductPageLabel))
             OnPropertyChanged(NameOf(CanGoNextProduct))
             OnPropertyChanged(NameOf(CanGoPrevProduct))
-        End Sub
-
-        Private Sub UpdateHistoryPagination()
-            If QuotesHistory Is Nothing Then Return
-            
-            Dim partnerId As Integer? = Nothing
-            If CurrentQuote IsNot Nothing AndAlso CurrentQuote.PartnerID > 0 Then
-                partnerId = CurrentQuote.PartnerID
-            End If
-
-            Dim paged = _quoteService.GetQuotesPaged(HistoryPage + 1, PAGE_SIZE, HistorySearch, partnerId)
-            _historyTotalCount = paged.TotalCount
-
-            QuotesHistory.Clear()
-            For Each q In paged.Data
-                QuotesHistory.Add(q)
-            Next
-            
-            OnPropertyChanged(NameOf(QuotesHistory))
-            OnPropertyChanged(NameOf(HistoryTotalPages))
-            OnPropertyChanged(NameOf(HistoryPageLabel))
-        End Sub
-
-        Private Sub ExecuteLoadHistory(parameter As Object)
-            _historyPage = 0 ' Set backing field
-            UpdateHistoryPagination() ' Force refresh
-            OnPropertyChanged(NameOf(HistoryPage))
-            OnPropertyChanged(NameOf(HistoryPageLabel))
-            OnPropertyChanged(NameOf(CanGoNextHistory))
-            OnPropertyChanged(NameOf(CanGoPrevHistory))
         End Sub
 
         Private Sub ExecuteNew(parameter As Object)
@@ -615,10 +522,6 @@ Namespace ViewModels
         End Sub
 
         Private Sub OnQuotePropertyChanged(sender As Object, e As PropertyChangedEventArgs)
-            If e.PropertyName = NameOf(QuoteHeader.PartnerID) Then
-                HistoryPage = 0
-                UpdateHistoryPagination()
-            End If
             System.Windows.Input.CommandManager.InvalidateRequerySuggested()
         End Sub
 
@@ -645,7 +548,6 @@ Namespace ViewModels
                 CurrentQuote.Details = New ObservableCollection(Of QuoteDetail)(_allQuoteDetails)
                 _quoteService.SaveQuote(CurrentQuote)
                 RaiseEvent RequestSnackbar(Errors.SystemMessages.Quotes.SalesQuoteSaved)
-                ExecuteLoadHistory(Nothing)
                 ExecuteNew(Nothing)
             Catch ex As Exception
                 Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.Quotes.SalesQuoteSaveError)

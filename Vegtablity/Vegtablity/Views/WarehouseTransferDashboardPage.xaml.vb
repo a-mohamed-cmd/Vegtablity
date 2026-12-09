@@ -30,6 +30,9 @@ Namespace Views
             RemoveHandler VM.RequestOpenTransfer, AddressOf OnRequestOpenTransfer
             AddHandler VM.RequestOpenTransfer, AddressOf OnRequestOpenTransfer
 
+            RemoveHandler VM.RequestOpenCancelledTransfer, AddressOf OnRequestOpenCancelledTransfer
+            AddHandler VM.RequestOpenCancelledTransfer, AddressOf OnRequestOpenCancelledTransfer
+
             RemoveHandler VM.RequestNewTransfer, AddressOf OnRequestNewTransfer
             AddHandler VM.RequestNewTransfer, AddressOf OnRequestNewTransfer
 
@@ -60,6 +63,15 @@ Namespace Views
             parent.NavigateTo(page, keepCurrentInStack:=True)
         End Sub
 
+        Private Sub OnRequestOpenCancelledTransfer(archiveID As Integer?, originalTransferID As Integer)
+            Dim parent = TryCast(Window.GetWindow(Me), DashboardWindow)
+            If parent Is Nothing Then Return
+            Dim page As New WarehouseTransferPage()
+            Dim transferVm = TryCast(page.DataContext, WarehouseTransferViewModel)
+            transferVm?.LoadCancelledTransfer(archiveID, originalTransferID)
+            parent.NavigateTo(page, keepCurrentInStack:=True)
+        End Sub
+
         Private Sub OnRequestNewTransfer()
             Dim parent = TryCast(Window.GetWindow(Me), DashboardWindow)
             If parent Is Nothing Then Return
@@ -85,6 +97,7 @@ Namespace Views
 
             BtnStatusPosted.Background = New SolidColorBrush(CType(ColorConverter.ConvertFromString(If(VM.FilterStatus = "Posted", "#10B981", "#94A3B8")), Color))
             BtnStatusDraft.Background = New SolidColorBrush(CType(ColorConverter.ConvertFromString(If(VM.FilterStatus = "Draft", "#F59E0B", "#94A3B8")), Color))
+            BtnStatusCancelled.Background = New SolidColorBrush(CType(ColorConverter.ConvertFromString(If(VM.FilterStatus = "Cancelled", "#DC2626", "#94A3B8")), Color))
         End Sub
 
         Private Sub WarehouseFilterDropdown_SearchChanged(sender As Object, searchText As String)

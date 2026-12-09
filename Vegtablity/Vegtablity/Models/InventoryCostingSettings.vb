@@ -12,6 +12,7 @@ Namespace Models
         Public Property WastageCostMode As String = "AvgCostPrice"
         Public Property StockTakeCostMode As String = "AvgCostPrice"
         Public Property RecipeCostCalculationMode As String = "AvgCostPrice"
+        Public Property FilterTransferProductsByWarehouseStock As Boolean = True
         Public Property IsApproved As Boolean = False
         Public Property UpdatedBy As String = "System"
         Public Property UpdatedAt As DateTime = DateTime.Now

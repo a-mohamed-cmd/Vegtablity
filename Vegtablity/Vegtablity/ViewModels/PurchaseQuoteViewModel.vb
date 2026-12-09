@@ -24,11 +24,6 @@ Namespace ViewModels
         Private _detailsPage As Integer = 0
         Private _detailsTotalCount As Integer = 0
 
-        Private _historyPage As Integer = 1
-        Private _historyTotalCount As Integer = 0
-        Private _historyPageSize As Integer = 20
-        Private _historySearchText As String = ""
-
         ' ── Collections ────────────────────────────────────────
         Public Property AllPartners As List(Of Partner)
         Private _filteredPartners As ObservableCollection(Of Partner)
@@ -43,7 +38,6 @@ Namespace ViewModels
 
         ' Loaded ONCE at startup — pagination is pure in-memory (no extra DB calls)
         Public Property Products As ObservableCollection(Of Product)
-        Public Property QuotesHistory As ObservableCollection(Of PurchaseQuoteHeader)
 
         Private _filteredQuoteItems As New ObservableCollection(Of PurchaseQuoteDetail)()
         ''' <summary>قائمة الأصناف الموجودة حالياً داخل عرض المشتريات للبحث السريع والتنقل الفوري دون التأثير على القائمة الأصلية</summary>
@@ -123,13 +117,10 @@ Namespace ViewModels
         Public Property NewCommand As ICommand
         Public Property AddItemCommand As ICommand
         Public Property RemoveItemCommand As ICommand
-        Public Property LoadHistoryCommand As ICommand
         Public Property EditQuoteCommand As ICommand
         Public Property AddItemByBarcodeCommand As ICommand
         Public Property NextDetailsPageCommand As ICommand
         Public Property PrevDetailsPageCommand As ICommand
-        Public Property NextHistoryPageCommand As ICommand
-        Public Property PrevHistoryPageCommand As ICommand
         Public Property ExportCsvCommand As ICommand
         Public Property ExportPdfCommand As ICommand
         Public Property DownloadTemplateCommand As ICommand
@@ -144,57 +135,6 @@ Namespace ViewModels
             Set(value As String)
                 SetProperty(_barcodeSearch, value)
             End Set
-        End Property
-
-        ' ── History Pagination Properties ──────────────────────
-        Public Property HistorySearchText As String
-            Get
-                Return _historySearchText
-            End Get
-            Set(value As String)
-                SetProperty(_historySearchText, value)
-                _historyPage = 1 ' Reset to page 1 on new search
-                ExecuteLoadHistory(Nothing)
-                OnPropertyChanged(NameOf(HistoryPageLabel))
-            End Set
-        End Property
-
-        Public Property HistoryPage As Integer
-            Get
-                Return _historyPage
-            End Get
-            Set(value As Integer)
-                If value < 1 Then value = 1
-                SetProperty(_historyPage, value)
-                ExecuteLoadHistory(Nothing)
-                OnPropertyChanged(NameOf(HistoryPageLabel))
-                OnPropertyChanged(NameOf(CanGoNextHistory))
-                OnPropertyChanged(NameOf(CanGoPrevHistory))
-            End Set
-        End Property
-
-        Public ReadOnly Property HistoryTotalPages As Integer
-            Get
-                Return Math.Max(1, CInt(Math.Ceiling(_historyTotalCount / _historyPageSize)))
-            End Get
-        End Property
-
-        Public ReadOnly Property HistoryPageLabel As String
-            Get
-                Return $"صفحة {HistoryPage} من {HistoryTotalPages}"
-            End Get
-        End Property
-
-        Public ReadOnly Property CanGoNextHistory As Boolean
-            Get
-                Return HistoryPage < HistoryTotalPages
-            End Get
-        End Property
-
-        Public ReadOnly Property CanGoPrevHistory As Boolean
-            Get
-                Return HistoryPage > 1
-            End Get
         End Property
 
         ' ── Details Pagination Properties ──────────────────────
@@ -249,19 +189,15 @@ Namespace ViewModels
 
             FilteredPartners = New ObservableCollection(Of Partner)()
             Products = New ObservableCollection(Of Product)()
-            QuotesHistory = New ObservableCollection(Of PurchaseQuoteHeader)()
 
             SaveCommand = New RelayCommand(AddressOf ExecuteSave, AddressOf CanExecuteSave)
             NewCommand = New RelayCommand(AddressOf ExecuteNew)
             AddItemCommand = New RelayCommand(AddressOf ExecuteAddItem)
             RemoveItemCommand = New RelayCommand(AddressOf ExecuteRemoveItem, AddressOf CanExecuteRemoveItem)
-            LoadHistoryCommand = New RelayCommand(AddressOf ExecuteLoadHistory)
             EditQuoteCommand = New RelayCommand(AddressOf ExecuteEditQuote)
             AddItemByBarcodeCommand = New RelayCommand(AddressOf ExecuteAddItemByBarcode)
             NextDetailsPageCommand = New RelayCommand(Sub() DetailsPage += 1, Function() CanGoNextDetails)
             PrevDetailsPageCommand = New RelayCommand(Sub() DetailsPage -= 1, Function() CanGoPrevDetails)
-            NextHistoryPageCommand = New RelayCommand(Sub() HistoryPage += 1, Function() CanGoNextHistory)
-            PrevHistoryPageCommand = New RelayCommand(Sub() HistoryPage -= 1, Function() CanGoPrevHistory)
             ExportCsvCommand = New RelayCommand(AddressOf ExecuteExportCsv, AddressOf CanExport)
             ExportPdfCommand = New RelayCommand(AddressOf ExecuteExportPdf, AddressOf CanExport)
             DownloadTemplateCommand = New RelayCommand(AddressOf ExecuteDownloadTemplate)
@@ -394,21 +330,8 @@ Namespace ViewModels
             RaiseEvent FocusQuoteItemRequested(item)
         End Sub
 
-        Private Sub ExecuteLoadHistory(parameter As Object)
-            Dim paged = _quoteService.GetQuotesPaged(HistoryPage, _historyPageSize, HistorySearchText)
-            _historyTotalCount = paged.TotalCount
-            
-            QuotesHistory.Clear()
-            If paged.Data IsNot Nothing Then
-                For Each q In paged.Data
-                    QuotesHistory.Add(q)
-                Next
-            End If
-            
-            OnPropertyChanged(NameOf(HistoryTotalPages))
-            OnPropertyChanged(NameOf(HistoryPageLabel))
-            OnPropertyChanged(NameOf(CanGoNextHistory))
-            OnPropertyChanged(NameOf(CanGoPrevHistory))
+        Public Sub LoadQuoteForEditing(q As PurchaseQuoteHeader)
+            ExecuteEditQuote(q)
         End Sub
 
         Private Sub ExecuteEditQuote(parameter As Object)

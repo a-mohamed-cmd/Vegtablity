@@ -17,11 +17,21 @@ Namespace ViewModels
         Private ReadOnly _permissionService As New PermissionService()
 
         Public Event RequestSnackbar As Action(Of String)
-        
+        Public Event WastageLoaded As Action
+
         Public Property Warehouses As New ObservableCollection(Of Warehouse)()
-        
-        ' Products for Autocomplete
-        Public Property AvailableProducts As New ObservableCollection(Of Product)()
+        Public Property FilteredWarehouses As New ObservableCollection(Of Warehouse)()
+
+        ' Products for Autocomplete (filtered by selected warehouse positive stock)
+        Private _availableProducts As New ObservableCollection(Of Product)()
+        Public Property AvailableProducts As ObservableCollection(Of Product)
+            Get
+                Return _availableProducts
+            End Get
+            Set(value As ObservableCollection(Of Product))
+                SetProperty(_availableProducts, value)
+            End Set
+        End Property
 
         ' History
         Private _wastageHistory As ObservableCollection(Of WastageHeader)
@@ -80,18 +90,39 @@ Namespace ViewModels
                 Return _currentWastage
             End Get
             Set(value As WastageHeader)
+                If _currentWastage IsNot Nothing Then
+                    RemoveHandler _currentWastage.PropertyChanged, AddressOf CurrentWastage_PropertyChanged
+                End If
                 SetProperty(_currentWastage, value)
+                If _currentWastage IsNot Nothing Then
+                    AddHandler _currentWastage.PropertyChanged, AddressOf CurrentWastage_PropertyChanged
+                End If
+                OnPropertyChanged(NameOf(IsWastageEditable))
+                LoadProductsForCurrentWarehouse()
             End Set
         End Property
 
+        Public ReadOnly Property IsWastageEditable As Boolean
+            Get
+                Return CurrentWastage IsNot Nothing AndAlso Not CurrentWastage.IsPosted
+            End Get
+        End Property
+
         Private Sub CurrentWastage_PropertyChanged(sender As Object, e As PropertyChangedEventArgs)
-            If e.PropertyName = "WarehouseID" AndAlso CurrentWastage IsNot Nothing AndAlso CurrentWastage.Details IsNot Nothing Then
-                ' Re-evaluate available stock when warehouse changes
-                For Each detail In CurrentWastage.Details
-                    If detail.ProductID > 0 Then
-                        detail.AvailableQuantity = _inventoryService.GetStockByProduct(detail.ProductID, CurrentWastage.WarehouseID)
-                    End If
-                Next
+            If e.PropertyName = "IsPosted" Then
+                OnPropertyChanged(NameOf(IsWastageEditable))
+                Return
+            End If
+            If e.PropertyName = "WarehouseID" AndAlso CurrentWastage IsNot Nothing Then
+                LoadProductsForCurrentWarehouse()
+                If CurrentWastage.Details IsNot Nothing Then
+                    ' Re-evaluate available stock when warehouse changes
+                    For Each detail In CurrentWastage.Details
+                        If detail.ProductID > 0 Then
+                            detail.AvailableQuantity = _inventoryService.GetStockByProduct(detail.ProductID, CurrentWastage.WarehouseID)
+                        End If
+                    Next
+                End If
             End If
         End Sub
 
@@ -208,7 +239,6 @@ Namespace ViewModels
             LastPageCommand = New RelayCommand(AddressOf GoToLastPage, Function() HasNextPage)
             
             LoadWarehouses()
-            LoadProducts()
             LoadHistory()
             LoadPermissions()
         End Sub
@@ -230,17 +260,32 @@ Namespace ViewModels
                 For Each w In list
                     Warehouses.Add(w)
                 Next
+                ApplyWarehouseFilter(String.Empty)
             Catch ex As Exception
                 ' Handle error silently or log
             End Try
         End Sub
 
-        Private Sub LoadProducts()
+        Public Sub ApplyWarehouseFilter(searchText As String)
+            FilteredWarehouses.Clear()
+            For Each w In WarehouseService.FilterWarehouses(Warehouses, searchText)
+                FilteredWarehouses.Add(w)
+            Next
+        End Sub
+
+        Private Sub LoadProductsForCurrentWarehouse()
             Try
-                Dim prods = _productService.GetAllProducts()
-                AvailableProducts = New ObservableCollection(Of Product)(prods)
+                If CurrentWastage IsNot Nothing AndAlso CurrentWastage.WarehouseID > 0 Then
+                    Dim prods = _productService.GetProductsForRecipeIngredients(
+                        CurrentWastage.WarehouseID,
+                        includeManufactured:=True,
+                        onlyPositiveStock:=True)
+                    AvailableProducts = New ObservableCollection(Of Product)(If(prods, New List(Of Product)()))
+                Else
+                    AvailableProducts = New ObservableCollection(Of Product)()
+                End If
             Catch ex As Exception
-                ' Log error
+                Helpers.SnackbarService.ShowError(ex, "تعذر تحميل أصناف المخزن المحدد")
             End Try
         End Sub
 
@@ -343,9 +388,9 @@ Namespace ViewModels
                 Next
                 ' Load into CurrentWastage for unified editing form
                 CurrentWastage = header
-                AddHandler CurrentWastage.PropertyChanged, AddressOf CurrentWastage_PropertyChanged
                 IsNewEntry = False
                 IsEditing = True
+                RaiseEvent WastageLoaded()
             Catch ex As Exception
                 ' Log
             End Try
@@ -357,13 +402,13 @@ Namespace ViewModels
                 .WastageDate = DateTime.Now,
                 .WarehouseID = If(Warehouses.Any(), Warehouses.First().WarehouseID, 1)
             }
+            newWastage.Details = New ObservableCollection(Of WastageDetails)()
+            AddHandler newWastage.Details.CollectionChanged, AddressOf OnDetailsCollectionChanged
             CurrentWastage = newWastage
-            AddHandler CurrentWastage.PropertyChanged, AddressOf CurrentWastage_PropertyChanged
-            CurrentWastage.Details = New ObservableCollection(Of WastageDetails)()
-            AddHandler CurrentWastage.Details.CollectionChanged, AddressOf OnDetailsCollectionChanged
             IsNewEntry = True
             IsEditing = True
             AddItem()
+            RaiseEvent WastageLoaded()
         End Sub
 
         Public Sub AddItem()

@@ -89,10 +89,14 @@ Namespace Services
             End Using
         End Function
 
-        Public Function GetProductsForRecipeIngredients(Optional warehouseID As Integer? = Nothing) As List(Of Product)
+        Public Function GetProductsForRecipeIngredients(Optional warehouseID As Integer? = Nothing,
+                                                      Optional includeManufactured As Boolean = False,
+                                                      Optional onlyPositiveStock As Boolean = False) As List(Of Product)
             Using conn As IDbConnection = _dbHelper.GetConnection()
                 Dim p As New DynamicParameters()
                 p.Add("@WarehouseID", warehouseID)
+                If includeManufactured Then p.Add("@IncludeManufactured", True)
+                If onlyPositiveStock Then p.Add("@OnlyPositiveStock", True)
                 Return conn.Query(Of Product)(
                     Helpers.StoredProcedures.SP_PRODUCT_GETFORRECIPEINGREDIENTS,
                     p,

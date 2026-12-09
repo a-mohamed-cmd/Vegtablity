@@ -192,9 +192,43 @@ END
 
 ## 9. قائمة التحقق قبل تسليم أي تعديل (Verification Checklist)
 
-1. **SQL (`SQLVegtablity.sql`):**
-   - فحص عبر `TSql160Parser` بنتيجة `TSQL_ERRORS=0`.
-   - مراجعة `git diff --stat` للتأكد من `0 deletions` غير مقصودة والحفاظ على كامل الملف.
+1. **SQL (`SQLVegtablity.sql` — فحص الاكتمال ومنع فقدان أي سطر أو إجراء مخزن):**
+   يجب التأكد من أن ملف [SQLVegtablity.sql](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/SQL/SQLVegtablity.sql) كامل 100% وصالح لتهيئة قاعدة بيانات جديدة من الصفر دون فقدان أي سطر أو جدول أو `Stored Procedure` أو `Trigger` عبر تنفيذ الفحوصات التالية بعد أي تعديل:
+   - **أ) فحص عدم فقدان أو حذف أي أسطر (`Zero-Deletion & Line Count Audit`):**
+     ```powershell
+     git diff --numstat HEAD -- "Vegtablity/Vegtablity/SQL/SQLVegtablity.sql"
+     ```
+     يجب أن يكون عدد الأسطر المحذوفة (`deletions`) مساوياً **`0`** (أو أن يكون أي تغيير مبرراً وموثقاً دون إزالة أي كائن)، وألا ينقص إجمالي أسطر الملف عن النسخة المرجعية في `HEAD`.
+   - **ب) فحص اكتمال الكائنات والإجراءات المخزنة (`SQL Objects & SP Coverage Audit`):**
+     التحقق من بقاء كافة الكائنات (`CREATE TABLE`, `CREATE PROCEDURE`, `CREATE TRIGGER`, `CREATE VIEW`, `CREATE FUNCTION`, `CREATE SEQUENCE`) مقارنةً بـ `HEAD`، ومطابقة كافة الثوابت في `StoredProcedures.vb` و`db_procedures.py` مع تعريفاتها في `SQLVegtablity.sql`:
+     ```powershell
+     $headSql = (git show "HEAD:Vegtablity/Vegtablity/SQL/SQLVegtablity.sql") -join "`n"
+     $currSql = [System.IO.File]::ReadAllText("d:\VB.NET\backup\Vegtablity_V2\Vegtablity\Vegtablity\SQL\SQLVegtablity.sql", [System.Text.Encoding]::UTF8)
+     $pattern = "(?im)^\s*CREATE\s+(?:TABLE|PROC|PROCEDURE|TRIGGER|VIEW|FUNCTION|SEQUENCE)\s+([^\s(]+)"
+     $headObjs = [regex]::Matches($headSql, $pattern) | ForEach-Object { $_.Groups[1].Value.ToLower() } | Sort-Object -Unique
+     $currObjs = [regex]::Matches($currSql, $pattern) | ForEach-Object { $_.Groups[1].Value.ToLower() } | Sort-Object -Unique
+     $lostObjs = $headObjs | Where-Object { $currObjs -notcontains $_ }
+     Write-Output "HEAD_OBJECTS=$($headObjs.Count) CURR_OBJECTS=$($currObjs.Count) LOST_OBJECTS=$($lostObjs.Count)"
+     $lostObjs
+     ```
+     يجب أن تكون النتيجة `LOST_OBJECTS=0`.
+   - **ج) فحص النحو وتوافق التهيئة الكاملة من الصفر (`TSql160Parser Batch Gate`):**
+     تقسيم الملف عند فواصل `GO` وفحص كافة الدفعات عبر `TSql160Parser`:
+     ```powershell
+     $dll = Get-ChildItem "C:\Program Files\Microsoft Visual Studio\2022\Community\Common7\IDE\Extensions\Microsoft" -Filter "Microsoft.SqlServer.TransactSql.ScriptDom.dll" -Recurse | Select-Object -First 1 -ExpandProperty FullName
+     Add-Type -Path $dll
+     $text = [System.IO.File]::ReadAllText("d:\VB.NET\backup\Vegtablity_V2\Vegtablity\Vegtablity\SQL\SQLVegtablity.sql", [System.Text.Encoding]::UTF8)
+     $batches = [regex]::Split($text, "(?im)^\s*GO\s*$")
+     $parser = New-Object Microsoft.SqlServer.TransactSql.ScriptDom.TSql160Parser($true)
+     $errCount = 0
+     foreach ($b in $batches) {
+         if ([string]::IsNullOrWhiteSpace($b)) { continue }
+         $errors = $null; $null = $parser.Parse((New-Object System.IO.StringReader($b)), [ref]$errors)
+         if ($errors) { $errCount += $errors.Count; $errors | ForEach-Object { Write-Output "Line $($_.Line): $($_.Message)" } }
+     }
+     Write-Output "TOTAL_BATCHES=$($batches.Count) TSQL_ERRORS=$errCount"
+     ```
+     يجب أن تكون النتيجة **`TSQL_ERRORS=0`**، مع التأكد من وجود فاصل `GO` بعد أي `ALTER TABLE` قبل أي `CREATE PROCEDURE` يستخدم العمود الجديد لضمان نجاح تهيئة قاعدة البيانات الجديدة بالكامل.
 2. **WPF (VB.NET):**
    - التحقق من استخدام أدوات `Controls/` (`NumericMathBox`, `SearchableDropdown`, `DateBoxControl`, `InvoiceItemRowControl`...).
    - البناء عبر `MSBuild.exe` بدون أخطاء، والتأكد من تسجيل أي ملف `.vb` جديد داخل `Vegtablity.vbproj` وأي إجراء جديد داخل `StoredProcedures.vb`.

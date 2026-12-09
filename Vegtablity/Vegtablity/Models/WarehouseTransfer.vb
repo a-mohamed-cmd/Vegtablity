@@ -128,6 +128,34 @@ Namespace Models
             End Set
         End Property
 
+        Private _isCancelled As Boolean
+        Public Property IsCancelled As Boolean
+            Get
+                Return _isCancelled
+            End Get
+            Set(value As Boolean)
+                If SetProperty(_isCancelled, value) Then
+                    OnPropertyChanged(NameOf(StatusText))
+                    OnPropertyChanged(NameOf(CanDeleteUnposted))
+                    OnPropertyChanged(NameOf(CanPrintTransfer))
+                    OnPropertyChanged(NameOf(CancelledBadgeText))
+                End If
+            End Set
+        End Property
+
+        Public Property ArchiveID As Integer
+        Public Property CancelledAt As DateTime?
+        Public Property CancelledByUserName As String = String.Empty
+
+        Public ReadOnly Property CancelledBadgeText As String
+            Get
+                If Not IsCancelled Then Return String.Empty
+                Dim dt = If(CancelledAt.HasValue, CancelledAt.Value.ToString("yyyy/MM/dd HH:mm"), String.Empty)
+                Dim actor = If(String.IsNullOrWhiteSpace(CancelledByUserName), "النظام", CancelledByUserName)
+                Return $"🚫 ملغى (أرشيف #{ArchiveID}) | {actor} | {dt}"
+            End Get
+        End Property
+
         Private _deviceName As String
         Public Property DeviceName As String
             Get
@@ -156,6 +184,7 @@ Namespace Models
 
         Public ReadOnly Property StatusText As String
             Get
+                If IsCancelled Then Return "🚫 ملغى"
                 Return If(IsPosted, "✔ مرحّل", "✎ مسودة")
             End Get
         End Property
@@ -236,7 +265,7 @@ Namespace Models
 
         Public ReadOnly Property CanDeleteUnposted As Boolean
             Get
-                Return (Not IsPosted) AndAlso CanUserDeletePermission
+                Return (Not IsCancelled) AndAlso (Not IsPosted) AndAlso CanUserDeletePermission
             End Get
         End Property
 

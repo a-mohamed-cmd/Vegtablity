@@ -155,6 +155,16 @@ Namespace ViewModels
             End Set
         End Property
 
+        Private _filterTransferProductsByWarehouseStock As Boolean = True
+        Public Property FilterTransferProductsByWarehouseStock As Boolean
+            Get
+                Return _filterTransferProductsByWarehouseStock
+            End Get
+            Set(value As Boolean)
+                SetProperty(_filterTransferProductsByWarehouseStock, value)
+            End Set
+        End Property
+
         Public ReadOnly Property PurchasePolicyDescription As String
             Get
                 Return If(SelectedPurchaseInvoiceOption IsNot Nothing, SelectedPurchaseInvoiceOption.DescriptionAr, "")
@@ -421,6 +431,15 @@ Namespace ViewModels
             PriorityExplanationItems.Add(New CostingPriorityExplanationItem With {.ModuleIcon = "📜", .ModuleTitle = "احتساب تكلفة الوصفات (النهائية والوسيطة)", .ActivePolicyTitle = GetPolicyDisplayLabel(s.RecipeCostCalculationMode), .PriorityChainText = recipeCalcChain, .ImportantNote = "عند إدخال أو صيانة سعر أي مكوّن لاحقاً (في بطاقة الصنف أو فاتورة المشتريات)، تتحدّث تفاصيل الوصفة وإجمالي تكلفتها وتكلفة الصنف المصنّع في المخزون تلقائياً."})
             PriorityExplanationItems.Add(New CostingPriorityExplanationItem With {.ModuleIcon = "🗑️", .ModuleTitle = "الهوالك والتوالف", .ActivePolicyTitle = GetPolicyDisplayLabel(s.WastageCostMode), .PriorityChainText = wastageChain, .ImportantNote = ""})
             PriorityExplanationItems.Add(New CostingPriorityExplanationItem With {.ModuleIcon = "📝", .ModuleTitle = "الجرد الآلي للمخزون", .ActivePolicyTitle = GetPolicyDisplayLabel(s.StockTakeCostMode), .PriorityChainText = stockTakeChain, .ImportantNote = ""})
+            PriorityExplanationItems.Add(New CostingPriorityExplanationItem With {
+                .ModuleIcon = "📦",
+                .ModuleTitle = "أداة عرض الأصناف — التحويلات المخزنية",
+                .ActivePolicyTitle = If(s.FilterTransferProductsByWarehouseStock, "مفعّل (حسب رصيد المخزن المصدر)", "غير مفعّل (عرض كافة الأصناف)"),
+                .PriorityChainText = If(s.FilterTransferProductsByWarehouseStock,
+                    "تُعرض فقط الأصناف النشطة التي لها رصيد متوفر (> 0) في المخزن المحوَّل منه باستخدام إجراء sp_Product_GetForRecipeIngredients.",
+                    "تُعرض كافة الأصناف النشطة في النظام بالوضع العادي دون التقييد برصيد المخزن المحوَّل منه."),
+                .ImportantNote = ""
+            })
         End Sub
 
         Private Sub RefreshFilteredComparisonRows()
@@ -442,6 +461,7 @@ Namespace ViewModels
                 SelectedWastageOption = FindOption(AllCostBasisOptions, CurrentSettings.WastageCostMode)
                 SelectedStockTakeOption = FindOption(AllCostBasisOptions, CurrentSettings.StockTakeCostMode)
                 SelectedRecipeCalcOption = FindOption(AllCostBasisOptions, CurrentSettings.RecipeCostCalculationMode)
+                FilterTransferProductsByWarehouseStock = If(CurrentSettings IsNot Nothing, CurrentSettings.FilterTransferProductsByWarehouseStock, True)
 
                 EvaluateReadiness()
                 BuildPriorityExplanationItems()
@@ -499,7 +519,8 @@ Namespace ViewModels
                     .TransferManufacturedCostMode = If(SelectedManufacturedTransferOption?.Key, "RecipeCost"),
                     .WastageCostMode = If(SelectedWastageOption?.Key, "AvgCostPrice"),
                     .StockTakeCostMode = If(SelectedStockTakeOption?.Key, "AvgCostPrice"),
-                    .RecipeCostCalculationMode = If(SelectedRecipeCalcOption?.Key, "AvgCostPrice")
+                    .RecipeCostCalculationMode = If(SelectedRecipeCalcOption?.Key, "AvgCostPrice"),
+                    .FilterTransferProductsByWarehouseStock = FilterTransferProductsByWarehouseStock
                 }
                 Dim actor = If(Services.Session.CurrentUser IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(Services.Session.CurrentUser.Username),
                                Services.Session.CurrentUser.Username,

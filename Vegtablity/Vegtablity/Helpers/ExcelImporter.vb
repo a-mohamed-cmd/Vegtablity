@@ -73,10 +73,11 @@ Namespace Helpers
         ''' <summary>
         ''' Downloads a blank invoice template xlsx to a user-chosen path.
         ''' </summary>
-        Public Shared Sub DownloadTemplate()
+        Public Shared Sub DownloadTemplate(Optional defaultFileName As String = "invoice_template.xlsx",
+                                             Optional sheetName As String = "فاتورة")
             Dim dlg As New SaveFileDialog() With {
                 .Title           = "حفظ قالب Excel",
-                .FileName        = "invoice_template.xlsx",
+                .FileName        = defaultFileName,
                 .Filter          = "Excel Files (*.xlsx)|*.xlsx",
                 .DefaultExt      = "xlsx",
                 .OverwritePrompt = True
@@ -97,7 +98,7 @@ Namespace Helpers
                     Dim s As New Sheet() With {
                         .Id      = wbPart.GetIdOfPart(wsPart),
                         .SheetId = 1,
-                        .Name    = "فاتورة"
+                        .Name    = sheetName
                     }
                     sheets.AppendChild(s)
 

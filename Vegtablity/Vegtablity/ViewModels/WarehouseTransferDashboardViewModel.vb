@@ -17,17 +17,21 @@ Namespace ViewModels
         Inherits BaseViewModel
 
         Private ReadOnly _transferService As WarehouseTransferService
+        Private ReadOnly _cancelledTransferService As CancelledTransferService
         Private ReadOnly _warehouseService As WarehouseService
 
         Private Const PAGE_SIZE As Integer = 20
 
         ' الكاش المحلي الكامل لتمكين البحث والتصفية الفورية بدون إعادة استعلام SQL
         Private ReadOnly _allCachedTransfers As New List(Of TransferHeader)()
+        Private ReadOnly _allCancelledTransfers As New List(Of TransferHeader)()
         Private ReadOnly _filteredTransfers As New List(Of TransferHeader)()
         Private _allWarehousesWithAllOption As New List(Of Warehouse)()
+        Private _cancelledCacheLoaded As Boolean = False
 
         ' ── Events for View ──
         Public Event RequestOpenTransfer As Action(Of Integer)
+        Public Event RequestOpenCancelledTransfer As Action(Of Integer?, Integer)
         Public Event RequestNewTransfer As Action
         Public Event RequestWarehouseSelectionSync As Action(Of String)
 
@@ -79,16 +83,21 @@ Namespace ViewModels
             End Set
         End Property
 
-        ' "All" | "Posted" | "Draft"
+        ' "All" | "Posted" | "Draft" | "Cancelled"
         Private _filterStatus As String = "All"
         Public Property FilterStatus As String
             Get
                 Return _filterStatus
             End Get
             Set(value As String)
-                SetProperty(_filterStatus, If(String.IsNullOrWhiteSpace(value), "All", value))
+                Dim normalized = If(String.IsNullOrWhiteSpace(value), "All", value)
+                SetProperty(_filterStatus, normalized)
                 _currentPage = 0
-                ApplyInMemoryFilters()
+                If normalized = "Cancelled" AndAlso Not _cancelledCacheLoaded Then
+                    LoadCancelledTransfers()
+                Else
+                    ApplyInMemoryFilters()
+                End If
             End Set
         End Property
 
@@ -257,6 +266,7 @@ Namespace ViewModels
             If System.ComponentModel.DesignerProperties.GetIsInDesignMode(New System.Windows.DependencyObject()) Then Return
 
             _transferService = New WarehouseTransferService()
+            _cancelledTransferService = New CancelledTransferService()
             _warehouseService = New WarehouseService()
 
             RefreshCommand = New RelayCommand(Sub(p) LoadTransfers())
@@ -338,9 +348,35 @@ Namespace ViewModels
                 End If
 
                 UpdateKpiCards()
-                ApplyInMemoryFilters()
+                _cancelledCacheLoaded = False
+                If FilterStatus = "Cancelled" Then
+                    LoadCancelledTransfers()
+                Else
+                    ApplyInMemoryFilters()
+                End If
             Catch ex As Exception
                 Errors.SnapMessageService.ShowError(ex, "تعذر تحميل سجل التحويلات المخزنية.", "WarehouseTransferDashboard")
+            Finally
+                IsLoading = False
+            End Try
+        End Sub
+
+        Public Sub LoadCancelledTransfers()
+            Try
+                IsLoading = True
+                Dim paged = _cancelledTransferService.GetCancelledTransfersPaged(1, 5000)
+                _allCancelledTransfers.Clear()
+                If paged IsNot Nothing AndAlso paged.Items IsNot Nothing Then
+                    For Each item In paged.Items
+                        item.CanUserDeletePermission = False
+                        item.CanUserPrintPermission = _canPrintPerm
+                        _allCancelledTransfers.Add(item)
+                    Next
+                End If
+                _cancelledCacheLoaded = True
+                ApplyInMemoryFilters()
+            Catch ex As Exception
+                Errors.SnapMessageService.ShowError(ex, "تعذر تحميل سجل التحويلات المحذوفة / الملغاة.", "WarehouseTransferDashboard")
             Finally
                 IsLoading = False
             End Try
@@ -366,7 +402,8 @@ Namespace ViewModels
                                        Array.Empty(Of String)(),
                                        rawSearch.Split({" "c}, StringSplitOptions.RemoveEmptyEntries))
 
-            For Each item In _allCachedTransfers
+            Dim sourceList = If(FilterStatus = "Cancelled", _allCancelledTransfers, _allCachedTransfers)
+            For Each item In sourceList
                 ' 1. تعيين اتجاه التحويل نسبةً للمستودع المختار
                 If SelectedWarehouseID > 0 Then
                     If item.FromWarehouseID.HasValue AndAlso item.FromWarehouseID.Value = SelectedWarehouseID Then
@@ -394,7 +431,7 @@ Namespace ViewModels
                     End Select
                 End If
 
-                ' 3. تصفية الحالة (الكل / مرحّل / مسودة)
+                ' 3. تصفية الحالة (الكل / مرحّل / مسودة / ملغى)
                 If FilterStatus = "Posted" AndAlso Not item.IsPosted Then Continue For
                 If FilterStatus = "Draft" AndAlso item.IsPosted Then Continue For
 
@@ -459,7 +496,11 @@ Namespace ViewModels
         Private Sub ExecuteOpenTransfer(parameter As Object)
             Dim item = If(TryCast(parameter, TransferHeader), SelectedTransfer)
             If item IsNot Nothing AndAlso item.TransferID > 0 Then
-                RaiseEvent RequestOpenTransfer(item.TransferID)
+                If item.IsCancelled Then
+                    RaiseEvent RequestOpenCancelledTransfer(item.ArchiveID, item.TransferID)
+                Else
+                    RaiseEvent RequestOpenTransfer(item.TransferID)
+                End If
             End If
         End Sub
 
@@ -473,7 +514,9 @@ Namespace ViewModels
             If item Is Nothing OrElse Not item.CanPrintTransfer Then Return
 
             Try
-                Dim fullDoc = _transferService.GetTransferByID(item.TransferID)
+                Dim fullDoc = If(item.IsCancelled,
+                                 _cancelledTransferService.GetCancelledTransferById(item.ArchiveID, item.TransferID),
+                                 _transferService.GetTransferByID(item.TransferID))
                 If fullDoc Is Nothing Then
                     Errors.SnapMessageService.ShowWarning("تعذر جلب تفاصيل التحويل للطباعة.", "تنبيه", "WarehouseTransferDashboard")
                     Return
@@ -503,8 +546,9 @@ Namespace ViewModels
                 Errors.SystemMessages.Common.BtnCancel) Then Return
 
             Try
-                _transferService.DeleteTransfer(item.TransferID)
-                Errors.SnapMessageService.ShowSuccess($"تم حذف مسودة التحويل #{item.TransferID} بنجاح.")
+                Dim uid = If(Services.Session.CurrentUser IsNot Nothing, Services.Session.CurrentUser.UserID, 1)
+                _transferService.DeleteTransfer(item.TransferID, uid)
+                Errors.SnapMessageService.ShowSuccess($"تم حذف مسودة التحويل #{item.TransferID} ونقلها إلى سجل Cancel بنجاح.")
                 LoadTransfers()
             Catch ex As Exception
                 Errors.SnapMessageService.ShowError(ex, "تعذر حذف مسودة التحويل المخزني.", "WarehouseTransferDashboard")

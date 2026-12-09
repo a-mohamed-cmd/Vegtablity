@@ -62,6 +62,7 @@ Namespace ViewModels
                 {"Purchases", "فاتورة مشتريات"},
                 {"Inventory", "المخزون والمنتجات"},
                 {"InvoiceDashboard", "لوحة الفواتير"},
+                {"QuoteDashboard", "سجل عروض الأسعار"},
                 {"Accounting", "الحسابات (الرئيسية)"},
                 {"ChartOfAccounts", "شجرة الحسابات"},
                 {"ReceiptVoucher", "سند قبض"},
