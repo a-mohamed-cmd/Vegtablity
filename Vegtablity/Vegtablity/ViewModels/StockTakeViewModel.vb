@@ -12,14 +12,23 @@ Namespace ViewModels
 
         ' Events
         Public Event RequestSnackbar(message As String)
+        Public Event StockTakeLoaded As Action
 
         Private ReadOnly _stockTakeService As New StockTakeService()
         Private ReadOnly _productService As New ProductService()
         Private ReadOnly _inventoryService As New InventoryService()
         Private ReadOnly _warehouseService As New WarehouseService()
 
-        ' Products for Autocomplete
-        Public Property AvailableProducts As New ObservableCollection(Of Product)()
+        ' Products for Autocomplete (filtered by selected warehouse & IncludeZeroStock)
+        Private _availableProducts As New ObservableCollection(Of Product)()
+        Public Property AvailableProducts As ObservableCollection(Of Product)
+            Get
+                Return _availableProducts
+            End Get
+            Set(value As ObservableCollection(Of Product))
+                SetProperty(_availableProducts, value)
+            End Set
+        End Property
 
         ' Warehouses
         Private _warehouses As ObservableCollection(Of Warehouse)
@@ -29,6 +38,20 @@ Namespace ViewModels
             End Get
             Set(value As ObservableCollection(Of Warehouse))
                 SetProperty(_warehouses, value)
+            End Set
+        End Property
+
+        Public Property FilteredWarehouses As New ObservableCollection(Of Warehouse)()
+
+        Private _includeZeroStock As Boolean = False
+        Public Property IncludeZeroStock As Boolean
+            Get
+                Return _includeZeroStock
+            End Get
+            Set(value As Boolean)
+                If SetProperty(_includeZeroStock, value) Then
+                    LoadProductsForCurrentWarehouse()
+                End If
             End Set
         End Property
 
@@ -78,22 +101,20 @@ Namespace ViewModels
                 _selectedStockTake = value
                 OnPropertyChanged(NameOf(SelectedStockTake))
                 If value IsNot Nothing Then
-                    IsEditing = False
-                    CurrentStockTake = Nothing
-                    LoadStockTakeDetails(value.StockTakeID)
+                    OpenStockTakeInEditor(value)
                 End If
                 CommandManager.InvalidateRequerySuggested()
             End Set
         End Property
 
-        ' يُستدعى من Code-Behind لإعادة تحميل نفس السجل عند النقر عليه مرتين
+        ' يُستدعى من Code-Behind لإعادة فتح السجل عند النقر عليه في السجل
         Public Sub ForceLoadDetails(header As StockTakeHeader)
-            If header IsNot Nothing Then
-                IsEditing = False
-                CurrentStockTake = Nothing
-                LoadStockTakeDetails(header.StockTakeID)
-                CommandManager.InvalidateRequerySuggested()
+            If header Is Nothing Then Return
+            If IsEditing AndAlso CurrentStockTake IsNot Nothing AndAlso CurrentStockTake.StockTakeID = header.StockTakeID AndAlso Object.ReferenceEquals(CurrentStockTake, header) Then
+                Return
             End If
+            OpenStockTakeInEditor(header)
+            CommandManager.InvalidateRequerySuggested()
         End Sub
 
         ' Current Stock Take
@@ -103,9 +124,50 @@ Namespace ViewModels
                 Return _currentStockTake
             End Get
             Set(value As StockTakeHeader)
+                If _currentStockTake IsNot Nothing Then
+                    RemoveHandler _currentStockTake.PropertyChanged, AddressOf CurrentStockTake_PropertyChanged
+                End If
                 SetProperty(_currentStockTake, value)
+                If _currentStockTake IsNot Nothing Then
+                    AddHandler _currentStockTake.PropertyChanged, AddressOf CurrentStockTake_PropertyChanged
+                End If
+                OnPropertyChanged(NameOf(IsStockTakeEditable))
+                OnPropertyChanged(NameOf(IsCurrentStockTakeLocked))
+                LoadProductsForCurrentWarehouse()
+                CommandManager.InvalidateRequerySuggested()
             End Set
         End Property
+
+        Public ReadOnly Property IsStockTakeEditable As Boolean
+            Get
+                Return CurrentStockTake IsNot Nothing AndAlso CurrentStockTake.Status <> "Approved"
+            End Get
+        End Property
+
+        Public ReadOnly Property IsCurrentStockTakeLocked As Boolean
+            Get
+                Return Not IsStockTakeEditable
+            End Get
+        End Property
+
+        Private Sub CurrentStockTake_PropertyChanged(sender As Object, e As PropertyChangedEventArgs)
+            If e.PropertyName = NameOf(StockTakeHeader.Status) Then
+                OnPropertyChanged(NameOf(IsStockTakeEditable))
+                OnPropertyChanged(NameOf(IsCurrentStockTakeLocked))
+                CommandManager.InvalidateRequerySuggested()
+                Return
+            End If
+            If e.PropertyName = NameOf(StockTakeHeader.WarehouseID) AndAlso CurrentStockTake IsNot Nothing Then
+                LoadProductsForCurrentWarehouse()
+                If CurrentStockTake.Details IsNot Nothing Then
+                    For Each d In CurrentStockTake.Details
+                        If d.ProductID > 0 Then
+                            FetchSystemQuantity(d)
+                        End If
+                    Next
+                End If
+            End If
+        End Sub
 
         Private _isEditing As Boolean
         Public Property IsEditing As Boolean
@@ -114,6 +176,16 @@ Namespace ViewModels
             End Get
             Set(value As Boolean)
                 SetProperty(_isEditing, value)
+            End Set
+        End Property
+
+        Private _isNewEntry As Boolean
+        Public Property IsNewEntry As Boolean
+            Get
+                Return _isNewEntry
+            End Get
+            Set(value As Boolean)
+                SetProperty(_isNewEntry, value)
             End Set
         End Property
 
@@ -185,6 +257,9 @@ Namespace ViewModels
         Public Property DownloadTemplateCommand As ICommand
         Public Property ImportExcelCommand As ICommand
         Public Property PrintCommand As ICommand
+        Public Property ApproveCardCommand As ICommand
+        Public Property PrintCardCommand As ICommand
+        Public Property CancelCommand As ICommand
         Public Property ClearHistoryFilterCommand As ICommand
         Public Property NextPageCommand As ICommand
         Public Property PreviousPageCommand As ICommand
@@ -201,23 +276,33 @@ Namespace ViewModels
             DownloadTemplateCommand = New RelayCommand(AddressOf DownloadTemplate)
             ImportExcelCommand = New RelayCommand(AddressOf ImportFromExcel, AddressOf CanImport)
             PrintCommand = New RelayCommand(AddressOf PrintStockTake, AddressOf CanPrintStockTake)
+            ApproveCardCommand = New RelayCommand(AddressOf ExecuteApproveCard, AddressOf CanExecuteApproveCard)
+            PrintCardCommand = New RelayCommand(AddressOf ExecutePrintCard, AddressOf CanExecutePrintCard)
+            CancelCommand = New RelayCommand(AddressOf ExecuteCancel)
             ClearHistoryFilterCommand = New RelayCommand(AddressOf ClearHistoryFilter)
             NextPageCommand = New RelayCommand(AddressOf GoToNextPage, Function() HasNextPage)
             PreviousPageCommand = New RelayCommand(AddressOf GoToPreviousPage, Function() HasPreviousPage)
             FirstPageCommand = New RelayCommand(AddressOf GoToFirstPage, Function() HasPreviousPage)
             LastPageCommand = New RelayCommand(AddressOf GoToLastPage, Function() HasNextPage)
             
-            LoadProducts()
             LoadWarehouses()
             LoadHistory()
         End Sub
 
-        Private Sub LoadProducts()
+        Private Sub LoadProductsForCurrentWarehouse()
             Try
-                Dim prods = _productService.GetAllProducts()
-                AvailableProducts = New ObservableCollection(Of Product)(prods)
+                If CurrentStockTake IsNot Nothing AndAlso CurrentStockTake.WarehouseID > 0 Then
+                    Dim prods = _productService.GetProductsForRecipeIngredients(
+                        CurrentStockTake.WarehouseID,
+                        includeManufactured:=False,
+                        onlyPositiveStock:=Not IncludeZeroStock,
+                        forStockTake:=True)
+                    AvailableProducts = New ObservableCollection(Of Product)(If(prods, New List(Of Product)()))
+                Else
+                    AvailableProducts = New ObservableCollection(Of Product)()
+                End If
             Catch ex As Exception
-                ' Log error
+                Helpers.SnackbarService.ShowError(ex, "تعذر تحميل أصناف المخزن المحدد للجرد")
             End Try
         End Sub
 
@@ -225,9 +310,17 @@ Namespace ViewModels
             Try
                 Dim list = _warehouseService.GetAllWarehouses()
                 Warehouses = New ObservableCollection(Of Warehouse)(list)
+                ApplyWarehouseFilter(String.Empty)
             Catch ex As Exception
                 ' Log error
             End Try
+        End Sub
+
+        Public Sub ApplyWarehouseFilter(searchText As String)
+            FilteredWarehouses.Clear()
+            For Each w In WarehouseService.FilterWarehouses(Warehouses, searchText)
+                FilteredWarehouses.Add(w)
+            Next
         End Sub
 
         Private Sub LoadHistory()
@@ -326,18 +419,41 @@ Namespace ViewModels
             FilterHistory()
         End Sub
 
-        Private Sub LoadStockTakeDetails(id As Integer)
+        Private Sub OpenStockTakeInEditor(header As StockTakeHeader)
+            If header Is Nothing Then Return
             Try
-                Dim details = _stockTakeService.GetStockTakeDetails(id)
-                SelectedStockTake.Details = New ObservableCollection(Of StockTakeDetails)(details)
+                Dim details = _stockTakeService.GetStockTakeDetails(header.StockTakeID)
+                header.Details = New ObservableCollection(Of StockTakeDetails)(If(details, New List(Of StockTakeDetails)()))
+                If header.Status <> "Approved" Then
+                    For Each d In header.Details
+                        AttachDetailHandler(d)
+                    Next
+                End If
+                IsNewEntry = False
+                CurrentStockTake = header
+                IsWarehouseEnabled = (header.Status <> "Approved")
+                IsEditing = True
+                RaiseEvent StockTakeLoaded()
             Catch ex As Exception
-                ' Log
+                Helpers.SnackbarService.ShowError(ex, "تعذر تحميل تفاصيل ورقة الجرد")
             End Try
+        End Sub
+
+        Private Sub ExecuteCancel()
+            IsEditing = False
+            IsNewEntry = False
+            CurrentStockTake = Nothing
+            _selectedStockTake = Nothing
+            OnPropertyChanged(NameOf(SelectedStockTake))
+            CommandManager.InvalidateRequerySuggested()
         End Sub
 
         Private Sub AddNew()
             Dim defaultWarehouseId = If(Warehouses IsNot Nothing AndAlso Warehouses.Any(), Warehouses.First().WarehouseID, 1)
 
+            _selectedStockTake = Nothing
+            OnPropertyChanged(NameOf(SelectedStockTake))
+            IsNewEntry = True
             CurrentStockTake = New StockTakeHeader() With {
                 .StockTakeDate = DateTime.Now,
                 .UserID = Services.Session.CurrentUser.UserID,
@@ -348,6 +464,7 @@ Namespace ViewModels
             ' فعّل اختيار المستودع عند إنشاء ورقة جديدة
             IsWarehouseEnabled = True
             IsEditing = True
+            RaiseEvent StockTakeLoaded()
         End Sub
 
         Private Function CanEditDraft() As Boolean
@@ -355,18 +472,12 @@ Namespace ViewModels
         End Function
 
         Private Sub EditDraft()
-            If SelectedStockTake IsNot Nothing Then
-                CurrentStockTake = SelectedStockTake
-                For Each d In CurrentStockTake.Details
-                    AttachDetailHandler(d)
-                Next
-                ' فعّل اختيار المستودع عند فتح التعديل
-                IsWarehouseEnabled = True
-                IsEditing = True
-            End If
+            OpenStockTakeInEditor(SelectedStockTake)
         End Sub
 
         Public Sub AttachDetailHandler(detail As StockTakeDetails)
+            If detail Is Nothing Then Return
+            RemoveHandler detail.PropertyChanged, AddressOf OnDetailPropertyChanged
             AddHandler detail.PropertyChanged, AddressOf OnDetailPropertyChanged
         End Sub
 
@@ -432,13 +543,33 @@ Namespace ViewModels
         End Sub
 
         Private Function CanApprove() As Boolean
-            Return SelectedStockTake IsNot Nothing AndAlso SelectedStockTake.Status = "Pending"
+            Dim target = If(CurrentStockTake, SelectedStockTake)
+            Return target IsNot Nothing AndAlso target.StockTakeID > 0 AndAlso target.Status = "Pending"
         End Function
 
         Private Sub Approve()
+            ExecuteApproveStockTake(If(CurrentStockTake, SelectedStockTake))
+        End Sub
+
+        Private Function CanExecuteApproveCard(parameter As Object) As Boolean
+            Dim header = TryCast(parameter, StockTakeHeader)
+            Return header IsNot Nothing AndAlso header.StockTakeID > 0 AndAlso header.Status = "Pending"
+        End Function
+
+        Private Sub ExecuteApproveCard(parameter As Object)
+            ExecuteApproveStockTake(TryCast(parameter, StockTakeHeader))
+        End Sub
+
+        Private Sub ExecuteApproveStockTake(target As StockTakeHeader)
+            If target Is Nothing OrElse target.StockTakeID <= 0 OrElse target.Status <> "Pending" Then Return
             If Errors.SnapMessageService.Confirm(Errors.SystemMessages.StockTake.ConfirmApproveMessage, Errors.SystemMessages.StockTake.ConfirmApproveTitle, Errors.SnapConfirmIntent.WarningAction, Errors.SystemMessages.StockTake.ConfirmApproveBtn, Errors.SystemMessages.Common.BtnCancel) Then
                 Try
-                    _stockTakeService.ApproveStockTake(SelectedStockTake.StockTakeID, Services.Session.CurrentUser.UserID)
+                    _stockTakeService.ApproveStockTake(target.StockTakeID, Services.Session.CurrentUser.UserID)
+                    target.Status = "Approved"
+                    If CurrentStockTake IsNot Nothing AndAlso CurrentStockTake.StockTakeID = target.StockTakeID Then
+                        CurrentStockTake.Status = "Approved"
+                        IsWarehouseEnabled = False
+                    End If
                     RaiseEvent RequestSnackbar(Errors.SystemMessages.StockTake.ApprovedSuccess)
                     LoadHistory()
                 Catch ex As Exception
@@ -540,29 +671,43 @@ Namespace ViewModels
         ' طباعة سند الجرد (PDF)
         ' ─────────────────────────────────────────────
         Private Function CanPrintStockTake() As Boolean
-            Return SelectedStockTake IsNot Nothing AndAlso SelectedStockTake.StockTakeID > 0
+            Dim target = If(CurrentStockTake, SelectedStockTake)
+            Return target IsNot Nothing AndAlso target.StockTakeID > 0
         End Function
 
         Private Sub PrintStockTake()
+            ExecutePrintStockTake(If(CurrentStockTake, SelectedStockTake))
+        End Sub
+
+        Private Function CanExecutePrintCard(parameter As Object) As Boolean
+            Dim header = TryCast(parameter, StockTakeHeader)
+            Return header IsNot Nothing AndAlso header.StockTakeID > 0
+        End Function
+
+        Private Sub ExecutePrintCard(parameter As Object)
+            ExecutePrintStockTake(TryCast(parameter, StockTakeHeader))
+        End Sub
+
+        Private Sub ExecutePrintStockTake(target As StockTakeHeader)
             Try
-                If SelectedStockTake Is Nothing OrElse SelectedStockTake.StockTakeID = 0 Then
+                If target Is Nothing OrElse target.StockTakeID = 0 Then
                     RaiseEvent RequestSnackbar(Errors.SystemMessages.StockTake.SelectSavedDocFirst)
                     Return
                 End If
 
                 ' Ensure details are loaded for printing
-                If SelectedStockTake.Details Is Nothing OrElse SelectedStockTake.Details.Count = 0 Then
-                    Dim details = _stockTakeService.GetStockTakeDetails(SelectedStockTake.StockTakeID)
-                    SelectedStockTake.Details = New ObservableCollection(Of StockTakeDetails)(details)
+                If target.Details Is Nothing OrElse target.Details.Count = 0 Then
+                    Dim details = _stockTakeService.GetStockTakeDetails(target.StockTakeID)
+                    target.Details = New ObservableCollection(Of StockTakeDetails)(details)
                 End If
 
                 ' Attach warehouse name for print
                 If Warehouses IsNot Nothing Then
-                    Dim wh = Warehouses.FirstOrDefault(Function(w) w.WarehouseID = SelectedStockTake.WarehouseID)
-                    If wh IsNot Nothing Then SelectedStockTake.WarehouseName = wh.WarehouseName
+                    Dim wh = Warehouses.FirstOrDefault(Function(w) w.WarehouseID = target.WarehouseID)
+                    If wh IsNot Nothing Then target.WarehouseName = wh.WarehouseName
                 End If
 
-                Helpers.ReportExporter.ExportStockTakeVoucherToPdf(SelectedStockTake)
+                Helpers.ReportExporter.ExportStockTakeVoucherToPdf(target)
             Catch ex As Exception
                 Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.StockTake.PrintError)
             End Try

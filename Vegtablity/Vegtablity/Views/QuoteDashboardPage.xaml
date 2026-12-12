@@ -393,7 +393,9 @@
                             <Setter Property="Foreground" Value="#475569"/>
                             <Setter Property="FontWeight" Value="Bold"/>
                             <Setter Property="FontSize" Value="13"/>
-                            <Setter Property="Padding" Value="14,0"/>
+                            <Setter Property="Padding" Value="10,0"/>
+                            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+                            <Setter Property="VerticalContentAlignment" Value="Center"/>
                             <Setter Property="BorderBrush" Value="#E2E8F0"/>
                             <Setter Property="BorderThickness" Value="0,0,0,1"/>
                         </Style>
@@ -402,6 +404,7 @@
                         <Style TargetType="DataGridRow">
                             <Setter Property="Background" Value="White"/>
                             <Setter Property="BorderThickness" Value="0"/>
+                            <Setter Property="VerticalContentAlignment" Value="Center"/>
                             <Style.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
                                     <Setter Property="Background" Value="#F8FAFC"/>
@@ -416,9 +419,25 @@
                     <DataGrid.CellStyle>
                         <Style TargetType="DataGridCell">
                             <Setter Property="BorderThickness" Value="0"/>
-                            <Setter Property="Padding" Value="14,0"/>
+                            <Setter Property="Padding" Value="10,0"/>
+                            <Setter Property="HorizontalContentAlignment" Value="Center"/>
                             <Setter Property="VerticalContentAlignment" Value="Center"/>
                             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="DataGridCell">
+                                        <Border Background="{TemplateBinding Background}"
+                                                BorderBrush="{TemplateBinding BorderBrush}"
+                                                BorderThickness="{TemplateBinding BorderThickness}"
+                                                Padding="{TemplateBinding Padding}"
+                                                SnapsToDevicePixels="True">
+                                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                                              SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"/>
+                                        </Border>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
                             <Style.Triggers>
                                 <Trigger Property="IsSelected" Value="True">
                                     <Setter Property="Background" Value="Transparent"/>
@@ -430,21 +449,24 @@
 
                     <DataGrid.Columns>
                         <!-- رقم العرض -->
-                        <DataGridTemplateColumn Header="رقم العرض" Width="120">
+                        <DataGridTemplateColumn Header="رقم العرض" Width="115">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
-                                    <Border Background="#F1F5F9" CornerRadius="6" Padding="10,4" HorizontalAlignment="Left">
-                                        <TextBlock Text="{Binding QuoteNumberDisplay}" FontWeight="Bold" Foreground="#0F172A" FontSize="13"/>
+                                    <Border Background="#F1F5F9" CornerRadius="6" Padding="10,4"
+                                            HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding QuoteNumberDisplay}" FontWeight="Bold" Foreground="#0F172A"
+                                                   FontSize="13" VerticalAlignment="Center" TextAlignment="Center"/>
                                     </Border>
                                 </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
 
-                        <!-- النوع -->
-                        <DataGridTemplateColumn Header="النوع" Width="150">
+                        <!-- النوع (رمز للمورد ورمز للعميل) -->
+                        <DataGridTemplateColumn Header="النوع" Width="90">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
-                                    <Border CornerRadius="12" Padding="10,4" HorizontalAlignment="Left">
+                                    <Border CornerRadius="12" Padding="10,5" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                            ToolTip="{Binding QuoteTypeLabel}">
                                         <Border.Style>
                                             <Style TargetType="Border">
                                                 <Setter Property="Background" Value="#E0F2FE"/>
@@ -455,12 +477,14 @@
                                                 </Style.Triggers>
                                             </Style>
                                         </Border.Style>
-                                        <TextBlock Text="{Binding QuoteTypeLabel}" FontWeight="Bold" FontSize="12">
+                                        <TextBlock FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center">
                                             <TextBlock.Style>
                                                 <Style TargetType="TextBlock">
+                                                    <Setter Property="Text" Value="🛒"/>
                                                     <Setter Property="Foreground" Value="#0369A1"/>
                                                     <Style.Triggers>
                                                         <DataTrigger Binding="{Binding IsCustomerQuote}" Value="True">
+                                                            <Setter Property="Text" Value="📈"/>
                                                             <Setter Property="Foreground" Value="#4338CA"/>
                                                         </DataTrigger>
                                                     </Style.Triggers>
@@ -473,19 +497,46 @@
                         </DataGridTemplateColumn>
 
                         <!-- العميل / المورد -->
-                        <DataGridTextColumn Header="العميل / المورد" Binding="{Binding PartnerName}" Width="*" MinWidth="180" FontWeight="SemiBold"/>
+                        <DataGridTextColumn Header="العميل / المورد" Binding="{Binding PartnerName}" Width="*" MinWidth="180">
+                            <DataGridTextColumn.ElementStyle>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="FontWeight" Value="SemiBold"/>
+                                    <Setter Property="HorizontalAlignment" Value="Center"/>
+                                    <Setter Property="VerticalAlignment" Value="Center"/>
+                                    <Setter Property="TextAlignment" Value="Center"/>
+                                    <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                                </Style>
+                            </DataGridTextColumn.ElementStyle>
+                        </DataGridTextColumn>
 
                         <!-- تاريخ العرض -->
-                        <DataGridTextColumn Header="تاريخ العرض" Binding="{Binding QuoteDate, StringFormat={}{0:yyyy-MM-dd}}" Width="125"/>
+                        <DataGridTextColumn Header="تاريخ العرض" Binding="{Binding QuoteDate, StringFormat={}{0:yyyy-MM-dd}}" Width="125">
+                            <DataGridTextColumn.ElementStyle>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="HorizontalAlignment" Value="Center"/>
+                                    <Setter Property="VerticalAlignment" Value="Center"/>
+                                    <Setter Property="TextAlignment" Value="Center"/>
+                                </Style>
+                            </DataGridTextColumn.ElementStyle>
+                        </DataGridTextColumn>
 
                         <!-- تاريخ الانتهاء -->
-                        <DataGridTextColumn Header="تاريخ الانتهاء" Binding="{Binding ExpiryDateDisplay}" Width="125"/>
+                        <DataGridTextColumn Header="تاريخ الانتهاء" Binding="{Binding ExpiryDateDisplay}" Width="125">
+                            <DataGridTextColumn.ElementStyle>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="HorizontalAlignment" Value="Center"/>
+                                    <Setter Property="VerticalAlignment" Value="Center"/>
+                                    <Setter Property="TextAlignment" Value="Center"/>
+                                </Style>
+                            </DataGridTextColumn.ElementStyle>
+                        </DataGridTextColumn>
 
-                        <!-- الحالة -->
-                        <DataGridTemplateColumn Header="الحالة" Width="135">
+                        <!-- الحالة (رموز بديلة لفعال / غير فعال / منتهي الصلاحية) -->
+                        <DataGridTemplateColumn Header="الحالة" Width="90">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
-                                    <Border CornerRadius="12" Padding="10,4" HorizontalAlignment="Left">
+                                    <Border CornerRadius="12" Padding="10,5" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                            ToolTip="{Binding StatusText}">
                                         <Border.Style>
                                             <Style TargetType="Border">
                                                 <Setter Property="Background" Value="#FEE2E2"/>
@@ -499,15 +550,18 @@
                                                 </Style.Triggers>
                                             </Style>
                                         </Border.Style>
-                                        <TextBlock Text="{Binding StatusText}" FontWeight="Bold" FontSize="12">
+                                        <TextBlock FontWeight="Bold" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center">
                                             <TextBlock.Style>
                                                 <Style TargetType="TextBlock">
+                                                    <Setter Property="Text" Value="⌛"/>
                                                     <Setter Property="Foreground" Value="#B91C1C"/>
                                                     <Style.Triggers>
                                                         <DataTrigger Binding="{Binding StatusText}" Value="فعال">
+                                                            <Setter Property="Text" Value="✔"/>
                                                             <Setter Property="Foreground" Value="#047857"/>
                                                         </DataTrigger>
                                                         <DataTrigger Binding="{Binding StatusText}" Value="غير فعال">
+                                                            <Setter Property="Text" Value="⏸"/>
                                                             <Setter Property="Foreground" Value="#475569"/>
                                                         </DataTrigger>
                                                     </Style.Triggers>
@@ -520,13 +574,23 @@
                         </DataGridTemplateColumn>
 
                         <!-- ملاحظات -->
-                        <DataGridTextColumn Header="ملاحظات" Binding="{Binding Notes}" Width="*" MinWidth="140" Foreground="#64748B"/>
+                        <DataGridTextColumn Header="ملاحظات" Binding="{Binding Notes}" Width="*" MinWidth="140">
+                            <DataGridTextColumn.ElementStyle>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="#64748B"/>
+                                    <Setter Property="HorizontalAlignment" Value="Center"/>
+                                    <Setter Property="VerticalAlignment" Value="Center"/>
+                                    <Setter Property="TextAlignment" Value="Center"/>
+                                    <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                                </Style>
+                            </DataGridTextColumn.ElementStyle>
+                        </DataGridTextColumn>
 
                         <!-- الإجراءات -->
                         <DataGridTemplateColumn Header="الإجراءات" Width="110">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
-                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
                                         <Button Content="👁️" Tag="{Binding}" Click="OpenQuoteBtn_Click"
                                                 Style="{StaticResource RowIconButtonStyle}" ToolTip="فتح وتعديل عرض السعر"/>
                                         <Button Content="🗑️" Tag="{Binding}" Click="DeleteQuoteBtn_Click"

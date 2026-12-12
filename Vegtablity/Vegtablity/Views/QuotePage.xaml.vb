@@ -71,7 +71,7 @@ Namespace Views
         Private Sub BackToDashboardButton_Click(sender As Object, e As RoutedEventArgs)
             Dim parent = TryCast(Window.GetWindow(Me), DashboardWindow)
             If parent Is Nothing Then Return
-            If parent.CanGoBack Then
+            If parent.CanGoBack AndAlso TypeOf parent.PeekBackPage Is QuoteDashboardPage Then
                 parent.GoBack()
             Else
                 parent.NavigateTo(New QuoteDashboardPage(), keepCurrentInStack:=False)

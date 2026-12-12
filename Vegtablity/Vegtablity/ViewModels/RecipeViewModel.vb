@@ -20,6 +20,8 @@ Namespace ViewModels
         Public Property Warehouses As ObservableCollection(Of Warehouse)
         Public Property FilteredWarehouses As New ObservableCollection(Of Warehouse)()
 
+        Private _isLoadingRecipeDetails As Boolean = False
+
         Private _selectedWarehouseID As Integer?
         Public Property SelectedWarehouseID As Integer?
             Get
@@ -27,9 +29,11 @@ Namespace ViewModels
             End Get
             Set(value As Integer?)
                 If SetProperty(_selectedWarehouseID, value) Then
-                    LoadRawMaterialProductsForSelectedWarehouse()
-                    If SelectedTargetProduct IsNot Nothing Then
-                        LoadRecipeDetails(SelectedTargetProduct.ProductID)
+                    If Not _isLoadingRecipeDetails Then
+                        LoadRawMaterialProductsForSelectedWarehouse()
+                        If SelectedTargetProduct IsNot Nothing Then
+                            LoadRecipeDetails(SelectedTargetProduct.ProductID)
+                        End If
                     End If
                 End If
             End Set
@@ -496,6 +500,18 @@ Namespace ViewModels
         Private Sub LoadRecipeDetails(productID As Integer)
             Try
                 Dim r = _recipeService.GetRecipeByProduct(productID, SelectedWarehouseID)
+                If r IsNot Nothing AndAlso r.WarehouseID.HasValue AndAlso r.WarehouseID.Value > 0 AndAlso
+                   (Not SelectedWarehouseID.HasValue OrElse SelectedWarehouseID.Value <> r.WarehouseID.Value) AndAlso
+                   Warehouses.Any(Function(w) w.WarehouseID = r.WarehouseID.Value) Then
+                    _isLoadingRecipeDetails = True
+                    Try
+                        SelectedWarehouseID = r.WarehouseID.Value
+                        LoadRawMaterialProductsForSelectedWarehouse()
+                    Finally
+                        _isLoadingRecipeDetails = False
+                    End Try
+                    r = _recipeService.GetRecipeByProduct(productID, SelectedWarehouseID)
+                End If
                 CurrentRecipeDetails.Clear()
 
                 If r IsNot Nothing Then

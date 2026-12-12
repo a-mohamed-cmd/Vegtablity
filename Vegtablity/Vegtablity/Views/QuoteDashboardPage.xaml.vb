@@ -18,6 +18,8 @@ Namespace Views
             InitializeComponent()
         End Sub
 
+        Private _hasLoadedOnce As Boolean = False
+
         Private Sub Page_Loaded(sender As Object, e As RoutedEventArgs)
             If VM Is Nothing Then Return
 
@@ -33,8 +35,21 @@ Namespace Views
             RemoveHandler VM.RequestNewSupplierQuote, AddressOf OnRequestNewSupplierQuote
             AddHandler VM.RequestNewSupplierQuote, AddressOf OnRequestNewSupplierQuote
 
-            ' تحديث السجل تلقائياً عند الرجوع من صفحة عرض السعر
-            VM.LoadQuotes()
+            If Not _hasLoadedOnce Then
+                _hasLoadedOnce = True
+                Return
+            End If
+
+            ' تحديث السجل تلقائياً عند الرجوع مع الحفاظ على الصفحة والفلتر والمكان المحدد
+            VM.LoadQuotes(preserveState:=True)
+            If VM.SelectedQuote IsNot Nothing AndAlso dgQuotes IsNot Nothing Then
+                Dispatcher.BeginInvoke(New Action(Sub()
+                    dgQuotes.UpdateLayout()
+                    If VM.SelectedQuote IsNot Nothing Then
+                        dgQuotes.ScrollIntoView(VM.SelectedQuote)
+                    End If
+                End Sub), System.Windows.Threading.DispatcherPriority.Loaded)
+            End If
         End Sub
 
         ' ── Stats Panel Toggle ──

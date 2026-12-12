@@ -21,6 +21,7 @@ Namespace Views
             _viewModel = TryCast(Me.DataContext, StockTakeViewModel)
             If _viewModel IsNot Nothing Then
                 AddHandler _viewModel.RequestSnackbar, AddressOf ShowSnackbar
+                AddHandler _viewModel.StockTakeLoaded, AddressOf OnStockTakeLoaded
             End If
 
             _snackbarTimer = New DispatcherTimer()
@@ -36,6 +37,28 @@ Namespace Views
                 AddHandler HistoryListView.SelectionChanged, AddressOf HistoryListView_SelectionChanged
                 AddHandler HistoryListView.MouseLeftButtonUp, AddressOf HistoryListView_MouseLeftButtonUp
             End If
+            SyncWarehouseDropdown()
+        End Sub
+
+        Private Sub OnStockTakeLoaded()
+            SyncWarehouseDropdown()
+        End Sub
+
+        Private Sub SyncWarehouseDropdown()
+            If WarehouseDropdown Is Nothing Then Return
+            If _viewModel Is Nothing OrElse _viewModel.CurrentStockTake Is Nothing Then
+                WarehouseDropdown.ClearSelection()
+                Return
+            End If
+
+            Dispatcher.BeginInvoke(New Action(Sub()
+                Dim wh = _viewModel.Warehouses?.FirstOrDefault(Function(w) w.WarehouseID = _viewModel.CurrentStockTake.WarehouseID)
+                If wh IsNot Nothing Then
+                    WarehouseDropdown.SelectedItem = wh
+                Else
+                    WarehouseDropdown.ClearSelection()
+                End If
+            End Sub), DispatcherPriority.Loaded)
         End Sub
 
         Private Sub HistoryListView_SelectionChanged(sender As Object, e As SelectionChangedEventArgs)
@@ -46,6 +69,7 @@ Namespace Views
 
         Private Sub HistoryListView_MouseLeftButtonUp(sender As Object, e As MouseButtonEventArgs)
             If _viewModel Is Nothing Then Return
+            If FindVisualParent(Of Button)(TryCast(e.OriginalSource, DependencyObject)) IsNot Nothing Then Return
             Dim selected = TryCast(HistoryListView.SelectedItem, StockTakeHeader)
             _viewModel.ForceLoadDetails(selected)
         End Sub
@@ -57,7 +81,7 @@ Namespace Views
         Private Sub btnToggleHistory_Click(sender As Object, e As RoutedEventArgs)
             _isSidebarVisible = Not _isSidebarVisible
 
-            Dim targetWidth As Double = If(_isSidebarVisible, 350, 0)
+            Dim targetWidth As Double = If(_isSidebarVisible, 370, 0)
             Dim widthAnim As New DoubleAnimation() With {
                 .To = targetWidth,
                 .Duration = New Duration(TimeSpan.FromMilliseconds(300)),
@@ -103,20 +127,16 @@ Namespace Views
             End If
         End Sub
 
-        Private Sub WarehouseComboBox_SelectionChanged(sender As Object, e As SelectionChangedEventArgs)
-            Dim cmb = TryCast(sender, ComboBox)
-            If cmb IsNot Nothing AndAlso cmb.IsDropDownOpen AndAlso cmb.SelectedValue IsNot Nothing Then
-                cmb.IsDropDownOpen = False
-                
-                If _viewModel IsNot Nothing Then
-                    _viewModel.IsWarehouseEnabled = False
-                End If
-
-                Dispatcher.BeginInvoke(New Action(Sub()
-                    Dim req As New System.Windows.Input.TraversalRequest(System.Windows.Input.FocusNavigationDirection.Next)
-                    cmb.MoveFocus(req)
-                End Sub), DispatcherPriority.Input)
+        Private Sub WarehouseDropdown_SearchChanged(sender As Object, searchText As String)
+            If _viewModel IsNot Nothing Then
+                _viewModel.ApplyWarehouseFilter(searchText)
             End If
+        End Sub
+
+        Private Sub WarehouseDropdown_ItemSelected(sender As Object, item As Object)
+            Dim wh = TryCast(item, Warehouse)
+            If _viewModel Is Nothing OrElse _viewModel.CurrentStockTake Is Nothing Then Return
+            _viewModel.CurrentStockTake.WarehouseID = If(wh IsNot Nothing, wh.WarehouseID, 0)
         End Sub
 
         Private Sub BtnAddItem_Click(sender As Object, e As RoutedEventArgs)
@@ -180,6 +200,15 @@ Namespace Views
             _snackbarTimer.Stop()
             Snackbar.Visibility = Visibility.Collapsed
         End Sub
+
+        Private Function FindVisualParent(Of T As DependencyObject)(child As DependencyObject) As T
+            Dim current = child
+            While current IsNot Nothing
+                If TypeOf current Is T Then Return DirectCast(current, T)
+                current = System.Windows.Media.VisualTreeHelper.GetParent(current)
+            End While
+            Return Nothing
+        End Function
 
         Private Function FindVisualChild(Of T As DependencyObject)(parent As DependencyObject) As T
             If parent Is Nothing Then Return Nothing

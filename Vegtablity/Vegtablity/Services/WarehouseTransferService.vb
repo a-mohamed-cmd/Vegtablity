@@ -80,6 +80,20 @@ Namespace Services
             End Using
         End Sub
 
+        Public Function CheckUnpostImpact(transferID As Integer) As UnpostImpactResult
+            Try
+                Using conn As IDbConnection = _dbHelper.GetConnection()
+                    Dim res = conn.QueryFirstOrDefault(Of UnpostImpactResult)(
+                        Helpers.StoredProcedures.SP_TRANSFER_CHECK_UNPOST_IMPACT,
+                        New With {.TransferID = transferID},
+                        commandType:=CommandType.StoredProcedure)
+                    If res IsNot Nothing Then Return res
+                End Using
+            Catch
+            End Try
+            Return New UnpostImpactResult With {.HasImpact = False}
+        End Function
+
         Public Sub DeleteTransfer(transferID As Integer, Optional userID As Integer? = Nothing)
             Using conn As IDbConnection = _dbHelper.GetConnection()
                 conn.Execute(

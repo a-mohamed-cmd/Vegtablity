@@ -123,6 +123,40 @@ Namespace Controls
             End If
         End Sub
 
+        Private Function ResolveCost(productID As Integer, fallbackPrice As Decimal) As Decimal
+            Try
+                Dim costRes = _inventoryService.GetProductCostByPolicy(productID, WarehouseID, "StockTake")
+                If costRes IsNot Nothing AndAlso costRes.ResolvedCost > 0D Then
+                    Return costRes.ResolvedCost
+                End If
+                Dim avgCost = _inventoryService.GetAvgCostByProduct(productID, WarehouseID)
+                If avgCost > 0D Then Return avgCost
+            Catch
+            End Try
+            Return fallbackPrice
+        End Function
+
+        Private Sub ApplySelectedProduct(prod As Product, detail As StockTakeDetails)
+            If prod Is Nothing OrElse detail Is Nothing Then Return
+            detail.ProductID = prod.ProductID
+            detail.ProductCode = If(Not String.IsNullOrEmpty(prod.Barcode), prod.Barcode, prod.ProductID.ToString())
+            detail.ProductName = prod.ProductName
+
+            Try
+                detail.SystemQuantity = _inventoryService.GetStockByProduct(prod.ProductID, WarehouseID)
+            Catch
+                detail.SystemQuantity = 0
+            End Try
+
+            detail.CostPrice = ResolveCost(prod.ProductID, prod.PurchasePrice)
+
+            If detail.ActualQuantity = 0 Then
+                detail.ActualQuantity = detail.SystemQuantity
+            End If
+
+            RaiseEvent AmountChanged(Me, EventArgs.Empty)
+        End Sub
+
         Public Sub RefreshSystemStock()
             Dim detail = TryCast(Me.DataContext, StockTakeDetails)
             If detail IsNot Nothing AndAlso detail.ProductID > 0 Then
@@ -132,16 +166,12 @@ Namespace Controls
                     detail.SystemQuantity = 0
                 End Try
 
-                Try
-                    Dim avgCost = _inventoryService.GetAvgCostByProduct(detail.ProductID, WarehouseID)
-                    If avgCost > 0 Then
-                        detail.CostPrice = avgCost
-                    ElseIf detail.CostPrice <= 0 AndAlso ProductsList IsNot Nothing Then
-                        Dim prod = ProductsList.FirstOrDefault(Function(p) p.ProductID = detail.ProductID)
-                        If prod IsNot Nothing Then detail.CostPrice = prod.PurchasePrice
-                    End If
-                Catch
-                End Try
+                Dim fallback = detail.CostPrice
+                If fallback <= 0 AndAlso ProductsList IsNot Nothing Then
+                    Dim prod = ProductsList.FirstOrDefault(Function(p) p.ProductID = detail.ProductID)
+                    If prod IsNot Nothing Then fallback = prod.PurchasePrice
+                End If
+                detail.CostPrice = ResolveCost(detail.ProductID, fallback)
 
                 RaiseEvent AmountChanged(Me, EventArgs.Empty)
             End If
@@ -166,30 +196,7 @@ Namespace Controls
         Private Sub ProductDropdown_ItemSelected(sender As Object, item As Object)
             Dim prod = TryCast(item, Product)
             Dim detail = TryCast(Me.DataContext, StockTakeDetails)
-            If prod IsNot Nothing AndAlso detail IsNot Nothing Then
-                detail.ProductID = prod.ProductID
-                detail.ProductCode = If(Not String.IsNullOrEmpty(prod.Barcode), prod.Barcode, prod.ProductID.ToString())
-                detail.ProductName = prod.ProductName
-
-                Try
-                    detail.SystemQuantity = _inventoryService.GetStockByProduct(prod.ProductID, WarehouseID)
-                Catch
-                    detail.SystemQuantity = 0
-                End Try
-
-                Try
-                    Dim avgCost = _inventoryService.GetAvgCostByProduct(prod.ProductID, WarehouseID)
-                    detail.CostPrice = If(avgCost > 0, avgCost, prod.PurchasePrice)
-                Catch
-                    detail.CostPrice = prod.PurchasePrice
-                End Try
-
-                If detail.ActualQuantity = 0 Then
-                    detail.ActualQuantity = detail.SystemQuantity
-                End If
-
-                RaiseEvent AmountChanged(Me, EventArgs.Empty)
-            End If
+            ApplySelectedProduct(prod, detail)
         End Sub
 
         Private Sub ProductDropdown_ConfirmedAndMoveNext(sender As Object, e As EventArgs)
@@ -209,30 +216,7 @@ Namespace Controls
                                                                           p.ProductID.ToString() = lower)
                     If matched IsNot Nothing Then
                         Dim detail = TryCast(Me.DataContext, StockTakeDetails)
-                        If detail IsNot Nothing Then
-                            detail.ProductID = matched.ProductID
-                            detail.ProductCode = If(Not String.IsNullOrEmpty(matched.Barcode), matched.Barcode, matched.ProductID.ToString())
-                            detail.ProductName = matched.ProductName
-
-                            Try
-                                detail.SystemQuantity = _inventoryService.GetStockByProduct(matched.ProductID, WarehouseID)
-                            Catch
-                                detail.SystemQuantity = 0
-                            End Try
-
-                            Try
-                                Dim avgCost = _inventoryService.GetAvgCostByProduct(matched.ProductID, WarehouseID)
-                                detail.CostPrice = If(avgCost > 0, avgCost, matched.PurchasePrice)
-                            Catch
-                                detail.CostPrice = matched.PurchasePrice
-                            End Try
-
-                            If detail.ActualQuantity = 0 Then
-                                detail.ActualQuantity = detail.SystemQuantity
-                            End If
-
-                            RaiseEvent AmountChanged(Me, EventArgs.Empty)
-                        End If
+                        ApplySelectedProduct(matched, detail)
                         ProductDropdown.SelectedItem = matched
                         e.Handled = True
                         FocusActualQty()

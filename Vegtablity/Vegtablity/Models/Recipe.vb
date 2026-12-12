@@ -8,6 +8,8 @@ Namespace Models
         Public Property ProductName As String
         Public Property Barcode As String
         Public Property ProductType As Integer
+        Public Property WarehouseID As Integer?
+        Public Property WarehouseName As String
         Public Property YieldQty As Decimal = 1D
         Public Property BatchTotalCost As Decimal
         Public Property TotalCost As Decimal

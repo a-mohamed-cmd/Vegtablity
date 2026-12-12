@@ -77,7 +77,7 @@ Namespace Views
         Private Sub btnToggleHistory_Click(sender As Object, e As RoutedEventArgs)
             _isSidebarVisible = Not _isSidebarVisible
 
-            Dim targetWidth As Double = If(_isSidebarVisible, 350, 0)
+            Dim targetWidth As Double = If(_isSidebarVisible, 370, 0)
             Dim widthAnim As New DoubleAnimation() With {
                 .To = targetWidth,
                 .Duration = New Duration(TimeSpan.FromMilliseconds(300)),

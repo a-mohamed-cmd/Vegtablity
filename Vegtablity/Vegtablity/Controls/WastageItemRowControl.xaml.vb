@@ -146,30 +146,34 @@ Namespace Controls
             End If
         End Sub
 
+        Private Sub ApplySelectedProduct(prod As Product, detail As WastageDetails)
+            If prod Is Nothing OrElse detail Is Nothing Then Return
+            detail.ProductID = prod.ProductID
+            detail.ProductCode = If(Not String.IsNullOrEmpty(prod.Barcode), prod.Barcode, prod.ProductID.ToString())
+            detail.ProductName = prod.ProductName
+            If detail.Quantity <= 0 Then detail.Quantity = 1
+
+            Try
+                Dim costRes = _inventoryService.GetProductCostByPolicy(prod.ProductID, WarehouseID, "Wastage")
+                Dim policyCost = If(costRes IsNot Nothing, costRes.ResolvedCost, 0D)
+                detail.CostPrice = If(policyCost > 0, policyCost, prod.PurchasePrice)
+            Catch
+                detail.CostPrice = prod.PurchasePrice
+            End Try
+
+            Try
+                detail.AvailableQuantity = _inventoryService.GetStockByProduct(prod.ProductID, WarehouseID)
+            Catch
+                detail.AvailableQuantity = 0
+            End Try
+
+            RaiseEvent AmountChanged(Me, EventArgs.Empty)
+        End Sub
+
         Private Sub ProductDropdown_ItemSelected(sender As Object, item As Object)
             Dim prod = TryCast(item, Product)
             Dim detail = TryCast(Me.DataContext, WastageDetails)
-            If prod IsNot Nothing AndAlso detail IsNot Nothing Then
-                detail.ProductID = prod.ProductID
-                detail.ProductCode = If(Not String.IsNullOrEmpty(prod.Barcode), prod.Barcode, prod.ProductID.ToString())
-                detail.ProductName = prod.ProductName
-                If detail.Quantity <= 0 Then detail.Quantity = 1
-
-                Try
-                    Dim avgCost = _inventoryService.GetAvgCostByProduct(prod.ProductID, WarehouseID)
-                    detail.CostPrice = If(avgCost > 0, avgCost, prod.PurchasePrice)
-                Catch
-                    detail.CostPrice = prod.PurchasePrice
-                End Try
-
-                Try
-                    detail.AvailableQuantity = _inventoryService.GetStockByProduct(prod.ProductID, WarehouseID)
-                Catch
-                    detail.AvailableQuantity = 0
-                End Try
-
-                RaiseEvent AmountChanged(Me, EventArgs.Empty)
-            End If
+            ApplySelectedProduct(prod, detail)
         End Sub
 
         Private Sub ProductDropdown_ConfirmedAndMoveNext(sender As Object, e As EventArgs)
@@ -189,27 +193,7 @@ Namespace Controls
                                                                           p.ProductID.ToString() = lower)
                     If matched IsNot Nothing Then
                         Dim detail = TryCast(Me.DataContext, WastageDetails)
-                        If detail IsNot Nothing Then
-                            detail.ProductID = matched.ProductID
-                            detail.ProductCode = If(Not String.IsNullOrEmpty(matched.Barcode), matched.Barcode, matched.ProductID.ToString())
-                            detail.ProductName = matched.ProductName
-                            If detail.Quantity <= 0 Then detail.Quantity = 1
-
-                            Try
-                                Dim avgCost = _inventoryService.GetAvgCostByProduct(matched.ProductID, WarehouseID)
-                                detail.CostPrice = If(avgCost > 0, avgCost, matched.PurchasePrice)
-                            Catch
-                                detail.CostPrice = matched.PurchasePrice
-                            End Try
-
-                            Try
-                                detail.AvailableQuantity = _inventoryService.GetStockByProduct(matched.ProductID, WarehouseID)
-                            Catch
-                                detail.AvailableQuantity = 0
-                            End Try
-
-                            RaiseEvent AmountChanged(Me, EventArgs.Empty)
-                        End If
+                        ApplySelectedProduct(matched, detail)
                         ProductDropdown.SelectedItem = matched
                         e.Handled = True
                         FocusQuantity()

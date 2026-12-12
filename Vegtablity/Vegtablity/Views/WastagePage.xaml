@@ -23,6 +23,34 @@
             <Setter Property="HorizontalAlignment" Value="Center"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
         </Style>
+        <Style x:Key="HistoryCardIconButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="28"/>
+            <Setter Property="Height" Value="26"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="BtnBg" Background="{TemplateBinding Background}" CornerRadius="6">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="BtnBg" Property="Opacity" Value="0.85"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="BtnBg" Property="Opacity" Value="0.7"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </UserControl.Resources>
 
     <Grid Margin="20">
@@ -75,7 +103,7 @@
             </Grid.ColumnDefinitions>
 
             <!-- History Sidebar with Collapsible Filter -->
-            <Border x:Name="HistoryCardBorder" Grid.Column="0" Width="350" MaxWidth="350" MinWidth="0" Background="White" CornerRadius="8" Padding="12" Margin="0,0,15,0" ClipToBounds="True">
+            <Border x:Name="HistoryCardBorder" Grid.Column="0" Width="370" MaxWidth="370" MinWidth="0" Background="White" CornerRadius="8" Padding="12" Margin="0,0,15,0" ClipToBounds="True">
                 <Border.Effect>
                     <DropShadowEffect Color="#E2E8F0" BlurRadius="10" ShadowDepth="2" Opacity="0.5"/>
                 </Border.Effect>
@@ -148,10 +176,21 @@
                     </Border>
 
                     <!-- History ListView -->
-                    <ListView Grid.Row="2" ItemsSource="{Binding FilteredWastageHistory}" SelectedItem="{Binding SelectedWastage}" BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListView Grid.Row="2" ItemsSource="{Binding FilteredWastageHistory}" SelectedItem="{Binding SelectedWastage}"
+                              BorderThickness="0" Background="Transparent" Padding="0"
+                              ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListView.ItemContainerStyle>
+                            <Style TargetType="ListViewItem">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                <Setter Property="Padding" Value="0"/>
+                                <Setter Property="Margin" Value="2,3"/>
+                                <Setter Property="BorderThickness" Value="0"/>
+                                <Setter Property="Background" Value="Transparent"/>
+                            </Style>
+                        </ListView.ItemContainerStyle>
                         <ListView.ItemTemplate>
                             <DataTemplate>
-                                <Border BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="8,8" Margin="0,2" Background="#F8FAFC" CornerRadius="6">
+                                <Border BorderBrush="#E2E8F0" BorderThickness="1" Padding="10,9" Margin="0" Background="#F8FAFC" CornerRadius="8" HorizontalAlignment="Stretch">
                                     <Grid>
                                         <Grid.RowDefinitions>
                                             <RowDefinition Height="Auto"/>
@@ -162,7 +201,7 @@
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
 
-                                        <StackPanel Grid.Column="0">
+                                        <StackPanel Grid.Column="0" Margin="0,0,8,0">
                                             <StackPanel Orientation="Horizontal">
                                                 <TextBlock Text="{Binding WastageID, StringFormat='#{0}'}" FontWeight="Bold" Foreground="#0284C7" Margin="0,0,6,0"/>
                                                 <TextBlock Text="{Binding WastageDate, StringFormat='dd/MM/yyyy HH:mm'}" FontWeight="SemiBold" Foreground="#0F172A"/>
@@ -170,39 +209,73 @@
                                             <TextBlock Text="{Binding Notes}" FontSize="11" Foreground="#64748B" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"
                                                        Visibility="{Binding Notes, Converter={StaticResource StringToVis}}"/>
                                         </StackPanel>
-                                        
+
                                         <TextBlock Grid.Column="1" Text="{Binding TotalValue, StringFormat='{}{0:N3}'}" FontWeight="Bold" Foreground="#E11D48" VerticalAlignment="Center"/>
-                                        
-                                        <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,5,0,0">
-                                            <TextBlock Text="{Binding UserName}" Foreground="#64748B" FontSize="11"/>
-                                            <TextBlock Text=" • " Foreground="#CBD5E1" FontSize="11"/>
-                                            <Border CornerRadius="4" Padding="6,1">
-                                                <Border.Style>
-                                                    <Style TargetType="Border">
-                                                        <Setter Property="Background" Value="#FEF3C7"/>
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding IsPosted}" Value="True">
-                                                                <Setter Property="Background" Value="#D1FAE5"/>
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </Border.Style>
-                                                <TextBlock FontSize="11" FontWeight="Bold">
-                                                    <TextBlock.Style>
-                                                        <Style TargetType="TextBlock">
-                                                            <Setter Property="Text" Value="مسودة"/>
-                                                            <Setter Property="Foreground" Value="#B45309"/>
+
+                                        <Grid Grid.Row="1" Grid.ColumnSpan="2" Margin="0,7,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+
+                                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding UserName}" Foreground="#64748B" FontSize="11" VerticalAlignment="Center"/>
+                                                <TextBlock Text=" • " Foreground="#CBD5E1" FontSize="11" VerticalAlignment="Center"/>
+                                                <Border CornerRadius="4" Padding="6,1" VerticalAlignment="Center">
+                                                    <Border.Style>
+                                                        <Style TargetType="Border">
+                                                            <Setter Property="Background" Value="#FEF3C7"/>
                                                             <Style.Triggers>
                                                                 <DataTrigger Binding="{Binding IsPosted}" Value="True">
-                                                                    <Setter Property="Text" Value="✔ مرحل"/>
-                                                                    <Setter Property="Foreground" Value="#065F46"/>
+                                                                    <Setter Property="Background" Value="#D1FAE5"/>
                                                                 </DataTrigger>
                                                             </Style.Triggers>
                                                         </Style>
-                                                    </TextBlock.Style>
-                                                </TextBlock>
-                                            </Border>
-                                        </StackPanel>
+                                                    </Border.Style>
+                                                    <TextBlock FontSize="11" FontWeight="Bold">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Text" Value="مسودة"/>
+                                                                <Setter Property="Foreground" Value="#B45309"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsPosted}" Value="True">
+                                                                        <Setter Property="Text" Value="✔ مرحل"/>
+                                                                        <Setter Property="Foreground" Value="#065F46"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </Border>
+                                            </StackPanel>
+
+                                            <!-- Action Icons: Post (Draft only) & Print -->
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Button Content="✔"
+                                                        Command="{Binding DataContext.PostCardCommand, ElementName=root}"
+                                                        CommandParameter="{Binding}"
+                                                        Background="#DCFCE7" Foreground="#15803D"
+                                                        Margin="0,0,5,0"
+                                                        ToolTip="اعتماد وترحيل سجل الهالك">
+                                                    <Button.Style>
+                                                        <Style TargetType="Button" BasedOn="{StaticResource HistoryCardIconButtonStyle}">
+                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsPosted}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Button.Style>
+                                                </Button>
+                                                <Button Content="🖨️"
+                                                        Command="{Binding DataContext.PrintCardCommand, ElementName=root}"
+                                                        CommandParameter="{Binding}"
+                                                        Background="#F3E8FF" Foreground="#7E22CE"
+                                                        Style="{StaticResource HistoryCardIconButtonStyle}"
+                                                        ToolTip="طباعة مستند الهالك"/>
+                                            </StackPanel>
+                                        </Grid>
                                     </Grid>
                                 </Border>
                             </DataTemplate>

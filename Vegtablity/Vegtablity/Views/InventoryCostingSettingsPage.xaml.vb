@@ -30,6 +30,7 @@ Namespace Views
                 SetDropdownText(WastageModeDropdown, vm.SelectedWastageOption)
                 SetDropdownText(StockTakeModeDropdown, vm.SelectedStockTakeOption)
                 SetDropdownText(RecipeModeDropdown, vm.SelectedRecipeCalcOption)
+                SetDropdownText(ManufPriorityDropdown, vm.SelectedManufacturedCostPriorityOption)
             End Sub), System.Windows.Threading.DispatcherPriority.Loaded)
         End Sub
 
@@ -106,6 +107,17 @@ Namespace Views
             Dim vm = TryCast(Me.DataContext, InventoryCostingSettingsViewModel)
             Dim opt = TryCast(e, CostingOptionItem)
             If vm IsNot Nothing AndAlso opt IsNot Nothing Then vm.SelectedRecipeCalcOption = opt
+        End Sub
+
+        Private Sub ManufPriorityDropdown_SearchChanged(sender As Object, e As String)
+            Dim vm = TryCast(Me.DataContext, InventoryCostingSettingsViewModel)
+            If vm IsNot Nothing Then vm.FilteredManufacturedCostPriorityOptions = InventoryCostingSettingsViewModel.FilterOptions(vm.AllManufacturedCostPriorityOptions, e)
+        End Sub
+
+        Private Sub ManufPriorityDropdown_ItemSelected(sender As Object, e As Object)
+            Dim vm = TryCast(Me.DataContext, InventoryCostingSettingsViewModel)
+            Dim opt = TryCast(e, CostingOptionItem)
+            If vm IsNot Nothing AndAlso opt IsNot Nothing Then vm.SelectedManufacturedCostPriorityOption = opt
         End Sub
     End Class
 End Namespace

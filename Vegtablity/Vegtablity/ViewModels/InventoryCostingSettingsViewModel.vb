@@ -87,6 +87,7 @@ Namespace ViewModels
         Public Property AllRawTransferOptions As New List(Of CostingOptionItem)()
         Public Property AllManufacturedTransferOptions As New List(Of CostingOptionItem)()
         Public Property AllCostBasisOptions As New List(Of CostingOptionItem)()
+        Public Property AllManufacturedCostPriorityOptions As New List(Of CostingOptionItem)()
 
         Public Property FilteredPurchaseInvoiceOptions As New ObservableCollection(Of CostingOptionItem)()
         Public Property FilteredRawTransferOptions As New ObservableCollection(Of CostingOptionItem)()
@@ -94,6 +95,7 @@ Namespace ViewModels
         Public Property FilteredWastageOptions As New ObservableCollection(Of CostingOptionItem)()
         Public Property FilteredStockTakeOptions As New ObservableCollection(Of CostingOptionItem)()
         Public Property FilteredRecipeCalcOptions As New ObservableCollection(Of CostingOptionItem)()
+        Public Property FilteredManufacturedCostPriorityOptions As New ObservableCollection(Of CostingOptionItem)()
 
         Private _selectedPurchaseInvoiceOption As CostingOptionItem
         Public Property SelectedPurchaseInvoiceOption As CostingOptionItem
@@ -165,6 +167,22 @@ Namespace ViewModels
             End Set
         End Property
 
+        Private _selectedManufacturedCostPriorityOption As CostingOptionItem
+        Public Property SelectedManufacturedCostPriorityOption As CostingOptionItem
+            Get
+                Return _selectedManufacturedCostPriorityOption
+            End Get
+            Set(value As CostingOptionItem)
+                If SetProperty(_selectedManufacturedCostPriorityOption, value) Then OnPropertyChanged(NameOf(ManufacturedCostPriorityDescription))
+            End Set
+        End Property
+
+        Public ReadOnly Property ManufacturedCostPriorityDescription As String
+            Get
+                Return If(SelectedManufacturedCostPriorityOption IsNot Nothing, SelectedManufacturedCostPriorityOption.DescriptionAr, "")
+            End Get
+        End Property
+
         Public ReadOnly Property PurchasePolicyDescription As String
             Get
                 Return If(SelectedPurchaseInvoiceOption IsNot Nothing, SelectedPurchaseInvoiceOption.DescriptionAr, "")
@@ -215,20 +233,33 @@ Namespace ViewModels
 
             AllManufacturedTransferOptions = New List(Of CostingOptionItem) From {
                 New CostingOptionItem With {
-                    .Key = "RecipeCost",
-                    .TitleAr = "سعر الوصفة ثم متوسط التكلفة المرجح للوحدة",
-                    .DescriptionAr = "يُعتمد سعر الوصفة المحسوب أولاً، مع تحديث متوسط تكلفة المخزون للأصناف المصنّعة النهائية والوسيطة تلقائياً بسعر الوصفة لوحدة الصنف لتوحيد التكلفة في التحويلات وتكلفة المبيعات."
+                    .Key = "AvgCostThenCatalog",
+                    .TitleAr = "متوسط التكلفة المحدّث من الوصفة (AvgCostPrice) ← ثم سعر بطاقة الصنف ← ثم 0",
+                    .DescriptionAr = "الوضع التلقائي الافتراضي للتحويلات: يعتمد متوسط التكلفة المحدّث بتكلفة الوحدة من الوصفة شرط وجودها، ثم سعر التكلفة اليدوي ببطاقة الصنف (PurchasePrice)، ثم 0."
                 },
                 New CostingOptionItem With {
-                    .Key = "AvgCostPrice",
-                    .TitleAr = "سعر الوصفة المحدّث في متوسط تكلفة المستودع",
-                    .DescriptionAr = "يُعتمد متوسط تكلفة الصنف المخزّن بالمستودع (والمحدّث تلقائياً من الوصفة والمستخدم في التحويلات وتكلفة المبيعات) ← ثم سعر الوصفة ← ثم سعر بطاقة الصنف."
+                    .Key = "CatalogThenAvgCost",
+                    .TitleAr = "سعر بطاقة الصنف (PurchasePrice) ← ثم متوسط التكلفة المحدّث من الوصفة ← ثم 0",
+                    .DescriptionAr = "يعطي الأولوية لسعر التكلفة اليدوي ببطاقة الصنف في التحويلات أولاً، ثم متوسط التكلفة المحدّث من الوصفة (AvgCostPrice)، ثم 0."
                 }
             }
 
             AllCostBasisOptions = New List(Of CostingOptionItem) From {
                 New CostingOptionItem With {.Key = "AvgCostPrice", .TitleAr = "سعر التكلفة المتوسط المرجح", .DescriptionAr = "الاعتماد المحاسبي القياسي على متوسط التكلفة المرجح المسجل للصنف في المستودع."},
                 New CostingOptionItem With {.Key = "LastPurchasePrice", .TitleAr = "آخر سعر شراء للوحدة", .DescriptionAr = "الاعتماد على آخر سعر شراء محدّث للأصناف الأولية والعادية."}
+            }
+
+            AllManufacturedCostPriorityOptions = New List(Of CostingOptionItem) From {
+                New CostingOptionItem With {
+                    .Key = "AvgCostThenCatalog",
+                    .TitleAr = "متوسط التكلفة المحدّث من الوصفة (AvgCostPrice) ← ثم سعر بطاقة الصنف ← ثم 0",
+                    .DescriptionAr = "الوضع التلقائي الافتراضي للمبيعات: يعتمد متوسط التكلفة المحدّث بتكلفة الوحدة من الوصفة شرط وجودها، ثم سعر التكلفة اليدوي ببطاقة الصنف (PurchasePrice)، ثم 0."
+                },
+                New CostingOptionItem With {
+                    .Key = "CatalogThenAvgCost",
+                    .TitleAr = "سعر بطاقة الصنف (PurchasePrice) ← ثم متوسط التكلفة المحدّث من الوصفة ← ثم 0",
+                    .DescriptionAr = "يعطي الأولوية لسعر التكلفة اليدوي ببطاقة الصنف في المبيعات (COGS) أولاً، ثم متوسط التكلفة المحدّث من الوصفة (AvgCostPrice)، ثم 0."
+                }
             }
 
             ResetAllOptionFilters()
@@ -241,6 +272,7 @@ Namespace ViewModels
             FilteredWastageOptions = New ObservableCollection(Of CostingOptionItem)(AllCostBasisOptions)
             FilteredStockTakeOptions = New ObservableCollection(Of CostingOptionItem)(AllCostBasisOptions)
             FilteredRecipeCalcOptions = New ObservableCollection(Of CostingOptionItem)(AllCostBasisOptions)
+            FilteredManufacturedCostPriorityOptions = New ObservableCollection(Of CostingOptionItem)(AllManufacturedCostPriorityOptions)
         End Sub
 
         Public Shared Function FilterOptions(source As IEnumerable(Of CostingOptionItem), searchText As String) As ObservableCollection(Of CostingOptionItem)
@@ -386,6 +418,10 @@ Namespace ViewModels
                     Return "سعر بطاقة الصنف"
                 Case "RecipeCost"
                     Return "سعر الوصفة"
+                Case "AvgCostThenCatalog"
+                    Return "تكلفة الوصفة ← بطاقة الصنف"
+                Case "CatalogThenAvgCost"
+                    Return "بطاقة الصنف ← تكلفة الوصفة"
                 Case Else
                     Return "السياسة الافتراضية"
             End Select
@@ -409,9 +445,9 @@ Namespace ViewModels
                 "1) متوسط التكلفة المرجح بالمستودع المحوَّل منه ثم باقي المستودعات ← 2) آخر سعر شراء مسجل ← 3) سعر الشراء ببطاقة الصنف ← 4) 0 تلقائياً",
                 "1) آخر سعر شراء بالمستودع المحوَّل منه ثم أحدث فاتورة شراء مرحّلة ← 2) متوسط التكلفة المرجح ← 3) سعر الشراء ببطاقة الصنف ← 4) 0 تلقائياً")
 
-            Dim mfgTransferChain As String = If(s.TransferManufacturedCostMode = "AvgCostPrice",
-                "1) متوسط تكلفة الصنف المحدّث من الوصفة بالمستودع ← 2) تكلفة الوصفة المعتمدة ← 3) سعر الشراء ببطاقة الصنف ← 4) 0 تلقائياً",
-                "1) تكلفة الوصفة المعتمدة ← 2) متوسط تكلفة الصنف المحدّث بالمستودع ← 3) سعر الشراء ببطاقة الصنف ← 4) 0 تلقائياً")
+            Dim mfgTransferChain As String = If(s.TransferManufacturedCostMode = "CatalogThenAvgCost",
+                "1) سعر بطاقة الصنف (PurchasePrice) ← 2) متوسط التكلفة المحدّث من الوصفة (AvgCostPrice) ← 3) 0 تلقائياً",
+                "1) متوسط التكلفة المحدّث بتكلفة الوحدة من الوصفة (ProductStock.AvgCostPrice بشرط وجود وصفة) ← 2) سعر بطاقة الصنف (PurchasePrice) ← 3) 0 تلقائياً")
 
             Dim recipeCalcChain As String = If(s.RecipeCostCalculationMode = "LastPurchasePrice",
                 "للمكونات العادية والأولية: 1) آخر سعر شراء ← 2) متوسط التكلفة ← 3) سعر بطاقة الصنف ← 4) 0 تلقائياً | للمكوّن الوسيط: متوسط تكلفته المحسوب من وصفته ← ثم تحديث تكلفة الوصفة ومتوسط تكلفة الصنف المصنّع تلقائياً",
@@ -434,11 +470,20 @@ Namespace ViewModels
             PriorityExplanationItems.Add(New CostingPriorityExplanationItem With {
                 .ModuleIcon = "📦",
                 .ModuleTitle = "أداة عرض الأصناف — التحويلات المخزنية",
-                .ActivePolicyTitle = If(s.FilterTransferProductsByWarehouseStock, "مفعّل (حسب رصيد المخزن المصدر)", "غير مفعّل (عرض كافة الأصناف)"),
+                .ActivePolicyTitle = If(s.FilterTransferProductsByWarehouseStock, "مفعّل (رصيد المخزن + مصنّعات الوصفة)", "غير مفعّل (عرض كافة الأصناف)"),
                 .PriorityChainText = If(s.FilterTransferProductsByWarehouseStock,
-                    "تُعرض فقط الأصناف النشطة التي لها رصيد متوفر (> 0) في المخزن المحوَّل منه باستخدام إجراء sp_Product_GetForRecipeIngredients.",
+                    "تُعرض الأصناف المتوفرة (> 0) في المخزن المصدر مضافاً إليها المنتجات المصنّعة التي مخزن وصفتها المعتمد هو نفس المخزن المصدر حتى لو كان رصيد المنتج الجاهز = 0.",
                     "تُعرض كافة الأصناف النشطة في النظام بالوضع العادي دون التقييد برصيد المخزن المحوَّل منه."),
                 .ImportantNote = ""
+            })
+            PriorityExplanationItems.Add(New CostingPriorityExplanationItem With {
+                .ModuleIcon = "💰",
+                .ModuleTitle = "تكلفة المنتجات المصنّعة — المبيعات (COGS وتكلفة البند)",
+                .ActivePolicyTitle = GetPolicyDisplayLabel(s.ManufacturedCostPriorityMode),
+                .PriorityChainText = If(s.ManufacturedCostPriorityMode = "CatalogThenAvgCost",
+                    "1) السعر اليدوي في بطاقة الصنف (PurchasePrice) ← 2) متوسط التكلفة المحدّث من الوصفة (ProductStock.AvgCostPrice) ← 3) 0 تلقائياً",
+                    "1) متوسط التكلفة المحدّث بتكلفة الوحدة من الوصفة (ProductStock.AvgCostPrice بشرط وجود وصفة) ← 2) السعر اليدوي ببطاقة الصنف (PurchasePrice) ← 3) 0 تلقائياً"),
+                .ImportantNote = "سياسة مستقلة خاصة بالمبيعات فقط ولا تتعارض مع اختيار التحويلات."
             })
         End Sub
 
@@ -457,11 +502,14 @@ Namespace ViewModels
                 CurrentSettings = _inventoryService.GetInventoryCostingSettings()
                 SelectedPurchaseInvoiceOption = FindOption(AllPurchaseInvoiceOptions, CurrentSettings.PurchaseInvoicePriceMode)
                 SelectedRawTransferOption = FindOption(AllRawTransferOptions, CurrentSettings.TransferRawNormalCostMode)
-                SelectedManufacturedTransferOption = FindOption(AllManufacturedTransferOptions, CurrentSettings.TransferManufacturedCostMode)
+                Dim rawMfgTransferKey = If(CurrentSettings IsNot Nothing AndAlso CurrentSettings.TransferManufacturedCostMode = "CatalogThenAvgCost", "CatalogThenAvgCost", "AvgCostThenCatalog")
+                SelectedManufacturedTransferOption = FindOption(AllManufacturedTransferOptions, rawMfgTransferKey)
                 SelectedWastageOption = FindOption(AllCostBasisOptions, CurrentSettings.WastageCostMode)
                 SelectedStockTakeOption = FindOption(AllCostBasisOptions, CurrentSettings.StockTakeCostMode)
                 SelectedRecipeCalcOption = FindOption(AllCostBasisOptions, CurrentSettings.RecipeCostCalculationMode)
                 FilterTransferProductsByWarehouseStock = If(CurrentSettings IsNot Nothing, CurrentSettings.FilterTransferProductsByWarehouseStock, True)
+                Dim rawMfgSalesKey = If(CurrentSettings IsNot Nothing AndAlso CurrentSettings.ManufacturedCostPriorityMode = "CatalogThenAvgCost", "CatalogThenAvgCost", "AvgCostThenCatalog")
+                SelectedManufacturedCostPriorityOption = FindOption(AllManufacturedCostPriorityOptions, rawMfgSalesKey)
 
                 EvaluateReadiness()
                 BuildPriorityExplanationItems()
@@ -516,11 +564,12 @@ Namespace ViewModels
                 Dim updated As New InventoryCostingSettings With {
                     .PurchaseInvoicePriceMode = If(SelectedPurchaseInvoiceOption?.Key, "LastPurchasePrice"),
                     .TransferRawNormalCostMode = If(SelectedRawTransferOption?.Key, "LastPurchasePrice"),
-                    .TransferManufacturedCostMode = If(SelectedManufacturedTransferOption?.Key, "RecipeCost"),
+                    .TransferManufacturedCostMode = If(SelectedManufacturedTransferOption?.Key, "AvgCostThenCatalog"),
                     .WastageCostMode = If(SelectedWastageOption?.Key, "AvgCostPrice"),
                     .StockTakeCostMode = If(SelectedStockTakeOption?.Key, "AvgCostPrice"),
                     .RecipeCostCalculationMode = If(SelectedRecipeCalcOption?.Key, "AvgCostPrice"),
-                    .FilterTransferProductsByWarehouseStock = FilterTransferProductsByWarehouseStock
+                    .FilterTransferProductsByWarehouseStock = FilterTransferProductsByWarehouseStock,
+                    .ManufacturedCostPriorityMode = If(SelectedManufacturedCostPriorityOption?.Key, "AvgCostThenCatalog")
                 }
                 Dim actor = If(Services.Session.CurrentUser IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(Services.Session.CurrentUser.Username),
                                Services.Session.CurrentUser.Username,

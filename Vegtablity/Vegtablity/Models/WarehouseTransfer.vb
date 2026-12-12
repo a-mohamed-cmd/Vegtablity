@@ -297,4 +297,37 @@ Namespace Models
         Public Property Items As List(Of TransferHeader) = New List(Of TransferHeader)()
         Public Property TotalCount As Integer = 0
     End Class
+
+    ''' <summary>نتيجة فحص أثر إلغاء الترحيل على المبيعات والحركات اللاحقة.</summary>
+    Public Class UnpostImpactResult
+        Public Property HasImpact As Boolean
+        Public Property DownstreamSalesCount As Integer
+        Public Property DownstreamOtherCount As Integer
+        Public Property NegativeStockItemsCount As Integer
+        Public Property AffectedProductNames As String
+
+        ''' <summary>صياغة رسالة التنبيه الإرشادية الموحدة عند وجود مبيعات أو صرف لاحق مرتبط بالسند.</summary>
+        Public Function BuildWarningMessage(docLabel As String, defaultConfirmMessage As String) As String
+            If Not HasImpact Then Return defaultConfirmMessage
+
+            Dim sb As New System.Text.StringBuilder()
+            sb.AppendLine($"⚠️ تنبيه هام: إلغاء ترحيل {docLabel} مترتب عليه عمليات أخرى لاحقة في المخزن!")
+            If DownstreamSalesCount > 0 Then
+                sb.AppendLine($"• فواتير مبيعات مرتبطة/لاحقة: {DownstreamSalesCount}")
+            End If
+            If DownstreamOtherCount > 0 Then
+                sb.AppendLine($"• سندات تحويل صادرة أو هوالك لاحقة: {DownstreamOtherCount}")
+            End If
+            If NegativeStockItemsCount > 0 Then
+                sb.AppendLine($"• أصناف سينخفض رصيدها للسالب: {NegativeStockItemsCount}")
+            End If
+            If Not String.IsNullOrWhiteSpace(AffectedProductNames) Then
+                sb.AppendLine($"• الأصناف المتأثرة: {AffectedProductNames}")
+            End If
+            sb.AppendLine()
+            sb.AppendLine("يُفضّل عدم إلغاء الترحيل؛ وإذا قمت بالتعديل يجب إعادة ترحيل السند فوراً للحفاظ على دقة الأرصدة وتكلفة المخزون.")
+            sb.Append("هل أنت متأكد من المتابعة وإلغاء الترحيل؟")
+            Return sb.ToString()
+        End Function
+    End Class
 End Namespace

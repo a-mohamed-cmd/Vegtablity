@@ -47,6 +47,7 @@ Namespace Views
 
         ''' <summary>Sync SearchableDropdown text when a recipe is loaded from sidebar</summary>
         Private Sub OnRecipeLoaded(sender As Object, e As (productID As Integer, productName As String))
+            Dim vm = TryCast(Me.DataContext, RecipeViewModel)
             Dispatcher.BeginInvoke(New Action(Sub()
                 ProductTargetDropdown.CloseDropdown()
                 Dim currentProd = TryCast(ProductTargetDropdown.SelectedItem, Models.Product)
@@ -54,6 +55,13 @@ Namespace Views
                     ProductTargetDropdown.SelectedItem = Nothing
                 End If
                 ProductTargetDropdown.SetDisplayText(If(e.productName, String.Empty))
+
+                If vm IsNot Nothing AndAlso vm.SelectedWarehouseID.HasValue AndAlso vm.Warehouses IsNot Nothing Then
+                    Dim wh = vm.Warehouses.FirstOrDefault(Function(w) w.WarehouseID = vm.SelectedWarehouseID.Value)
+                    If wh IsNot Nothing Then
+                        WarehouseDropdown.SetDisplayText(wh.WarehouseName)
+                    End If
+                End If
             End Sub), System.Windows.Threading.DispatcherPriority.Loaded)
         End Sub
 

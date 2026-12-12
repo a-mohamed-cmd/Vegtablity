@@ -350,6 +350,21 @@ Namespace Services
             End Using
         End Sub
 
+        ''' <summary>فحص أثر إلغاء ترحيل فاتورة المشتريات على المبيعات والحركات اللاحقة.</summary>
+        Public Function CheckPurchaseUnpostImpact(invID As Integer) As UnpostImpactResult
+            Try
+                Using conn As IDbConnection = _dbHelper.GetConnection()
+                    Dim res = conn.QueryFirstOrDefault(Of UnpostImpactResult)(
+                        Helpers.StoredProcedures.SP_INVOICE_CHECK_UNPOST_IMPACT,
+                        New With {.InvID = invID},
+                        commandType:=CommandType.StoredProcedure)
+                    If res IsNot Nothing Then Return res
+                End Using
+            Catch
+            End Try
+            Return New UnpostImpactResult With {.HasImpact = False}
+        End Function
+
         ''' <summary>
         ''' حذف فاتورة غير مرحّلة بناءً على رقم InvID مع تمرير رقم المستخدم للتحقق من الصلاحية
         ''' </summary>

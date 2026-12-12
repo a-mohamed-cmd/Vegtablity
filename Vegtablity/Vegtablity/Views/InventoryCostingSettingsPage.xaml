@@ -84,6 +84,8 @@
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="14"/>
                         <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="14"/>
+                        <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
                     <!-- 1. فاتورة المشتريات -->
@@ -123,7 +125,7 @@
                     <!-- 3. التحويلات المخزنية (مصنّعة ووسيطة) -->
                     <Border Grid.Row="2" Grid.Column="0" Background="White" CornerRadius="12" Padding="16" BorderBrush="#E2E8F0" BorderThickness="1">
                         <StackPanel>
-                            <TextBlock Text="🏭 تسعير التحويلات المخزنية — المصنّعة النهائية والوسيطة" FontSize="14.5" FontWeight="Bold" Foreground="#1E293B" Margin="0,0,0,6"/>
+                            <TextBlock Text="🏭 تكلفة المنتجات المصنّعة — التحويلات المخزنية (النهائية والوسيطة)" FontSize="14.5" FontWeight="Bold" Foreground="#1E293B" Margin="0,0,0,6"/>
                             <controls:SearchableDropdown x:Name="TransferMfgDropdown"
                                                          ItemsSource="{Binding FilteredManufacturedTransferOptions}"
                                                          SelectedItem="{Binding SelectedManufacturedTransferOption, Mode=TwoWay}"
@@ -188,8 +190,25 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- 7. التحكم بعرض الأصناف في أداة عرض الأصناف بالتحويلات المخزنية -->
-                    <Border Grid.Row="6" Grid.Column="0" Grid.ColumnSpan="3" Background="White" CornerRadius="12" Padding="16" BorderBrush="#99F6E4" BorderThickness="1.2">
+                    <!-- 7. تكلفة المنتجات المصنّعة — المبيعات (COGS وتكلفة البند المباع) -->
+                    <Border Grid.Row="6" Grid.Column="0" Grid.ColumnSpan="3" Background="White" CornerRadius="12" Padding="16" BorderBrush="#E2E8F0" BorderThickness="1">
+                        <StackPanel>
+                            <TextBlock Text="💰 تكلفة المنتجات المصنّعة — المبيعات (COGS وتكلفة البند المباع)" FontSize="14.5" FontWeight="Bold" Foreground="#1E293B" Margin="0,0,0,6"/>
+                            <controls:SearchableDropdown x:Name="ManufPriorityDropdown"
+                                                         ItemsSource="{Binding FilteredManufacturedCostPriorityOptions}"
+                                                         SelectedItem="{Binding SelectedManufacturedCostPriorityOption, Mode=TwoWay}"
+                                                         DisplayMemberPath="DisplayText"
+                                                         Watermark="اختر ترتيب أولوية تكلفة المنتجات المصنّعة..."
+                                                         Height="40"
+                                                         IsEnabled="{Binding CanEditSettings}"
+                                                         SearchChanged="ManufPriorityDropdown_SearchChanged"
+                                                         ItemSelected="ManufPriorityDropdown_ItemSelected"/>
+                            <TextBlock Text="{Binding ManufacturedCostPriorityDescription}" TextWrapping="Wrap" FontSize="11.5" Foreground="#64748B" Margin="0,8,0,0"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 8. التحكم بعرض الأصناف في أداة عرض الأصناف بالتحويلات المخزنية -->
+                    <Border Grid.Row="8" Grid.Column="0" Grid.ColumnSpan="3" Background="White" CornerRadius="12" Padding="16" BorderBrush="#99F6E4" BorderThickness="1.2">
                         <StackPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                                 <TextBlock Text="📦 التحكم بعرض الأصناف في أداة عرض الأصناف — التحويلات المخزنية" FontSize="14.5" FontWeight="Bold" Foreground="#0F766E" VerticalAlignment="Center"/>
@@ -199,13 +218,65 @@
                             </StackPanel>
                             <CheckBox IsChecked="{Binding FilterTransferProductsByWarehouseStock, Mode=TwoWay}"
                                       IsEnabled="{Binding CanEditSettings}"
-                                      Content="تفعيل عرض الأصناف في شاشة التحويلات المخزنية بناءً على الأصناف التي لها كمية متوفرة (> 0) في المخزن المحوَّل منه فقط"
+                                      Content="تفعيل عرض الأصناف المتوفرة (> 0) + المنتجات المصنّعة المعتمدة وصفتها لهذا المخزن المصدر"
                                       FontSize="13" FontWeight="SemiBold" Foreground="#1E293B" VerticalContentAlignment="Center"/>
                             <TextBlock TextWrapping="Wrap" FontSize="11.5" Foreground="#64748B" Margin="0,8,0,0"
-                                       Text="عند التفعيل (الوضع التلقائي): تُعرض في أداة اختيار الأصناف بالتحويلات المخزنية فقط الأصناف النشطة التي يتوفر لها رصيد أكبر من صفر في المخزن المحوَّل منه (المصدر). وعند إلغاء التفعيل: يظل الوضع العادي بعرض كافة الأصناف النشطة."/>
+                                       Text="عند التفعيل (الوضع التلقائي): تُعرض في أداة اختيار الأصناف بالتحويلات المخزنية الأصناف ذات الرصيد > 0 في المخزن المصدر بالإضافة للمنتجات المصنّعة المرتبطة وصفتها بهذا المخزن حتى لو كان رصيد المنتج الجاهز = 0. وعند إلغاء التفعيل: تُعرض كافة الأصناف النشطة."/>
                         </StackPanel>
                     </Border>
                 </Grid>
+
+                <!-- الرسم الإرشادي لآلية عمل المنتجات المصنّعة في التصنيع والتحويل والبيع -->
+                <Border Background="White" CornerRadius="12" Padding="18" Margin="0,14,0,0" BorderBrush="#BFDBFE" BorderThickness="1.2">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                            <Border Background="#DBEAFE" CornerRadius="8" Padding="8,5" Margin="0,0,10,0">
+                                <TextBlock Text="🗺️" FontSize="18"/>
+                            </Border>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="الرسم الإرشادي لآلية عمل المنتجات المصنّعة (التصنيع ← التحويل ← البيع)" FontSize="15" FontWeight="Bold" Foreground="#1E3A8A"/>
+                                <TextBlock Text="دليل بصري يوضح كيف يميز النظام بين مخزن التصنيع المعتمد في الوصفة ومخازن البيع المحوّل لها" FontSize="12" Foreground="#64748B"/>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="12"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="12"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+
+                            <!-- العمود 1: مخزن التصنيع -->
+                            <Border Grid.Column="0" Background="#FFFBEB" BorderBrush="#FCD34D" BorderThickness="1" CornerRadius="10" Padding="14">
+                                <StackPanel>
+                                    <TextBlock Text="1️⃣ مخزن التصنيع (مخزن الوصفة)" FontSize="13.5" FontWeight="Bold" Foreground="#92400E" Margin="0,0,0,6"/>
+                                    <TextBlock Text="• رصيد المنتج المصنّع فيه = 0، والموجود لديه مواد خام / عادية / وسيطة." TextWrapping="Wrap" FontSize="12" Foreground="#78350F" Margin="0,0,0,4"/>
+                                    <TextBlock Text="• عند البيع المباشر منه ➔ يخصم مكونات الوصفة (أولية / عادية / وسيطة) من نفس المخزن." TextWrapping="Wrap" FontSize="12" Foreground="#78350F"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- العمود 2: سند التحويل المخزني -->
+                            <Border Grid.Column="2" Background="#F0FDF4" BorderBrush="#86EFAC" BorderThickness="1" CornerRadius="10" Padding="14">
+                                <StackPanel>
+                                    <TextBlock Text="2️⃣ عند التحويل لمخزن البيع" FontSize="13.5" FontWeight="Bold" Foreground="#166534" Margin="0,0,0,6"/>
+                                    <TextBlock Text="• يخصم مكونات الوصفة (أولية / عادية / وسيطة) من مخزن التصنيع المصدر." TextWrapping="Wrap" FontSize="12" Foreground="#14532D" Margin="0,0,0,4"/>
+                                    <TextBlock Text="• ويزيد رصيد المنتج المصنّع الجاهز في المخزن المحوّل له (الوجهة) مع حفظ أثر التفكيك." TextWrapping="Wrap" FontSize="12" Foreground="#14532D"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- العمود 3: مخزن البيع المحوّل له -->
+                            <Border Grid.Column="4" Background="#EFF6FF" BorderBrush="#93C5FD" BorderThickness="1" CornerRadius="10" Padding="14">
+                                <StackPanel>
+                                    <TextBlock Text="3️⃣ مخزن البيع (المحوّل له)" FontSize="13.5" FontWeight="Bold" Foreground="#1D4ED8" Margin="0,0,0,6"/>
+                                    <TextBlock Text="• يمتلك رصيداً محوّلاً من المنتج المصنّع الجاهز (وليس مخزن الوصفة)." TextWrapping="Wrap" FontSize="12" Foreground="#1E3A8A" Margin="0,0,0,4"/>
+                                    <TextBlock Text="• عند البيع منه ➔ يخصم من رصيد المنتج الجاهز نفسه (حتى لو بالسالب لحين تسويته) دون لمس المواد الخام." TextWrapping="Wrap" FontSize="12" Foreground="#1E3A8A"/>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                    </StackPanel>
+                </Border>
 
                 <!-- Live Progress & Trigger Recipe Recalculation Audit Panel -->
                 <Border Background="White" CornerRadius="12" Padding="18" Margin="0,16,0,0" BorderBrush="#CBD5E1" BorderThickness="1"

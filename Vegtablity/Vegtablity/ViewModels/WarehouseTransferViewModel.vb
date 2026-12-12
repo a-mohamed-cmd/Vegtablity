@@ -118,6 +118,16 @@ Namespace ViewModels
             End Get
         End Property
 
+        Private _isGuideCardOpen As Boolean = False
+        Public Property IsGuideCardOpen As Boolean
+            Get
+                Return _isGuideCardOpen
+            End Get
+            Set(value As Boolean)
+                SetProperty(_isGuideCardOpen, value)
+            End Set
+        End Property
+
         Public ReadOnly Property IsTransferPosted As Boolean
             Get
                 Return CurrentTransfer IsNot Nothing AndAlso CurrentTransfer.IsPosted AndAlso Not CurrentTransfer.IsCancelled
@@ -154,6 +164,8 @@ Namespace ViewModels
         Public Property PrintCommand As ICommand
         Public Property DownloadTemplateCommand As ICommand
         Public Property ImportExcelCommand As ICommand
+        Public Property ToggleGuideCardCommand As ICommand
+        Public Property CloseGuideCardCommand As ICommand
 
         Public Event TransferLoaded As Action
 
@@ -170,6 +182,8 @@ Namespace ViewModels
             PrintCommand = New RelayCommand(AddressOf ExecutePrint, Function(o) CurrentTransfer IsNot Nothing AndAlso (CurrentPermissions Is Nothing OrElse CurrentPermissions.CanPrint))
             DownloadTemplateCommand = New RelayCommand(AddressOf ExecuteDownloadTemplate, Function(o) CurrentPermissions Is Nothing OrElse CurrentPermissions.CanAdd)
             ImportExcelCommand = New RelayCommand(AddressOf ExecuteImportExcel, Function(o) IsEditAllowed AndAlso Not IsSaving)
+            ToggleGuideCardCommand = New RelayCommand(Sub(o) IsGuideCardOpen = Not IsGuideCardOpen)
+            CloseGuideCardCommand = New RelayCommand(Sub(o) IsGuideCardOpen = False)
 
             LoadPermissions("WarehouseTransfers")
             If CurrentPermissions Is Nothing Then
@@ -439,7 +453,12 @@ Namespace ViewModels
                 Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.WarehouseTransfers.NoPermissionEdit, Errors.SystemMessages.Common.InsufficientPermissionsTitle)
                 Return
             End If
-            If Not Errors.SnapMessageService.Confirm(Errors.SystemMessages.WarehouseTransfers.ConfirmUnpost, "إلغاء ترحيل سند التحويل") Then Return
+            If Not Errors.SnapMessageService.Confirm(
+                _transferService.CheckUnpostImpact(CurrentTransfer.TransferID).BuildWarningMessage("سند التحويل", Errors.SystemMessages.WarehouseTransfers.ConfirmUnpost),
+                "إلغاء ترحيل سند التحويل",
+                Errors.SnapConfirmIntent.WarningAction,
+                "نعم، إلغاء الترحيل",
+                "تراجع") Then Return
 
             _isSaving = True
             OnPropertyChanged(NameOf(IsSaving))

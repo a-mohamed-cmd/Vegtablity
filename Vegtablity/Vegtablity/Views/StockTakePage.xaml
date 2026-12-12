@@ -23,6 +23,34 @@
             <Setter Property="HorizontalAlignment" Value="Center"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
         </Style>
+        <Style x:Key="HistoryCardIconButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="28"/>
+            <Setter Property="Height" Value="26"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="BtnBg" Background="{TemplateBinding Background}" CornerRadius="6">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="BtnBg" Property="Opacity" Value="0.85"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="BtnBg" Property="Opacity" Value="0.7"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </UserControl.Resources>
 
     <Grid Margin="20">
@@ -75,7 +103,7 @@
             </Grid.ColumnDefinitions>
 
             <!-- History Sidebar with Collapsible Filter & Pagination -->
-            <Border x:Name="HistoryCardBorder" Grid.Column="0" Width="350" MaxWidth="350" MinWidth="0" Background="White" CornerRadius="8" Padding="12" Margin="0,0,15,0" ClipToBounds="True">
+            <Border x:Name="HistoryCardBorder" Grid.Column="0" Width="370" MaxWidth="370" MinWidth="0" Background="White" CornerRadius="8" Padding="12" Margin="0,0,15,0" ClipToBounds="True">
                 <Border.Effect>
                     <DropShadowEffect Color="#E2E8F0" BlurRadius="10" ShadowDepth="2" Opacity="0.5"/>
                 </Border.Effect>
@@ -147,10 +175,21 @@
                     </Border>
                     
                     <!-- History ListView -->
-                    <ListView x:Name="HistoryListView" Grid.Row="2" ItemsSource="{Binding FilteredStockTakeHistory}" SelectedItem="{Binding SelectedStockTake}" BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListView x:Name="HistoryListView" Grid.Row="2" ItemsSource="{Binding FilteredStockTakeHistory}" SelectedItem="{Binding SelectedStockTake}"
+                              BorderThickness="0" Background="Transparent" Padding="0"
+                              ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListView.ItemContainerStyle>
+                            <Style TargetType="ListViewItem">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                <Setter Property="Padding" Value="0"/>
+                                <Setter Property="Margin" Value="2,3"/>
+                                <Setter Property="BorderThickness" Value="0"/>
+                                <Setter Property="Background" Value="Transparent"/>
+                            </Style>
+                        </ListView.ItemContainerStyle>
                         <ListView.ItemTemplate>
                             <DataTemplate>
-                                <Border BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="8,8" Margin="0,2" Background="#F8FAFC" CornerRadius="6">
+                                <Border BorderBrush="#E2E8F0" BorderThickness="1" Padding="10,9" Margin="0" Background="#F8FAFC" CornerRadius="8" HorizontalAlignment="Stretch">
                                     <Grid>
                                         <Grid.RowDefinitions>
                                             <RowDefinition Height="Auto"/>
@@ -161,7 +200,7 @@
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
 
-                                        <StackPanel Grid.Column="0">
+                                        <StackPanel Grid.Column="0" Margin="0,0,8,0">
                                             <StackPanel Orientation="Horizontal">
                                                 <TextBlock Text="{Binding StockTakeID, StringFormat='#{0}'}" FontWeight="Bold" Foreground="#0284C7" Margin="0,0,6,0"/>
                                                 <TextBlock Text="{Binding StockTakeDate, StringFormat='dd/MM/yyyy HH:mm'}" FontWeight="SemiBold" Foreground="#0F172A"/>
@@ -170,7 +209,7 @@
                                             <TextBlock Text="{Binding Notes}" FontSize="11" Foreground="#64748B" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"
                                                        Visibility="{Binding Notes, Converter={StaticResource StringToVis}}"/>
                                         </StackPanel>
-                                        
+
                                         <!-- Status Badge -->
                                         <Border Grid.Column="1" CornerRadius="4" Padding="6,2" VerticalAlignment="Top">
                                             <Border.Style>
@@ -199,11 +238,45 @@
                                             </TextBlock>
                                         </Border>
 
-                                        <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,5,0,0">
-                                            <TextBlock Text="{Binding UserName}" Foreground="#94A3B8" FontSize="11"/>
-                                            <TextBlock Text=" • فرق مالي: " Foreground="#94A3B8" FontSize="11"/>
-                                            <TextBlock Text="{Binding TotalDifferenceValue, StringFormat='{}{0:N3}'}" FontWeight="Bold" Foreground="#E11D48" FontSize="11"/>
-                                        </StackPanel>
+                                        <Grid Grid.Row="1" Grid.ColumnSpan="2" Margin="0,7,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+
+                                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding UserName}" Foreground="#94A3B8" FontSize="11" VerticalAlignment="Center"/>
+                                                <TextBlock Text=" • فرق مالي: " Foreground="#94A3B8" FontSize="11" VerticalAlignment="Center"/>
+                                                <TextBlock Text="{Binding TotalDifferenceValue, StringFormat='{}{0:N3}'}" FontWeight="Bold" Foreground="#E11D48" FontSize="11" VerticalAlignment="Center"/>
+                                            </StackPanel>
+
+                                            <!-- Action Icons: Approve/Post (Pending only) & Print -->
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Button Content="✔"
+                                                        Command="{Binding DataContext.ApproveCardCommand, ElementName=root}"
+                                                        CommandParameter="{Binding}"
+                                                        Background="#DCFCE7" Foreground="#15803D"
+                                                        Margin="0,0,5,0"
+                                                        ToolTip="اعتماد وترحيل تسوية الجرد">
+                                                    <Button.Style>
+                                                        <Style TargetType="Button" BasedOn="{StaticResource HistoryCardIconButtonStyle}">
+                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding Status}" Value="Approved">
+                                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Button.Style>
+                                                </Button>
+                                                <Button Content="🖨️"
+                                                        Command="{Binding DataContext.PrintCardCommand, ElementName=root}"
+                                                        CommandParameter="{Binding}"
+                                                        Background="#F3E8FF" Foreground="#7E22CE"
+                                                        Style="{StaticResource HistoryCardIconButtonStyle}"
+                                                        ToolTip="طباعة مستند الجرد"/>
+                                            </StackPanel>
+                                        </Grid>
                                     </Grid>
                                 </Border>
                             </DataTemplate>
@@ -267,7 +340,82 @@
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
 
-                        <TextBlock Text="إنشاء مسودة جرد جديدة" FontSize="18" FontWeight="Bold" Foreground="#0F172A" Margin="0,0,0,15"/>
+                        <!-- Header Row: Dynamic Title + Status Badge -->
+                        <Grid Grid.Row="0" Margin="0,0,0,15">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                <TextBlock FontSize="18" FontWeight="Bold" Foreground="#0F172A">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Text" Value="تعديل مسودة جرد"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsNewEntry}" Value="True">
+                                                    <Setter Property="Text" Value="إنشاء مسودة جرد جديدة"/>
+                                                </DataTrigger>
+                                                <MultiDataTrigger>
+                                                    <MultiDataTrigger.Conditions>
+                                                        <Condition Binding="{Binding IsNewEntry}" Value="False"/>
+                                                        <Condition Binding="{Binding CurrentStockTake.Status}" Value="Approved"/>
+                                                    </MultiDataTrigger.Conditions>
+                                                    <Setter Property="Text" Value="تفاصيل مستند جرد"/>
+                                                </MultiDataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                    <StackPanel.Style>
+                                        <Style TargetType="StackPanel">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsNewEntry}" Value="True">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </StackPanel.Style>
+                                    <TextBlock Text="{Binding CurrentStockTake.StockTakeID, StringFormat='رقم المستند: #{0}'}" FontSize="12" Foreground="#0284C7" FontWeight="Bold"/>
+                                    <TextBlock Text="  •  " FontSize="12" Foreground="#CBD5E1"/>
+                                    <TextBlock Text="{Binding CurrentStockTake.StockTakeDate, StringFormat='dd/MM/yyyy HH:mm'}" FontSize="12" Foreground="#64748B" FontWeight="SemiBold"/>
+                                    <TextBlock Text="  •  " FontSize="12" Foreground="#CBD5E1"/>
+                                    <TextBlock Text="{Binding CurrentStockTake.UserName}" FontSize="12" Foreground="#64748B" FontWeight="SemiBold"/>
+                                </StackPanel>
+                            </StackPanel>
+                            <!-- Status Badge (only for existing records) -->
+                            <Border Grid.Column="1" CornerRadius="6" Padding="12,4" VerticalAlignment="Top">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Background" Value="#FEF9C3"/>
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsNewEntry}" Value="True">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding CurrentStockTake.Status}" Value="Approved">
+                                                <Setter Property="Background" Value="#DCFCE7"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <TextBlock FontWeight="Bold" FontSize="13">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="#854D0E"/>
+                                            <Setter Property="Text" Value="مسودة (قيد المراجعة)"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding CurrentStockTake.Status}" Value="Approved">
+                                                    <Setter Property="Foreground" Value="#166534"/>
+                                                    <Setter Property="Text" Value="✔ معتمد نهائياً"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </Border>
+                        </Grid>
 
                         <!-- Warehouse & Notes -->
                         <Grid Grid.Row="1" Margin="0,0,0,15">
@@ -276,22 +424,24 @@
                                 <ColumnDefinition Width="15"/>
                                 <ColumnDefinition Width="1.5*"/>
                             </Grid.ColumnDefinitions>
-                            
+
                             <StackPanel Grid.Column="0">
                                 <TextBlock Text="المستودع (الجرد الفعلي) *" Foreground="#64748B" Margin="0,0,0,5" FontWeight="Bold"/>
-                                <ComboBox x:Name="WarehouseComboBox"
-                                          ItemsSource="{Binding Warehouses}"
-                                          SelectedValue="{Binding CurrentStockTake.WarehouseID, UpdateSourceTrigger=PropertyChanged}"
-                                          SelectedValuePath="WarehouseID"
-                                          DisplayMemberPath="WarehouseName"
-                                          IsEnabled="{Binding IsWarehouseEnabled}"
-                                          Height="40" VerticalContentAlignment="Center" FontSize="14"
-                                          SelectionChanged="WarehouseComboBox_SelectionChanged"/>
+                                <controls:SearchableDropdown x:Name="WarehouseDropdown"
+                                                             ItemsSource="{Binding FilteredWarehouses}"
+                                                             DisplayMemberPath="WarehouseName"
+                                                             Watermark="اختر المستودع..."
+                                                             Height="40"
+                                                             IsEnabled="{Binding IsStockTakeEditable}"
+                                                             SearchChanged="WarehouseDropdown_SearchChanged"
+                                                             ItemSelected="WarehouseDropdown_ItemSelected"/>
                             </StackPanel>
-                            
+
                             <StackPanel Grid.Column="2">
                                 <TextBlock Text="ملاحظات الجرد:" Foreground="#64748B" Margin="0,0,0,5" FontWeight="Bold"/>
-                                <TextBox Text="{Binding CurrentStockTake.Notes, UpdateSourceTrigger=PropertyChanged}" Height="40" VerticalContentAlignment="Center" Style="{DynamicResource ModernTextBoxStyle}"/>
+                                <TextBox Text="{Binding CurrentStockTake.Notes, UpdateSourceTrigger=PropertyChanged}"
+                                         IsReadOnly="{Binding IsCurrentStockTakeLocked}"
+                                         Height="40" VerticalContentAlignment="Center" Style="{DynamicResource ModernTextBoxStyle}"/>
                             </StackPanel>
                         </Grid>
 
@@ -309,14 +459,23 @@
                                     <ColumnDefinition Width="Auto"/>
                                     <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="قائمة الأصناف المجردة:" FontWeight="Bold" FontSize="15" Foreground="#334155" VerticalAlignment="Center"/>
-                                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="قائمة الأصناف المجردة:" FontWeight="Bold" FontSize="15" Foreground="#334155" VerticalAlignment="Center"/>
+                                    <CheckBox Content="تضمين الأصناف ذات الرصيد صفر"
+                                              IsChecked="{Binding IncludeZeroStock, Mode=TwoWay}"
+                                              Visibility="{Binding IsStockTakeEditable, Converter={StaticResource BoolToVis}}"
+                                              VerticalAlignment="Center" Margin="14,0,0,0"
+                                              FontSize="12" FontWeight="SemiBold" Foreground="#475569" Cursor="Hand"
+                                              ToolTip="عند التفعيل يعرض كل أصناف المستودع بما فيها ذات الرصيد 0، وعند الإلغاء يتجاهل الأصناف ذات الرصيد صفر"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right"
+                                            Visibility="{Binding IsStockTakeEditable, Converter={StaticResource BoolToVis}}">
                                     <Button Content="📥 قالب الجرد" Command="{Binding DownloadTemplateCommand}" Style="{StaticResource ModernButtonStyle}" Background="#10B981" Foreground="White" FontWeight="Bold" Height="34" Margin="0,0,6,0" Padding="12,0" Cursor="Hand"/>
                                     <Button Content="📂 استيراد الإكسيل" Command="{Binding ImportExcelCommand}" Style="{StaticResource ModernButtonStyle}" Background="#8B5CF6" Foreground="White" FontWeight="Bold" Height="34" Margin="0,0,6,0" Padding="12,0" Cursor="Hand"/>
                                     <Button Content="➕ إضافة صنف" Click="BtnAddItem_Click" Style="{StaticResource ModernButtonStyle}" Background="#3B82F6" Foreground="White" FontWeight="Bold" Height="34" Padding="15,0" Cursor="Hand"/>
                                 </StackPanel>
                             </Grid>
-                            
+
                             <!-- Table Column Headers -->
                             <Border Grid.Row="1" Background="#F1F5F9" CornerRadius="8,8,0,0" Padding="8,10" BorderBrush="#E2E8F0" BorderThickness="1,1,1,1">
                                 <Grid>
@@ -361,6 +520,7 @@
                                                 <controls:StockTakeItemRowControl
                                                     ProductsList="{Binding DataContext.AvailableProducts, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                     WarehouseID="{Binding DataContext.CurrentStockTake.WarehouseID, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    IsLocked="{Binding DataContext.IsCurrentStockTakeLocked, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                     RequestAddNewRow="StockTakeItemRow_RequestAddNewRow"
                                                     RequestDeleteRow="StockTakeItemRow_RequestDeleteRow"
                                                     AmountChanged="StockTakeItemRow_AmountChanged"/>
@@ -377,170 +537,91 @@
                                 <TextBlock Text="إجمالي الفروقات المالية:" Foreground="#64748B" FontSize="14" Margin="0,0,8,0" VerticalAlignment="Center"/>
                                 <TextBlock Text="{Binding CurrentStockTake.TotalDifferenceValue, StringFormat='{}{0:N3}'}" FontSize="18" FontWeight="Bold" Foreground="#E11D48" VerticalAlignment="Center"/>
                             </StackPanel>
-                            <Button Content="إلغاء" Command="{Binding RefreshCommand}" Style="{StaticResource ModernButtonStyle}" Background="#95A5A6" Width="100" Margin="0,0,10,0"/>
-                            <Button Content="حفظ كمسودة" Command="{Binding SaveCommand}" Style="{StaticResource ModernButtonStyle}" Background="#2563EB" Width="150"/>
+
+                            <!-- Approve & Post Button (only for saved Pending drafts) -->
+                            <Button Content="✔ اعتماد تسوية الجرد النهائية" Command="{Binding ApproveCommand}" Margin="0,0,10,0" Padding="15,0" Height="36">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource ModernButtonStyle}">
+                                        <Setter Property="Background" Value="#E74C3C"/>
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding IsNewEntry}" Value="False"/>
+                                                    <Condition Binding="{Binding CurrentStockTake.Status}" Value="Pending"/>
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </MultiDataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+
+                            <!-- Print Button: icon only, visible for saved StockTake -->
+                            <Button Width="40" Height="36" Margin="0,0,10,0" Padding="0">
+                                <Button.ToolTip>
+                                    <ToolTip Content="🖨️ طباعة مستند الجرد (PDF)" FontSize="13" FontFamily="Cairo"/>
+                                </Button.ToolTip>
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource ModernButtonStyle}">
+                                        <Setter Property="Content" Value="🖨️"/>
+                                        <Setter Property="FontSize" Value="16"/>
+                                        <Setter Property="Background" Value="#8E44AD"/>
+                                        <Setter Property="Command" Value="{Binding PrintCommand}"/>
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding CurrentStockTake.StockTakeID, FallbackValue=0}" Value="0">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+
+                            <Button Content="إلغاء" Command="{Binding CancelCommand}" Style="{StaticResource ModernButtonStyle}" Background="#95A5A6" Width="90" Height="36" Margin="0,0,10,0"/>
+
+                            <!-- Save / Update / Locked Button -->
+                            <Button Width="150" Height="36">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource ModernButtonStyle}">
+                                        <Setter Property="Content" Value="حفظ كمسودة"/>
+                                        <Setter Property="Background" Value="#2563EB"/>
+                                        <Setter Property="Command" Value="{Binding SaveCommand}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding CurrentStockTake.Status}" Value="Approved">
+                                                <Setter Property="IsEnabled" Value="False"/>
+                                                <Setter Property="Content" Value="✔ تم الاعتماد"/>
+                                                <Setter Property="Background" Value="#94A3B8"/>
+                                            </DataTrigger>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding IsNewEntry}" Value="False"/>
+                                                    <Condition Binding="{Binding CurrentStockTake.Status}" Value="Pending"/>
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter Property="Content" Value="حفظ التعديلات"/>
+                                            </MultiDataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
                         </StackPanel>
                     </Grid>
 
-                    <!-- View Selected Stock Take (Read-Only Detail Card) -->
-                    <Grid>
-                        <Grid.Style>
-                            <Style TargetType="Grid">
-                                <Setter Property="Visibility" Value="Visible"/>
+                    <!-- Placeholder when nothing is open -->
+                    <TextBlock Text="الرجاء اختيار مستند جرد من القائمة أو إنشاء مسودة جديدة."
+                               Foreground="#94A3B8" FontSize="16"
+                               HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed"/>
                                 <Style.Triggers>
-                                    <DataTrigger Binding="{Binding IsEditing}" Value="True">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                    <DataTrigger Binding="{Binding IsEditing}" Value="False">
+                                        <Setter Property="Visibility" Value="Visible"/>
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>
-                        </Grid.Style>
-                        <!-- Placeholder -->
-                        <TextBlock Text="الرجاء اختيار مستند جرد من القائمة أو إنشاء مسودة جديدة." 
-                                   Foreground="#94A3B8" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding SelectedStockTake}" Value="{x:Null}">
-                                            <Setter Property="Visibility" Value="Visible"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
-                        
-                        <!-- Selected Document Content -->
-                        <Grid>
-                            <Grid.Style>
-                                <Style TargetType="Grid">
-                                    <Setter Property="Visibility" Value="Visible"/>
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding SelectedStockTake}" Value="{x:Null}">
-                                            <Setter Property="Visibility" Value="Collapsed"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Grid.Style>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="*"/>
-                                <RowDefinition Height="Auto"/>
-                            </Grid.RowDefinitions>
-
-                            <Grid Margin="0,0,0,15">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                
-                                <StackPanel>
-                                    <TextBlock Text="{Binding SelectedStockTake.StockTakeDate, StringFormat='مستند جرد بتاريخ: dd/MM/yyyy HH:mm'}" FontSize="18" FontWeight="Bold" Foreground="#0F172A"/>
-                                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                                        <Border Background="#EFF6FF" CornerRadius="4" Padding="8,3">
-                                            <StackPanel Orientation="Horizontal">
-                                                <TextBlock Text="🏭 " FontSize="13"/>
-                                                <TextBlock Text="المستودع: " FontSize="13" Foreground="#3B82F6" FontWeight="Bold"/>
-                                                <TextBlock Text="{Binding SelectedStockTake.WarehouseName}" FontSize="13" Foreground="#1D4ED8" FontWeight="Bold"/>
-                                            </StackPanel>
-                                        </Border>
-                                        <Border Background="#F0FDF4" CornerRadius="4" Padding="8,3" Margin="8,0,0,0">
-                                            <StackPanel Orientation="Horizontal">
-                                                <TextBlock Text="👤 " FontSize="13"/>
-                                                <TextBlock Text="بواسطة: " FontSize="13" Foreground="#16A34A" FontWeight="Bold"/>
-                                                <TextBlock Text="{Binding SelectedStockTake.UserName}" FontSize="13" Foreground="#15803D" FontWeight="Bold"/>
-                                            </StackPanel>
-                                        </Border>
-                                    </StackPanel>
-                                    <TextBlock Text="{Binding SelectedStockTake.Notes}" Foreground="#64748B" Margin="0,5,0,0" TextWrapping="Wrap"
-                                               Visibility="{Binding SelectedStockTake.Notes, Converter={StaticResource StringToVis}}"/>
-                                </StackPanel>
-
-                                <!-- Status Tag -->
-                                <Border Grid.Column="1" CornerRadius="6" Padding="12,4" VerticalAlignment="Top">
-                                    <Border.Style>
-                                        <Style TargetType="Border">
-                                            <Setter Property="Background" Value="#FEF9C3"/>
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding SelectedStockTake.Status}" Value="Approved">
-                                                    <Setter Property="Background" Value="#DCFCE7"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Border.Style>
-                                    <TextBlock FontWeight="Bold" FontSize="13">
-                                        <TextBlock.Style>
-                                            <Style TargetType="TextBlock">
-                                                <Setter Property="Foreground" Value="#854D0E"/>
-                                                <Setter Property="Text" Value="مسودة (قيد المراجعة)"/>
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding SelectedStockTake.Status}" Value="Approved">
-                                                        <Setter Property="Foreground" Value="#166534"/>
-                                                        <Setter Property="Text" Value="✔ معتمد نهائياً"/>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </TextBlock.Style>
-                                    </TextBlock>
-                                </Border>
-                            </Grid>
-
-                            <!-- Read-only Details DataGrid -->
-                            <DataGrid Grid.Row="1" ItemsSource="{Binding SelectedStockTake.Details}" AutoGenerateColumns="False" IsReadOnly="True" RowHeight="32" FontWeight="Bold">
-                                <DataGrid.Columns>
-                                    <DataGridTextColumn Header="كود الصنف" Binding="{Binding ProductCode}" Width="100"/>
-                                    <DataGridTextColumn Header="المنتج" Binding="{Binding ProductName}" Width="*"/>
-                                    <DataGridTextColumn Header="الكمية الدفترية" Binding="{Binding SystemQuantity, StringFormat='N2'}" Width="110" ElementStyle="{StaticResource CenterDataGridCellStyle}"/>
-                                    <DataGridTextColumn Header="الكمية الفعلية" Binding="{Binding ActualQuantity, StringFormat='N2'}" Width="110" ElementStyle="{StaticResource CenterDataGridCellStyle}"/>
-                                    <DataGridTextColumn Header="الفرق" Binding="{Binding DifferenceQuantity, StringFormat='N2'}" Width="90" ElementStyle="{StaticResource CenterDataGridCellStyle}"/>
-                                    <DataGridTextColumn Header="تكلفة الوحدة" Binding="{Binding CostPrice, StringFormat='N3'}" Width="100" ElementStyle="{StaticResource CenterDataGridCellStyle}"/>
-                                    <DataGridTextColumn Header="قيمة الفرق" Binding="{Binding DifferenceValue, StringFormat='N3'}" Width="120" ElementStyle="{StaticResource CenterDataGridCellStyle}"/>
-                                </DataGrid.Columns>
-                            </DataGrid>
-
-                            <!-- Footer for Selected Document -->
-                            <Border Grid.Row="2" Background="#F8FAFC" CornerRadius="6" Padding="15" Margin="0,15,0,0">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-
-                                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,20,0">
-                                        <TextBlock Text="إجمالي الفروقات المالية:" FontSize="15" Foreground="#64748B" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                                        <TextBlock Text="{Binding SelectedStockTake.TotalDifferenceValue, StringFormat='{}{0:N3}'}" FontSize="20" FontWeight="Bold" Foreground="#E11D48" VerticalAlignment="Center"/>
-                                    </StackPanel>
-
-                                    <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                        <Button Content="🖨️ طباعة المستند" Command="{Binding PrintCommand}" Style="{StaticResource ModernButtonStyle}" Background="#27AE60" Height="36" Padding="15,0" Margin="0,0,10,0"/>
-                                        <Button Content="✔ اعتماد تسوية الجرد النهائية" Command="{Binding ApproveCommand}" Height="36" Padding="15,0" Margin="0,0,10,0">
-                                            <Button.Style>
-                                                <Style TargetType="Button" BasedOn="{StaticResource ModernButtonStyle}">
-                                                    <Setter Property="Background" Value="#E74C3C"/>
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding SelectedStockTake.Status}" Value="Approved">
-                                                            <Setter Property="Visibility" Value="Collapsed"/>
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </Button.Style>
-                                        </Button>
-                                        <Button Content="✏️ تعديل المسودة" Command="{Binding EditCommand}" Height="36" Padding="15,0">
-                                            <Button.Style>
-                                                <Style TargetType="Button" BasedOn="{StaticResource ModernButtonStyle}">
-                                                    <Setter Property="Background" Value="#3498DB"/>
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding SelectedStockTake.Status}" Value="Approved">
-                                                            <Setter Property="Visibility" Value="Collapsed"/>
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </Button.Style>
-                                        </Button>
-                                    </StackPanel>
-                                </Grid>
-                            </Border>
-                        </Grid>
-                    </Grid>
+                        </TextBlock.Style>
+                    </TextBlock>
                 </Grid>
             </Border>
         </Grid>

@@ -223,6 +223,7 @@ Namespace Helpers
         Public Const SP_TRANSFER_DELETE As String = "[Inventory].[sp_Transfer_Delete]"
         Public Const SP_TRANSFER_GET_BY_ID As String = "[Inventory].[sp_Transfer_GetByID]"
         Public Const SP_TRANSFER_GET_PAGED As String = "[Inventory].[sp_Transfer_GetPaged]"
+        Public Const SP_TRANSFER_CHECK_UNPOST_IMPACT As String = "[Inventory].[sp_Transfer_CheckUnpostImpact]"
         Public Const SP_CANCELLED_TRANSFER_GET_PAGED As String = "[Inventory].[sp_CancelledTransfer_GetPaged]"
         Public Const SP_CANCELLED_TRANSFER_GET_BY_ID As String = "[Inventory].[sp_CancelledTransfer_GetByID]"
 
@@ -232,6 +233,7 @@ Namespace Helpers
         Public Const SP_INVOICE_GET_FILTERED As String = "[Sales].[sp_Invoice_GetFiltered]"
         Public Const SP_INVOICE_GET_DASHBOARD_STATS As String = "[Sales].[sp_Invoice_GetDashboardStats]"
         Public Const SP_INVOICE_ADD_PAYMENT As String = "[Sales].[sp_Invoice_AddPayment]"
+        Public Const SP_INVOICE_CHECK_UNPOST_IMPACT As String = "[Sales].[sp_Invoice_CheckUnpostImpact]"
         Public Const SP_INVOICEDETAILS_GETBYINVID As String = "[Sales].[sp_InvoiceDetails_GetByInvID]"
 
         ' =============================================
@@ -254,7 +256,7 @@ Namespace Helpers
         Public Const SP_REPORT_STOCKMOVEMENT As String = "[Reports].[sp_Report_StockMovement]"
         Public Const SP_REPORT_EXPENSESANALYSIS As String = "[Reports].[sp_Report_ExpensesAnalysis]"
         Public Const SP_REPORT_QUOTATIONSSTATUS As String = "[Reports].[sp_Report_QuotationsStatus]"
-        Public Const SP_REPORT_TOPSUPPLIERS As String = "[Reports].[topSuppliers]"
+        Public Const SP_REPORT_TOPSUPPLIERS As String = "[Reports].[sp_Report_TopSuppliers]"
 
         ' --- Customer Profitability Reports ---
         Public Const SP_REPORT_CUSTOMERSALESSUMMARY As String = "[Sales].[sp_Report_CustomerSalesSummary]"

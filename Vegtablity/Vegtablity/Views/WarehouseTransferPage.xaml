@@ -60,6 +60,9 @@
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button Content="← العودة للسجل" Click="BackToDashboardButton_Click"
                             Style="{DynamicResource ModernButtonStyle}" Background="#475569" Margin="0,0,8,0"/>
+                    <Button Content="🗺️ آلية المصنّعات" Command="{Binding ToggleGuideCardCommand}"
+                            Style="{DynamicResource ModernButtonStyle}" Background="#0F766E" Margin="0,0,8,0"
+                            ToolTip="عرض الرسم الإرشادي لآلية عمل المنتجات المصنّعة في التصنيع والتحويل والبيع"/>
                     <Button Content="📋" Command="{Binding DownloadTemplateCommand}"
                             Style="{DynamicResource ModernButtonStyle}" Background="#0891B2" Margin="0,0,6,0" Padding="12,8"
                             ToolTip="تنزيل قالب Excel للتحويل المخزني"/>
@@ -328,6 +331,60 @@
                     </Grid>
                 </Border>
             </Grid>
+        </Border>
+
+        <!-- 4. Floating Visual Guide Overlay Card (Collapsed by default — zero layout impact) -->
+        <Border Grid.Row="0" Grid.RowSpan="3"
+                Panel.ZIndex="90"
+                Visibility="{Binding IsGuideCardOpen, Converter={StaticResource BoolToVis}}"
+                VerticalAlignment="Top"
+                HorizontalAlignment="Right"
+                Margin="0,68,20,0"
+                MaxWidth="520"
+                Background="White"
+                BorderBrush="#0F766E"
+                BorderThickness="1.5"
+                CornerRadius="12"
+                Padding="16">
+            <Border.Effect>
+                <DropShadowEffect Color="#0F172A" Opacity="0.22" BlurRadius="22" ShadowDepth="6"/>
+            </Border.Effect>
+            <StackPanel>
+                <Grid Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="🗺️" FontSize="18" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="آلية عمل المنتجات المصنّعة (التصنيع ← التحويل ← البيع)" FontSize="14" FontWeight="Bold" Foreground="#0F766E" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <Button Grid.Column="1" Content="✕" Command="{Binding CloseGuideCardCommand}"
+                            Background="#F1F5F9" Foreground="#475569" BorderThickness="0"
+                            Width="28" Height="28" FontWeight="Bold" Cursor="Hand" ToolTip="إغلاق"/>
+                </Grid>
+
+                <Border Background="#FFFBEB" BorderBrush="#FCD34D" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,8">
+                    <StackPanel>
+                        <TextBlock Text="1️⃣ مخزن التصنيع (مخزن الوصفة المعتمد)" FontSize="12.5" FontWeight="Bold" Foreground="#92400E" Margin="0,0,0,3"/>
+                        <TextBlock Text="رصيده من المنتج المصنّع = 0، ولديه مواد خام/عادية/وسيطة. عند البيع المباشر أو التحويل منه ← تخصم مكونات الوصفة من رصيده." TextWrapping="Wrap" FontSize="11.5" Foreground="#78350F"/>
+                    </StackPanel>
+                </Border>
+
+                <Border Background="#F0FDF4" BorderBrush="#86EFAC" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,8">
+                    <StackPanel>
+                        <TextBlock Text="2️⃣ أثر سند التحويل المخزني" FontSize="12.5" FontWeight="Bold" Foreground="#166534" Margin="0,0,0,3"/>
+                        <TextBlock Text="يخصم المواد الأولية والعادية والوسيطة من مخزن التصنيع المصدر، ويزيد رصيد المنتج المصنّع الجاهز في المخزن المحوّل له (الوجهة)." TextWrapping="Wrap" FontSize="11.5" Foreground="#14532D"/>
+                    </StackPanel>
+                </Border>
+
+                <Border Background="#EFF6FF" BorderBrush="#93C5FD" BorderThickness="1" CornerRadius="8" Padding="10">
+                    <StackPanel>
+                        <TextBlock Text="3️⃣ مخزن البيع (المحوّل له)" FontSize="12.5" FontWeight="Bold" Foreground="#1D4ED8" Margin="0,0,0,3"/>
+                        <TextBlock Text="يمتلك رصيداً محوّلاً من المنتج الجاهز (وليس مخزن الوصفة) ← عند البيع منه يخصم من رصيد المنتج الجاهز نفسه حتى لو بالسالب لحين التسوية، دون لمس المواد الخام." TextWrapping="Wrap" FontSize="11.5" Foreground="#1E3A8A"/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
         </Border>
     </Grid>
 </UserControl>

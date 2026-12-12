@@ -362,7 +362,9 @@ Namespace ViewModels
             End Try
         End Sub
 
-        Public Sub LoadQuotes()
+        Public Sub LoadQuotes(Optional preserveState As Boolean = False)
+            Dim prevType As String = If(preserveState AndAlso SelectedQuote IsNot Nothing, SelectedQuote.QuoteType, Nothing)
+            Dim prevID As Integer = If(preserveState AndAlso SelectedQuote IsNot Nothing, SelectedQuote.QuoteID, 0)
             Try
                 IsLoading = True
                 RefreshPermissions()
@@ -409,7 +411,11 @@ Namespace ViewModels
                 End If
 
                 UpdateKpiCards()
-                ApplyInMemoryFilters()
+                ApplyInMemoryFilters(preservePage:=preserveState)
+
+                If preserveState AndAlso prevID > 0 AndAlso Not String.IsNullOrEmpty(prevType) Then
+                    SelectedQuote = Quotes.FirstOrDefault(Function(q) q.QuoteID = prevID AndAlso q.QuoteType = prevType)
+                End If
             Catch ex As Exception
                 Errors.SnapMessageService.ShowError(ex, "حدث خطأ أثناء تحميل سجل عروض الأسعار.", "QuoteDashboard")
             Finally
@@ -430,7 +436,7 @@ Namespace ViewModels
             Return True
         End Function
 
-        Private Sub ApplyInMemoryFilters()
+        Private Sub ApplyInMemoryFilters(Optional preservePage As Boolean = False)
             _filteredQuotes.Clear()
 
             Dim rawSearch = If(SearchText, String.Empty).Trim()
@@ -463,8 +469,14 @@ Namespace ViewModels
                 _filteredQuotes.Add(item)
             Next
 
-            _currentPage = 0
+            If Not preservePage Then
+                _currentPage = 0
+            End If
             TotalCount = _filteredQuotes.Count
+            If preservePage Then
+                _currentPage = Math.Max(0, Math.Min(_currentPage, TotalPages - 1))
+            End If
+            OnPropertyChanged(NameOf(CurrentPage))
             UpdatePaginationState()
             BuildCurrentPageRows()
         End Sub
@@ -504,6 +516,7 @@ Namespace ViewModels
             Dim item = If(TryCast(parameter, QuoteDashboardItem), SelectedQuote)
             If item Is Nothing Then Return
 
+            SelectedQuote = item
             If item.QuoteType = "Customer" AndAlso item.SourceCustomerQuote IsNot Nothing Then
                 RaiseEvent RequestOpenCustomerQuote(item.SourceCustomerQuote)
             ElseIf item.QuoteType = "Supplier" AndAlso item.SourceSupplierQuote IsNot Nothing Then

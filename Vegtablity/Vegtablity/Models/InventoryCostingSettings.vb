@@ -8,11 +8,12 @@ Namespace Models
         Public Property SettingID As Integer = 1
         Public Property PurchaseInvoicePriceMode As String = "LastPurchasePrice"
         Public Property TransferRawNormalCostMode As String = "LastPurchasePrice"
-        Public Property TransferManufacturedCostMode As String = "RecipeCost"
+        Public Property TransferManufacturedCostMode As String = "AvgCostThenCatalog"
         Public Property WastageCostMode As String = "AvgCostPrice"
         Public Property StockTakeCostMode As String = "AvgCostPrice"
         Public Property RecipeCostCalculationMode As String = "AvgCostPrice"
         Public Property FilterTransferProductsByWarehouseStock As Boolean = True
+        Public Property ManufacturedCostPriorityMode As String = "AvgCostThenCatalog"
         Public Property IsApproved As Boolean = False
         Public Property UpdatedBy As String = "System"
         Public Property UpdatedAt As DateTime = DateTime.Now

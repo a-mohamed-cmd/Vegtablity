@@ -61,6 +61,8 @@ Namespace Views
                         If sb IsNot Nothing Then sb.Begin(Me)
                     End If
                 End If
+            ElseIf e.PropertyName = "CurrentPage" AndAlso Not _isInternalStackNav Then
+                _backStack.Clear()
             ElseIf e.PropertyName = "ExpandedParentItem" Then
                 Dim vm = TryCast(Me.DataContext, ViewModels.DashboardViewModel)
                 If vm IsNot Nothing AndAlso vm.ExpandedParentItem IsNot Nothing Then
@@ -89,6 +91,7 @@ Namespace Views
 
         ''' <summary>Navigation stack for back-button support</summary>
         Private ReadOnly _backStack As New Stack(Of System.Windows.Controls.UserControl)()
+        Private _isInternalStackNav As Boolean = False
 
         ''' <summary>Allows child pages to push a new page into the content area</summary>
         ''' <param name="page">Page to navigate to</param>
@@ -97,11 +100,16 @@ Namespace Views
                               Optional keepCurrentInStack As Boolean = False)
             Dim vm = TryCast(Me.DataContext, ViewModels.DashboardViewModel)
             If vm IsNot Nothing Then
-                If keepCurrentInStack AndAlso vm.CurrentPage IsNot Nothing Then
-                    _backStack.Push(vm.CurrentPage)
-                End If
-                vm.CurrentPage = page
-                vm.IsHomePage = False
+                _isInternalStackNav = True
+                Try
+                    If keepCurrentInStack AndAlso vm.CurrentPage IsNot Nothing Then
+                        _backStack.Push(vm.CurrentPage)
+                    End If
+                    vm.CurrentPage = page
+                    vm.IsHomePage = False
+                Finally
+                    _isInternalStackNav = False
+                End Try
             End If
         End Sub
 
@@ -109,8 +117,13 @@ Namespace Views
         Public Sub GoBack()
             Dim vm = TryCast(Me.DataContext, ViewModels.DashboardViewModel)
             If vm IsNot Nothing AndAlso _backStack.Count > 0 Then
-                vm.CurrentPage = _backStack.Pop()
-                vm.IsHomePage = False
+                _isInternalStackNav = True
+                Try
+                    vm.CurrentPage = _backStack.Pop()
+                    vm.IsHomePage = False
+                Finally
+                    _isInternalStackNav = False
+                End Try
             End If
         End Sub
 
@@ -118,6 +131,13 @@ Namespace Views
         Public ReadOnly Property CanGoBack As Boolean
             Get
                 Return _backStack.Count > 0
+            End Get
+        End Property
+
+        ''' <summary>Returns the top page on the back stack without removing it</summary>
+        Public ReadOnly Property PeekBackPage As System.Windows.Controls.UserControl
+            Get
+                Return If(_backStack.Count > 0, _backStack.Peek(), Nothing)
             End Get
         End Property
 

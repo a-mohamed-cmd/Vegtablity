@@ -461,10 +461,14 @@ Namespace ViewModels
         End Function
 
         Private Sub ExecuteUnpostInvoice(parameter As Object)
-            If Not Errors.SnapMessageService.Confirm(
+            Dim defaultMsg =
                 "تحذير: إلغاء الترحيل سيعكس المخزون ويحذف القيود." & vbCrLf &
                 "ستعود الفاتورة لوضع مسودة حيث يمكنك تعديلها ثم إعادة الترحيل." & vbCrLf & vbCrLf &
-                "هل أنت متأكد؟",
+                "هل أنت متأكد؟"
+            Dim confirmMsg = _invoiceService.CheckPurchaseUnpostImpact(CurrentInvoice.InvID).BuildWarningMessage("فاتورة المشتريات", defaultMsg)
+
+            If Not Errors.SnapMessageService.Confirm(
+                confirmMsg,
                 "إلغاء الترحيل", Errors.SnapConfirmIntent.WarningAction, "نعم، إلغاء الترحيل", "تراجع") Then Return
 
             Try

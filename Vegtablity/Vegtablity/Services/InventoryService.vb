@@ -57,7 +57,8 @@ Namespace Services
                         .StockTakeCostMode = settings.StockTakeCostMode,
                         .RecipeCostCalculationMode = settings.RecipeCostCalculationMode,
                         .UpdatedBy = updatedBy,
-                        .FilterTransferProductsByWarehouseStock = settings.FilterTransferProductsByWarehouseStock
+                        .FilterTransferProductsByWarehouseStock = settings.FilterTransferProductsByWarehouseStock,
+                        .ManufacturedCostPriorityMode = If(String.IsNullOrWhiteSpace(settings.ManufacturedCostPriorityMode), "AvgCostThenCatalog", settings.ManufacturedCostPriorityMode)
                     },
                     commandType:=CommandType.StoredProcedure)
             End Using

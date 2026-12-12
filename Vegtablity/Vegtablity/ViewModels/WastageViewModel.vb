@@ -213,6 +213,8 @@ Namespace ViewModels
         Public Property RefreshCommand As ICommand
         Public Property RemoveItemCommand As ICommand
         Public Property PrintCommand As ICommand
+        Public Property PostCardCommand As ICommand
+        Public Property PrintCardCommand As ICommand
         Public Property ImportFromExcelCommand As ICommand
         Public Property DownloadTemplateCommand As ICommand
         Public Property ClearHistoryFilterCommand As ICommand
@@ -230,6 +232,8 @@ Namespace ViewModels
             RefreshCommand = New RelayCommand(AddressOf LoadHistory)
             RemoveItemCommand = New RelayCommand(AddressOf RemoveItem)
             PrintCommand = New RelayCommand(AddressOf PrintWastage, AddressOf CanPrint)
+            PostCardCommand = New RelayCommand(AddressOf ExecutePostCard, AddressOf CanExecutePostCard)
+            PrintCardCommand = New RelayCommand(AddressOf ExecutePrintCard, AddressOf CanExecutePrintCard)
             ImportFromExcelCommand = New RelayCommand(AddressOf ImportFromExcel, AddressOf CanImport)
             DownloadTemplateCommand = New RelayCommand(AddressOf DownloadTemplate, AddressOf CanImport)
             ClearHistoryFilterCommand = New RelayCommand(AddressOf ClearHistoryFilter)
@@ -549,11 +553,28 @@ Namespace ViewModels
         End Function
 
         Private Sub Post()
+            ExecutePostWastage(CurrentWastage)
+        End Sub
+
+        Private Function CanExecutePostCard(parameter As Object) As Boolean
+            Dim header = TryCast(parameter, WastageHeader)
+            Return header IsNot Nothing AndAlso Not header.IsPosted AndAlso header.WastageID > 0
+        End Function
+
+        Private Sub ExecutePostCard(parameter As Object)
+            ExecutePostWastage(TryCast(parameter, WastageHeader))
+        End Sub
+
+        Private Sub ExecutePostWastage(target As WastageHeader)
+            If target Is Nothing OrElse target.IsPosted OrElse target.WastageID <= 0 Then Return
             If Errors.SnapMessageService.Confirm(Errors.SystemMessages.Wastage.ConfirmPostMessage,
                                                  Errors.SystemMessages.Wastage.ConfirmPostTitle, Errors.SnapConfirmIntent.WarningAction, Errors.SystemMessages.Wastage.ConfirmPostBtn, Errors.SystemMessages.Common.BtnCancel) Then
                 Try
-                    _wastageService.PostWastage(CurrentWastage.WastageID)
-                    CurrentWastage.IsPosted = True
+                    _wastageService.PostWastage(target.WastageID)
+                    target.IsPosted = True
+                    If CurrentWastage IsNot Nothing AndAlso CurrentWastage.WastageID = target.WastageID Then
+                        CurrentWastage.IsPosted = True
+                    End If
                     Errors.SnapMessageService.ShowSuccess(Errors.SystemMessages.Wastage.PostedSuccess, "نجاح")
                     LoadHistory()
                 Catch ex As Exception
@@ -590,21 +611,34 @@ Namespace ViewModels
         End Function
 
         Private Sub PrintWastage()
+            ExecutePrintWastage(CurrentWastage)
+        End Sub
+
+        Private Function CanExecutePrintCard(parameter As Object) As Boolean
+            Dim header = TryCast(parameter, WastageHeader)
+            Return header IsNot Nothing AndAlso header.WastageID > 0
+        End Function
+
+        Private Sub ExecutePrintCard(parameter As Object)
+            ExecutePrintWastage(TryCast(parameter, WastageHeader))
+        End Sub
+
+        Private Sub ExecutePrintWastage(target As WastageHeader)
             Try
-                If CurrentWastage Is Nothing OrElse CurrentWastage.WastageID = 0 Then
+                If target Is Nothing OrElse target.WastageID = 0 Then
                     RaiseEvent RequestSnackbar(Errors.SystemMessages.Wastage.SaveBeforePrint)
                     Return
                 End If
                 ' Ensure details are loaded for printing
-                If CurrentWastage.Details Is Nothing OrElse CurrentWastage.Details.Count = 0 Then
-                    Dim details = _wastageService.GetWastageDetails(CurrentWastage.WastageID)
-                    CurrentWastage.Details = New System.Collections.ObjectModel.ObservableCollection(Of WastageDetails)(details)
+                If target.Details Is Nothing OrElse target.Details.Count = 0 Then
+                    Dim details = _wastageService.GetWastageDetails(target.WastageID)
+                    target.Details = New System.Collections.ObjectModel.ObservableCollection(Of WastageDetails)(details)
                 End If
                 ' Attach warehouse name for print
-                Dim wh = Warehouses.FirstOrDefault(Function(w) w.WarehouseID = CurrentWastage.WarehouseID)
-                If wh IsNot Nothing Then CurrentWastage.WarehouseName = wh.WarehouseName
+                Dim wh = Warehouses.FirstOrDefault(Function(w) w.WarehouseID = target.WarehouseID)
+                If wh IsNot Nothing Then target.WarehouseName = wh.WarehouseName
 
-                Helpers.ReportExporter.ExportWastageVoucherToPdf(CurrentWastage)
+                Helpers.ReportExporter.ExportWastageVoucherToPdf(target)
             Catch ex As Exception
                 Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.Wastage.PrintError)
             End Try

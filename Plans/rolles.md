@@ -59,21 +59,35 @@
 
 ---
 
-## 4. الأولوية للـ Triggers وتقسيمها إلى Stored Procedures حسب الأحداث (SQL MVVM)
+## 4. الأولوية للـ Triggers وتقسيم التريجرات والإجراءات الكبيرة إلى SPs فرعية متخصصة (SQL MVVM)
 
 1. **الأفضلية للـ Trigger في الأحداث التلقائية:**
    - أي عملية مترابطة ناتجة عن تغيير حالة أو إدخال أو حذف (مثل: القيود المحاسبية التلقائية، خصم/إرجاع المخزون، ترحيل الفواتير والسندات عند إغلاق الوردية، أرشفة الفواتير المحذوفة، عكس القيود عند الاسترداد أو التراجع) **تُنفّذ داخل `TRIGGER`** وليس مبعثرة في أكواد التطبيقات أو مكررة داخل الـ SP المُحدِّث، وذلك لضمان الذرية ووحدة المعالجة عبر جميع المنصات (WPF / API / Flutter).
    - **منع الازدواجية:** إذا كان الـ `Trigger` ينفذ أثراً محاسبياً أو ترحيلياً عند حدث معين (مثل تغيير `Status = 'Closed'` أو تغيير `LinkStatus = 'Paid'`)، يُمنع تكرار نفس المنطق داخل الـ `Stored Procedure` المُسبِّب للحدث.
 
-2. **تقسيم التريجر حسب الأحداث إلى إجراءات مخزنة مستقلة (`Event SPs`):**
-   - يعمل الـ `Trigger` كطبقة تنسيق (`Coordinator`) فقط:
+2. **الإلزام بتقسيم أي Trigger أو Stored Procedure مركّب إلى إجراءات فرعية أحادية المسؤولية (`Single-Responsibility Sub-SPs`):**
+   - **يُمنع تضخم الـ Trigger أو الـ Stored Procedure** بدمج أكثر من مسؤولية تشغيلية (مثل: إعادة التسعير + تفكيك الوصفات + تحديث الأرصدة + القيود المحاسبية + منطق إلغاء الترحيل) داخل كتلة برمجية واحدة طويلة.
+   - يعمل الـ `Trigger` أو الإجراء الأعلى كـ **منسّق خفيف (`Coordinator`)** فقط:
      - يتحقق سريعاً من الشروط (`IF NOT UPDATE(...) RETURN;`).
-     - يلتقط البيانات المتأثرة من `inserted` / `deleted`.
-     - **يُقسم التنفيذ** باستدعاء `Stored Procedure` مخصص وواضح لكل حدث فرعي:
-       - مثال: حدث إرجاع حالة أو أرشفة أو تسوية يستدعي إجراءً مخزناً مستقلاً مثل:
-         - `[Sales].[sp_CancelledInvoice_SaveSnapshot]` داخل `[Sales].[trg_InvoiceHeader_DeleteCascade]`
-         - `[Sales].[sp_InvoicePaymentLink_RevertToPending]` داخل `[Sales].[trg_InvoicePaymentLinks_OnStatusRefunded]`
-   - هذا التقسيم يسهّل الصيانة، يمنع تضخم التريجرات، ويحقق مبدأ **MVVM** حتى داخل قاعدة البيانات.
+     - ينشئ جداول مرحلية مؤقتة موحّدة لنقل نطاق الصفوف المتأثرة (مثل `#TrgInserted/#TrgDeleted` أو `#TrfInserted/#TrfDeleted` أو `#WstInserted/#WstDeleted`) داخل حماية `SAVE TRANSACTION`.
+     - **يُفوّض التنفيذ** إلى إجراءات مخزنة فرعية مستقلة وواضحة الاسم، كل منها مرتبط بعملية منفصلة واحدة فقط (مع فحص `IF OBJECT_ID('tempdb..#...') IS NULL THROW` وحماية `SAVE TRANSACTION` داخل كل SP فرعي):
+       - **فواتير المبيعات والمشتريات (`[Sales].[trg_Invoice_Post]`):**
+         - `[Inventory].[sp_ProductStock_UpdateLastPurchasePrice]` ← تحديث آخر سعر شراء في كل المخازن واستعادته عند الإلغاء.
+         - `[Sales].[sp_Invoice_Post_Inventory]` ➔ يوزّع بين `[Sales].[sp_Invoice_Post_Inventory_Apply]` (الترحيل) و`[Sales].[sp_Invoice_Unpost_Inventory_Reverse]` (إلغاء الترحيل).
+         - `[Sales].[sp_Invoice_Post_InvoiceJournals]` و`[Sales].[sp_Invoice_Post_PaymentJournals]` ← القيود المحاسبية.
+       - **التحويلات المخزنية (`[Inventory].[trg_Transfer_Post]`):**
+         - `[Inventory].[sp_Transfer_Post_RevalueDraftCosts]` ← التحقق وإعادة تسعير بنود المسودة لحظة الترحيل.
+         - `[Inventory].[sp_Transfer_Post_StockEffects]` ← التفكيك الورقي والخصم والإضافة ومزامنة الوصفات.
+         - `[Inventory].[sp_Transfer_Post_Journals]` ← تحديث إجماليات الرأس والقيود المحاسبية.
+         - `[Inventory].[sp_Transfer_Unpost_StockAndJournals]` ← عكس الكميات ومتوسط التكلفة وإعادة احتساب الوصفات وحذف القيود.
+       - **الهوالك والتوالف (`[Inventory].[trg_Wastage_Post]`):**
+         - `[Inventory].[sp_Wastage_Post_StockAndJournals]` ← الترحيل والتفكيك والقيود المحاسبية.
+         - `[Inventory].[sp_Wastage_Unpost_StockAndJournals]` ← إلغاء الترحيل وإرجاع الأرصدة وحذف القيود.
+       - **الجرد الآلي (`[Inventory].[trg_StockTake_Approve]`):**
+         - `[Inventory].[sp_StockTake_Approve_StockEffects]` ← تسوية أرصدة `ProductStock` للمستودع المحفوظ في ورقة الجرد.
+         - `[Inventory].[sp_StockTake_Approve_Journals]` ← تسجيل قيود العجز والزيادة باستخدام حساب المخزن `Warehouses.AccountID`.
+       - **الأرشفة وبوابات الدفع:** `[Sales].[sp_CancelledInvoice_SaveSnapshot]` و`[Sales].[sp_InvoicePaymentLink_RevertToPending]`.
+   - هذا التقسيم يسهّل الصيانة والتحليل والاختبار، ويحقق مبدأ **MVVM** بالكامل داخل قاعدة البيانات.
 
 ---
 
@@ -178,8 +192,11 @@ END
 
 1. **تأمين العمليات الحرجة ومنع التكرار (`Idempotency & Concurrency`):**
    - أي مستند حفظ رئيسي (فواتير، سندات، تحويلات) يلتزم بحماية عدم التكرار على مستوى الواجهة (`_isSaving` / `_isSubmittingInvoice`)، وبصمة التحقق من المدخلات المالية والكمية، وحفظ اسم الجهاز (`DeviceName`) ومفتاح عدم التكرار (`ClientRequestId` مع فهرس فريد مصفى في SQL).
-2. **التوافق الرجعي وعدم الإضرار بالنسخ القائمة (`Backward Compatibility`):**
-   - أي معامل جديد يُضاف إلى `Stored Procedure` يجب أن يملك قيمة افتراضية (`= NULL` أو `= 0`)، وأي تعديل يجب أن يحافظ على المسارات القائمة دون تراجع في الأداء أو تعارض مع النسخ السابقة.
+2. **التوافق الرجعي وعدم الإضرار بالنسخ القائمة وترقية بيانات النسخ القديمة (`Backward Compatibility & Safe Data Upgrades`):**
+   - أي معامل جديد يُضاف إلى `Stored Procedure` يجب أن يملك قيمة افتراضية (`= NULL` أو `= 0` أو القيمة القياسية المناسبة)، وأي تعديل يجب أن يحافظ على المسارات القائمة دون تراجع في الأداء أو تعارض مع النسخ السابقة.
+   - **حماية بيانات المستخدمين عند ترقية النسخ القديمة:**
+     - يُمنع منعاً باتاً افتراض وجود أعمدة جديدة معبأة في السجلات التاريخية التي أنشأتها نسخ سابقة؛ أي عمود جديد يُضاف إلى جدول قائم (مثل `Recipes.WarehouseID`, `ExplodedDetailsJson`, `WasExploded`) يجب أن يقبل `NULL` أو يحمل `DEFAULT` صريحاً مع فحص `COL_LENGTH(...) IS NULL`.
+     - أي منطق في `Trigger` أو `Stored Procedure` (مثل الترحيل وإلغاء الترحيل أو التسعير) يجب أن يتضمن مسار `Fallback` صريحاً للسجلات القديمة التي تحتوي على `NULL` (مثل وصفات بدون `WarehouseID` أو تفاصيل بدون `ExplodedDetailsJson`) حتى لا يحدث تضارب في الأرصدة أو القيود المحاسبية عند ترقية قاعدة بيانات قائمة.
 3. **عدم تكرار المنطق (`DRY`) وتوحيد رسائل الخطأ:**
    - الدوال المشتركة (مثل `FilterPartners`, `FilterWarehouses`, محركات الطباعة) تُوضع في خدمات/مساعدات مشتركة بدلاً من نسخها في كل ViewModel.
    - عرض الأخطاء والرسائل الإرشادية يتم حصراً عبر `SnapMessageService` (WPF) و `DbErrorHelper` / `AppSnackBar` (Flutter).
