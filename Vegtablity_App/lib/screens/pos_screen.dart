@@ -15,6 +15,7 @@ import '../core/localization/app_localizations.dart';
 import '../core/utils/app_snackbar.dart';
 import '../core/utils/integration_error_handler.dart';
 import '../errors/snap_message_service.dart';
+import '../widgets/catalog_scanner_picker_page.dart';
 import '../widgets/product_entry_scanner.dart';
 import '../widgets/knet_direct_payment_dialog.dart';
 import '../widgets/delivery_summary_card.dart';
@@ -24,6 +25,8 @@ import '../services/integrations/integration_service.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'supplier_selection_screen.dart';
+import '../controls/numeric_math_box.dart';
+import '../controls/save_print_action_icon.dart';
 
 class PosScreen extends StatefulWidget {
   final String type; // 'Sales' or 'Purchase'
@@ -36,6 +39,7 @@ class PosScreen extends StatefulWidget {
   final String? tempDeliveryTime;
   final String? tempNotes;
   final Map<String, dynamic>? editingInvoice;
+  final List<Map<String, dynamic>>? initialProducts;
 
   const PosScreen({
     super.key,
@@ -48,6 +52,7 @@ class PosScreen extends StatefulWidget {
     this.tempDeliveryTime,
     this.tempNotes,
     this.editingInvoice,
+    this.initialProducts,
   });
 
   @override
@@ -56,8 +61,13 @@ class PosScreen extends StatefulWidget {
 
 class _PosScreenState extends State<PosScreen> {
   final _barcodeController = TextEditingController();
-  final _focusNode = FocusNode();
-  String? _selectedCat;
+  final _referenceNoController = TextEditingController();
+  final Map<int, TextEditingController> _qtyControllers = {};
+  final Map<int, FocusNode> _qtyFocusNodes = {};
+  final Map<int, TextEditingController> _priceControllers = {};
+  final Map<int, FocusNode> _priceFocusNodes = {};
+  final Map<int, GlobalKey> _itemCardKeys = {};
+  bool _cartPruneScheduled = false;
   List<Map<String, dynamic>> _accounts = [];
   int? _selectedAccountId;
   bool _isCash = true;
@@ -65,6 +75,23 @@ class _PosScreenState extends State<PosScreen> {
   List<IntegrationProviderModel> _configuredGateways = [];
   bool _gatewaysChecked = false;
   bool _isSubmittingInvoice = false;
+  PosProvider? _posProviderRef;
+
+  String get _cartScope {
+    if (widget.editingInvoice != null) {
+      final rawId = widget.editingInvoice!['InvID'] ??
+          widget.editingInvoice!['inv_id'] ??
+          widget.editingInvoice!['InvoiceID'];
+      return 'Edit_${widget.type}_${rawId ?? identityHashCode(this)}';
+    }
+    return widget.type == 'Purchase' ? 'Purchase' : 'Sales';
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _posProviderRef = Provider.of<PosProvider>(context, listen: false);
+  }
 
   // Mutable delivery info state (populated from TempOrderScreen or editingInvoice)
   String? _tempCustomerName;
@@ -76,11 +103,7 @@ class _PosScreenState extends State<PosScreen> {
   bool _deliveryCleared = false;
 
   // Catalog Products Caching Fields for Performance Optimization
-  bool _isLoadingProducts = false;
-  String? _productsError;
   List<Map<String, dynamic>> _allProducts = [];
-  Map<String, List<Map<String, dynamic>>> _groupedProducts = {};
-  List<String> _categories = [];
 
   static String? _pickNonEmpty(dynamic a, [dynamic b, dynamic c]) {
     for (final raw in [a, b, c]) {
@@ -98,6 +121,9 @@ class _PosScreenState extends State<PosScreen> {
   void initState() {
     super.initState();
     _selectedPartner = widget.partner;
+    if (widget.initialProducts != null && widget.initialProducts!.isNotEmpty) {
+      _allProducts = List<Map<String, dynamic>>.from(widget.initialProducts!);
+    }
     if (widget.editingInvoice != null) {
       final inv = widget.editingInvoice!;
       final rawPartnerId = inv['PartnerID'] ?? inv['partner_id'];
@@ -150,10 +176,12 @@ class _PosScreenState extends State<PosScreen> {
         inv['Notes'],
         inv['notes'],
       );
+      _referenceNoController.text =
+          _pickNonEmpty(inv['ReferenceNo'], inv['reference_no']) ?? '';
 
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final posProv = Provider.of<PosProvider>(context, listen: false);
-        posProv.loadInvoiceIntoCart(inv);
+        posProv.loadInvoiceIntoCart(inv, cartScope: _cartScope);
       });
     } else {
       _tempCustomerName = _pickNonEmpty(widget.tempCustomerName);
@@ -164,8 +192,8 @@ class _PosScreenState extends State<PosScreen> {
       _tempDeliveryTime = _pickNonEmpty(widget.tempDeliveryTime);
       _tempNotes = _pickNonEmpty(widget.tempNotes);
     }
+    HardwareKeyboard.instance.addHandler(_handleHardwareKey);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _focusNode.requestFocus();
       _fetchAndProcessProducts(); // Initial pre-fetch of catalog in background
       Provider.of<SettingsProvider>(context, listen: false).fetchSettings();
     });
@@ -202,6 +230,7 @@ class _PosScreenState extends State<PosScreen> {
       initialNotes: _tempNotes,
     );
     if (result == null || !mounted) return;
+    FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       _tempCustomerName = result.customerName;
       _tempPhone = result.phone;
@@ -435,10 +464,6 @@ class _PosScreenState extends State<PosScreen> {
     if (_allProducts.isNotEmpty && !force) {
       return;
     }
-    setState(() {
-      _isLoadingProducts = true;
-      _productsError = null;
-    });
 
     try {
       final apiService = Provider.of<ApiService>(context, listen: false);
@@ -448,38 +473,13 @@ class _PosScreenState extends State<PosScreen> {
       if (response.statusCode == 200) {
         final List<dynamic> rawList = response.data ?? [];
 
-        // Map and group items once
         final List<Map<String, dynamic>> mappedList =
             rawList.map((e) => Map<String, dynamic>.from(e)).toList();
 
-        final Map<String, List<Map<String, dynamic>>> grouped = {};
-        for (var prod in mappedList) {
-          final String cat = prod['CatName']?.toString() ?? 'أخرى';
-          if (!grouped.containsKey(cat)) {
-            grouped[cat] = [];
-          }
-          grouped[cat]!.add(prod);
-        }
-
-        setState(() {
-          _allProducts = mappedList;
-          _groupedProducts = grouped;
-          _categories = grouped.keys.toList();
-          _isLoadingProducts = false;
-        });
-      } else {
-        setState(() {
-          _productsError = 'فشل تحميل قائمة المنتجات من السيرفر';
-          _isLoadingProducts = false;
-        });
+        if (!mounted) return;
+        _allProducts = mappedList;
       }
-    } catch (e) {
-      setState(() {
-        _productsError =
-            'تعذر تحميل قائمة المنتجات: ${DbErrorHelper.format(e)}';
-        _isLoadingProducts = false;
-      });
-    }
+    } catch (_) {}
   }
 
   Future<void> _loadPaymentAccounts() async {
@@ -543,9 +543,164 @@ class _PosScreenState extends State<PosScreen> {
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleHardwareKey);
+    if (widget.editingInvoice != null) {
+      _posProviderRef?.disposeCartScope(_cartScope);
+    }
     _barcodeController.dispose();
-    _focusNode.dispose();
+    _referenceNoController.dispose();
+    for (final ctrl in _qtyControllers.values) {
+      ctrl.dispose();
+    }
+    for (final node in _qtyFocusNodes.values) {
+      node.dispose();
+    }
+    for (final ctrl in _priceControllers.values) {
+      ctrl.dispose();
+    }
+    for (final node in _priceFocusNodes.values) {
+      node.dispose();
+    }
+    _qtyControllers.clear();
+    _qtyFocusNodes.clear();
+    _priceControllers.clear();
+    _priceFocusNodes.clear();
+    _itemCardKeys.clear();
     super.dispose();
+  }
+
+  bool _handleHardwareKey(KeyEvent event) {
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) {
+      return false;
+    }
+    if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.f12) {
+      final posProv = _posProviderRef;
+      if (posProv != null &&
+          posProv.invoiceItemsFor(_cartScope).isNotEmpty &&
+          !posProv.isLoading) {
+        _handlePaymentAndPrint(posProv, posProv.totalAmountFor(_cartScope));
+        return true;
+      }
+    }
+    return false;
+  }
+
+  int _cartItemKey(Map<String, dynamic> item) => identityHashCode(item);
+
+  FocusNode _qtyFocusNodeFor(int itemKey) {
+    return _qtyFocusNodes.putIfAbsent(itemKey, () => FocusNode());
+  }
+
+  FocusNode _priceFocusNodeFor(int itemKey) {
+    return _priceFocusNodes.putIfAbsent(itemKey, () => FocusNode());
+  }
+
+  GlobalKey _itemCardKeyFor(int itemKey) {
+    return _itemCardKeys.putIfAbsent(itemKey, () => GlobalKey());
+  }
+
+  TextEditingController _qtyControllerFor(int itemKey, double currentQty) {
+    final existing = _qtyControllers[itemKey];
+    if (existing != null) return existing;
+    final ctrl = TextEditingController(
+      text: NumericMathBox.formatValueText(currentQty, decimalPlaces: 3),
+    );
+    _qtyControllers[itemKey] = ctrl;
+    return ctrl;
+  }
+
+  TextEditingController _priceControllerFor(int itemKey, double currentPrice) {
+    final existing = _priceControllers[itemKey];
+    if (existing != null) return existing;
+    final ctrl = TextEditingController(
+      text: currentPrice.toStringAsFixed(3),
+    );
+    _priceControllers[itemKey] = ctrl;
+    return ctrl;
+  }
+
+  void _schedulePruneCartFocusNodes(List<Map<String, dynamic>> items) {
+    if (_cartPruneScheduled) return;
+    _cartPruneScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _cartPruneScheduled = false;
+      if (!mounted) return;
+      final activeKeys = items.map(_cartItemKey).toSet();
+      final staleKeys = {
+        ..._qtyControllers.keys.where((k) => !activeKeys.contains(k)),
+        ..._qtyFocusNodes.keys.where((k) => !activeKeys.contains(k)),
+        ..._priceControllers.keys.where((k) => !activeKeys.contains(k)),
+        ..._priceFocusNodes.keys.where((k) => !activeKeys.contains(k)),
+        ..._itemCardKeys.keys.where((k) => !activeKeys.contains(k)),
+      };
+      for (final k in staleKeys) {
+        _qtyControllers.remove(k)?.dispose();
+        _qtyFocusNodes.remove(k)?.dispose();
+        _priceControllers.remove(k)?.dispose();
+        _priceFocusNodes.remove(k)?.dispose();
+        _itemCardKeys.remove(k);
+      }
+    });
+  }
+
+  void _focusNextCartQuantity(
+      List<Map<String, dynamic>> items, int currentIndex) {
+    final int nextIndex = currentIndex + 1;
+    if (nextIndex >= items.length) {
+      NumericMathBox.dismissKeyboard(context);
+      return;
+    }
+    final int nextKey = _cartItemKey(items[nextIndex]);
+    final nextNode = _qtyFocusNodeFor(nextKey);
+    final nextCardKey = _itemCardKeyFor(nextKey);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final ctx = nextCardKey.currentContext ?? nextNode.context;
+      if (ctx != null) {
+        Scrollable.ensureVisible(
+          ctx,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+          alignment: 0.35,
+        );
+      }
+      if (nextNode.canRequestFocus) {
+        nextNode.requestFocus();
+      }
+    });
+  }
+
+  int? _currentPartnerId() {
+    final raw = _selectedPartner?['PartnerID'];
+    if (raw is int) return raw;
+    if (raw is num) return raw.toInt();
+    return int.tryParse(raw?.toString() ?? '');
+  }
+
+  Future<void> _addProductWithPricing(
+    PosProvider posProvider,
+    Map<String, dynamic> prod,
+  ) async {
+    final pricingMeta = await posProvider.addProductWithPolicyPricing(
+      prod,
+      invoiceType: widget.type,
+      partnerId: _currentPartnerId(),
+      cartScope: _cartScope,
+    );
+    if (!mounted) return;
+    final String name = (prod['ProductName'] ?? prod['name'] ?? '').toString();
+    final String source = (pricingMeta?['PriceSource'] ?? '').toString();
+    if (widget.type == 'Purchase' && source == 'SupplierActiveQuote') {
+      SnapMessageService.showSuccess(
+        context,
+        'تمت إضافة: $name (وفق عرض سعر المورد النشط)',
+      );
+    } else {
+      SnapMessageService.showSuccess(
+        context,
+        context.tr('pos_added_to_cart').replaceAll('{name}', name),
+      );
+    }
   }
 
   void _scanBarcode() {
@@ -562,15 +717,15 @@ class _PosScreenState extends State<PosScreen> {
                 ? CatalogSearchMode.purchase
                 : CatalogSearchMode.sales,
             onBarcodeSubmitted: (barcode) async {
-              await posProvider.searchAndAddProductByBarcode(barcode,
-                  invoiceType: widget.type);
-            },
-            onProductSelected: (prod) {
-              posProvider.addProductToCart(prod, invoiceType: widget.type);
-              SnapMessageService.showSuccess(
-                context,
-                'تمت إضافة: ${prod['ProductName'] ?? prod['name']}',
+              await posProvider.searchAndAddProductByBarcode(
+                barcode,
+                invoiceType: widget.type,
+                partnerId: _currentPartnerId(),
+                cartScope: _cartScope,
               );
+            },
+            onProductSelected: (prod) async {
+              await _addProductWithPricing(posProvider, prod);
             },
           ),
         );
@@ -610,11 +765,11 @@ class _PosScreenState extends State<PosScreen> {
                 textAlign: TextAlign.right,
               ),
               const SizedBox(height: 15),
-              TextFormField(
+              NumericMathBox(
                 controller: priceController,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                autofocus: true,
+                decimalPlaces: 3,
+                showMathToolbar: false,
+                showCalcBadge: false,
                 style: const TextStyle(color: Colors.white),
                 decoration: InputDecoration(
                   labelText: isPurchase
@@ -629,7 +784,7 @@ class _PosScreenState extends State<PosScreen> {
                   ),
                 ),
                 textAlign: TextAlign.center,
-                onFieldSubmitted: (_) {
+                onSubmitted: (_) {
                   _submitUnrecognizedProductForSheet(barcode,
                       priceController.text, posProvider, ctx, onSuccess);
                 },
@@ -672,8 +827,12 @@ class _PosScreenState extends State<PosScreen> {
     Navigator.pop(dialogContext);
 
     final bool isPurchase = (widget.type == 'Purchase');
-    final product = await posProvider
-        .quickAddUnrecognizedProduct(barcode, price, isPurchase: isPurchase);
+    final product = await posProvider.quickAddUnrecognizedProduct(
+      barcode,
+      price,
+      isPurchase: isPurchase,
+      cartScope: _cartScope,
+    );
     if (product != null) {
       onSuccess();
     } else {
@@ -687,220 +846,78 @@ class _PosScreenState extends State<PosScreen> {
     }
   }
 
-  void _openProductCatalog(PosProvider posProvider) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.grey[900],
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+  double _cartQuantityForProduct(PosProvider posProvider, int productId) {
+    double total = 0.0;
+    for (final item in posProvider.invoiceItemsFor(_cartScope)) {
+      final int pid = (item['ProductID'] as num?)?.toInt() ?? 0;
+      if (pid == productId) {
+        total += (item['quantity'] as num?)?.toDouble() ?? 0.0;
+      }
+    }
+    return total;
+  }
+
+  Future<void> _openProductCatalog(PosProvider posProvider) async {
+    final bool isPurchase = widget.type == 'Purchase';
+    final Color primaryColor =
+        isPurchase ? const Color(0xFFB45309) : const Color(0xFF0F766E);
+    final List<Color> gradientColors = isPurchase
+        ? const [Color(0xFFB45309), Color(0xFFD97706)]
+        : const [Color(0xFF0F766E), Color(0xFF0D9488)];
+
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => Consumer<PosProvider>(
+          builder: (ctx, livePos, _) => CatalogScannerPickerPage(
+            title: isPurchase
+                ? 'اختيار أصناف فاتورة المشتريات'
+                : 'اختيار أصناف فاتورة المبيعات',
+            warehouseLabel: _selectedPartner != null
+                ? (_selectedPartner!['PartnerName'] ?? '').toString()
+                : null,
+            searchMode:
+                isPurchase ? CatalogSearchMode.purchase : CatalogSearchMode.sales,
+            preferSalePrice: !isPurchase,
+            useWarehouseStockFilter: false,
+            primaryColor: primaryColor,
+            gradientColors: gradientColors,
+            allowedQuickAddTypes:
+                isPurchase ? const [0, 1] : const [1, 2],
+            defaultQuickAddType: 1,
+            cartCountLabel: 'في السلة',
+            returnButtonLabel: 'العودة لعربة الفاتورة',
+            emptyListHint: 'لا توجد أصناف مطابقة للبحث',
+            customProductLoader: () async {
+              await _fetchAndProcessProducts(force: _allProducts.isEmpty);
+              return List<Map<String, dynamic>>.from(_allProducts);
+            },
+            getQuantityInCart: (pid) => _cartQuantityForProduct(livePos, pid),
+            getCartItemsCount: () => livePos.invoiceItemsFor(_cartScope).length,
+            getCartSummarySubtitle: () =>
+                'الإجمالي: ${livePos.totalAmountFor(_cartScope).toStringAsFixed(3)} KWD',
+            onProductPicked: (prod) async {
+              await livePos.addProductWithPolicyPricing(
+                prod,
+                invoiceType: widget.type,
+                partnerId: _currentPartnerId(),
+                cartScope: _cartScope,
+              );
+              return true;
+            },
+            onBarcodeFallback: (code) => livePos.searchAndAddProductByBarcode(
+              code,
+              invoiceType: widget.type,
+              partnerId: _currentPartnerId(),
+              cartScope: _cartScope,
+            ),
+            onQuickAddSuccess: (_) => _fetchAndProcessProducts(force: true),
+          ),
+        ),
       ),
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            Widget content;
-            if (_isLoadingProducts) {
-              content = const Center(
-                  child: CircularProgressIndicator(color: Colors.teal));
-            } else if (_productsError != null) {
-              content = Center(
-                child: Text(
-                  _productsError!,
-                  style: const TextStyle(color: Colors.redAccent, fontSize: 16),
-                  textAlign: TextAlign.center,
-                ),
-              );
-            } else if (_allProducts.isEmpty) {
-              content = Center(
-                child: Text(
-                  context.tr('pos_catalog_no_products'),
-                  style: const TextStyle(color: Colors.grey, fontSize: 16),
-                  textAlign: TextAlign.center,
-                ),
-              );
-            } else {
-              final String allLabel = context.tr('pos_catalog_all');
-              final List<String> tabList = [allLabel, ..._categories];
-
-              _selectedCat ??= allLabel;
-              if (!tabList.contains(_selectedCat)) {
-                _selectedCat = allLabel;
-              }
-
-              List<Map<String, dynamic>> displayedProducts = [];
-              if (_selectedCat == allLabel) {
-                displayedProducts = _allProducts;
-              } else {
-                displayedProducts = _groupedProducts[_selectedCat] ?? [];
-              }
-
-              content = Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SizedBox(
-                    height: 50,
-                    child: ListView.builder(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: tabList.length,
-                      itemBuilder: (ctx, index) {
-                        final catName = tabList[index];
-                        final isSelected = catName == _selectedCat;
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 4.0),
-                          child: ChoiceChip(
-                            label: Text(
-                              catName,
-                              style: TextStyle(
-                                color:
-                                    isSelected ? Colors.white : Colors.white70,
-                                fontWeight: isSelected
-                                    ? FontWeight.bold
-                                    : FontWeight.normal,
-                              ),
-                            ),
-                            selected: isSelected,
-                            selectedColor: Colors.teal[700],
-                            backgroundColor: Colors.grey[800],
-                            onSelected: (selected) {
-                              if (selected) {
-                                setModalState(() {
-                                  _selectedCat = catName;
-                                });
-                              }
-                            },
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Expanded(
-                    child: GridView.builder(
-                      gridDelegate:
-                          const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 3,
-                        crossAxisSpacing: 12,
-                        mainAxisSpacing: 12,
-                        childAspectRatio: 1.0,
-                      ),
-                      itemCount: displayedProducts.length,
-                      itemBuilder: (ctx, index) {
-                        final prod = displayedProducts[index];
-                        final String name = prod['ProductName'] ?? '';
-                        final String unit = prod['UnitName'] ?? '';
-                        final double price =
-                            (prod['SalePrice'] as num?)?.toDouble() ?? 0.0;
-
-                        return Card(
-                          color: Colors.grey[850],
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16)),
-                          elevation: 4,
-                          child: InkWell(
-                            onTap: () {
-                              posProvider.addProductToCart(prod);
-                              SnapMessageService.showSuccess(
-                                context,
-                                context
-                                    .tr('pos_added_to_cart')
-                                    .replaceAll('{name}', name),
-                              );
-                            },
-                            borderRadius: BorderRadius.circular(16),
-                            child: Padding(
-                              padding: const EdgeInsets.all(8.0),
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Expanded(
-                                    child: Center(
-                                      child: Text(
-                                        name,
-                                        textAlign: TextAlign.center,
-                                        style: const TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.bold),
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  if (unit.isNotEmpty)
-                                    Text(
-                                      unit,
-                                      style: const TextStyle(
-                                          color: Colors.white54, fontSize: 11),
-                                    ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    '${price.toStringAsFixed(3)} KWD',
-                                    style: const TextStyle(
-                                        color: Colors.tealAccent,
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.bold),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                ],
-              );
-            }
-
-            return Container(
-              height: MediaQuery.of(context).size.height * 0.8,
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        context.tr('pos_catalog_title'),
-                        style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold),
-                      ),
-                      Row(
-                        children: [
-                          IconButton(
-                            icon: const Icon(Icons.refresh,
-                                color: Colors.tealAccent),
-                            tooltip: context.tr('pos_catalog_refresh'),
-                            onPressed: () async {
-                              setModalState(() {
-                                _isLoadingProducts = true;
-                              });
-                              await _fetchAndProcessProducts(force: true);
-                              setModalState(() {});
-                            },
-                          ),
-                          IconButton(
-                            icon:
-                                const Icon(Icons.close, color: Colors.white70),
-                            onPressed: () => Navigator.pop(context),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                  const Divider(color: Colors.white24),
-                  Expanded(child: content),
-                ],
-              ),
-            );
-          },
-        );
-      },
     );
+    if (mounted) {
+      setState(() {});
+    }
   }
 
   void _addProductFromBarcode(String barcode) async {
@@ -908,8 +925,12 @@ class _PosScreenState extends State<PosScreen> {
     if (trimmedBarcode.isEmpty) return;
 
     final posProvider = Provider.of<PosProvider>(context, listen: false);
-    final bool success = await posProvider
-        .searchAndAddProductByBarcode(trimmedBarcode, invoiceType: widget.type);
+    final bool success = await posProvider.searchAndAddProductByBarcode(
+      trimmedBarcode,
+      invoiceType: widget.type,
+      partnerId: _currentPartnerId(),
+      cartScope: _cartScope,
+    );
 
     if (!success) {
       _barcodeController.clear();
@@ -945,11 +966,11 @@ class _PosScreenState extends State<PosScreen> {
                 textAlign: TextAlign.right,
               ),
               const SizedBox(height: 15),
-              TextFormField(
+              NumericMathBox(
                 controller: priceController,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                autofocus: true,
+                decimalPlaces: 3,
+                showMathToolbar: false,
+                showCalcBadge: false,
                 style: const TextStyle(color: Colors.white),
                 decoration: InputDecoration(
                   labelText: isPurchase ? 'سعر الشراء الافتراضي' : 'سعر البيع',
@@ -962,7 +983,7 @@ class _PosScreenState extends State<PosScreen> {
                   ),
                 ),
                 textAlign: TextAlign.center,
-                onFieldSubmitted: (_) {
+                onSubmitted: (_) {
                   // Submit on Enter key press
                   _submitUnrecognizedProduct(
                       barcode, priceController.text, posProvider, ctx);
@@ -1001,15 +1022,18 @@ class _PosScreenState extends State<PosScreen> {
     Navigator.pop(dialogContext);
 
     final bool isPurchase = (widget.type == 'Purchase');
-    final product = await posProvider
-        .quickAddUnrecognizedProduct(barcode, price, isPurchase: isPurchase);
+    final product = await posProvider.quickAddUnrecognizedProduct(
+      barcode,
+      price,
+      isPurchase: isPurchase,
+      cartScope: _cartScope,
+    );
     if (product != null) {
       if (mounted) {
         SnapMessageService.showSuccess(
           context,
           'تم تسجيل الصنف وإضافته بنجاح',
         );
-        _focusNode.requestFocus();
       }
     } else {
       if (mounted) {
@@ -1018,33 +1042,22 @@ class _PosScreenState extends State<PosScreen> {
           posProvider.errorMessage ?? 'حدث خطأ في التسجيل',
           source: 'PosScreen.QuickAddProduct',
         );
-        _focusNode.requestFocus();
       }
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final posProvider = Provider.of<PosProvider>(context);
-    final invoiceItems = posProvider.invoiceItems;
-    final bool isTablet = MediaQuery.of(context).size.width > 600;
-    final double total = posProvider.totalAmount;
-    final bool canPay = invoiceItems.isNotEmpty;
+    return Consumer<PosProvider>(
+      builder: (context, posProvider, _) {
+        final invoiceItems = posProvider.invoiceItemsFor(_cartScope);
+        final bool isTablet = MediaQuery.of(context).size.width > 600;
+        final double total = posProvider.totalAmountFor(_cartScope);
+        final bool canPay = invoiceItems.isNotEmpty;
 
-    return KeyboardListener(
-      focusNode: _focusNode,
-      autofocus: true,
-      onKeyEvent: (KeyEvent event) {
-        if (event is KeyDownEvent &&
-            event.logicalKey == LogicalKeyboardKey.f12) {
-          if (canPay && !posProvider.isLoading) {
-            _handlePaymentAndPrint(posProvider, total);
-          }
-        }
-      },
-      child: Scaffold(
-        backgroundColor: const Color(0xFFF4F7FA),
-        appBar: AppBar(
+        return Scaffold(
+      backgroundColor: const Color(0xFFF4F7FA),
+      appBar: AppBar(
           elevation: 0,
           backgroundColor: Colors.transparent,
           foregroundColor: Colors.white,
@@ -1090,6 +1103,27 @@ class _PosScreenState extends State<PosScreen> {
             ),
           ),
           actions: [
+            if (canPay)
+              Semantics(
+                label: widget.type == 'Sales'
+                    ? context.tr('pos_finish_order')
+                    : context.tr('pos_save_and_print'),
+                button: true,
+                child: IconButton(
+                  tooltip: widget.type == 'Sales'
+                      ? context.tr('pos_finish_order')
+                      : context.tr('pos_save_and_print'),
+                  icon: SavePrintActionIcon(
+                    isBusy: posProvider.isLoading || _isSubmittingInvoice,
+                    badgeBgColor: widget.type == 'Sales'
+                        ? const Color(0xFF0F766E)
+                        : const Color(0xFFB45309),
+                  ),
+                  onPressed: (posProvider.isLoading || _isSubmittingInvoice)
+                      ? null
+                      : () => _showCheckoutBottomSheet(posProvider),
+                ),
+              ),
             Consumer<PrinterService>(
               builder: (context, printerService, child) {
                 return IconButton(
@@ -1277,6 +1311,58 @@ class _PosScreenState extends State<PosScreen> {
                       ),
                     ),
                   ),
+                  if (widget.type == 'Purchase')
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                      child: TextField(
+                        controller: _referenceNoController,
+                        maxLength: 50,
+                        textAlign: TextAlign.right,
+                        textInputAction: TextInputAction.done,
+                        style: const TextStyle(
+                          color: Color(0xFF0F172A),
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13.5,
+                        ),
+                        decoration: InputDecoration(
+                          hintText: context.tr('pos_supplier_ref_hint'),
+                          hintStyle: const TextStyle(
+                            color: Color(0xFF64748B),
+                            fontSize: 13.5,
+                          ),
+                          counterText: '',
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                          filled: true,
+                          fillColor: Colors.white,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide:
+                                const BorderSide(color: Color(0xFFE2E8F0)),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide:
+                                const BorderSide(color: Color(0xFFE2E8F0)),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: const BorderSide(
+                              color: Color(0xFFD97706),
+                              width: 1.5,
+                            ),
+                          ),
+                          suffixIcon: const Icon(
+                            Icons.receipt_long_rounded,
+                            color: Color(0xFFB45309),
+                            size: 20,
+                          ),
+                        ),
+                      ),
+                    ),
                   if (widget.type == 'Sales' &&
                       context.watch<SettingsProvider>().isTempOrderDeliveryMode)
                     _buildDeliverySummaryCard(),
@@ -1301,12 +1387,18 @@ class _PosScreenState extends State<PosScreen> {
                               ],
                             ),
                           )
-                        : ListView.builder(
+                        : ListView(
                             padding: const EdgeInsets.fromLTRB(12, 2, 12, 16),
-                            itemCount: invoiceItems.length,
-                            itemBuilder: (context, index) {
-                              final item = invoiceItems[index];
-                              final int productId = item['ProductID'] ?? 0;
+                            children: invoiceItems.asMap().entries.map((entry) {
+                              final int index = entry.key;
+                              final item = entry.value;
+                              final int itemKey = _cartItemKey(item);
+                              final int productId =
+                                  (item['ProductID'] as num?)?.toInt() ??
+                                      int.tryParse(
+                                          item['ProductID']?.toString() ??
+                                              '') ??
+                                      0;
                               final availableDiscounts = widget.type == 'Sales'
                                   ? (posProvider.activeDiscountsByProduct[
                                           productId] ??
@@ -1314,9 +1406,26 @@ class _PosScreenState extends State<PosScreen> {
                                   : <ProductDiscount>[];
                               final ProductDiscount? activeDiscount =
                                   item['appliedDiscount'] as ProductDiscount?;
+                              final double currentPrice =
+                                  ((item['price'] as num?) ?? 0).toDouble();
+                              final double currentQty =
+                                  ((item['quantity'] as num?) ?? 1).toDouble();
+                              final double lineTotal =
+                                  ((item['total'] as num?) ?? 0).toDouble();
+                              final String itemName =
+                                  (item['name'] ?? '').toString();
+                              final priceCtrl = widget.type == 'Purchase'
+                                  ? _priceControllerFor(itemKey, currentPrice)
+                                  : null;
+                              final priceFocus = widget.type == 'Purchase'
+                                  ? _priceFocusNodeFor(itemKey)
+                                  : null;
+                              final qtyCtrl =
+                                  _qtyControllerFor(itemKey, currentQty);
+                              final qtyFocus = _qtyFocusNodeFor(itemKey);
 
                               return Container(
-                                key: ObjectKey(item),
+                                key: _itemCardKeyFor(itemKey),
                                 margin: const EdgeInsets.only(bottom: 10),
                                 decoration: BoxDecoration(
                                   color: Colors.white,
@@ -1333,22 +1442,22 @@ class _PosScreenState extends State<PosScreen> {
                                   ],
                                 ),
                                 child: Padding(
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 6.0),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12, vertical: 10),
                                   child: Column(
                                     crossAxisAlignment:
-                                        CrossAxisAlignment.start,
+                                        CrossAxisAlignment.stretch,
                                     children: [
-                                      ListTile(
-                                        title: Row(
-                                          children: [
-                                            if (activeDiscount != null)
-                                              Flexible(
-                                                child: FittedBox(
-                                                  fit: BoxFit.scaleDown,
-                                                  alignment:
-                                                      Alignment.centerRight,
-                                                  child: Container(
+                                      // Row 1: Item Name (+ discount badge) + Line Total + Delete Button
+                                      Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.center,
+                                        children: [
+                                          Expanded(
+                                            child: Row(
+                                              children: [
+                                                if (activeDiscount != null)
+                                                  Container(
                                                     margin:
                                                         const EdgeInsets.only(
                                                             left: 6),
@@ -1376,135 +1485,307 @@ class _PosScreenState extends State<PosScreen> {
                                                               0xFFB45309)),
                                                     ),
                                                   ),
-                                                ),
-                                              ),
-                                            Expanded(
-                                              child: Text(
-                                                item['name'],
-                                                textAlign: TextAlign.right,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: const TextStyle(
-                                                    color: Color(0xFF0F172A),
-                                                    fontWeight: FontWeight.bold,
-                                                    fontSize: 15),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                        subtitle: Padding(
-                                          padding:
-                                              const EdgeInsets.only(top: 6.0),
-                                          child: Wrap(
-                                            crossAxisAlignment:
-                                                WrapCrossAlignment.center,
-                                            spacing: 8,
-                                            runSpacing: 4,
-                                            children: [
-                                              if (widget.type == 'Purchase')
-                                                _PriceEditor(
-                                                  initialPrice:
-                                                      (item['price'] as num)
-                                                          .toDouble(),
-                                                  isPurchase: true,
-                                                  onChanged: (newPrice) {
-                                                    posProvider.updatePrice(
-                                                        index, newPrice);
-                                                  },
-                                                )
-                                              else
-                                                Container(
-                                                  padding: const EdgeInsets
-                                                      .symmetric(
-                                                      horizontal: 8,
-                                                      vertical: 2),
-                                                  decoration: BoxDecoration(
-                                                    color:
-                                                        const Color(0xFFF0FDFA),
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                            8),
-                                                  ),
+                                                Expanded(
                                                   child: Text(
-                                                    '${context.tr('pos_item_price')}${(item['price'] as num).toStringAsFixed(3)}',
+                                                    itemName,
+                                                    textAlign: TextAlign.right,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
                                                     style: const TextStyle(
+                                                        color:
+                                                            Color(0xFF0F172A),
                                                         fontWeight:
                                                             FontWeight.bold,
-                                                        fontSize: 12.5,
-                                                        color:
-                                                            Color(0xFF0F766E)),
+                                                        fontSize: 15),
                                                   ),
-                                                ),
-                                              Text(
-                                                  '${context.tr('pos_item_quantity')}',
-                                                  textAlign: TextAlign.right,
-                                                  style: const TextStyle(
-                                                      color:
-                                                          Color(0xFF64748B))),
-                                              _QuantityEditor(
-                                                initialQuantity:
-                                                    item['quantity'],
-                                                onChanged: (newQty) {
-                                                  posProvider.updateQuantity(
-                                                      index, newQty);
-                                                },
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        trailing: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Column(
-                                              mainAxisAlignment:
-                                                  MainAxisAlignment.center,
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.end,
-                                              children: [
-                                                if (activeDiscount != null &&
-                                                    item['originalPrice'] !=
-                                                        null)
-                                                  Text(
-                                                    '${((item['originalPrice'] as num) * (item['quantity'] as num)).toStringAsFixed(3)}',
-                                                    style: const TextStyle(
-                                                      fontSize: 11,
-                                                      color: Color(0xFF94A3B8),
-                                                      decoration: TextDecoration
-                                                          .lineThrough,
-                                                    ),
-                                                  ),
-                                                Text(
-                                                  '${(item['total'] as num).toStringAsFixed(3)} KWD',
-                                                  style: TextStyle(
-                                                      fontWeight:
-                                                          FontWeight.bold,
-                                                      fontSize: 15,
-                                                      color:
-                                                          widget.type == 'Sales'
-                                                              ? const Color(
-                                                                  0xFF059669)
-                                                              : const Color(
-                                                                  0xFFB45309)),
                                                 ),
                                               ],
                                             ),
-                                            IconButton(
-                                              icon: const Icon(
-                                                  Icons.delete_outline_rounded,
-                                                  color: Color(0xFFE11D48),
-                                                  size: 20),
-                                              onPressed: () =>
-                                                  posProvider.removeItem(index),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Column(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.center,
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.end,
+                                            children: [
+                                              if (activeDiscount != null &&
+                                                  item['originalPrice'] != null)
+                                                Text(
+                                                  '${((item['originalPrice'] as num) * (item['quantity'] as num)).toStringAsFixed(3)}',
+                                                  style: const TextStyle(
+                                                    fontSize: 11,
+                                                    color: Color(0xFF94A3B8),
+                                                    decoration: TextDecoration
+                                                        .lineThrough,
+                                                  ),
+                                                ),
+                                              Text(
+                                                '${lineTotal.toStringAsFixed(3)} KWD',
+                                                style: TextStyle(
+                                                    fontWeight: FontWeight.bold,
+                                                    fontSize: 14.5,
+                                                    color:
+                                                        widget.type == 'Sales'
+                                                            ? const Color(
+                                                                0xFF059669)
+                                                            : const Color(
+                                                                0xFFB45309)),
+                                              ),
+                                            ],
+                                          ),
+                                          IconButton(
+                                            tooltip: 'حذف الصنف',
+                                            constraints: const BoxConstraints(),
+                                            padding: const EdgeInsets.only(
+                                                right: 6, top: 4, bottom: 4),
+                                            icon: const Icon(
+                                                Icons.delete_outline_rounded,
+                                                color: Color(0xFFE11D48),
+                                                size: 21),
+                                            onPressed: () {
+                                              final items = posProvider
+                                                  .invoiceItemsFor(_cartScope);
+                                              final currentIndex =
+                                                  items.indexOf(item);
+                                              if (currentIndex != -1) {
+                                                posProvider.removeItem(
+                                                  currentIndex,
+                                                  cartScope: _cartScope,
+                                                );
+                                                _schedulePruneCartFocusNodes(
+                                                  posProvider.invoiceItemsFor(
+                                                      _cartScope),
+                                                );
+                                                if (mounted) {
+                                                  setState(() {});
+                                                }
+                                              }
+                                            },
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 8),
+                                      // Row 2: Inline Price (Purchase) / Price Badge (Sales) + Quantity NumericMathBox
+                                      Wrap(
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        spacing: 8,
+                                        runSpacing: 6,
+                                        children: [
+                                          if (widget.type == 'Purchase' &&
+                                              priceCtrl != null &&
+                                              priceFocus != null) ...[
+                                            const Text(
+                                              'السعر:',
+                                              style: TextStyle(
+                                                  color: Color(0xFF64748B)),
                                             ),
-                                          ],
-                                        ),
+                                            SizedBox(
+                                              width: 74,
+                                              height: 35,
+                                              child: NumericMathBox(
+                                                key: ValueKey(
+                                                    'pos_price_$itemKey'),
+                                                controller: priceCtrl,
+                                                focusNode: priceFocus,
+                                                value: currentPrice,
+                                                decimalPlaces: 3,
+                                                fixedDecimals: true,
+                                                minValue: 0,
+                                                showMathToolbar: false,
+                                                showCalcBadge: false,
+                                                selectAllOnFocus: true,
+                                                unfocusOnSubmit: false,
+                                                textAlign: TextAlign.center,
+                                                textInputAction:
+                                                    TextInputAction.next,
+                                                style: const TextStyle(
+                                                  fontWeight: FontWeight.bold,
+                                                  fontSize: 13,
+                                                  color: Color(0xFFB45309),
+                                                ),
+                                                decoration: InputDecoration(
+                                                  isDense: true,
+                                                  filled: true,
+                                                  fillColor:
+                                                      const Color(0xFFFFFBEB),
+                                                  contentPadding:
+                                                      const EdgeInsets
+                                                          .symmetric(
+                                                          horizontal: 6,
+                                                          vertical: 6),
+                                                  border: OutlineInputBorder(
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            8),
+                                                    borderSide:
+                                                        const BorderSide(
+                                                            color: Color(
+                                                                0xFFFDE68A)),
+                                                  ),
+                                                  enabledBorder:
+                                                      OutlineInputBorder(
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            8),
+                                                    borderSide:
+                                                        const BorderSide(
+                                                            color: Color(
+                                                                0xFFFDE68A)),
+                                                  ),
+                                                  focusedBorder:
+                                                      OutlineInputBorder(
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            8),
+                                                    borderSide:
+                                                        const BorderSide(
+                                                            color: Color(
+                                                                0xFFD97706),
+                                                            width: 1.5),
+                                                  ),
+                                                ),
+                                                onValueChanged: (newPrice) {
+                                                  if (newPrice < 0) return;
+                                                  final items = posProvider
+                                                      .invoiceItemsFor(
+                                                          _cartScope);
+                                                  final currentIndex =
+                                                      items.indexOf(item);
+                                                  if (currentIndex != -1) {
+                                                    posProvider.updatePrice(
+                                                      currentIndex,
+                                                      newPrice,
+                                                      cartScope: _cartScope,
+                                                    );
+                                                  }
+                                                },
+                                                onSubmitted: (newPrice) {
+                                                  if (newPrice >= 0) {
+                                                    final items = posProvider
+                                                        .invoiceItemsFor(
+                                                            _cartScope);
+                                                    final currentIndex =
+                                                        items.indexOf(item);
+                                                    if (currentIndex != -1) {
+                                                      posProvider.updatePrice(
+                                                        currentIndex,
+                                                        newPrice,
+                                                        cartScope: _cartScope,
+                                                      );
+                                                    }
+                                                  }
+                                                  WidgetsBinding.instance
+                                                      .addPostFrameCallback(
+                                                          (_) {
+                                                    if (!mounted) return;
+                                                    if (qtyFocus
+                                                        .canRequestFocus) {
+                                                      qtyFocus.requestFocus();
+                                                    }
+                                                  });
+                                                },
+                                              ),
+                                            ),
+                                          ] else
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 8,
+                                                      vertical: 4),
+                                              decoration: BoxDecoration(
+                                                color: const Color(0xFFF0FDFA),
+                                                borderRadius:
+                                                    BorderRadius.circular(8),
+                                              ),
+                                              child: Text(
+                                                '${context.tr('pos_item_price')}${currentPrice.toStringAsFixed(3)}',
+                                                style: const TextStyle(
+                                                    fontWeight: FontWeight.bold,
+                                                    fontSize: 12.5,
+                                                    color: Color(0xFF0F766E)),
+                                              ),
+                                            ),
+                                          Text(
+                                            context.tr('pos_item_quantity'),
+                                            textAlign: TextAlign.right,
+                                            style: const TextStyle(
+                                                color: Color(0xFF64748B)),
+                                          ),
+                                          SizedBox(
+                                            width: 68,
+                                            height: 35,
+                                            child: NumericMathBox(
+                                              key: ValueKey('pos_qty_$itemKey'),
+                                              controller: qtyCtrl,
+                                              focusNode: qtyFocus,
+                                              value: currentQty,
+                                              decimalPlaces: 3,
+                                              showMathToolbar: false,
+                                              showCalcBadge: false,
+                                              minValue: 0.001,
+                                              textAlign: TextAlign.center,
+                                              textInputAction: index <
+                                                      invoiceItems.length - 1
+                                                  ? TextInputAction.next
+                                                  : TextInputAction.done,
+                                              decoration: const InputDecoration(
+                                                contentPadding: EdgeInsets.zero,
+                                                border: OutlineInputBorder(),
+                                              ),
+                                              onValueChanged: (newQty) {
+                                                if (newQty <= 0) return;
+                                                final items = posProvider
+                                                    .invoiceItemsFor(
+                                                        _cartScope);
+                                                final currentIndex =
+                                                    items.indexOf(item);
+                                                if (currentIndex != -1) {
+                                                  posProvider.updateQuantity(
+                                                    currentIndex,
+                                                    newQty,
+                                                    cartScope: _cartScope,
+                                                  );
+                                                }
+                                              },
+                                              onSubmitted: (newQty) {
+                                                final items = posProvider
+                                                    .invoiceItemsFor(
+                                                        _cartScope);
+                                                final currentIndex =
+                                                    items.indexOf(item);
+                                                if (currentIndex != -1) {
+                                                  if (newQty > 0) {
+                                                    posProvider.updateQuantity(
+                                                      currentIndex,
+                                                      newQty,
+                                                      cartScope: _cartScope,
+                                                    );
+                                                  } else {
+                                                    qtyCtrl.text =
+                                                        NumericMathBox
+                                                            .formatValueText(
+                                                      currentQty,
+                                                      decimalPlaces: 3,
+                                                    );
+                                                  }
+                                                  _focusNextCartQuantity(
+                                                    posProvider.invoiceItemsFor(
+                                                        _cartScope),
+                                                    currentIndex,
+                                                  );
+                                                }
+                                              },
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                       if (availableDiscounts.isNotEmpty)
                                         Padding(
-                                          padding: const EdgeInsets.only(
-                                              right: 16.0,
-                                              left: 16.0,
-                                              bottom: 8.0),
+                                          padding:
+                                              const EdgeInsets.only(top: 8.0),
                                           child: Wrap(
                                             spacing: 6,
                                             runSpacing: 4,
@@ -1533,9 +1814,19 @@ class _PosScreenState extends State<PosScreen> {
                                                 backgroundColor:
                                                     const Color(0xFFF0FDFA),
                                                 onSelected: (_) {
-                                                  posProvider
-                                                      .toggleDiscountForItem(
-                                                          index, disc);
+                                                  final items = posProvider
+                                                      .invoiceItemsFor(
+                                                          _cartScope);
+                                                  final currentIndex =
+                                                      items.indexOf(item);
+                                                  if (currentIndex != -1) {
+                                                    posProvider
+                                                        .toggleDiscountForItem(
+                                                      currentIndex,
+                                                      disc,
+                                                      cartScope: _cartScope,
+                                                    );
+                                                  }
                                                 },
                                               );
                                             }).toList(),
@@ -1545,7 +1836,7 @@ class _PosScreenState extends State<PosScreen> {
                                   ),
                                 ),
                               );
-                            },
+                            }).toList(),
                           ),
                   ),
                 ],
@@ -1556,10 +1847,22 @@ class _PosScreenState extends State<PosScreen> {
             if (isTablet) _buildCheckoutPanel(posProvider),
           ],
         ),
+        // زر (+) العائم لاختيار الأصناف ومسح الباركود على نمط التحويلات المخزنية
+        floatingActionButton: FloatingActionButton(
+          heroTag: 'pos_catalog_picker_fab',
+          onPressed: () => _openProductCatalog(posProvider),
+          backgroundColor: widget.type == 'Purchase'
+              ? const Color(0xFFB45309)
+              : const Color(0xFF0F766E),
+          foregroundColor: Colors.white,
+          tooltip: context.tr('pos_catalog_tooltip'),
+          child: const Icon(Icons.add_rounded, size: 30),
+        ),
         // For mobile portrait, show compact checkout bar at bottom
         bottomNavigationBar:
             !isTablet ? _buildCompactBottomBar(posProvider) : null,
-      ),
+        );
+      },
     );
   }
 
@@ -1584,6 +1887,7 @@ class _PosScreenState extends State<PosScreen> {
           ? _selectedPartner!['PartnerID'] as int
           : int.tryParse(_selectedPartner?['PartnerID']?.toString() ?? ''),
       tempPhone: _tempPhone,
+      cartScope: _cartScope,
     );
     if (widget.editingInvoice == null &&
         posProvider.isDuplicateRecentSubmission(draftFingerprint)) {
@@ -1737,11 +2041,16 @@ class _PosScreenState extends State<PosScreen> {
     final bool isEditWithDelivery =
         editId != null && editId > 0 && canUseDelivery;
 
+    final String? referenceNo = widget.type == 'Purchase'
+        ? _pickNonEmpty(_referenceNoController.text)
+        : null;
+
     // 1. Capture invoice elements BEFORE clearing provider state upon save
     final invoiceToPrint = {
       'type': widget.type,
       'created_at': origInvDate ?? DateTime.now().toIso8601String(),
       'InvDate': origInvDate ?? DateTime.now().toIso8601String(),
+      if (referenceNo != null) 'ReferenceNo': referenceNo,
       'PartnerName': _selectedPartner != null
           ? (_selectedPartner!['PartnerName']?.toString() ?? '')
           : '',
@@ -1749,11 +2058,13 @@ class _PosScreenState extends State<PosScreen> {
           ? (_selectedPartner!['PartnerName']?.toString() ?? '')
           : '',
       'total_amount': total,
-      'original_total': posProvider.totalOriginalAmount,
-      'discount_amount': posProvider.totalDiscountAmount,
+      'original_total': posProvider.totalOriginalAmountFor(_cartScope),
+      'discount_amount': posProvider.totalDiscountAmountFor(_cartScope),
       'paid_amount': savePaid,
       'remainder': saveRemainder,
-      'items': List<Map<String, dynamic>>.from(posProvider.invoiceItems),
+      'items': List<Map<String, dynamic>>.from(
+        posProvider.invoiceItemsFor(_cartScope),
+      ),
       if (savePaymentSplits != null && savePaymentSplits.isNotEmpty)
         'PaymentSplits': savePaymentSplits,
       if (paymentAccountName != null && paymentAccountName.isNotEmpty)
@@ -1785,9 +2096,11 @@ class _PosScreenState extends State<PosScreen> {
             tempDeliveryDate: _tempDeliveryDate,
             tempDeliveryTime: _tempDeliveryTime,
             tempNotes: _tempNotes,
+            referenceNo: referenceNo,
             clearDeliveryInfo: _deliveryCleared || !_hasAnyDeliveryData,
             invDate: origInvDate,
             shiftId: origShiftId,
+            cartScope: _cartScope,
           )
         : await posProvider.saveInvoice(
             widget.type,
@@ -1803,13 +2116,17 @@ class _PosScreenState extends State<PosScreen> {
             tempDeliveryDate: canUseDelivery ? _tempDeliveryDate : null,
             tempDeliveryTime: canUseDelivery ? _tempDeliveryTime : null,
             tempNotes: _tempNotes,
+            referenceNo: referenceNo,
             clearDeliveryInfo: _deliveryCleared,
             existingInvId: editId,
             invDate: origInvDate,
             shiftId: origShiftId,
+            cartScope: _cartScope,
           );
 
     if (newInvId != null) {
+      FocusManager.instance.primaryFocus?.unfocus();
+      _schedulePruneCartFocusNodes(posProvider.invoiceItemsFor(_cartScope));
       posProvider.markSubmittedFingerprint(draftFingerprint);
       // اعتماد رقم الفاتورة الفعلي (InvID) الراجع من الخادم بعد إتمام الحفظ قبل الطباعة
       invoiceToPrint['InvID'] = newInvId;
@@ -1888,9 +2205,9 @@ class _PosScreenState extends State<PosScreen> {
                 isArabic: isAr,
               );
               if (widget.editingInvoice != null && mounted) {
-                Navigator.pop(context, true);
+                _resetPurchaseAndExit(posProvider);
               } else {
-                _clearDeliveryInfo();
+                _resetAndRebuildSalesScreen(posProvider);
               }
               return;
             }
@@ -1904,9 +2221,9 @@ class _PosScreenState extends State<PosScreen> {
               isArabic: isAr,
             );
             if (widget.editingInvoice != null && mounted) {
-              Navigator.pop(context, true);
+              _resetPurchaseAndExit(posProvider);
             } else {
-              _clearDeliveryInfo();
+              _resetAndRebuildSalesScreen(posProvider);
             }
             return;
           }
@@ -1955,10 +2272,12 @@ class _PosScreenState extends State<PosScreen> {
         SnapMessageService.showSuccess(msgCtx, okMsg);
       }
 
-      if (widget.editingInvoice != null && mounted) {
-        Navigator.pop(context, true);
+      if (widget.editingInvoice != null) {
+        _resetPurchaseAndExit(posProvider);
+      } else if (widget.type == 'Purchase') {
+        _resetPurchaseAndExit(posProvider);
       } else {
-        _clearDeliveryInfo();
+        _resetAndRebuildSalesScreen(posProvider);
       }
     } else {
       SnapMessageService.showErrorMessage(
@@ -1972,11 +2291,42 @@ class _PosScreenState extends State<PosScreen> {
     }
   }
 
+  void _resetPurchaseAndExit(PosProvider posProvider) {
+    posProvider.clearInvoice(cartScope: _cartScope);
+    _barcodeController.clear();
+    _referenceNoController.clear();
+    _selectedPartner = null;
+    _clearDeliveryInfo();
+    FocusManager.instance.primaryFocus?.unfocus();
+    if (mounted) {
+      Navigator.of(context).pop(true);
+    }
+  }
+
+  void _resetAndRebuildSalesScreen(PosProvider posProvider) {
+    posProvider.clearInvoice(cartScope: _cartScope);
+    _barcodeController.clear();
+    _clearDeliveryInfo();
+    FocusManager.instance.primaryFocus?.unfocus();
+    if (!mounted) return;
+    Navigator.of(context).pushReplacement(
+      PageRouteBuilder<void>(
+        pageBuilder: (_, __, ___) => PosScreen(
+          type: widget.type,
+          partner: widget.partner,
+          initialProducts: _allProducts,
+        ),
+        transitionDuration: Duration.zero,
+        reverseTransitionDuration: Duration.zero,
+      ),
+    );
+  }
+
   Widget _buildCheckoutPanel(PosProvider posProvider, {bool isMobile = false}) {
-    final double total = posProvider.totalAmount;
-    final double originalTotal = posProvider.totalOriginalAmount;
-    final double totalDiscount = posProvider.totalDiscountAmount;
-    final bool canPay = posProvider.invoiceItems.isNotEmpty;
+    final double total = posProvider.totalAmountFor(_cartScope);
+    final double originalTotal = posProvider.totalOriginalAmountFor(_cartScope);
+    final double totalDiscount = posProvider.totalDiscountAmountFor(_cartScope);
+    final bool canPay = posProvider.invoiceItemsFor(_cartScope).isNotEmpty;
 
     return Container(
       width: isMobile ? double.infinity : 310,
@@ -2001,11 +2351,18 @@ class _PosScreenState extends State<PosScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text('${originalTotal.toStringAsFixed(3)} KWD',
-                        style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF0F172A))),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text('${originalTotal.toStringAsFixed(3)} KWD',
+                            style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF0F172A))),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
                     Text('${context.tr('pos_gross_total')}:',
                         style: const TextStyle(
                             fontSize: 14, color: Color(0xFF64748B))),
@@ -2015,30 +2372,47 @@ class _PosScreenState extends State<PosScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text('- ${totalDiscount.toStringAsFixed(3)}',
-                        style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.bold,
-                            color: totalDiscount > 0
-                                ? const Color(0xFFE11D48)
-                                : const Color(0xFF64748B))),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text('- ${totalDiscount.toStringAsFixed(3)}',
+                            style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.bold,
+                                color: totalDiscount > 0
+                                    ? const Color(0xFFE11D48)
+                                    : const Color(0xFF64748B))),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
                     Text('${context.tr('pos_total_discount')}:',
                         style: const TextStyle(
                             fontSize: 14, color: Color(0xFF64748B))),
                   ],
                 ),
-                _ExtraDiscountInputField(posProvider: posProvider),
+                _ExtraDiscountInputField(
+                  posProvider: posProvider,
+                  cartScope: _cartScope,
+                ),
                 const Divider(height: 18, color: Color(0xFFE2E8F0)),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text('${total.toStringAsFixed(3)} KWD',
-                        style: TextStyle(
-                            fontSize: 21,
-                            fontWeight: FontWeight.bold,
-                            color: widget.type == 'Sales'
-                                ? const Color(0xFF059669)
-                                : const Color(0xFFB45309))),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text('${total.toStringAsFixed(3)} KWD',
+                            style: TextStyle(
+                                fontSize: 21,
+                                fontWeight: FontWeight.bold,
+                                color: widget.type == 'Sales'
+                                    ? const Color(0xFF059669)
+                                    : const Color(0xFFB45309))),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
                     Text('${context.tr('pos_net_total')}:',
                         style: const TextStyle(
                             fontSize: 16,
@@ -2150,9 +2524,9 @@ class _PosScreenState extends State<PosScreen> {
             ..._buildGatewaySelectionWidgets(total),
             const SizedBox(height: 16),
           ],
-          if (_isCash) ...[
+          if (_isCash && canPay) ...[
             OutlinedButton.icon(
-              onPressed: (!canPay || posProvider.isLoading)
+              onPressed: posProvider.isLoading
                   ? null
                   : () async {
                       if (_accounts.isEmpty) {
@@ -2176,40 +2550,41 @@ class _PosScreenState extends State<PosScreen> {
             ),
             const SizedBox(height: 12),
           ],
-          ElevatedButton.icon(
-            onPressed: (!canPay || posProvider.isLoading)
-                ? null
-                : () => _handlePaymentAndPrint(posProvider, total),
-            icon: Icon(widget.type == 'Sales'
-                ? Icons.payment_rounded
-                : Icons.save_alt_rounded),
-            label: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 13.0),
-              child: posProvider.isLoading
-                  ? const SizedBox(
-                      width: 24,
-                      height: 24,
-                      child: CircularProgressIndicator(
-                          color: Colors.white, strokeWidth: 2),
-                    )
-                  : Text(
-                      widget.type == 'Sales'
-                          ? context.tr('pos_pay_print')
-                          : context.tr('pos_save_and_print'),
-                      style: const TextStyle(
-                          fontSize: 17, fontWeight: FontWeight.bold)),
+          if (canPay)
+            ElevatedButton.icon(
+              onPressed: posProvider.isLoading
+                  ? null
+                  : () => _handlePaymentAndPrint(posProvider, total),
+              icon: Icon(widget.type == 'Sales'
+                  ? Icons.payment_rounded
+                  : Icons.save_alt_rounded),
+              label: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 13.0),
+                child: posProvider.isLoading
+                    ? const SizedBox(
+                        width: 24,
+                        height: 24,
+                        child: CircularProgressIndicator(
+                            color: Colors.white, strokeWidth: 2),
+                      )
+                    : Text(
+                        widget.type == 'Sales'
+                            ? context.tr('pos_pay_print')
+                            : context.tr('pos_save_and_print'),
+                        style: const TextStyle(
+                            fontSize: 17, fontWeight: FontWeight.bold)),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: widget.type == 'Sales'
+                    ? const Color(0xFF0F766E)
+                    : const Color(0xFFB45309),
+                foregroundColor: Colors.white,
+                disabledBackgroundColor: const Color(0xFFCBD5E1),
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14)),
+              ),
             ),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: widget.type == 'Sales'
-                  ? const Color(0xFF0F766E)
-                  : const Color(0xFFB45309),
-              foregroundColor: Colors.white,
-              disabledBackgroundColor: const Color(0xFFCBD5E1),
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14)),
-            ),
-          ),
         ],
       ),
     );
@@ -2425,11 +2800,11 @@ class _PosScreenState extends State<PosScreen> {
                                 ],
                               ),
                               const SizedBox(height: 8),
-                              TextField(
+                              NumericMathBox(
                                 controller: controller,
-                                keyboardType:
-                                    const TextInputType.numberWithOptions(
-                                        decimal: true),
+                                decimalPlaces: 3,
+                                showMathToolbar: false,
+                                showCalcBadge: false,
                                 style: const TextStyle(
                                     color: Colors.tealAccent,
                                     fontWeight: FontWeight.bold,
@@ -2447,10 +2822,8 @@ class _PosScreenState extends State<PosScreen> {
                                       borderSide:
                                           BorderSide(color: Colors.teal)),
                                 ),
-                                onChanged: (val) {
-                                  final double parsed =
-                                      double.tryParse(val) ?? 0.0;
-                                  split['Amount'] = parsed;
+                                onValueChanged: (val) {
+                                  split['Amount'] = val;
                                   setDialogState(() {});
                                 },
                               ),
@@ -2560,10 +2933,10 @@ class _PosScreenState extends State<PosScreen> {
   }
 
   Widget _buildCompactBottomBar(PosProvider posProvider) {
-    final double total = posProvider.totalAmount;
-    final double originalTotal = posProvider.totalOriginalAmount;
-    final double totalDiscount = posProvider.totalDiscountAmount;
-    final bool hasItems = posProvider.invoiceItems.isNotEmpty;
+    final double total = posProvider.totalAmountFor(_cartScope);
+    final double originalTotal = posProvider.totalOriginalAmountFor(_cartScope);
+    final double totalDiscount = posProvider.totalDiscountAmountFor(_cartScope);
+    final bool hasItems = posProvider.invoiceItemsFor(_cartScope).isNotEmpty;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -2637,33 +3010,32 @@ class _PosScreenState extends State<PosScreen> {
                 ],
               ),
             ),
-            ElevatedButton.icon(
-              onPressed: !hasItems
-                  ? null
-                  : () {
-                      _showCheckoutBottomSheet(posProvider);
-                    },
-              icon: const Icon(Icons.check_circle_outline_rounded,
-                  color: Colors.white),
-              label: Text(
-                context.tr('pos_finish_order'),
-                style: const TextStyle(
-                    fontSize: 15.5, fontWeight: FontWeight.bold),
-              ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: widget.type == 'Sales'
-                    ? const Color(0xFF0F766E)
-                    : const Color(0xFFB45309),
-                foregroundColor: Colors.white,
-                disabledBackgroundColor: const Color(0xFFCBD5E1),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 22, vertical: 13),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
+            if (hasItems)
+              ElevatedButton.icon(
+                onPressed: () {
+                  _showCheckoutBottomSheet(posProvider);
+                },
+                icon: const Icon(Icons.check_circle_outline_rounded,
+                    color: Colors.white),
+                label: Text(
+                  context.tr('pos_finish_order'),
+                  style: const TextStyle(
+                      fontSize: 15.5, fontWeight: FontWeight.bold),
                 ),
-                elevation: 0,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: widget.type == 'Sales'
+                      ? const Color(0xFF0F766E)
+                      : const Color(0xFFB45309),
+                  foregroundColor: Colors.white,
+                  disabledBackgroundColor: const Color(0xFFCBD5E1),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 22, vertical: 13),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  elevation: 0,
+                ),
               ),
-            ),
           ],
         ),
       ),
@@ -2678,15 +3050,19 @@ class _PosScreenState extends State<PosScreen> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (context) {
+      builder: (sheetCtx) {
         return StatefulBuilder(
-          builder: (context, setSheetState) {
+          builder: (ctx, setSheetState) {
             return Padding(
               padding: EdgeInsets.only(
-                bottom: MediaQuery.of(context).viewInsets.bottom,
+                bottom: MediaQuery.of(ctx).viewInsets.bottom,
               ),
               child: SingleChildScrollView(
-                child: _buildCheckoutSheetContent(posProvider, setSheetState),
+                child: _buildCheckoutSheetContent(
+                  posProvider,
+                  setSheetState,
+                  sheetCtx,
+                ),
               ),
             );
           },
@@ -2696,11 +3072,14 @@ class _PosScreenState extends State<PosScreen> {
   }
 
   Widget _buildCheckoutSheetContent(
-      PosProvider posProvider, StateSetter setSheetState) {
-    final double total = posProvider.totalAmount;
-    final double originalTotal = posProvider.totalOriginalAmount;
-    final double totalDiscount = posProvider.totalDiscountAmount;
-    final bool canPay = posProvider.invoiceItems.isNotEmpty;
+    PosProvider posProvider,
+    StateSetter setSheetState,
+    BuildContext sheetContext,
+  ) {
+    final double total = posProvider.totalAmountFor(_cartScope);
+    final double originalTotal = posProvider.totalOriginalAmountFor(_cartScope);
+    final double totalDiscount = posProvider.totalDiscountAmountFor(_cartScope);
+    final bool canPay = posProvider.invoiceItemsFor(_cartScope).isNotEmpty;
 
     return Container(
       padding: const EdgeInsets.all(20.0),
@@ -2756,7 +3135,10 @@ class _PosScreenState extends State<PosScreen> {
                             fontSize: 14, color: Colors.black54)),
                   ],
                 ),
-                _ExtraDiscountInputField(posProvider: posProvider),
+                _ExtraDiscountInputField(
+                  posProvider: posProvider,
+                  cartScope: _cartScope,
+                ),
                 const Divider(height: 16),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -2866,12 +3248,12 @@ class _PosScreenState extends State<PosScreen> {
             ..._buildGatewaySelectionWidgets(total),
             const SizedBox(height: 20),
           ],
-          if (_isCash) ...[
+          if (_isCash && canPay) ...[
             OutlinedButton.icon(
-              onPressed: (!canPay || posProvider.isLoading)
+              onPressed: posProvider.isLoading
                   ? null
                   : () async {
-                      Navigator.pop(context); // Close bottom sheet
+                      Navigator.of(sheetContext).pop(); // Close bottom sheet
                       if (_accounts.isEmpty) {
                         await _loadPaymentAccounts();
                       }
@@ -2893,42 +3275,44 @@ class _PosScreenState extends State<PosScreen> {
             ),
             const SizedBox(height: 12),
           ],
-          const SizedBox(height: 12),
-          ElevatedButton.icon(
-            onPressed: (!canPay || posProvider.isLoading)
-                ? null
-                : () async {
-                    Navigator.pop(context); // Close bottom sheet
-                    await _handlePaymentAndPrint(posProvider, total);
-                  },
-            icon: Icon(widget.type == 'Sales' ? Icons.payment : Icons.save_alt),
-            label: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12.0),
-              child: posProvider.isLoading
-                  ? const SizedBox(
-                      width: 24,
-                      height: 24,
-                      child: CircularProgressIndicator(
-                          color: Colors.white, strokeWidth: 2),
-                    )
-                  : Text(
-                      widget.type == 'Sales'
-                          ? context.tr('pos_pay_print')
-                          : context.tr('pos_save_and_print'),
-                      style: const TextStyle(
-                          fontSize: 18, fontWeight: FontWeight.bold),
-                    ),
-            ),
-            style: ElevatedButton.styleFrom(
-              backgroundColor:
-                  widget.type == 'Sales' ? Colors.green : Colors.deepOrange,
-              foregroundColor: Colors.white,
-              disabledBackgroundColor: Colors.grey,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
+          if (canPay) ...[
+            const SizedBox(height: 12),
+            ElevatedButton.icon(
+              onPressed: posProvider.isLoading
+                  ? null
+                  : () async {
+                      Navigator.of(sheetContext).pop(); // Close bottom sheet
+                      await _handlePaymentAndPrint(posProvider, total);
+                    },
+              icon: Icon(widget.type == 'Sales' ? Icons.payment : Icons.save_alt),
+              label: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12.0),
+                child: posProvider.isLoading
+                    ? const SizedBox(
+                        width: 24,
+                        height: 24,
+                        child: CircularProgressIndicator(
+                            color: Colors.white, strokeWidth: 2),
+                      )
+                    : Text(
+                        widget.type == 'Sales'
+                            ? context.tr('pos_pay_print')
+                            : context.tr('pos_save_and_print'),
+                        style: const TextStyle(
+                            fontSize: 18, fontWeight: FontWeight.bold),
+                      ),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor:
+                    widget.type == 'Sales' ? Colors.green : Colors.deepOrange,
+                foregroundColor: Colors.white,
+                disabledBackgroundColor: Colors.grey,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
             ),
-          ),
+          ],
           const SizedBox(height: 12),
         ],
       ),
@@ -3341,249 +3725,14 @@ class _PosScreenState extends State<PosScreen> {
   }
 }
 
-class _QuantityEditor extends StatefulWidget {
-  final num initialQuantity;
-  final Function(num) onChanged;
-
-  const _QuantityEditor(
-      {required this.initialQuantity, required this.onChanged});
-
-  @override
-  _QuantityEditorState createState() => _QuantityEditorState();
-}
-
-class _QuantityEditorState extends State<_QuantityEditor> {
-  late TextEditingController _controller;
-  late FocusNode _focusNode;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller =
-        TextEditingController(text: widget.initialQuantity.toString());
-    _focusNode = FocusNode();
-    _focusNode.addListener(_onFocusChanged);
-  }
-
-  void _onFocusChanged() {
-    if (!_focusNode.hasFocus) {
-      final numVal = num.tryParse(_controller.text.trim());
-      if (numVal != null && numVal > 0) {
-        if (numVal != widget.initialQuantity) {
-          widget.onChanged(numVal);
-        }
-      } else {
-        _controller.text = widget.initialQuantity.toString();
-      }
-    }
-  }
-
-  @override
-  void didUpdateWidget(covariant _QuantityEditor oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (!_focusNode.hasFocus && oldWidget.initialQuantity != widget.initialQuantity) {
-      if (num.tryParse(_controller.text) != widget.initialQuantity) {
-        _controller.text = widget.initialQuantity.toString();
-      }
-    }
-  }
-
-  @override
-  void dispose() {
-    _focusNode.removeListener(_onFocusChanged);
-    _focusNode.dispose();
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 60,
-      height: 35,
-      child: TextField(
-        controller: _controller,
-        focusNode: _focusNode,
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        textAlign: TextAlign.center,
-        decoration: const InputDecoration(
-          contentPadding: EdgeInsets.zero,
-          border: OutlineInputBorder(),
-        ),
-        onChanged: (val) {
-          final numVal = num.tryParse(val.trim());
-          if (numVal != null && numVal > 0) {
-            widget.onChanged(numVal);
-          }
-        },
-        onSubmitted: (val) {
-          final numVal = num.tryParse(val.trim());
-          if (numVal != null) {
-            widget.onChanged(numVal);
-          } else {
-            _controller.text = widget.initialQuantity.toString();
-          }
-        },
-      ),
-    );
-  }
-}
-
-class _PriceEditor extends StatefulWidget {
-  final double initialPrice;
-  final bool isPurchase;
-  final Function(double) onChanged;
-
-  const _PriceEditor({
-    required this.initialPrice,
-    this.isPurchase = false,
-    required this.onChanged,
-  });
-
-  @override
-  State<_PriceEditor> createState() => _PriceEditorState();
-}
-
-class _PriceEditorState extends State<_PriceEditor> {
-  late TextEditingController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller =
-        TextEditingController(text: widget.initialPrice.toStringAsFixed(3));
-  }
-
-  @override
-  void didUpdateWidget(covariant _PriceEditor oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.initialPrice != widget.initialPrice) {
-      final double? currentVal = double.tryParse(_controller.text);
-      if (currentVal != widget.initialPrice) {
-        _controller.text = widget.initialPrice.toStringAsFixed(3);
-      }
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _showEditDialog() {
-    final dialogController =
-        TextEditingController(text: widget.initialPrice.toString());
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.grey[900],
-        title: Text(
-          widget.isPurchase
-              ? 'تعديل سعر الشراء للوحدة'
-              : 'تعديل سعر البيع للوحدة',
-          textAlign: TextAlign.right,
-          style: const TextStyle(
-              color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextFormField(
-              controller: dialogController,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              autofocus: true,
-              style: const TextStyle(color: Colors.white),
-              decoration: InputDecoration(
-                labelText: widget.isPurchase
-                    ? 'سعر الشراء الجديد'
-                    : 'سعر البيع الجديد',
-                labelStyle: const TextStyle(color: Colors.teal),
-                enabledBorder: const OutlineInputBorder(
-                    borderSide: BorderSide(color: Colors.grey)),
-                focusedBorder: const OutlineInputBorder(
-                    borderSide: BorderSide(color: Colors.teal)),
-              ),
-              textAlign: TextAlign.center,
-              onFieldSubmitted: (val) {
-                final double? p = double.tryParse(val);
-                if (p != null && p >= 0) {
-                  widget.onChanged(p);
-                  Navigator.pop(ctx);
-                }
-              },
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child:
-                const Text('إلغاء', style: TextStyle(color: Colors.redAccent)),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.teal),
-            onPressed: () {
-              final double? p = double.tryParse(dialogController.text);
-              if (p != null && p >= 0) {
-                widget.onChanged(p);
-                Navigator.pop(ctx);
-              }
-            },
-            child: const Text('تحديث', style: TextStyle(color: Colors.white)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: _showEditDialog,
-      borderRadius: BorderRadius.circular(6),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        decoration: BoxDecoration(
-          color: widget.isPurchase
-              ? Colors.orange.withOpacity(0.15)
-              : Colors.teal.withOpacity(0.15),
-          borderRadius: BorderRadius.circular(6),
-          border: Border.all(
-              color: widget.isPurchase
-                  ? Colors.orange.withOpacity(0.4)
-                  : Colors.teal.withOpacity(0.4)),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              '${widget.isPurchase ? "الشراء: " : "السعر: "}${widget.initialPrice.toStringAsFixed(3)}',
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 13,
-                color:
-                    widget.isPurchase ? Colors.orange[300] : Colors.teal[300],
-              ),
-            ),
-            const SizedBox(width: 4),
-            Icon(
-              Icons.edit,
-              size: 14,
-              color: widget.isPurchase ? Colors.orange[300] : Colors.teal[300],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _ExtraDiscountInputField extends StatefulWidget {
   final PosProvider posProvider;
-  const _ExtraDiscountInputField({Key? key, required this.posProvider})
-      : super(key: key);
+  final String cartScope;
+  const _ExtraDiscountInputField({
+    Key? key,
+    required this.posProvider,
+    this.cartScope = 'Sales',
+  }) : super(key: key);
 
   @override
   State<_ExtraDiscountInputField> createState() =>
@@ -3596,7 +3745,8 @@ class _ExtraDiscountInputFieldState extends State<_ExtraDiscountInputField> {
   @override
   void initState() {
     super.initState();
-    final double extra = widget.posProvider.extraDiscountAmount;
+    final double extra =
+        widget.posProvider.extraDiscountFor(widget.cartScope);
     _controller =
         TextEditingController(text: extra > 0 ? extra.toStringAsFixed(3) : '');
   }
@@ -3604,17 +3754,24 @@ class _ExtraDiscountInputFieldState extends State<_ExtraDiscountInputField> {
   @override
   void didUpdateWidget(covariant _ExtraDiscountInputField oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.posProvider.extraDiscountAmount == 0.0 &&
+    if (widget.posProvider.extraDiscountFor(widget.cartScope) == 0.0 &&
         _controller.text.isNotEmpty &&
-        widget.posProvider.invoiceItems.isEmpty) {
-      _controller.clear();
+        widget.posProvider.invoiceItemsFor(widget.cartScope).isEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted &&
+            widget.posProvider.extraDiscountFor(widget.cartScope) == 0.0 &&
+            widget.posProvider.invoiceItemsFor(widget.cartScope).isEmpty &&
+            _controller.text.isNotEmpty) {
+          _controller.clear();
+        }
+      });
     }
   }
 
   @override
   void dispose() {
-    _controller.dispose();
     super.dispose();
+    _controller.dispose();
   }
 
   @override
@@ -3626,10 +3783,11 @@ class _ExtraDiscountInputFieldState extends State<_ExtraDiscountInputField> {
           Expanded(
             child: SizedBox(
               height: 38,
-              child: TextField(
+              child: NumericMathBox(
                 controller: _controller,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
+                decimalPlaces: 3,
+                showMathToolbar: false,
+                showCalcBadge: false,
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                     fontSize: 13,
@@ -3650,9 +3808,11 @@ class _ExtraDiscountInputFieldState extends State<_ExtraDiscountInputField> {
                         const BorderSide(color: Colors.amber, width: 1.5),
                   ),
                 ),
-                onChanged: (val) {
-                  final double parsed = double.tryParse(val) ?? 0.0;
-                  widget.posProvider.setExtraDiscount(parsed);
+                onValueChanged: (val) {
+                  widget.posProvider.setExtraDiscount(
+                    val,
+                    cartScope: widget.cartScope,
+                  );
                 },
               ),
             ),

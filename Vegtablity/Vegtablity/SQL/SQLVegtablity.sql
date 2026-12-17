@@ -25532,6 +25532,11 @@ BEGIN
 
     DECLARE @Offset INT = (@PageNumber - 1) * @PageSize;
     DECLARE @CleanSearch NVARCHAR(100) = NULLIF(LTRIM(RTRIM(@SearchText)), N'');
+    DECLARE @CleanSearchNum NVARCHAR(100) = CASE
+        WHEN @CleanSearch IS NOT NULL AND LEFT(@CleanSearch, 1) = N'#'
+            THEN NULLIF(LTRIM(RTRIM(SUBSTRING(@CleanSearch, 2, 100))), N'')
+        ELSE @CleanSearch
+    END;
 
     ;WITH Filtered AS (
         SELECT
@@ -25560,7 +25565,7 @@ BEGIN
           AND (@StatusFilter IS NULL OR H.IsPosted = CAST(@StatusFilter AS BIT))
           AND (
               @CleanSearch IS NULL
-              OR CAST(H.TransferID AS NVARCHAR(20)) LIKE N'%' + @CleanSearch + N'%'
+              OR CAST(H.TransferID AS NVARCHAR(20)) LIKE N'%' + ISNULL(@CleanSearchNum, @CleanSearch) + N'%'
               OR ISNULL(wFrom.WarehouseName, N'') LIKE N'%' + @CleanSearch + N'%'
               OR ISNULL(wTo.WarehouseName, N'')   LIKE N'%' + @CleanSearch + N'%'
               OR ISNULL(H.Notes, N'')             LIKE N'%' + @CleanSearch + N'%'
@@ -28593,33 +28598,178 @@ IF OBJECT_ID('[Sales].[sp_GetProductPricingForInvoice]', 'P') IS NOT NULL
     DROP PROCEDURE [Sales].[sp_GetProductPricingForInvoice];
 GO
 CREATE PROCEDURE [Sales].[sp_GetProductPricingForInvoice]
-    @Barcode   NVARCHAR(50),
-    @PartnerID INT = 0
+    @Barcode     NVARCHAR(50) = NULL,
+    @PartnerID   INT          = 0,
+    @InvType     NVARCHAR(20) = N'Sales',
+    @WarehouseID INT          = 1,
+    @ProductID   INT          = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
 
+    DECLARE @CleanBarcode  NVARCHAR(50) = NULLIF(LTRIM(RTRIM(@Barcode)), N'');
+    DECLARE @CleanInvType  NVARCHAR(20) = CASE
+        WHEN LOWER(LTRIM(RTRIM(ISNULL(@InvType, N'Sales')))) IN (N'purchase', N'purchases') THEN N'Purchase'
+        ELSE N'Sales'
+    END;
+    DECLARE @EffectiveWhID INT = CASE WHEN ISNULL(@WarehouseID, 0) > 0 THEN @WarehouseID ELSE 1 END;
+
+    DECLARE @TargetProductID  INT            = NULL;
+    DECLARE @ProductBarcode   NVARCHAR(50)   = NULL;
+    DECLARE @ProductName      NVARCHAR(200)  = NULL;
+    DECLARE @UnitName         NVARCHAR(50)   = NULL;
+    DECLARE @DefaultSalePrice DECIMAL(18, 3) = 0;
+    DECLARE @CatalogPurchase  DECIMAL(18, 3) = 0;
+    DECLARE @ProductType      INT            = 1;
+
     SELECT TOP 1
-        p.ProductID,
-        p.Barcode,
-        p.ProductName,
-        u.UnitName,
-        ISNULL(p.SalePrice, 0)     AS DefaultSalePrice,
-        ISNULL(p.PurchasePrice, 0) AS CostPrice,
-        (
-            SELECT TOP 1 qd.QuotedPrice
-            FROM [Sales].[QuotationDetails] qd
-            INNER JOIN [Sales].[Quotations] q ON qd.QuoteID = q.QuoteID
-            WHERE q.PartnerID = @PartnerID
-              AND qd.ProductID = p.ProductID
-              AND q.IsActive = 1
-              AND (q.ExpiryDate IS NULL OR CAST(q.ExpiryDate AS DATE) >= CAST(GETDATE() AS DATE))
-            ORDER BY q.QuoteDate DESC, q.QuoteID DESC
-        ) AS QuotedPrice
+        @TargetProductID  = p.ProductID,
+        @ProductBarcode   = p.Barcode,
+        @ProductName      = p.ProductName,
+        @UnitName         = u.UnitName,
+        @DefaultSalePrice = ISNULL(p.SalePrice, 0),
+        @CatalogPurchase  = ISNULL(p.PurchasePrice, 0),
+        @ProductType      = ISNULL(p.ProductType, 1)
     FROM [Inventory].[Products] p
     LEFT JOIN [Settings].[Units] u ON p.UnitID = u.UnitID
-    WHERE p.Barcode = @Barcode
-      AND p.IsActive = 1;
+    WHERE p.IsActive = 1
+      AND (
+            (@ProductID IS NOT NULL AND @ProductID > 0 AND p.ProductID = @ProductID)
+            OR ((@ProductID IS NULL OR @ProductID <= 0) AND @CleanBarcode IS NOT NULL AND p.Barcode = @CleanBarcode)
+      );
+
+    IF @TargetProductID IS NULL
+        RETURN;
+
+    DECLARE @QuotedPrice   DECIMAL(18, 3) = NULL;
+    DECLARE @ResolvedPrice DECIMAL(18, 3) = @DefaultSalePrice;
+    DECLARE @CostPrice     DECIMAL(18, 3) = @CatalogPurchase;
+    DECLARE @PriceSource   NVARCHAR(60)   = N'Products.SalePrice';
+    DECLARE @PolicyApplied NVARCHAR(50)   = N'SalesDefault';
+
+    IF @CleanInvType = N'Purchase'
+    BEGIN
+        DECLARE @PurchaseMode NVARCHAR(40) = N'LastPurchasePrice';
+        IF OBJECT_ID('[Settings].[InventoryCostingSettings]', 'U') IS NOT NULL
+        BEGIN
+            SELECT TOP 1 @PurchaseMode = ISNULL([PurchaseInvoicePriceMode], N'LastPurchasePrice')
+            FROM [Settings].[InventoryCostingSettings]
+            WHERE [SettingID] = 1;
+        END
+
+        -- الأولوية الأولى الإلزامية: عرض سعر المورد النشط غير المنتهي
+        IF ISNULL(@PartnerID, 0) > 0 AND OBJECT_ID('[Purchases].[PurchaseQuoteDetails]', 'U') IS NOT NULL
+        BEGIN
+            SELECT TOP 1 @QuotedPrice = NULLIF(ISNULL(d.UnitPrice, 0), 0)
+            FROM [Purchases].[PurchaseQuoteDetails] d
+            INNER JOIN [Purchases].[PurchaseQuoteHeader] h ON d.PurchaseQuoteID = h.PurchaseQuoteID
+            WHERE h.PartnerID = @PartnerID
+              AND d.ProductID = @TargetProductID
+              AND (h.ExpiryDate IS NULL OR CAST(h.ExpiryDate AS DATE) >= CAST(GETDATE() AS DATE))
+            ORDER BY h.QuoteDate DESC, h.PurchaseQuoteID DESC;
+        END
+
+        IF ISNULL(@QuotedPrice, 0) > 0
+        BEGIN
+            SET @ResolvedPrice = @QuotedPrice;
+            SET @CostPrice     = @QuotedPrice;
+            SET @PriceSource   = N'SupplierActiveQuote';
+            SET @PolicyApplied = N'SupplierQuoteFirst';
+        END
+        ELSE
+        BEGIN
+            DECLARE @WhLastPurchase DECIMAL(18, 3) = 0;
+            DECLARE @WhAvgCost      DECIMAL(18, 3) = 0;
+
+            SELECT TOP 1
+                @WhAvgCost      = ISNULL(AvgCostPrice, 0),
+                @WhLastPurchase = ISNULL(LastPurchasePrice, 0)
+            FROM [Inventory].[ProductStock]
+            WHERE ProductID = @TargetProductID AND WarehouseID = @EffectiveWhID;
+
+            IF @WhLastPurchase <= 0
+            BEGIN
+                SELECT TOP 1 @WhLastPurchase = ISNULL(PS2.LastPurchasePrice, 0)
+                FROM [Inventory].[ProductStock] PS2
+                WHERE PS2.ProductID = @TargetProductID AND ISNULL(PS2.LastPurchasePrice, 0) > 0
+                ORDER BY PS2.StockID DESC;
+            END
+
+            IF @WhLastPurchase <= 0 AND @ProductType IN (0, 1)
+            BEGIN
+                SELECT TOP 1 @WhLastPurchase = ISNULL(D.UnitPrice, 0)
+                FROM [Sales].[InvoiceDetails] D
+                INNER JOIN [Sales].[InvoiceHeader] H ON H.InvID = D.InvID
+                WHERE D.ProductID = @TargetProductID AND H.InvType = N'Purchase' AND H.IsPosted = 1
+                  AND ISNULL(D.UnitPrice, 0) > 0
+                ORDER BY H.InvDate DESC, H.InvID DESC, D.DetID DESC;
+            END
+
+            IF @WhAvgCost <= 0
+            BEGIN
+                SELECT TOP 1 @WhAvgCost = ISNULL(PS3.AvgCostPrice, 0)
+                FROM [Inventory].[ProductStock] PS3
+                WHERE PS3.ProductID = @TargetProductID AND ISNULL(PS3.AvgCostPrice, 0) > 0
+                ORDER BY PS3.StockID DESC;
+            END
+
+            SET @PolicyApplied = @PurchaseMode;
+            IF @PurchaseMode = N'LastPurchasePrice'
+            BEGIN
+                IF @WhLastPurchase > 0 BEGIN SET @ResolvedPrice = @WhLastPurchase; SET @PriceSource = N'LastPurchasePrice'; END
+                ELSE IF @WhAvgCost > 0 BEGIN SET @ResolvedPrice = @WhAvgCost; SET @PriceSource = N'AvgCostPrice'; END
+                ELSE BEGIN SET @ResolvedPrice = @CatalogPurchase; SET @PriceSource = N'Products.PurchasePrice'; END
+            END
+            ELSE IF @PurchaseMode = N'AvgCostPrice'
+            BEGIN
+                IF @WhAvgCost > 0 BEGIN SET @ResolvedPrice = @WhAvgCost; SET @PriceSource = N'AvgCostPrice'; END
+                ELSE IF @WhLastPurchase > 0 BEGIN SET @ResolvedPrice = @WhLastPurchase; SET @PriceSource = N'LastPurchasePrice'; END
+                ELSE BEGIN SET @ResolvedPrice = @CatalogPurchase; SET @PriceSource = N'Products.PurchasePrice'; END
+            END
+            ELSE
+            BEGIN
+                SET @ResolvedPrice = @CatalogPurchase;
+                SET @PriceSource   = N'Products.PurchasePrice';
+            END
+            SET @CostPrice = @ResolvedPrice;
+        END
+    END
+    ELSE
+    BEGIN
+        SELECT TOP 1 @QuotedPrice = qd.QuotedPrice
+        FROM [Sales].[QuotationDetails] qd
+        INNER JOIN [Sales].[Quotations] q ON qd.QuoteID = q.QuoteID
+        WHERE q.PartnerID = @PartnerID
+          AND qd.ProductID = @TargetProductID
+          AND q.IsActive = 1
+          AND (q.ExpiryDate IS NULL OR CAST(q.ExpiryDate AS DATE) >= CAST(GETDATE() AS DATE))
+        ORDER BY q.QuoteDate DESC, q.QuoteID DESC;
+
+        IF ISNULL(@QuotedPrice, 0) > 0
+        BEGIN
+            SET @ResolvedPrice = @QuotedPrice;
+            SET @PriceSource   = N'CustomerActiveQuote';
+            SET @PolicyApplied = N'CustomerQuoteFirst';
+        END
+        ELSE
+        BEGIN
+            SET @ResolvedPrice = @DefaultSalePrice;
+            SET @PriceSource   = N'Products.SalePrice';
+            SET @PolicyApplied = N'DefaultSalePrice';
+        END
+    END
+
+    SELECT
+        @TargetProductID                        AS ProductID,
+        @ProductBarcode                         AS Barcode,
+        @ProductName                            AS ProductName,
+        @UnitName                               AS UnitName,
+        CAST(@DefaultSalePrice AS DECIMAL(18,3)) AS DefaultSalePrice,
+        CAST(@CostPrice AS DECIMAL(18,3))        AS CostPrice,
+        CAST(@QuotedPrice AS DECIMAL(18,3))      AS QuotedPrice,
+        CAST(@ResolvedPrice AS DECIMAL(18,3))    AS ResolvedPrice,
+        @PriceSource                            AS PriceSource,
+        @PolicyApplied                          AS PolicyApplied;
 END
 GO
 
@@ -34881,6 +35031,36 @@ BEGIN
                 UPDATE [Accounting].[Vouchers]
                 SET IsPosted = 1
                 WHERE ShiftID = @ShiftID AND IsPosted = 0;
+
+                -- ترحيل كافة التحويلات المخزنية غير المرحلة التابعة للوردية عبر sp_Transfer_Post
+                IF OBJECT_ID('[Inventory].[TransferHeader]', 'U') IS NOT NULL
+                   AND COL_LENGTH('[Inventory].[TransferHeader]', 'ShiftID') IS NOT NULL
+                   AND OBJECT_ID('[Inventory].[sp_Transfer_Post]', 'P') IS NOT NULL
+                BEGIN
+                    DECLARE @ShiftTransferID     INT;
+                    DECLARE @ShiftTransferUserID INT = ISNULL(@UserID, 1);
+
+                    DECLARE trf_shift_cursor CURSOR LOCAL FAST_FORWARD FOR
+                    SELECT TransferID
+                    FROM [Inventory].[TransferHeader]
+                    WHERE ShiftID = @ShiftID AND IsPosted = 0
+                    ORDER BY TransferDate ASC, TransferID ASC;
+
+                    OPEN trf_shift_cursor;
+                    FETCH NEXT FROM trf_shift_cursor INTO @ShiftTransferID;
+
+                    WHILE @@FETCH_STATUS = 0
+                    BEGIN
+                        EXEC [Inventory].[sp_Transfer_Post]
+                            @TransferID = @ShiftTransferID,
+                            @UserID     = @ShiftTransferUserID;
+
+                        FETCH NEXT FROM trf_shift_cursor INTO @ShiftTransferID;
+                    END
+
+                    CLOSE trf_shift_cursor;
+                    DEALLOCATE trf_shift_cursor;
+                END
             END
             ELSE IF @NewStatus = 'Open'
             BEGIN
@@ -34900,6 +35080,12 @@ BEGIN
         DEALLOCATE shift_cursor;
     END TRY
     BEGIN CATCH
+        IF CURSOR_STATUS('local', 'trf_shift_cursor') >= 0
+        BEGIN
+            CLOSE trf_shift_cursor;
+            DEALLOCATE trf_shift_cursor;
+        END
+
         IF CURSOR_STATUS('local', 'shift_cursor') >= 0
         BEGIN
             CLOSE shift_cursor;
@@ -35602,9 +35788,17 @@ BEGIN
 
     DECLARE @ProductionMode BIT = ISNULL((SELECT TOP 1 ProductionMode FROM [Settings].[CompanySettings]), 0);
     DECLARE @RecipeMode NVARCHAR(40) = N'AvgCostPrice';
+    DECLARE @StockTakeMode NVARCHAR(40) = N'AvgCostPrice';
     IF OBJECT_ID('[Settings].[InventoryCostingSettings]', 'U') IS NOT NULL
-        SELECT TOP 1 @RecipeMode = ISNULL([RecipeCostCalculationMode], N'AvgCostPrice')
+        SELECT TOP 1
+            @RecipeMode    = ISNULL([RecipeCostCalculationMode], N'AvgCostPrice'),
+            @StockTakeMode = ISNULL([StockTakeCostMode], N'AvgCostPrice')
         FROM [Settings].[InventoryCostingSettings] WHERE [SettingID] = 1;
+
+    DECLARE @EffectiveCostMode NVARCHAR(40) = CASE
+        WHEN @ForStockTake = 1 THEN @StockTakeMode
+        ELSE @RecipeMode
+    END;
 
     DECLARE @IsManufacturingWh BIT = CASE
         WHEN @WarehouseID IS NOT NULL
@@ -35623,7 +35817,7 @@ BEGIN
         u.UnitName,
         CAST(
             CASE
-                WHEN @RecipeMode = N'LastPurchasePrice' AND ISNULL(p.ProductType, 1) IN (0, 1) THEN
+                WHEN @EffectiveCostMode = N'LastPurchasePrice' AND ISNULL(p.ProductType, 1) IN (0, 1) THEN
                     CASE
                         WHEN @WarehouseID IS NOT NULL THEN COALESCE(NULLIF(PS.LastPurchasePrice, 0), NULLIF(LatestLast.LastCost, 0), NULLIF(PS.AvgCostPrice, 0), NULLIF(LatestAvg.AvgCost, 0), p.PurchasePrice, 0)
                         ELSE COALESCE(NULLIF(LatestLast.LastCost, 0), NULLIF(LatestAvg.AvgCost, 0), p.PurchasePrice, 0)
@@ -35638,7 +35832,8 @@ BEGIN
         p.SalePrice,
         p.AlertQty,
         p.IsActive,
-        ISNULL(p.ProductType, 1) AS ProductType
+        ISNULL(p.ProductType, 1) AS ProductType,
+        CAST(ISNULL(PS.CurrentQty, 0) AS DECIMAL(18, 3)) AS StockQuantity
     FROM [Inventory].[Products] p
     LEFT JOIN [Settings].[Categories] c ON p.CategoryID = c.CatID
     LEFT JOIN [Settings].[Units] u ON p.UnitID = u.UnitID
@@ -36390,5 +36585,2487 @@ BEGIN
             RETURN;
         END
     END CATCH
+END
+GO
+
+-- ============================================================================================================
+-- ============================================================================================================
+-- إضافة حقلي اسم المستخدم (UserName) واسم/نوع الجهاز (DeviceName) لجدول الجرد وتحديث إجراءات الحفظ والجلب
+-- ============================================================================================================
+IF OBJECT_ID('[Inventory].[StockTakeHeader]', 'U') IS NOT NULL
+BEGIN
+    IF COL_LENGTH('[Inventory].[StockTakeHeader]', 'UserName') IS NULL
+    BEGIN
+        ALTER TABLE [Inventory].[StockTakeHeader]
+            ADD [UserName] NVARCHAR(150) NULL;
+        PRINT N'✅ تم إضافة عمود UserName إلى [Inventory].[StockTakeHeader]';
+    END
+
+    IF COL_LENGTH('[Inventory].[StockTakeHeader]', 'DeviceName') IS NULL
+    BEGIN
+        ALTER TABLE [Inventory].[StockTakeHeader]
+            ADD [DeviceName] NVARCHAR(120) NULL;
+        PRINT N'✅ تم إضافة عمود DeviceName إلى [Inventory].[StockTakeHeader]';
+    END
+END
+GO
+
+IF OBJECT_ID('[Inventory].[sp_StockTake_GetAll]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_StockTake_GetAll];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_StockTake_GetAll]
+    @PageNumber INT = 1,
+    @PageSize   INT = 10
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @Offset INT = (@PageNumber - 1) * @PageSize;
+
+    SELECT COUNT(*) AS TotalCount
+    FROM [Inventory].[StockTakeHeader];
+
+    SELECT
+        h.StockTakeID,
+        h.StockTakeDate,
+        h.UserID,
+        h.WarehouseID,
+        h.Status,
+        h.TotalDifferenceValue,
+        h.Notes,
+        h.CreatedAt,
+        h.ApprovedBy,
+        h.ApprovedAt,
+        COALESCE(
+            NULLIF(LTRIM(RTRIM(h.UserName)), N''),
+            NULLIF(LTRIM(RTRIM(u.FullName)), N''),
+            u.Username
+        ) AS UserName,
+        h.DeviceName,
+        w.WarehouseName
+    FROM [Inventory].[StockTakeHeader] h
+    LEFT JOIN [Security].[Users] u ON h.UserID = u.UserID
+    LEFT JOIN [Settings].[Warehouses] w ON h.WarehouseID = w.WarehouseID
+    ORDER BY h.StockTakeDate DESC, h.StockTakeID DESC
+    OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY;
+END
+GO
+
+IF OBJECT_ID('[Inventory].[sp_StockTake_Save_XML]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_StockTake_Save_XML];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_StockTake_Save_XML]
+    @StockTakeID          INT            OUTPUT,
+    @StockTakeDate        DATETIME,
+    @UserID               INT,
+    @WarehouseID          INT            = 1,
+    @TotalDifferenceValue DECIMAL(18, 3),
+    @Notes                NVARCHAR(500),
+    @DetailsXml           XML,
+    @UserName             NVARCHAR(150)  = NULL,
+    @DeviceName           NVARCHAR(120)  = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF @WarehouseID IS NULL OR @WarehouseID <= 0
+        THROW 50354, N'يرجى تحديد المستودع قبل حفظ ورقة الجرد.', 1;
+
+    DECLARE @ResolvedUserName NVARCHAR(150) = NULLIF(LTRIM(RTRIM(@UserName)), N'');
+    IF @ResolvedUserName IS NULL AND ISNULL(@UserID, 0) > 0
+    BEGIN
+        SELECT TOP 1
+            @ResolvedUserName = COALESCE(NULLIF(LTRIM(RTRIM(FullName)), N''), NULLIF(LTRIM(RTRIM(Username)), N''))
+        FROM [Security].[Users]
+        WHERE UserID = @UserID;
+    END
+
+    DECLARE @CleanDeviceName NVARCHAR(120) = NULLIF(LTRIM(RTRIM(@DeviceName)), N'');
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION sp_StockTakeXml_SP;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        IF ISNULL(@StockTakeID, 0) = 0
+        BEGIN
+            INSERT INTO [Inventory].[StockTakeHeader]
+                (StockTakeDate, UserID, WarehouseID, TotalDifferenceValue, Notes, CreatedAt, Status, UserName, DeviceName)
+            VALUES
+                (@StockTakeDate, @UserID, @WarehouseID, @TotalDifferenceValue, @Notes, GETDATE(), N'Pending', @ResolvedUserName, @CleanDeviceName);
+
+            SET @StockTakeID = CAST(SCOPE_IDENTITY() AS INT);
+        END
+        ELSE
+        BEGIN
+            IF NOT EXISTS (SELECT 1 FROM [Inventory].[StockTakeHeader] WHERE StockTakeID = @StockTakeID)
+                THROW 50356, N'لم يتم العثور على مستند الجرد المطلوب تعديله.', 1;
+
+            IF EXISTS (SELECT 1 FROM [Inventory].[StockTakeHeader] WHERE StockTakeID = @StockTakeID AND Status <> N'Pending')
+                THROW 50357, N'لا يمكن تعديل مستند جرد معتمد.', 1;
+
+            IF EXISTS (SELECT 1 FROM [Inventory].[StockTakeHeader] WHERE StockTakeID = @StockTakeID AND WarehouseID <> @WarehouseID)
+                THROW 50358, N'لا يمكن تغيير المستودع بعد إنشاء ورقة الجرد؛ كل ورقة جرد مخصصة لمستودع واحد فقط.', 1;
+
+            UPDATE [Inventory].[StockTakeHeader]
+            SET StockTakeDate        = @StockTakeDate,
+                UserID               = @UserID,
+                TotalDifferenceValue = @TotalDifferenceValue,
+                Notes                = @Notes,
+                UserName             = COALESCE(@ResolvedUserName, UserName),
+                DeviceName           = ISNULL(DeviceName, @CleanDeviceName)
+            WHERE StockTakeID = @StockTakeID AND Status = N'Pending';
+
+            DELETE FROM [Inventory].[StockTakeDetails] WHERE StockTakeID = @StockTakeID;
+        END
+
+        INSERT INTO [Inventory].[StockTakeDetails]
+            (StockTakeID, ProductID, SystemQuantity, ActualQuantity, CostPrice)
+        SELECT
+            @StockTakeID,
+            x.item.value('@ProductID', 'INT'),
+            x.item.value('@SystemQuantity', 'DECIMAL(18,3)'),
+            x.item.value('@ActualQuantity', 'DECIMAL(18,3)'),
+            x.item.value('@CostPrice', 'DECIMAL(18,3)')
+        FROM @DetailsXml.nodes('/Details/Item') AS x(item);
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() = 1
+        BEGIN
+            ROLLBACK TRANSACTION sp_StockTakeXml_SP;
+        END
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        DECLARE @ErrNum INT = CASE WHEN ERROR_NUMBER() >= 50000 THEN ERROR_NUMBER() ELSE 50359 END;
+        ;THROW @ErrNum, @ErrMsg, 1;
+    END CATCH
+END
+GO
+
+-- إجراء حفظ الجرد بصيغة JSON مع Transaction و Savepoint دون المساس بـ sp_StockTake_Save_XML لـ WPF
+-- ============================================================================================================
+IF OBJECT_ID('[Inventory].[sp_StockTake_Save_JSON]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_StockTake_Save_JSON];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_StockTake_Save_JSON]
+    @StockTakeID          INT            = 0 OUTPUT,
+    @StockTakeDate        DATETIME,
+    @UserID               INT,
+    @WarehouseID          INT            = 1,
+    @TotalDifferenceValue DECIMAL(18, 3) = 0,
+    @Notes                NVARCHAR(500)  = NULL,
+    @DetailsJson          NVARCHAR(MAX),
+    @UserName             NVARCHAR(150)  = NULL,
+    @DeviceName           NVARCHAR(120)  = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF @WarehouseID IS NULL OR @WarehouseID <= 0
+        THROW 50354, N'يرجى تحديد المستودع قبل حفظ ورقة الجرد.', 1;
+
+    DECLARE @ResolvedUserName NVARCHAR(150) = NULLIF(LTRIM(RTRIM(@UserName)), N'');
+    IF @ResolvedUserName IS NULL AND ISNULL(@UserID, 0) > 0
+    BEGIN
+        SELECT TOP 1
+            @ResolvedUserName = COALESCE(NULLIF(LTRIM(RTRIM(FullName)), N''), NULLIF(LTRIM(RTRIM(Username)), N''))
+        FROM [Security].[Users]
+        WHERE UserID = @UserID;
+    END
+
+    DECLARE @CleanDeviceName NVARCHAR(120) = NULLIF(LTRIM(RTRIM(@DeviceName)), N'');
+
+    DECLARE @ParsedDetails TABLE (
+        RowOrder       INT IDENTITY(1,1),
+        ProductID      INT            NULL,
+        SystemQuantity DECIMAL(18, 3) NULL,
+        ActualQuantity DECIMAL(18, 3) NULL,
+        CostPrice      DECIMAL(18, 3) NULL
+    );
+
+    IF @DetailsJson IS NOT NULL AND ISJSON(@DetailsJson) = 1
+    BEGIN
+        INSERT INTO @ParsedDetails (ProductID, SystemQuantity, ActualQuantity, CostPrice)
+        SELECT
+            ProductID,
+            ISNULL(SystemQuantity, 0),
+            CASE WHEN ISNULL(ActualQuantity, 0) < 0 THEN 0 ELSE ISNULL(ActualQuantity, 0) END,
+            CASE WHEN ISNULL(CostPrice, 0) < 0 THEN 0 ELSE ISNULL(CostPrice, 0) END
+        FROM OPENJSON(@DetailsJson)
+        WITH (
+            ProductID      INT            '$.ProductID',
+            SystemQuantity DECIMAL(18, 3) '$.SystemQuantity',
+            ActualQuantity DECIMAL(18, 3) '$.ActualQuantity',
+            CostPrice      DECIMAL(18, 3) '$.CostPrice'
+        );
+    END
+
+    IF NOT EXISTS (SELECT 1 FROM @ParsedDetails WHERE ProductID > 0)
+        THROW 50355, N'لا يمكن حفظ ورقة جرد بدون أصناف.', 1;
+
+    DECLARE @ComputedDiffValue DECIMAL(18, 3) = ISNULL((
+        SELECT SUM(CAST((ActualQuantity - SystemQuantity) * CostPrice AS DECIMAL(18, 3)))
+        FROM @ParsedDetails
+        WHERE ProductID > 0
+    ), ISNULL(@TotalDifferenceValue, 0));
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION sp_StockTakeJson_SP;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        IF ISNULL(@StockTakeID, 0) = 0
+        BEGIN
+            INSERT INTO [Inventory].[StockTakeHeader]
+                (StockTakeDate, UserID, WarehouseID, TotalDifferenceValue, Notes, CreatedAt, Status, UserName, DeviceName)
+            VALUES
+                (@StockTakeDate, @UserID, @WarehouseID, @ComputedDiffValue, @Notes, GETDATE(), N'Pending', @ResolvedUserName, @CleanDeviceName);
+
+            SET @StockTakeID = CAST(SCOPE_IDENTITY() AS INT);
+        END
+        ELSE
+        BEGIN
+            IF NOT EXISTS (SELECT 1 FROM [Inventory].[StockTakeHeader] WHERE StockTakeID = @StockTakeID)
+                THROW 50356, N'لم يتم العثور على مستند الجرد المطلوب تعديله.', 1;
+
+            IF EXISTS (SELECT 1 FROM [Inventory].[StockTakeHeader] WHERE StockTakeID = @StockTakeID AND Status <> N'Pending')
+                THROW 50357, N'لا يمكن تعديل مستند جرد معتمد.', 1;
+
+            IF EXISTS (SELECT 1 FROM [Inventory].[StockTakeHeader] WHERE StockTakeID = @StockTakeID AND WarehouseID <> @WarehouseID)
+                THROW 50358, N'لا يمكن تغيير المستودع بعد إنشاء ورقة الجرد؛ كل ورقة جرد مخصصة لمستودع واحد فقط.', 1;
+
+            UPDATE [Inventory].[StockTakeHeader]
+            SET StockTakeDate        = @StockTakeDate,
+                UserID               = @UserID,
+                TotalDifferenceValue = @ComputedDiffValue,
+                Notes                = @Notes,
+                UserName             = COALESCE(@ResolvedUserName, UserName),
+                DeviceName           = ISNULL(DeviceName, @CleanDeviceName)
+            WHERE StockTakeID = @StockTakeID AND Status = N'Pending';
+
+            DELETE FROM [Inventory].[StockTakeDetails] WHERE StockTakeID = @StockTakeID;
+        END
+
+        INSERT INTO [Inventory].[StockTakeDetails]
+            (StockTakeID, ProductID, SystemQuantity, ActualQuantity, CostPrice)
+        SELECT
+            @StockTakeID,
+            ProductID,
+            SystemQuantity,
+            ActualQuantity,
+            CostPrice
+        FROM @ParsedDetails
+        WHERE ProductID > 0
+        ORDER BY RowOrder;
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+
+        SELECT @StockTakeID AS StockTakeID;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() = 1
+        BEGIN
+            ROLLBACK TRANSACTION sp_StockTakeJson_SP;
+        END
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        DECLARE @ErrNum INT = CASE WHEN ERROR_NUMBER() >= 50000 THEN ERROR_NUMBER() ELSE 50358 END;
+        ;THROW @ErrNum, @ErrMsg, 1;
+    END CATCH
+END
+GO
+
+
+-- ============================================================================================================
+-- تقارير المشتريات التفصيلية والمجمعة للمواد الخام والعادية + تقارير التحويلات المخزنية التفصيلية والمجمعة
+-- ============================================================================================================
+
+-- 1) تقرير تفاصيل مشتريات المواد الخام والعادية (ProductType IN (0, 1)) حسب الفواتير والأصناف
+IF OBJECT_ID('[Reports].[sp_Report_RawPurchasesDetailed]', 'P') IS NOT NULL
+    DROP PROCEDURE [Reports].[sp_Report_RawPurchasesDetailed];
+GO
+
+CREATE PROCEDURE [Reports].[sp_Report_RawPurchasesDetailed]
+    @StartDate   DATE,
+    @EndDate     DATE,
+    @ProductID   INT = 0,
+    @PartnerID   INT = 0,
+    @WarehouseID INT = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT
+        h.InvID,
+        h.InvDate,
+        d.ProductID,
+        ISNULL(p.Barcode, CAST(p.ProductID AS NVARCHAR(30))) AS Barcode,
+        p.ProductName,
+        ISNULL(p.ProductType, 1) AS ProductType,
+        CASE ISNULL(p.ProductType, 1)
+            WHEN 0 THEN N'مادة خام'
+            ELSE N'صنف عادي'
+        END AS ProductTypeLabel,
+        ISNULL(un.UnitName, N'-') AS UnitName,
+        ISNULL(pr.PartnerName, N'مورد نقدي') AS SupplierName,
+        ISNULL(w.WarehouseName, N'المخزن الرئيسي') AS WarehouseName,
+        CAST(ISNULL(d.Quantity, 0) AS DECIMAL(18, 3)) AS Quantity,
+        CAST(ISNULL(d.UnitPrice, 0) AS DECIMAL(18, 3)) AS UnitPrice,
+        CAST(ISNULL(d.TotalPrice, ISNULL(d.Quantity, 0) * ISNULL(d.UnitPrice, 0)) AS DECIMAL(18, 3)) AS TotalPrice,
+        ISNULL(h.Notes, N'') AS Notes
+    FROM [Sales].[InvoiceDetails] d
+    INNER JOIN [Sales].[InvoiceHeader] h ON h.InvID = d.InvID
+    INNER JOIN [Inventory].[Products] p ON p.ProductID = d.ProductID
+    LEFT JOIN [Settings].[Units] un ON un.UnitID = p.UnitID
+    LEFT JOIN [Sales].[Partners] pr ON pr.PartnerID = h.PartnerID
+    LEFT JOIN [Settings].[Warehouses] w ON w.WarehouseID = h.WarehouseID
+    WHERE (h.InvType = N'Purchase' OR h.InvType = N'مشتريات')
+      AND ISNULL(h.IsPosted, 0) = 1
+      AND CONVERT(DATE, h.InvDate) BETWEEN @StartDate AND @EndDate
+      AND ISNULL(p.ProductType, 1) IN (0, 1)
+      AND (ISNULL(@ProductID, 0) <= 0 OR d.ProductID = @ProductID)
+      AND (ISNULL(@PartnerID, 0) <= 0 OR h.PartnerID = @PartnerID)
+      AND (ISNULL(@WarehouseID, 0) <= 0 OR h.WarehouseID = @WarehouseID)
+    ORDER BY h.InvDate DESC, h.InvID DESC, d.DetID ASC;
+END
+GO
+
+-- 2) تقرير ملخص مشتريات المواد الخام والعادية مجمّع حسب الصنف
+IF OBJECT_ID('[Reports].[sp_Report_RawPurchasesSummaryByProduct]', 'P') IS NOT NULL
+    DROP PROCEDURE [Reports].[sp_Report_RawPurchasesSummaryByProduct];
+GO
+
+CREATE PROCEDURE [Reports].[sp_Report_RawPurchasesSummaryByProduct]
+    @StartDate   DATE,
+    @EndDate     DATE,
+    @ProductID   INT = 0,
+    @PartnerID   INT = 0,
+    @WarehouseID INT = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT
+        d.ProductID,
+        ISNULL(p.Barcode, CAST(d.ProductID AS NVARCHAR(30))) AS Barcode,
+        p.ProductName,
+        ISNULL(p.ProductType, 1) AS ProductType,
+        CASE ISNULL(p.ProductType, 1)
+            WHEN 0 THEN N'مادة خام'
+            ELSE N'صنف عادي'
+        END AS ProductTypeLabel,
+        ISNULL(un.UnitName, N'-') AS UnitName,
+        COUNT(DISTINCT h.InvID) AS InvoicesCount,
+        CAST(ISNULL(SUM(ISNULL(d.Quantity, 0)), 0) AS DECIMAL(18, 3)) AS TotalQuantity,
+        CAST(
+            CASE
+                WHEN ISNULL(SUM(ISNULL(d.Quantity, 0)), 0) > 0
+                    THEN SUM(ISNULL(d.TotalPrice, ISNULL(d.Quantity, 0) * ISNULL(d.UnitPrice, 0))) / SUM(ISNULL(d.Quantity, 0))
+                ELSE 0
+            END
+        AS DECIMAL(18, 3)) AS AvgUnitPrice,
+        CAST(ISNULL(MIN(d.UnitPrice), 0) AS DECIMAL(18, 3)) AS MinUnitPrice,
+        CAST(ISNULL(MAX(d.UnitPrice), 0) AS DECIMAL(18, 3)) AS MaxUnitPrice,
+        CAST(ISNULL(SUM(ISNULL(d.TotalPrice, ISNULL(d.Quantity, 0) * ISNULL(d.UnitPrice, 0))), 0) AS DECIMAL(18, 3)) AS TotalPurchaseAmount
+    FROM [Sales].[InvoiceDetails] d
+    INNER JOIN [Sales].[InvoiceHeader] h ON h.InvID = d.InvID
+    INNER JOIN [Inventory].[Products] p ON p.ProductID = d.ProductID
+    LEFT JOIN [Settings].[Units] un ON un.UnitID = p.UnitID
+    WHERE (h.InvType = N'Purchase' OR h.InvType = N'مشتريات')
+      AND ISNULL(h.IsPosted, 0) = 1
+      AND CONVERT(DATE, h.InvDate) BETWEEN @StartDate AND @EndDate
+      AND ISNULL(p.ProductType, 1) IN (0, 1)
+      AND (ISNULL(@ProductID, 0) <= 0 OR d.ProductID = @ProductID)
+      AND (ISNULL(@PartnerID, 0) <= 0 OR h.PartnerID = @PartnerID)
+      AND (ISNULL(@WarehouseID, 0) <= 0 OR h.WarehouseID = @WarehouseID)
+    GROUP BY d.ProductID, p.Barcode, p.ProductName, p.ProductType, un.UnitName
+    ORDER BY TotalPurchaseAmount DESC, p.ProductName ASC;
+END
+GO
+
+-- 3) تقرير سندات التحويلات المخزنية التفصيلي مع فلتر الجهة الصادرة والواردة والحالة
+IF OBJECT_ID('[Reports].[sp_Report_WarehouseTransfersDetailed]', 'P') IS NOT NULL
+    DROP PROCEDURE [Reports].[sp_Report_WarehouseTransfersDetailed];
+GO
+
+CREATE PROCEDURE [Reports].[sp_Report_WarehouseTransfersDetailed]
+    @StartDate       DATE,
+    @EndDate         DATE,
+    @FromWarehouseID INT = 0,
+    @ToWarehouseID   INT = 0,
+    @StatusFilter    INT = -1
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT
+        h.TransferID,
+        h.TransferDate,
+        h.FromWarehouseID,
+        ISNULL(wf.WarehouseName, N'-') AS FromWarehouseName,
+        h.ToWarehouseID,
+        ISNULL(wt.WarehouseName, N'-') AS ToWarehouseName,
+        ISNULL((SELECT COUNT(*) FROM [Inventory].[TransferDetails] d WHERE d.TransferID = h.TransferID), 0) AS ItemsCount,
+        CAST(ISNULL(h.TotalQty, 0) AS DECIMAL(18, 3)) AS TotalQty,
+        CAST(ISNULL(h.TotalCost, 0) AS DECIMAL(18, 3)) AS TotalCost,
+        ISNULL(h.IsPosted, 0) AS IsPosted,
+        COALESCE(NULLIF(LTRIM(RTRIM(u.FullName)), N''), u.Username, N'-') AS UserName,
+        ISNULL(h.DeviceName, N'') AS DeviceName,
+        ISNULL(h.Notes, N'') AS Notes
+    FROM [Inventory].[TransferHeader] h
+    LEFT JOIN [Settings].[Warehouses] wf ON wf.WarehouseID = h.FromWarehouseID
+    LEFT JOIN [Settings].[Warehouses] wt ON wt.WarehouseID = h.ToWarehouseID
+    LEFT JOIN [Security].[Users] u ON u.UserID = h.UserID
+    WHERE CONVERT(DATE, h.TransferDate) BETWEEN @StartDate AND @EndDate
+      AND (ISNULL(@FromWarehouseID, 0) <= 0 OR h.FromWarehouseID = @FromWarehouseID)
+      AND (ISNULL(@ToWarehouseID, 0) <= 0 OR h.ToWarehouseID = @ToWarehouseID)
+      AND (ISNULL(@StatusFilter, -1) = -1 OR CAST(ISNULL(h.IsPosted, 0) AS INT) = @StatusFilter)
+    ORDER BY h.TransferID DESC, h.TransferDate DESC;
+END
+GO
+
+-- 4) تقرير التحويلات المخزنية مجمّع حسب الأصناف المحولة
+IF OBJECT_ID('[Reports].[sp_Report_WarehouseTransfersByProduct]', 'P') IS NOT NULL
+    DROP PROCEDURE [Reports].[sp_Report_WarehouseTransfersByProduct];
+GO
+
+CREATE PROCEDURE [Reports].[sp_Report_WarehouseTransfersByProduct]
+    @StartDate       DATE,
+    @EndDate         DATE,
+    @FromWarehouseID INT = 0,
+    @ToWarehouseID   INT = 0,
+    @ProductID       INT = 0,
+    @StatusFilter    INT = -1
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT
+        d.ProductID,
+        ISNULL(p.Barcode, CAST(d.ProductID AS NVARCHAR(30))) AS Barcode,
+        p.ProductName,
+        ISNULL(p.ProductType, 1) AS ProductType,
+        CASE ISNULL(p.ProductType, 1)
+            WHEN 0 THEN N'مادة خام'
+            WHEN 1 THEN N'صنف عادي'
+            WHEN 2 THEN N'منتج مصنّع'
+            WHEN 3 THEN N'منتج وسيط'
+            ELSE N'صنف عادي'
+        END AS ProductTypeLabel,
+        ISNULL(un.UnitName, N'-') AS UnitName,
+        COUNT(DISTINCT h.TransferID) AS TransfersCount,
+        CAST(ISNULL(SUM(ISNULL(d.Quantity, 0)), 0) AS DECIMAL(18, 3)) AS TotalQuantity,
+        CAST(
+            CASE
+                WHEN ISNULL(SUM(ISNULL(d.Quantity, 0)), 0) > 0
+                    THEN SUM(ISNULL(d.TotalCost, ISNULL(d.Quantity, 0) * ISNULL(d.UnitCost, 0))) / SUM(ISNULL(d.Quantity, 0))
+                ELSE 0
+            END
+        AS DECIMAL(18, 3)) AS AvgUnitCost,
+        CAST(ISNULL(SUM(ISNULL(d.TotalCost, ISNULL(d.Quantity, 0) * ISNULL(d.UnitCost, 0))), 0) AS DECIMAL(18, 3)) AS TotalCost
+    FROM [Inventory].[TransferDetails] d
+    INNER JOIN [Inventory].[TransferHeader] h ON h.TransferID = d.TransferID
+    INNER JOIN [Inventory].[Products] p ON p.ProductID = d.ProductID
+    LEFT JOIN [Settings].[Units] un ON un.UnitID = p.UnitID
+    WHERE CONVERT(DATE, h.TransferDate) BETWEEN @StartDate AND @EndDate
+      AND (ISNULL(@FromWarehouseID, 0) <= 0 OR h.FromWarehouseID = @FromWarehouseID)
+      AND (ISNULL(@ToWarehouseID, 0) <= 0 OR h.ToWarehouseID = @ToWarehouseID)
+      AND (ISNULL(@ProductID, 0) <= 0 OR d.ProductID = @ProductID)
+      AND (ISNULL(@StatusFilter, -1) = -1 OR CAST(ISNULL(h.IsPosted, 0) AS INT) = @StatusFilter)
+    GROUP BY d.ProductID, p.Barcode, p.ProductName, p.ProductType, un.UnitName
+    ORDER BY TotalCost DESC, TotalQuantity DESC, p.ProductName ASC;
+END
+GO
+
+
+-- ============================================================================
+-- إضافة دعم تتبع المستخدم المنشئ/المحدّث للوصفة في [Inventory].[Recipes]
+-- وإرجاع UserName في sp_Recipe_GetAll و sp_Recipe_GetByProduct بدون تغيير سلوك العمليات
+-- ============================================================================
+IF OBJECT_ID('[Inventory].[Recipes]', 'U') IS NOT NULL
+   AND COL_LENGTH('[Inventory].[Recipes]', 'UserID') IS NULL
+BEGIN
+    ALTER TABLE [Inventory].[Recipes]
+        ADD [UserID] INT NULL;
+END
+GO
+
+IF OBJECT_ID('[Inventory].[sp_Recipe_Save_XML]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Recipe_Save_XML];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_Recipe_Save_XML]
+    @ProductID   INT,
+    @Notes       NVARCHAR(500),
+    @DetailsXML  XML,
+    @WarehouseID INT            = NULL,
+    @YieldQty    DECIMAL(18, 4) = 1,
+    @UserID      INT            = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    IF ISNULL(@YieldQty, 0) <= 0
+        THROW 50320, N'يجب أن تكون الكمية المنتجة من الوصفة أكبر من صفر.', 1;
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION sp_RecipeSaveXml_SP;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        IF EXISTS (
+            SELECT 1 FROM @DetailsXML.nodes('/Details/Detail') AS T(c)
+            WHERE T.c.value('(IngredientProductID)[1]', 'INT') = @ProductID
+        )
+            THROW 50321, N'عذراً، لا يمكن إضافة المنتج كمكوّن لنفسه في الوصفة.', 1;
+
+        IF @WarehouseID IS NOT NULL AND @WarehouseID <= 0
+            SET @WarehouseID = NULL;
+        IF @UserID IS NOT NULL AND @UserID <= 0
+            SET @UserID = NULL;
+
+        DECLARE @RecipeID INT;
+        DECLARE @ExistingWhID INT;
+        SELECT @RecipeID = RecipeID, @ExistingWhID = WarehouseID
+        FROM [Inventory].[Recipes]
+        WHERE ProductID = @ProductID;
+
+        DECLARE @ResolvedWhID INT = COALESCE(@WarehouseID, @ExistingWhID);
+
+        IF @RecipeID IS NULL
+        BEGIN
+            INSERT INTO [Inventory].[Recipes] (ProductID, Notes, YieldQty, WarehouseID, UserID)
+            VALUES (@ProductID, @Notes, @YieldQty, @ResolvedWhID, @UserID);
+            SET @RecipeID = SCOPE_IDENTITY();
+        END
+        ELSE
+        BEGIN
+            UPDATE [Inventory].[Recipes]
+            SET Notes       = @Notes,
+                YieldQty    = @YieldQty,
+                WarehouseID = @ResolvedWhID,
+                UserID      = COALESCE(@UserID, UserID)
+            WHERE RecipeID = @RecipeID;
+        END
+
+        DELETE FROM [Inventory].[RecipeDetails] WHERE RecipeID = @RecipeID;
+
+        INSERT INTO [Inventory].[RecipeDetails] (RecipeID, IngredientProductID, Qty, Cost)
+        SELECT
+            @RecipeID,
+            T.c.value('(IngredientProductID)[1]', 'INT'),
+            T.c.value('(Qty)[1]', 'DECIMAL(18, 4)'),
+            ISNULL(T.c.value('(Cost)[1]', 'DECIMAL(18, 3)'), 0)
+        FROM @DetailsXML.nodes('/Details/Detail') AS T(c);
+
+        DECLARE @BatchTotalCost DECIMAL(18, 3) = 0;
+        SELECT @BatchTotalCost = ISNULL(SUM(RD.Qty * RD.Cost), 0)
+        FROM [Inventory].[RecipeDetails] RD
+        WHERE RD.RecipeID = @RecipeID;
+
+        DECLARE @UnitTotalCost DECIMAL(18, 3) = CAST(@BatchTotalCost / NULLIF(@YieldQty, 0) AS DECIMAL(18, 3));
+
+        UPDATE [Inventory].[Recipes]
+        SET BatchTotalCost = @BatchTotalCost,
+            TotalCost      = @UnitTotalCost
+        WHERE RecipeID = @RecipeID;
+
+        DECLARE @SyncWh INT = @ResolvedWhID;
+        IF @SyncWh IS NULL
+            SELECT TOP 1 @SyncWh = WarehouseID FROM [Settings].[Warehouses] ORDER BY WarehouseID ASC;
+
+        IF @SyncWh IS NOT NULL
+        BEGIN
+            IF EXISTS (SELECT 1 FROM [Inventory].[ProductStock] WHERE ProductID = @ProductID AND WarehouseID = @SyncWh)
+            BEGIN
+                UPDATE [Inventory].[ProductStock]
+                SET AvgCostPrice = @UnitTotalCost
+                WHERE ProductID = @ProductID AND WarehouseID = @SyncWh;
+            END
+            ELSE
+            BEGIN
+                INSERT INTO [Inventory].[ProductStock] (ProductID, WarehouseID, CurrentQty, AvgCostPrice)
+                VALUES (@ProductID, @SyncWh, 0, @UnitTotalCost);
+            END
+        END
+
+        EXEC [Inventory].[sp_Update_Manufactured_Costs] @WarehouseID = @SyncWh;
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+        SELECT @RecipeID AS RecipeID;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() = 1
+        BEGIN
+            ROLLBACK TRANSACTION sp_RecipeSaveXml_SP;
+        END
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        DECLARE @ErrNum INT = CASE WHEN ERROR_NUMBER() >= 50000 THEN ERROR_NUMBER() ELSE 50322 END;
+        ;THROW @ErrNum, @ErrMsg, 1;
+    END CATCH
+END
+GO
+
+IF OBJECT_ID('[Inventory].[sp_Recipe_GetAll]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Recipe_GetAll];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_Recipe_GetAll]
+    @PageNumber INT = NULL,
+    @PageSize   INT = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF @PageNumber IS NOT NULL AND @PageSize IS NOT NULL
+    BEGIN
+        IF @PageNumber < 1 SET @PageNumber = 1;
+        IF @PageSize < 1 SET @PageSize = 20;
+        DECLARE @Offset INT = (@PageNumber - 1) * @PageSize;
+
+        SELECT COUNT(1) AS TotalCount
+        FROM [Inventory].[Recipes] R
+        INNER JOIN [Inventory].[Products] P ON R.ProductID = P.ProductID;
+
+        SELECT
+            R.RecipeID,
+            R.ProductID,
+            P.ProductName,
+            P.Barcode,
+            ISNULL(P.ProductType, 2) AS ProductType,
+            R.WarehouseID,
+            W.WarehouseName,
+            R.UserID,
+            ISNULL(NULLIF(LTRIM(RTRIM(U.FullName)), N''), U.Username) AS UserName,
+            CAST(ISNULL(R.YieldQty, 1) AS DECIMAL(18, 4)) AS YieldQty,
+            CAST(ISNULL(R.BatchTotalCost, R.TotalCost) AS DECIMAL(18, 3)) AS BatchTotalCost,
+            CAST(ISNULL(R.TotalCost, 0) AS DECIMAL(18, 3)) AS TotalCost,
+            R.Notes,
+            R.CreatedDate,
+            (SELECT COUNT(1) FROM [Inventory].[RecipeDetails] RD WHERE RD.RecipeID = R.RecipeID) AS IngredientsCount
+        FROM [Inventory].[Recipes] R
+        INNER JOIN [Inventory].[Products] P ON R.ProductID = P.ProductID
+        LEFT JOIN [Settings].[Warehouses] W ON R.WarehouseID = W.WarehouseID
+        LEFT JOIN [Security].[Users] U ON R.UserID = U.UserID
+        ORDER BY P.ProductName
+        OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY;
+    END
+    ELSE
+    BEGIN
+        SELECT
+            R.RecipeID,
+            R.ProductID,
+            P.ProductName,
+            P.Barcode,
+            ISNULL(P.ProductType, 2) AS ProductType,
+            R.WarehouseID,
+            W.WarehouseName,
+            R.UserID,
+            ISNULL(NULLIF(LTRIM(RTRIM(U.FullName)), N''), U.Username) AS UserName,
+            CAST(ISNULL(R.YieldQty, 1) AS DECIMAL(18, 4)) AS YieldQty,
+            CAST(ISNULL(R.BatchTotalCost, R.TotalCost) AS DECIMAL(18, 3)) AS BatchTotalCost,
+            CAST(ISNULL(R.TotalCost, 0) AS DECIMAL(18, 3)) AS TotalCost,
+            R.Notes,
+            R.CreatedDate,
+            (SELECT COUNT(1) FROM [Inventory].[RecipeDetails] RD WHERE RD.RecipeID = R.RecipeID) AS IngredientsCount
+        FROM [Inventory].[Recipes] R
+        INNER JOIN [Inventory].[Products] P ON R.ProductID = P.ProductID
+        LEFT JOIN [Settings].[Warehouses] W ON R.WarehouseID = W.WarehouseID
+        LEFT JOIN [Security].[Users] U ON R.UserID = U.UserID
+        ORDER BY P.ProductName;
+    END
+END
+GO
+
+-- ============================================================================
+-- تقسيم [Inventory].[sp_Recipe_GetByProduct] وفق معمارية SQL MVVM (Sub-SPs أحادية المسؤولية):
+--   1) [Inventory].[sp_Recipe_ResolveDetailsCosts]  : حلّ سياسة التكلفة وحساب تكلفة كل مكوّن مرة واحدة في #RecipeDetailsCost
+--   2) [Inventory].[sp_Recipe_GetByProduct_Header]  : إرجاع رأس الوصفة وإجمالي التكلفة (Result Set 1)
+--   3) [Inventory].[sp_Recipe_GetByProduct_Details] : إرجاع تفاصيل مكونات الوصفة وتكاليفها (Result Set 2)
+--   4) [Inventory].[sp_Recipe_GetByProduct]         : المنسّق الخفيف (Coordinator) المتوافق مع QueryMultiple و pyodbc
+-- ============================================================================
+
+IF OBJECT_ID('[Inventory].[sp_Recipe_ResolveDetailsCosts]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Recipe_ResolveDetailsCosts];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_Recipe_ResolveDetailsCosts]
+    @ProductID   INT,
+    @WarehouseID INT = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF OBJECT_ID('tempdb..#RecipeDetailsCost') IS NULL
+        THROW 50330, N'الجدول المرحلي #RecipeDetailsCost غير مهيأ قبل استدعاء sp_Recipe_ResolveDetailsCosts.', 1;
+
+    DECLARE @RecipeMode NVARCHAR(40) = N'AvgCostPrice';
+    EXEC [Settings].[sp_InventoryCostingSettings_Get]
+        @ReturnResultSet           = 0,
+        @RecipeCostCalculationMode = @RecipeMode OUTPUT;
+
+    INSERT INTO #RecipeDetailsCost (
+        RecipeDetailID,
+        RecipeID,
+        IngredientProductID,
+        IngredientName,
+        IngredientBarcode,
+        IngredientType,
+        UnitName,
+        Qty,
+        PerUnitQty,
+        UnitCost,
+        LineCost
+    )
+    SELECT
+        RD.RecipeDetailID,
+        RD.RecipeID,
+        RD.IngredientProductID,
+        P.ProductName,
+        P.Barcode,
+        ISNULL(P.ProductType, 1),
+        U.UnitName,
+        RD.Qty,
+        CAST(RD.Qty / NULLIF(ISNULL(R.YieldQty, 1), 0) AS DECIMAL(18, 6)),
+        CostCalc.ResolvedUnitCost,
+        CAST(RD.Qty * CostCalc.ResolvedUnitCost AS DECIMAL(18, 3))
+    FROM [Inventory].[RecipeDetails] RD
+    INNER JOIN [Inventory].[Recipes] R ON RD.RecipeID = R.RecipeID
+    INNER JOIN [Inventory].[Products] P ON RD.IngredientProductID = P.ProductID
+    LEFT JOIN [Settings].[Units] U ON P.UnitID = U.UnitID
+    LEFT JOIN [Inventory].[ProductStock] PS
+           ON PS.ProductID = RD.IngredientProductID
+          AND PS.WarehouseID = COALESCE(@WarehouseID, R.WarehouseID)
+    OUTER APPLY (
+        SELECT TOP 1 NULLIF(PS_L.LastPurchasePrice, 0) AS LastCost
+        FROM [Inventory].[ProductStock] PS_L
+        WHERE PS_L.ProductID = RD.IngredientProductID AND ISNULL(PS_L.LastPurchasePrice, 0) > 0
+        ORDER BY ISNULL(PS_L.UpdatedAt, '19000101') DESC, PS_L.StockID DESC
+    ) LatestLast
+    OUTER APPLY (
+        SELECT TOP 1 NULLIF(PS_A.AvgCostPrice, 0) AS AvgCost
+        FROM [Inventory].[ProductStock] PS_A
+        WHERE PS_A.ProductID = RD.IngredientProductID AND ISNULL(PS_A.AvgCostPrice, 0) > 0
+        ORDER BY ISNULL(PS_A.UpdatedAt, '19000101') DESC, PS_A.StockID DESC
+    ) LatestAvg
+    CROSS APPLY (
+        SELECT CAST(
+            CASE
+                WHEN @RecipeMode = N'LastPurchasePrice' AND ISNULL(P.ProductType, 1) IN (0, 1) THEN
+                    CASE
+                        WHEN COALESCE(@WarehouseID, R.WarehouseID) IS NOT NULL
+                            THEN COALESCE(NULLIF(PS.LastPurchasePrice, 0), NULLIF(LatestLast.LastCost, 0), NULLIF(PS.AvgCostPrice, 0), NULLIF(LatestAvg.AvgCost, 0), NULLIF(P.PurchasePrice, 0), 0)
+                        ELSE COALESCE(NULLIF(LatestLast.LastCost, 0), NULLIF(LatestAvg.AvgCost, 0), NULLIF(P.PurchasePrice, 0), 0)
+                    END
+                ELSE
+                    CASE
+                        WHEN COALESCE(@WarehouseID, R.WarehouseID) IS NOT NULL
+                            THEN COALESCE(NULLIF(PS.AvgCostPrice, 0), NULLIF(LatestAvg.AvgCost, 0), NULLIF(PS.LastPurchasePrice, 0), NULLIF(LatestLast.LastCost, 0), NULLIF(P.PurchasePrice, 0), 0)
+                        ELSE COALESCE(NULLIF(LatestAvg.AvgCost, 0), NULLIF(LatestLast.LastCost, 0), NULLIF(P.PurchasePrice, 0), 0)
+                    END
+            END AS DECIMAL(18, 3)
+        ) AS ResolvedUnitCost
+    ) CostCalc
+    WHERE R.ProductID = @ProductID;
+END
+GO
+
+IF OBJECT_ID('[Inventory].[sp_Recipe_GetByProduct_Header]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Recipe_GetByProduct_Header];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_Recipe_GetByProduct_Header]
+    @ProductID INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF OBJECT_ID('tempdb..#RecipeDetailsCost') IS NULL
+        THROW 50331, N'الجدول المرحلي #RecipeDetailsCost غير مهيأ قبل استدعاء sp_Recipe_GetByProduct_Header.', 1;
+
+    SELECT
+        R.RecipeID,
+        R.ProductID,
+        P.ProductName,
+        R.WarehouseID,
+        W.WarehouseName,
+        R.UserID,
+        ISNULL(NULLIF(LTRIM(RTRIM(U.FullName)), N''), U.Username) AS UserName,
+        CAST(ISNULL(R.YieldQty, 1) AS DECIMAL(18, 4)) AS YieldQty,
+        CAST(ISNULL(BatchCalc.TotalBatchCost, 0) AS DECIMAL(18, 3)) AS BatchTotalCost,
+        CAST(ISNULL(BatchCalc.TotalBatchCost, 0) / NULLIF(ISNULL(R.YieldQty, 1), 0) AS DECIMAL(18, 3)) AS TotalCost,
+        R.Notes
+    FROM [Inventory].[Recipes] R
+    INNER JOIN [Inventory].[Products] P ON R.ProductID = P.ProductID
+    LEFT JOIN [Settings].[Warehouses] W ON R.WarehouseID = W.WarehouseID
+    LEFT JOIN [Security].[Users] U ON R.UserID = U.UserID
+    OUTER APPLY (
+        SELECT ISNULL(SUM(D.LineCost), 0) AS TotalBatchCost
+        FROM #RecipeDetailsCost D
+        WHERE D.RecipeID = R.RecipeID
+    ) BatchCalc
+    WHERE R.ProductID = @ProductID;
+END
+GO
+
+IF OBJECT_ID('[Inventory].[sp_Recipe_GetByProduct_Details]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Recipe_GetByProduct_Details];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_Recipe_GetByProduct_Details]
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF OBJECT_ID('tempdb..#RecipeDetailsCost') IS NULL
+        THROW 50332, N'الجدول المرحلي #RecipeDetailsCost غير مهيأ قبل استدعاء sp_Recipe_GetByProduct_Details.', 1;
+
+    SELECT
+        RecipeDetailID,
+        RecipeID,
+        IngredientProductID,
+        IngredientName,
+        IngredientBarcode,
+        IngredientType,
+        UnitName,
+        Qty,
+        PerUnitQty,
+        UnitCost,
+        LineCost
+    FROM #RecipeDetailsCost
+    ORDER BY RecipeDetailID;
+END
+GO
+
+IF OBJECT_ID('[Inventory].[sp_Recipe_GetByProduct]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Recipe_GetByProduct];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_Recipe_GetByProduct]
+    @ProductID   INT,
+    @WarehouseID INT = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF OBJECT_ID('tempdb..#RecipeDetailsCost') IS NOT NULL
+        DROP TABLE #RecipeDetailsCost;
+
+    CREATE TABLE #RecipeDetailsCost (
+        RecipeDetailID      INT            NOT NULL,
+        RecipeID            INT            NOT NULL,
+        IngredientProductID INT            NOT NULL,
+        IngredientName      NVARCHAR(255)  NOT NULL,
+        IngredientBarcode   NVARCHAR(100)  NULL,
+        IngredientType      INT            NOT NULL,
+        UnitName            NVARCHAR(100)  NULL,
+        Qty                 DECIMAL(18, 4) NOT NULL,
+        PerUnitQty          DECIMAL(18, 6) NULL,
+        UnitCost            DECIMAL(18, 3) NOT NULL,
+        LineCost            DECIMAL(18, 3) NOT NULL
+    );
+
+    EXEC [Inventory].[sp_Recipe_ResolveDetailsCosts]
+        @ProductID   = @ProductID,
+        @WarehouseID = @WarehouseID;
+
+    EXEC [Inventory].[sp_Recipe_GetByProduct_Header]
+        @ProductID = @ProductID;
+
+    EXEC [Inventory].[sp_Recipe_GetByProduct_Details];
+
+    DROP TABLE #RecipeDetailsCost;
+END
+GO
+
+
+-- ============================================================================================================
+-- توحيد جلب إعدادات تسعير وتكلفة المخزون ذرياً عبر الإجراء الموحّد [Settings].[sp_InventoryCostingSettings_Get]
+-- وتوحيد [Inventory].[sp_Inventory_GetProductCostByPolicy] مع [Inventory].[sp_Inventory_ResolveCost] لسهولة الصيانة
+-- ============================================================================================================
+
+IF OBJECT_ID('[Settings].[sp_InventoryCostingSettings_Get]', 'P') IS NOT NULL
+    DROP PROCEDURE [Settings].[sp_InventoryCostingSettings_Get];
+GO
+
+CREATE PROCEDURE [Settings].[sp_InventoryCostingSettings_Get]
+    @ReturnResultSet                       BIT          = 1,
+    @PurchaseInvoicePriceMode              NVARCHAR(40) = NULL OUTPUT,
+    @TransferRawNormalCostMode             NVARCHAR(40) = NULL OUTPUT,
+    @TransferManufacturedCostMode          NVARCHAR(40) = NULL OUTPUT,
+    @WastageCostMode                       NVARCHAR(40) = NULL OUTPUT,
+    @StockTakeCostMode                     NVARCHAR(40) = NULL OUTPUT,
+    @RecipeCostCalculationMode             NVARCHAR(40) = NULL OUTPUT,
+    @FilterTransferProductsByWarehouseStock BIT         = NULL OUTPUT,
+    @ManufacturedCostPriorityMode          NVARCHAR(40) = NULL OUTPUT,
+    @IsApproved                            BIT          = NULL OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SET @PurchaseInvoicePriceMode               = N'LastPurchasePrice';
+    SET @TransferRawNormalCostMode              = N'LastPurchasePrice';
+    SET @TransferManufacturedCostMode           = N'AvgCostThenCatalog';
+    SET @WastageCostMode                        = N'AvgCostPrice';
+    SET @StockTakeCostMode                      = N'AvgCostPrice';
+    SET @RecipeCostCalculationMode              = N'AvgCostPrice';
+    SET @FilterTransferProductsByWarehouseStock = 1;
+    SET @ManufacturedCostPriorityMode           = N'AvgCostThenCatalog';
+    SET @IsApproved                             = 0;
+
+    IF OBJECT_ID('[Settings].[InventoryCostingSettings]', 'U') IS NOT NULL
+    BEGIN
+        IF ISNULL(@ReturnResultSet, 1) = 1
+           AND NOT EXISTS (SELECT 1 FROM [Settings].[InventoryCostingSettings] WHERE [SettingID] = 1)
+        BEGIN
+            INSERT INTO [Settings].[InventoryCostingSettings] (
+                [SettingID], [PurchaseInvoicePriceMode], [TransferRawNormalCostMode],
+                [TransferManufacturedCostMode], [WastageCostMode], [StockTakeCostMode],
+                [RecipeCostCalculationMode], [FilterTransferProductsByWarehouseStock],
+                [ManufacturedCostPriorityMode], [IsApproved], [UpdatedBy], [UpdatedAt]
+            )
+            VALUES (
+                1, N'LastPurchasePrice', N'LastPurchasePrice',
+                N'AvgCostThenCatalog', N'AvgCostPrice', N'AvgCostPrice',
+                N'AvgCostPrice', 1, N'AvgCostThenCatalog', 0, N'System', GETDATE()
+            );
+        END
+
+        SELECT TOP 1
+            @PurchaseInvoicePriceMode = ISNULL([PurchaseInvoicePriceMode], N'LastPurchasePrice'),
+            @TransferRawNormalCostMode = ISNULL([TransferRawNormalCostMode], N'LastPurchasePrice'),
+            @TransferManufacturedCostMode = CASE
+                WHEN [TransferManufacturedCostMode] = N'CatalogThenAvgCost' THEN N'CatalogThenAvgCost'
+                ELSE N'AvgCostThenCatalog'
+            END,
+            @WastageCostMode = ISNULL([WastageCostMode], N'AvgCostPrice'),
+            @StockTakeCostMode = ISNULL([StockTakeCostMode], N'AvgCostPrice'),
+            @RecipeCostCalculationMode = ISNULL([RecipeCostCalculationMode], N'AvgCostPrice'),
+            @FilterTransferProductsByWarehouseStock = ISNULL([FilterTransferProductsByWarehouseStock], 1),
+            @ManufacturedCostPriorityMode = CASE
+                WHEN [ManufacturedCostPriorityMode] = N'CatalogThenAvgCost' THEN N'CatalogThenAvgCost'
+                ELSE N'AvgCostThenCatalog'
+            END,
+            @IsApproved = ISNULL([IsApproved], 0)
+        FROM [Settings].[InventoryCostingSettings]
+        WHERE [SettingID] = 1;
+
+        IF ISNULL(@ReturnResultSet, 1) = 1
+        BEGIN
+            SELECT TOP 1
+                [SettingID],
+                @PurchaseInvoicePriceMode              AS [PurchaseInvoicePriceMode],
+                @TransferRawNormalCostMode             AS [TransferRawNormalCostMode],
+                @TransferManufacturedCostMode          AS [TransferManufacturedCostMode],
+                @WastageCostMode                       AS [WastageCostMode],
+                @StockTakeCostMode                     AS [StockTakeCostMode],
+                @RecipeCostCalculationMode             AS [RecipeCostCalculationMode],
+                @FilterTransferProductsByWarehouseStock AS [FilterTransferProductsByWarehouseStock],
+                @ManufacturedCostPriorityMode          AS [ManufacturedCostPriorityMode],
+                @IsApproved                            AS [IsApproved],
+                [UpdatedBy],
+                [UpdatedAt]
+            FROM [Settings].[InventoryCostingSettings]
+            WHERE [SettingID] = 1;
+        END
+    END
+END
+GO
+
+IF OBJECT_ID('[Inventory].[sp_Inventory_ResolveCost]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Inventory_ResolveCost];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_Inventory_ResolveCost]
+    @ProductID   INT,
+    @WarehouseID INT,
+    @Module      NVARCHAR(30),
+    @PartnerID   INT = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @PurchaseMode     NVARCHAR(40) = N'LastPurchasePrice';
+    DECLARE @TransferRawMode  NVARCHAR(40) = N'LastPurchasePrice';
+    DECLARE @TransferMfgMode  NVARCHAR(40) = N'AvgCostThenCatalog';
+    DECLARE @WastageMode      NVARCHAR(40) = N'AvgCostPrice';
+    DECLARE @StockTakeMode    NVARCHAR(40) = N'AvgCostPrice';
+    DECLARE @RecipeCalcMode   NVARCHAR(40) = N'AvgCostPrice';
+    DECLARE @SalesMfgMode     NVARCHAR(40) = N'AvgCostThenCatalog';
+
+    EXEC [Settings].[sp_InventoryCostingSettings_Get]
+        @ReturnResultSet              = 0,
+        @PurchaseInvoicePriceMode     = @PurchaseMode OUTPUT,
+        @TransferRawNormalCostMode    = @TransferRawMode OUTPUT,
+        @TransferManufacturedCostMode = @TransferMfgMode OUTPUT,
+        @WastageCostMode              = @WastageMode OUTPUT,
+        @StockTakeCostMode            = @StockTakeMode OUTPUT,
+        @RecipeCostCalculationMode    = @RecipeCalcMode OUTPUT,
+        @ManufacturedCostPriorityMode = @SalesMfgMode OUTPUT;
+
+    DECLARE @ProductType  INT            = 1;
+    DECLARE @CatalogPrice DECIMAL(18, 3) = 0;
+    DECLARE @AvgCost      DECIMAL(18, 3) = 0;
+    DECLARE @LastPurchase DECIMAL(18, 3) = 0;
+    DECLARE @RecipeCost   DECIMAL(18, 3) = 0;
+    DECLARE @HasRecipe    BIT            = 0;
+    DECLARE @RecipeWhID   INT            = NULL;
+    DECLARE @QuotePrice   DECIMAL(18, 3) = 0;
+    DECLARE @StockQty     DECIMAL(18, 4) = 0;
+
+    SELECT TOP 1
+        @ProductType  = ISNULL(ProductType, 1),
+        @CatalogPrice = ISNULL(PurchasePrice, 0)
+    FROM [Inventory].[Products]
+    WHERE ProductID = @ProductID;
+
+    SELECT TOP 1
+        @StockQty     = ISNULL(CurrentQty, 0),
+        @AvgCost      = ISNULL(AvgCostPrice, 0),
+        @LastPurchase = ISNULL(LastPurchasePrice, 0)
+    FROM [Inventory].[ProductStock]
+    WHERE ProductID = @ProductID AND WarehouseID = @WarehouseID;
+
+    IF @LastPurchase <= 0
+    BEGIN
+        SELECT TOP 1 @LastPurchase = ISNULL(PS2.LastPurchasePrice, 0)
+        FROM [Inventory].[ProductStock] PS2
+        WHERE PS2.ProductID = @ProductID AND ISNULL(PS2.LastPurchasePrice, 0) > 0
+        ORDER BY PS2.StockID DESC;
+    END
+
+    IF @LastPurchase <= 0 AND @ProductType IN (0, 1)
+    BEGIN
+        SELECT TOP 1 @LastPurchase = ISNULL(D.UnitPrice, 0)
+        FROM [Sales].[InvoiceDetails] D
+        INNER JOIN [Sales].[InvoiceHeader] H ON H.InvID = D.InvID
+        WHERE D.ProductID = @ProductID AND H.InvType = N'Purchase' AND H.IsPosted = 1
+          AND ISNULL(D.UnitPrice, 0) > 0
+        ORDER BY H.InvDate DESC, H.InvID DESC, D.DetID DESC;
+    END
+
+    IF @ProductType IN (2, 3)
+    BEGIN
+        SELECT TOP 1
+            @HasRecipe  = 1,
+            @RecipeCost = ISNULL(TotalCost, 0),
+            @RecipeWhID = WarehouseID
+        FROM [Inventory].[Recipes]
+        WHERE ProductID = @ProductID;
+
+        IF @AvgCost <= 0 AND @RecipeWhID IS NOT NULL
+        BEGIN
+            SELECT TOP 1 @AvgCost = ISNULL(PS_R.AvgCostPrice, 0)
+            FROM [Inventory].[ProductStock] PS_R
+            WHERE PS_R.ProductID = @ProductID AND PS_R.WarehouseID = @RecipeWhID AND ISNULL(PS_R.AvgCostPrice, 0) > 0;
+        END
+    END
+
+    IF @AvgCost <= 0
+    BEGIN
+        SELECT TOP 1 @AvgCost = ISNULL(PS3.AvgCostPrice, 0)
+        FROM [Inventory].[ProductStock] PS3
+        WHERE PS3.ProductID = @ProductID AND ISNULL(PS3.AvgCostPrice, 0) > 0
+        ORDER BY PS3.StockID DESC;
+    END
+
+    IF @Module = N'Purchase' AND @PartnerID IS NOT NULL AND @PartnerID > 0
+       AND OBJECT_ID('[Purchases].[PurchaseQuoteDetails]', 'U') IS NOT NULL
+    BEGIN
+        SELECT TOP 1 @QuotePrice = ISNULL(d.UnitPrice, 0)
+        FROM [Purchases].[PurchaseQuoteDetails] d
+        INNER JOIN [Purchases].[PurchaseQuoteHeader] h ON d.PurchaseQuoteID = h.PurchaseQuoteID
+        WHERE h.PartnerID = @PartnerID
+          AND d.ProductID = @ProductID
+          AND (h.ExpiryDate IS NULL OR CAST(h.ExpiryDate AS DATE) >= CAST(GETDATE() AS DATE))
+        ORDER BY h.QuoteDate DESC, h.PurchaseQuoteID DESC;
+    END
+
+    DECLARE @ResolvedCost  DECIMAL(18, 3) = 0;
+    DECLARE @PriceSource   NVARCHAR(60)   = N'ZeroFallback';
+    DECLARE @PolicyApplied NVARCHAR(50)   = @Module;
+
+    IF @Module = N'Purchase'
+    BEGIN
+        IF @QuotePrice > 0
+        BEGIN
+            SET @ResolvedCost = @QuotePrice; SET @PriceSource = N'SupplierActiveQuote'; SET @PolicyApplied = N'SupplierQuoteFirst';
+        END
+        ELSE IF @PurchaseMode = N'LastPurchasePrice'
+        BEGIN
+            SET @PolicyApplied = N'LastPurchasePrice';
+            IF @LastPurchase > 0 BEGIN SET @ResolvedCost = @LastPurchase; SET @PriceSource = N'LastPurchasePrice'; END
+            ELSE IF @AvgCost > 0 BEGIN SET @ResolvedCost = @AvgCost; SET @PriceSource = N'AvgCostPrice'; END
+            ELSE IF @CatalogPrice > 0 BEGIN SET @ResolvedCost = @CatalogPrice; SET @PriceSource = N'Products.PurchasePrice'; END
+        END
+        ELSE IF @PurchaseMode = N'AvgCostPrice'
+        BEGIN
+            SET @PolicyApplied = N'AvgCostPrice';
+            IF @AvgCost > 0 BEGIN SET @ResolvedCost = @AvgCost; SET @PriceSource = N'AvgCostPrice'; END
+            ELSE IF @LastPurchase > 0 BEGIN SET @ResolvedCost = @LastPurchase; SET @PriceSource = N'LastPurchasePrice'; END
+            ELSE IF @CatalogPrice > 0 BEGIN SET @ResolvedCost = @CatalogPrice; SET @PriceSource = N'Products.PurchasePrice'; END
+        END
+        ELSE
+        BEGIN
+            SET @PolicyApplied = N'ProductPurchasePrice';
+            IF @CatalogPrice > 0 BEGIN SET @ResolvedCost = @CatalogPrice; SET @PriceSource = N'Products.PurchasePrice'; END
+        END
+    END
+    ELSE IF @Module = N'Transfer'
+    BEGIN
+        IF @ProductType IN (2, 3)
+        BEGIN
+            SET @PolicyApplied = @TransferMfgMode;
+            IF @TransferMfgMode = N'CatalogThenAvgCost'
+            BEGIN
+                IF @CatalogPrice > 0
+                    BEGIN SET @ResolvedCost = @CatalogPrice; SET @PriceSource = N'Products.PurchasePrice'; END
+                ELSE IF @HasRecipe = 1 AND @AvgCost > 0
+                    BEGIN SET @ResolvedCost = @AvgCost; SET @PriceSource = N'ProductStock.AvgCostPrice'; END
+                ELSE IF @RecipeCost > 0
+                    BEGIN SET @ResolvedCost = @RecipeCost; SET @PriceSource = N'RecipeCost'; END
+                ELSE IF @AvgCost > 0
+                    BEGIN SET @ResolvedCost = @AvgCost; SET @PriceSource = N'ProductStock.AvgCostPrice'; END
+            END
+            ELSE
+            BEGIN
+                IF @HasRecipe = 1 AND @AvgCost > 0
+                    BEGIN SET @ResolvedCost = @AvgCost; SET @PriceSource = N'ProductStock.AvgCostPrice'; END
+                ELSE IF @RecipeCost > 0
+                    BEGIN SET @ResolvedCost = @RecipeCost; SET @PriceSource = N'RecipeCost'; END
+                ELSE IF @CatalogPrice > 0
+                    BEGIN SET @ResolvedCost = @CatalogPrice; SET @PriceSource = N'Products.PurchasePrice'; END
+                ELSE IF @AvgCost > 0
+                    BEGIN SET @ResolvedCost = @AvgCost; SET @PriceSource = N'ProductStock.AvgCostPrice'; END
+            END
+        END
+        ELSE
+        BEGIN
+            SET @PolicyApplied = @TransferRawMode;
+            IF @TransferRawMode = N'AvgCostPrice'
+            BEGIN
+                IF @AvgCost > 0 BEGIN SET @ResolvedCost = @AvgCost; SET @PriceSource = N'AvgCostPrice'; END
+                ELSE IF @LastPurchase > 0 BEGIN SET @ResolvedCost = @LastPurchase; SET @PriceSource = N'LastPurchasePrice'; END
+                ELSE IF @CatalogPrice > 0 BEGIN SET @ResolvedCost = @CatalogPrice; SET @PriceSource = N'Products.PurchasePrice'; END
+            END
+            ELSE
+            BEGIN
+                IF @LastPurchase > 0 BEGIN SET @ResolvedCost = @LastPurchase; SET @PriceSource = N'LastPurchasePrice'; END
+                ELSE IF @AvgCost > 0 BEGIN SET @ResolvedCost = @AvgCost; SET @PriceSource = N'AvgCostPrice'; END
+                ELSE IF @CatalogPrice > 0 BEGIN SET @ResolvedCost = @CatalogPrice; SET @PriceSource = N'Products.PurchasePrice'; END
+            END
+        END
+    END
+    ELSE IF @Module = N'Sales'
+    BEGIN
+        IF @ProductType IN (2, 3)
+        BEGIN
+            SET @PolicyApplied = @SalesMfgMode;
+            IF @SalesMfgMode = N'CatalogThenAvgCost'
+            BEGIN
+                IF @CatalogPrice > 0
+                    BEGIN SET @ResolvedCost = @CatalogPrice; SET @PriceSource = N'Products.PurchasePrice'; END
+                ELSE IF @HasRecipe = 1 AND @AvgCost > 0
+                    BEGIN SET @ResolvedCost = @AvgCost; SET @PriceSource = N'ProductStock.AvgCostPrice'; END
+                ELSE IF @RecipeCost > 0
+                    BEGIN SET @ResolvedCost = @RecipeCost; SET @PriceSource = N'RecipeCost'; END
+                ELSE IF @AvgCost > 0
+                    BEGIN SET @ResolvedCost = @AvgCost; SET @PriceSource = N'ProductStock.AvgCostPrice'; END
+            END
+            ELSE
+            BEGIN
+                IF @HasRecipe = 1 AND @AvgCost > 0
+                    BEGIN SET @ResolvedCost = @AvgCost; SET @PriceSource = N'ProductStock.AvgCostPrice'; END
+                ELSE IF @RecipeCost > 0
+                    BEGIN SET @ResolvedCost = @RecipeCost; SET @PriceSource = N'RecipeCost'; END
+                ELSE IF @CatalogPrice > 0
+                    BEGIN SET @ResolvedCost = @CatalogPrice; SET @PriceSource = N'Products.PurchasePrice'; END
+                ELSE IF @AvgCost > 0
+                    BEGIN SET @ResolvedCost = @AvgCost; SET @PriceSource = N'ProductStock.AvgCostPrice'; END
+            END
+        END
+        ELSE
+        BEGIN
+            SET @PolicyApplied = N'AvgCostPrice';
+            IF @AvgCost > 0 BEGIN SET @ResolvedCost = @AvgCost; SET @PriceSource = N'AvgCostPrice'; END
+            ELSE IF @LastPurchase > 0 BEGIN SET @ResolvedCost = @LastPurchase; SET @PriceSource = N'LastPurchasePrice'; END
+            ELSE IF @CatalogPrice > 0 BEGIN SET @ResolvedCost = @CatalogPrice; SET @PriceSource = N'Products.PurchasePrice'; END
+        END
+    END
+    ELSE IF @Module IN (N'Wastage', N'StockTake')
+    BEGIN
+        DECLARE @ActiveCostMode NVARCHAR(40) = CASE WHEN @Module = N'Wastage' THEN @WastageMode ELSE @StockTakeMode END;
+        SET @PolicyApplied = @ActiveCostMode;
+
+        IF @ActiveCostMode = N'LastPurchasePrice' AND @ProductType IN (0, 1)
+        BEGIN
+            IF @LastPurchase > 0 BEGIN SET @ResolvedCost = @LastPurchase; SET @PriceSource = N'LastPurchasePrice'; END
+            ELSE IF @AvgCost > 0 BEGIN SET @ResolvedCost = @AvgCost; SET @PriceSource = N'AvgCostPrice'; END
+            ELSE IF @CatalogPrice > 0 BEGIN SET @ResolvedCost = @CatalogPrice; SET @PriceSource = N'Products.PurchasePrice'; END
+        END
+        ELSE
+        BEGIN
+            IF @AvgCost > 0 BEGIN SET @ResolvedCost = @AvgCost; SET @PriceSource = N'AvgCostPrice'; END
+            ELSE IF @LastPurchase > 0 BEGIN SET @ResolvedCost = @LastPurchase; SET @PriceSource = N'LastPurchasePrice'; END
+            ELSE IF @ProductType IN (2, 3) AND @RecipeCost > 0 BEGIN SET @ResolvedCost = @RecipeCost; SET @PriceSource = N'RecipeCost'; END
+            ELSE IF @CatalogPrice > 0 BEGIN SET @ResolvedCost = @CatalogPrice; SET @PriceSource = N'Products.PurchasePrice'; END
+        END
+    END
+    ELSE
+    BEGIN
+        SET @PolicyApplied = @RecipeCalcMode;
+        IF @RecipeCalcMode = N'LastPurchasePrice' AND @ProductType IN (0, 1)
+        BEGIN
+            IF @LastPurchase > 0 BEGIN SET @ResolvedCost = @LastPurchase; SET @PriceSource = N'LastPurchasePrice'; END
+            ELSE IF @AvgCost > 0 BEGIN SET @ResolvedCost = @AvgCost; SET @PriceSource = N'AvgCostPrice'; END
+            ELSE IF @CatalogPrice > 0 BEGIN SET @ResolvedCost = @CatalogPrice; SET @PriceSource = N'Products.PurchasePrice'; END
+        END
+        ELSE
+        BEGIN
+            IF @AvgCost > 0 BEGIN SET @ResolvedCost = @AvgCost; SET @PriceSource = N'AvgCostPrice'; END
+            ELSE IF @LastPurchase > 0 BEGIN SET @ResolvedCost = @LastPurchase; SET @PriceSource = N'LastPurchasePrice'; END
+            ELSE IF @CatalogPrice > 0 BEGIN SET @ResolvedCost = @CatalogPrice; SET @PriceSource = N'Products.PurchasePrice'; END
+        END
+    END
+
+    IF ISNULL(@ResolvedCost, 0) <= 0
+    BEGIN
+        SET @ResolvedCost = 0;
+        SET @PriceSource  = N'ZeroFallback';
+    END
+
+    SELECT
+        CAST(@ResolvedCost AS DECIMAL(18, 3))  AS ResolvedCost,
+        CAST(@AvgCost AS DECIMAL(18, 3))       AS AvgCostPrice,
+        CAST(@LastPurchase AS DECIMAL(18, 3))  AS LastPurchasePrice,
+        CAST(@RecipeCost AS DECIMAL(18, 3))    AS RecipeCost,
+        CAST(@CatalogPrice AS DECIMAL(18, 3))  AS CatalogPurchasePrice,
+        CAST(@QuotePrice AS DECIMAL(18, 3))    AS SupplierQuotePrice,
+        @PriceSource                           AS PriceSource,
+        @PolicyApplied                         AS PolicyApplied,
+        @ProductType                           AS ProductType,
+        CAST(@StockQty AS DECIMAL(18, 3))      AS StockQuantity;
+END
+GO
+
+IF OBJECT_ID('[Inventory].[sp_Inventory_GetProductCostByPolicy]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Inventory_GetProductCostByPolicy];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_Inventory_GetProductCostByPolicy]
+    @ProductID   INT,
+    @WarehouseID INT,
+    @Module      NVARCHAR(30) = N'Wastage',
+    @PartnerID   INT          = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF @ProductID IS NULL OR @ProductID <= 0
+        THROW 50314, N'معرف الصنف غير صالح لاحتساب التكلفة.', 1;
+
+    EXEC [Inventory].[sp_Inventory_ResolveCost]
+        @ProductID   = @ProductID,
+        @WarehouseID = @WarehouseID,
+        @Module      = @Module,
+        @PartnerID   = @PartnerID;
+END
+GO
+
+IF OBJECT_ID('[Inventory].[sp_Update_Manufactured_Costs]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Update_Manufactured_Costs];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_Update_Manufactured_Costs]
+    @WarehouseID INT = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION sp_UpdManufCost_SP;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        DECLARE @RecipeMode NVARCHAR(40) = N'AvgCostPrice';
+        EXEC [Settings].[sp_InventoryCostingSettings_Get]
+            @ReturnResultSet           = 0,
+            @RecipeCostCalculationMode = @RecipeMode OUTPUT;
+
+        DECLARE @FallbackWhID INT = (SELECT TOP 1 WarehouseID FROM [Settings].[Warehouses] ORDER BY WarehouseID ASC);
+
+        INSERT INTO [Inventory].[ProductStock] (ProductID, WarehouseID, CurrentQty, AvgCostPrice)
+        SELECT R.ProductID, W.WarehouseID, 0, 0
+        FROM [Inventory].[Recipes] R
+        INNER JOIN [Settings].[Warehouses] W
+            ON (
+                (@WarehouseID IS NOT NULL AND W.WarehouseID = @WarehouseID AND (R.WarehouseID IS NULL OR R.WarehouseID = @WarehouseID))
+                OR (@WarehouseID IS NULL AND ((R.WarehouseID IS NOT NULL AND W.WarehouseID = R.WarehouseID) OR R.WarehouseID IS NULL))
+            )
+        WHERE NOT EXISTS (
+            SELECT 1 FROM [Inventory].[ProductStock] PS2
+            WHERE PS2.ProductID = R.ProductID AND PS2.WarehouseID = W.WarehouseID
+        );
+
+        DECLARE @Iteration INT = 1;
+        WHILE @Iteration <= 5
+        BEGIN
+            UPDATE PS_Manuf
+            SET PS_Manuf.AvgCostPrice = CAST(ISNULL((
+                SELECT SUM(
+                    RD.Qty * CASE
+                        WHEN @RecipeMode = N'LastPurchasePrice' AND ISNULL(P_Ing.ProductType, 1) IN (0, 1)
+                            THEN COALESCE(NULLIF(PS_Ing.LastPurchasePrice, 0), NULLIF(LatestLast.LastCost, 0), NULLIF(PS_Ing.AvgCostPrice, 0), NULLIF(LatestAvg.AvgCost, 0), NULLIF(P_Ing.PurchasePrice, 0), 0)
+                        ELSE COALESCE(NULLIF(PS_Ing.AvgCostPrice, 0), NULLIF(LatestAvg.AvgCost, 0), NULLIF(PS_Ing.LastPurchasePrice, 0), NULLIF(LatestLast.LastCost, 0), NULLIF(P_Ing.PurchasePrice, 0), 0)
+                    END
+                )
+                FROM [Inventory].[RecipeDetails] RD
+                INNER JOIN [Inventory].[Recipes] R_Sub ON R_Sub.RecipeID = RD.RecipeID
+                INNER JOIN [Inventory].[Products] P_Ing ON P_Ing.ProductID = RD.IngredientProductID
+                LEFT JOIN [Inventory].[ProductStock] PS_Ing
+                    ON PS_Ing.ProductID = RD.IngredientProductID
+                   AND PS_Ing.WarehouseID = PS_Manuf.WarehouseID
+                OUTER APPLY (
+                    SELECT TOP 1 NULLIF(PS_L.LastPurchasePrice, 0) AS LastCost
+                    FROM [Inventory].[ProductStock] PS_L
+                    WHERE PS_L.ProductID = RD.IngredientProductID
+                      AND ISNULL(PS_L.LastPurchasePrice, 0) > 0
+                    ORDER BY ISNULL(PS_L.UpdatedAt, '19000101') DESC, PS_L.StockID DESC
+                ) LatestLast
+                OUTER APPLY (
+                    SELECT TOP 1 NULLIF(PS_A.AvgCostPrice, 0) AS AvgCost
+                    FROM [Inventory].[ProductStock] PS_A
+                    WHERE PS_A.ProductID = RD.IngredientProductID
+                      AND ISNULL(PS_A.AvgCostPrice, 0) > 0
+                    ORDER BY ISNULL(PS_A.UpdatedAt, '19000101') DESC, PS_A.StockID DESC
+                ) LatestAvg
+                WHERE R_Sub.ProductID = PS_Manuf.ProductID
+            ), 0) / NULLIF(ISNULL(R.YieldQty, 1), 0) AS DECIMAL(18, 3))
+            FROM [Inventory].[ProductStock] PS_Manuf
+            INNER JOIN [Inventory].[Recipes] R ON R.ProductID = PS_Manuf.ProductID
+            WHERE (
+                (@WarehouseID IS NOT NULL AND PS_Manuf.WarehouseID = @WarehouseID AND (R.WarehouseID IS NULL OR R.WarehouseID = @WarehouseID))
+                OR (@WarehouseID IS NULL AND ((R.WarehouseID IS NOT NULL AND PS_Manuf.WarehouseID = R.WarehouseID) OR R.WarehouseID IS NULL))
+            );
+
+            SET @Iteration = @Iteration + 1;
+        END
+
+        UPDATE RD
+        SET RD.Cost = CAST(
+            CASE
+                WHEN @RecipeMode = N'LastPurchasePrice' AND ISNULL(P_Ing.ProductType, 1) IN (0, 1)
+                    THEN COALESCE(NULLIF(PS_Ing.LastPurchasePrice, 0), NULLIF(LatestLast.LastCost, 0), NULLIF(PS_Ing.AvgCostPrice, 0), NULLIF(LatestAvg.AvgCost, 0), NULLIF(P_Ing.PurchasePrice, 0), 0)
+                ELSE COALESCE(NULLIF(PS_Ing.AvgCostPrice, 0), NULLIF(LatestAvg.AvgCost, 0), NULLIF(PS_Ing.LastPurchasePrice, 0), NULLIF(LatestLast.LastCost, 0), NULLIF(P_Ing.PurchasePrice, 0), 0)
+            END AS DECIMAL(18, 3))
+        FROM [Inventory].[RecipeDetails] RD
+        INNER JOIN [Inventory].[Recipes] R ON R.RecipeID = RD.RecipeID
+        INNER JOIN [Inventory].[Products] P_Ing ON P_Ing.ProductID = RD.IngredientProductID
+        LEFT JOIN [Inventory].[ProductStock] PS_Ing
+            ON PS_Ing.ProductID = RD.IngredientProductID
+           AND PS_Ing.WarehouseID = COALESCE(@WarehouseID, R.WarehouseID, @FallbackWhID)
+        OUTER APPLY (
+            SELECT TOP 1 NULLIF(PS_L.LastPurchasePrice, 0) AS LastCost
+            FROM [Inventory].[ProductStock] PS_L
+            WHERE PS_L.ProductID = RD.IngredientProductID
+              AND ISNULL(PS_L.LastPurchasePrice, 0) > 0
+            ORDER BY ISNULL(PS_L.UpdatedAt, '19000101') DESC, PS_L.StockID DESC
+        ) LatestLast
+        OUTER APPLY (
+            SELECT TOP 1 NULLIF(PS_A.AvgCostPrice, 0) AS AvgCost
+            FROM [Inventory].[ProductStock] PS_A
+            WHERE PS_A.ProductID = RD.IngredientProductID
+              AND ISNULL(PS_A.AvgCostPrice, 0) > 0
+            ORDER BY ISNULL(PS_A.UpdatedAt, '19000101') DESC, PS_A.StockID DESC
+        ) LatestAvg
+        WHERE @WarehouseID IS NULL OR R.WarehouseID IS NULL OR R.WarehouseID = @WarehouseID;
+
+        UPDATE R
+        SET R.BatchTotalCost = CAST(ISNULL(BatchCalc.TotalBatchCost, 0) AS DECIMAL(18, 3)),
+            R.TotalCost      = CAST(ISNULL(BatchCalc.TotalBatchCost, 0) / NULLIF(ISNULL(R.YieldQty, 1), 0) AS DECIMAL(18, 3))
+        FROM [Inventory].[Recipes] R
+        OUTER APPLY (
+            SELECT SUM(RD2.Qty * RD2.Cost) AS TotalBatchCost
+            FROM [Inventory].[RecipeDetails] RD2
+            WHERE RD2.RecipeID = R.RecipeID
+        ) BatchCalc
+        WHERE @WarehouseID IS NULL OR R.WarehouseID IS NULL OR R.WarehouseID = @WarehouseID;
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() = 1
+        BEGIN
+            ROLLBACK TRANSACTION sp_UpdManufCost_SP;
+        END
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        DECLARE @ErrNum INT = CASE WHEN ERROR_NUMBER() >= 50000 THEN ERROR_NUMBER() ELSE 50312 END;
+        ;THROW @ErrNum, @ErrMsg, 1;
+    END CATCH
+END
+GO
+
+IF OBJECT_ID('[Inventory].[sp_InventoryCosting_RecalculateRecipesWithPreview]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_InventoryCosting_RecalculateRecipesWithPreview];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_InventoryCosting_RecalculateRecipesWithPreview]
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION sp_RecalcPreview_SP;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        DECLARE @RecipeMode NVARCHAR(40) = N'AvgCostPrice';
+        EXEC [Settings].[sp_InventoryCostingSettings_Get]
+            @ReturnResultSet           = 0,
+            @RecipeCostCalculationMode = @RecipeMode OUTPUT;
+
+        CREATE TABLE #RecipeBeforeSnapshot (
+            ProductID     INT            NOT NULL,
+            ProductName   NVARCHAR(150)  NOT NULL,
+            ProductType   INT            NOT NULL,
+            WarehouseID   INT            NOT NULL,
+            WarehouseName NVARCHAR(100)  NOT NULL,
+            OldCost       DECIMAL(18, 3) NOT NULL
+        );
+
+        INSERT INTO #RecipeBeforeSnapshot (ProductID, ProductName, ProductType, WarehouseID, WarehouseName, OldCost)
+        SELECT
+            R.ProductID,
+            P.ProductName,
+            ISNULL(P.ProductType, 2),
+            W.WarehouseID,
+            W.WarehouseName,
+            CAST(COALESCE(NULLIF(PS.AvgCostPrice, 0), R.TotalCost, 0) AS DECIMAL(18, 3))
+        FROM [Inventory].[Recipes] R
+        INNER JOIN [Inventory].[Products] P ON P.ProductID = R.ProductID
+        INNER JOIN [Settings].[Warehouses] W
+            ON ((R.WarehouseID IS NOT NULL AND W.WarehouseID = R.WarehouseID) OR R.WarehouseID IS NULL)
+        LEFT JOIN [Inventory].[ProductStock] PS
+            ON PS.ProductID = R.ProductID AND PS.WarehouseID = W.WarehouseID;
+
+        EXEC [Inventory].[sp_Update_Manufactured_Costs] @WarehouseID = NULL;
+
+        SELECT
+            B.ProductID,
+            B.ProductName,
+            B.ProductType,
+            B.WarehouseID,
+            B.WarehouseName,
+            B.OldCost,
+            CAST(ISNULL(PS.AvgCostPrice, 0) AS DECIMAL(18, 3)) AS NewCost,
+            CAST(ISNULL(PS.AvgCostPrice, 0) - B.OldCost AS DECIMAL(18, 3)) AS CostDelta,
+            CAST(CASE WHEN ABS(ISNULL(PS.AvgCostPrice, 0) - B.OldCost) >= 0.001 THEN 1 ELSE 0 END AS BIT) AS HasChanged
+        INTO #RecipeCompareResult
+        FROM #RecipeBeforeSnapshot B
+        LEFT JOIN [Inventory].[ProductStock] PS
+            ON PS.ProductID = B.ProductID AND PS.WarehouseID = B.WarehouseID;
+
+        SELECT
+            COUNT(DISTINCT ProductID) AS AffectedRecipesCount,
+            COUNT(*) AS TotalEvaluatedRows,
+            SUM(CASE WHEN HasChanged = 1 THEN 1 ELSE 0 END) AS ChangedRowsCount,
+            SUM(CASE WHEN CostDelta >= 0.001 THEN 1 ELSE 0 END) AS IncreasedCount,
+            SUM(CASE WHEN CostDelta <= -0.001 THEN 1 ELSE 0 END) AS DecreasedCount,
+            SUM(CASE WHEN HasChanged = 0 THEN 1 ELSE 0 END) AS UnchangedCount,
+            @RecipeMode AS ModeUsed
+        FROM #RecipeCompareResult;
+
+        SELECT
+            ProductID,
+            ProductName,
+            ProductType,
+            WarehouseID,
+            WarehouseName,
+            OldCost,
+            NewCost,
+            CostDelta,
+            HasChanged
+        FROM #RecipeCompareResult
+        ORDER BY HasChanged DESC, ABS(CostDelta) DESC, ProductName ASC, WarehouseID ASC;
+
+        DROP TABLE #RecipeBeforeSnapshot;
+        DROP TABLE #RecipeCompareResult;
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF OBJECT_ID('tempdb..#RecipeBeforeSnapshot') IS NOT NULL DROP TABLE #RecipeBeforeSnapshot;
+        IF OBJECT_ID('tempdb..#RecipeCompareResult')  IS NOT NULL DROP TABLE #RecipeCompareResult;
+
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() = 1
+        BEGIN
+            ROLLBACK TRANSACTION sp_RecalcPreview_SP;
+        END
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        DECLARE @ErrNum INT = CASE WHEN ERROR_NUMBER() >= 50000 THEN ERROR_NUMBER() ELSE 50313 END;
+        ;THROW @ErrNum, @ErrMsg, 1;
+    END CATCH
+END
+GO
+
+IF OBJECT_ID('[Inventory].[sp_Product_GetForRecipeIngredients]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Product_GetForRecipeIngredients];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_Product_GetForRecipeIngredients]
+    @WarehouseID         INT = NULL,
+    @IncludeManufactured BIT = 0,
+    @OnlyPositiveStock   BIT = 0,
+    @ForStockTake        BIT = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @ProductionMode BIT = ISNULL((SELECT TOP 1 ProductionMode FROM [Settings].[CompanySettings]), 0);
+    DECLARE @RecipeMode NVARCHAR(40) = N'AvgCostPrice';
+    DECLARE @StockTakeMode NVARCHAR(40) = N'AvgCostPrice';
+
+    EXEC [Settings].[sp_InventoryCostingSettings_Get]
+        @ReturnResultSet           = 0,
+        @StockTakeCostMode         = @StockTakeMode OUTPUT,
+        @RecipeCostCalculationMode = @RecipeMode OUTPUT;
+
+    DECLARE @EffectiveCostMode NVARCHAR(40) = CASE
+        WHEN @ForStockTake = 1 THEN @StockTakeMode
+        ELSE @RecipeMode
+    END;
+
+    DECLARE @IsManufacturingWh BIT = CASE
+        WHEN @WarehouseID IS NOT NULL
+         AND EXISTS (SELECT 1 FROM [Inventory].[Recipes] R_Wh WHERE R_Wh.WarehouseID = @WarehouseID)
+        THEN 1 ELSE 0
+    END;
+
+    SELECT
+        p.ProductID,
+        p.ProductName,
+        p.ProductNameEn,
+        p.Barcode,
+        p.CategoryID,
+        c.CatName,
+        p.UnitID,
+        u.UnitName,
+        CAST(
+            CASE
+                WHEN @EffectiveCostMode = N'LastPurchasePrice' AND ISNULL(p.ProductType, 1) IN (0, 1) THEN
+                    CASE
+                        WHEN @WarehouseID IS NOT NULL THEN COALESCE(NULLIF(PS.LastPurchasePrice, 0), NULLIF(LatestLast.LastCost, 0), NULLIF(PS.AvgCostPrice, 0), NULLIF(LatestAvg.AvgCost, 0), p.PurchasePrice, 0)
+                        ELSE COALESCE(NULLIF(LatestLast.LastCost, 0), NULLIF(LatestAvg.AvgCost, 0), p.PurchasePrice, 0)
+                    END
+                ELSE
+                    CASE
+                        WHEN @WarehouseID IS NOT NULL THEN COALESCE(NULLIF(PS.AvgCostPrice, 0), NULLIF(LatestAvg.AvgCost, 0), NULLIF(PS.LastPurchasePrice, 0), NULLIF(LatestLast.LastCost, 0), p.PurchasePrice, 0)
+                        ELSE COALESCE(NULLIF(LatestAvg.AvgCost, 0), NULLIF(LatestLast.LastCost, 0), p.PurchasePrice, 0)
+                    END
+            END AS DECIMAL(18, 3)
+        ) AS PurchasePrice,
+        p.SalePrice,
+        p.AlertQty,
+        p.IsActive,
+        ISNULL(p.ProductType, 1) AS ProductType,
+        CAST(ISNULL(PS.CurrentQty, 0) AS DECIMAL(18, 3)) AS StockQuantity
+    FROM [Inventory].[Products] p
+    LEFT JOIN [Settings].[Categories] c ON p.CategoryID = c.CatID
+    LEFT JOIN [Settings].[Units] u ON p.UnitID = u.UnitID
+    LEFT JOIN [Inventory].[ProductStock] PS ON PS.ProductID = p.ProductID AND PS.WarehouseID = @WarehouseID
+    OUTER APPLY (
+        SELECT TOP 1 NULLIF(PS_L.LastPurchasePrice, 0) AS LastCost
+        FROM [Inventory].[ProductStock] PS_L
+        WHERE PS_L.ProductID = p.ProductID AND ISNULL(PS_L.LastPurchasePrice, 0) > 0
+        ORDER BY ISNULL(PS_L.UpdatedAt, '19000101') DESC, PS_L.StockID DESC
+    ) LatestLast
+    OUTER APPLY (
+        SELECT TOP 1 NULLIF(PS_A.AvgCostPrice, 0) AS AvgCost
+        FROM [Inventory].[ProductStock] PS_A
+        WHERE PS_A.ProductID = p.ProductID AND ISNULL(PS_A.AvgCostPrice, 0) > 0
+        ORDER BY ISNULL(PS_A.UpdatedAt, '19000101') DESC, PS_A.StockID DESC
+    ) LatestAvg
+    WHERE p.IsActive = 1
+      AND (
+            (
+                @ForStockTake = 0
+                AND (@IncludeManufactured = 1 OR @ProductionMode = 0 OR ISNULL(p.ProductType, 1) IN (0, 1, 3))
+            )
+            OR (
+                @ForStockTake = 1
+                AND (
+                    @IsManufacturingWh = 0
+                    OR NOT (
+                        ISNULL(p.ProductType, 1) = 2
+                        AND EXISTS (
+                            SELECT 1
+                            FROM [Inventory].[Recipes] R_Fin
+                            WHERE R_Fin.ProductID = p.ProductID
+                              AND R_Fin.WarehouseID = @WarehouseID
+                        )
+                    )
+                )
+            )
+      )
+      AND (
+            @WarehouseID IS NULL
+            OR (
+                @ForStockTake = 0
+                AND (
+                    (@OnlyPositiveStock = 0 AND PS.StockID IS NOT NULL)
+                    OR (
+                        @OnlyPositiveStock = 1
+                        AND (
+                            (PS.StockID IS NOT NULL AND ISNULL(PS.CurrentQty, 0) > 0)
+                            OR (
+                                @IncludeManufactured = 1
+                                AND @ProductionMode = 1
+                                AND ISNULL(p.ProductType, 1) IN (2, 3)
+                                AND EXISTS (
+                                    SELECT 1
+                                    FROM [Inventory].[Recipes] R
+                                    WHERE R.ProductID = p.ProductID
+                                      AND R.WarehouseID = @WarehouseID
+                                )
+                            )
+                        )
+                    )
+                )
+            )
+            OR (
+                @ForStockTake = 1
+                AND (
+                    (
+                        @OnlyPositiveStock = 0
+                        AND (
+                            PS.StockID IS NOT NULL
+                            OR (
+                                @IsManufacturingWh = 1
+                                AND ISNULL(p.ProductType, 1) = 3
+                                AND EXISTS (
+                                    SELECT 1
+                                    FROM [Inventory].[Recipes] R_Int0
+                                    WHERE R_Int0.ProductID = p.ProductID
+                                      AND R_Int0.WarehouseID = @WarehouseID
+                                )
+                            )
+                        )
+                    )
+                    OR (
+                        @OnlyPositiveStock = 1
+                        AND (
+                            (PS.StockID IS NOT NULL AND ISNULL(PS.CurrentQty, 0) <> 0)
+                            OR (
+                                @IsManufacturingWh = 1
+                                AND ISNULL(p.ProductType, 1) = 3
+                                AND EXISTS (
+                                    SELECT 1
+                                    FROM [Inventory].[Recipes] R_Int1
+                                    WHERE R_Int1.ProductID = p.ProductID
+                                      AND R_Int1.WarehouseID = @WarehouseID
+                                )
+                            )
+                        )
+                    )
+                )
+            )
+      )
+    ORDER BY p.ProductName;
+END
+GO
+
+IF OBJECT_ID('[Inventory].[sp_Transfer_Post_RevalueDraftCosts]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Transfer_Post_RevalueDraftCosts];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_Transfer_Post_RevalueDraftCosts]
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF OBJECT_ID('tempdb..#TrfInserted') IS NULL OR OBJECT_ID('tempdb..#TrfDeleted') IS NULL
+        THROW 50201, N'تعذر التحقق وإعادة تسعير التحويل: يجب الاستدعاء من داخل تريجر التحويلات فقط.', 1;
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION sp_TrfRevalue_SP;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        IF EXISTS (
+            SELECT 1 FROM #TrfInserted i
+            INNER JOIN #TrfDeleted d ON i.TransferID = d.TransferID
+            WHERE i.IsPosted = 1 AND d.IsPosted = 0
+              AND (i.FromWarehouseID = i.ToWarehouseID OR i.FromWarehouseID <= 0 OR i.ToWarehouseID <= 0)
+        )
+            THROW 50202, N'فشل ترحيل التحويل: يجب تحديد مخزنين مختلفين وصالحين.', 1;
+
+        IF EXISTS (
+            SELECT 1 FROM #TrfInserted i
+            INNER JOIN #TrfDeleted d ON i.TransferID = d.TransferID
+            WHERE i.IsPosted = 1 AND d.IsPosted = 0
+              AND NOT EXISTS (SELECT 1 FROM [Inventory].[TransferDetails] TD WHERE TD.TransferID = i.TransferID)
+        )
+            THROW 50203, N'فشل ترحيل التحويل: السند لا يحتوي على أي أصناف للتحويل.', 1;
+
+        DECLARE @TransferRawMode NVARCHAR(40) = N'LastPurchasePrice';
+        DECLARE @TransferMfgMode NVARCHAR(40) = N'AvgCostThenCatalog';
+
+        EXEC [Settings].[sp_InventoryCostingSettings_Get]
+            @ReturnResultSet              = 0,
+            @TransferRawNormalCostMode    = @TransferRawMode OUTPUT,
+            @TransferManufacturedCostMode = @TransferMfgMode OUTPUT;
+
+        UPDATE TD
+        SET TD.UnitCost = CAST(
+            CASE
+                WHEN ISNULL(P.ProductType, 1) IN (2, 3) THEN
+                    CASE
+                        WHEN @TransferMfgMode = N'CatalogThenAvgCost' THEN
+                            COALESCE(NULLIF(P.PurchasePrice, 0), NULLIF(PS_From.AvgCostPrice, 0), NULLIF(PS_R.AvgCostPrice, 0), NULLIF(R.TotalCost, 0), NULLIF(TD.UnitCost, 0), 0)
+                        ELSE
+                            COALESCE(NULLIF(PS_From.AvgCostPrice, 0), NULLIF(PS_R.AvgCostPrice, 0), NULLIF(R.TotalCost, 0), NULLIF(P.PurchasePrice, 0), NULLIF(TD.UnitCost, 0), 0)
+                    END
+                ELSE
+                    CASE
+                        WHEN @TransferRawMode = N'AvgCostPrice' THEN
+                            COALESCE(NULLIF(PS_From.AvgCostPrice, 0), NULLIF(PS_From.LastPurchasePrice, 0), NULLIF(LatestLast.LastCost, 0), NULLIF(P.PurchasePrice, 0), NULLIF(TD.UnitCost, 0), 0)
+                        ELSE
+                            COALESCE(NULLIF(PS_From.LastPurchasePrice, 0), NULLIF(LatestLast.LastCost, 0), NULLIF(PS_From.AvgCostPrice, 0), NULLIF(P.PurchasePrice, 0), NULLIF(TD.UnitCost, 0), 0)
+                    END
+            END AS DECIMAL(18, 3))
+        FROM [Inventory].[TransferDetails] TD
+        INNER JOIN #TrfInserted i ON i.TransferID = TD.TransferID
+        INNER JOIN #TrfDeleted d ON d.TransferID = i.TransferID
+        INNER JOIN [Inventory].[Products] P ON P.ProductID = TD.ProductID
+        LEFT JOIN [Inventory].[Recipes] R ON R.ProductID = TD.ProductID
+        LEFT JOIN [Inventory].[ProductStock] PS_From ON PS_From.ProductID = TD.ProductID AND PS_From.WarehouseID = i.FromWarehouseID
+        LEFT JOIN [Inventory].[ProductStock] PS_R    ON PS_R.ProductID    = TD.ProductID AND PS_R.WarehouseID    = R.WarehouseID
+        OUTER APPLY (
+            SELECT TOP 1 NULLIF(PS_L.LastPurchasePrice, 0) AS LastCost
+            FROM [Inventory].[ProductStock] PS_L
+            WHERE PS_L.ProductID = TD.ProductID AND ISNULL(PS_L.LastPurchasePrice, 0) > 0
+            ORDER BY PS_L.StockID DESC
+        ) LatestLast
+        WHERE i.IsPosted = 1 AND d.IsPosted = 0;
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() = 1
+        BEGIN
+            ROLLBACK TRANSACTION sp_TrfRevalue_SP;
+        END
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        DECLARE @ErrNum INT = CASE WHEN ERROR_NUMBER() >= 50000 THEN ERROR_NUMBER() ELSE 50205 END;
+        ;THROW @ErrNum, @ErrMsg, 1;
+    END CATCH
+END
+GO
+
+IF OBJECT_ID('[Sales].[sp_GetProductPricingForInvoice]', 'P') IS NOT NULL
+    DROP PROCEDURE [Sales].[sp_GetProductPricingForInvoice];
+GO
+
+CREATE PROCEDURE [Sales].[sp_GetProductPricingForInvoice]
+    @Barcode     NVARCHAR(50) = NULL,
+    @PartnerID   INT          = 0,
+    @InvType     NVARCHAR(20) = N'Sales',
+    @WarehouseID INT          = 1,
+    @ProductID   INT          = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @CleanBarcode  NVARCHAR(50) = NULLIF(LTRIM(RTRIM(@Barcode)), N'');
+    DECLARE @CleanInvType  NVARCHAR(20) = CASE
+        WHEN LOWER(LTRIM(RTRIM(ISNULL(@InvType, N'Sales')))) IN (N'purchase', N'purchases') THEN N'Purchase'
+        ELSE N'Sales'
+    END;
+    DECLARE @EffectiveWhID INT = CASE WHEN ISNULL(@WarehouseID, 0) > 0 THEN @WarehouseID ELSE 1 END;
+
+    DECLARE @TargetProductID  INT            = NULL;
+    DECLARE @ProductBarcode   NVARCHAR(50)   = NULL;
+    DECLARE @ProductName      NVARCHAR(200)  = NULL;
+    DECLARE @UnitName         NVARCHAR(50)   = NULL;
+    DECLARE @DefaultSalePrice DECIMAL(18, 3) = 0;
+    DECLARE @CatalogPurchase  DECIMAL(18, 3) = 0;
+    DECLARE @ProductType      INT            = 1;
+
+    SELECT TOP 1
+        @TargetProductID  = p.ProductID,
+        @ProductBarcode   = p.Barcode,
+        @ProductName      = p.ProductName,
+        @UnitName         = u.UnitName,
+        @DefaultSalePrice = ISNULL(p.SalePrice, 0),
+        @CatalogPurchase  = ISNULL(p.PurchasePrice, 0),
+        @ProductType      = ISNULL(p.ProductType, 1)
+    FROM [Inventory].[Products] p
+    LEFT JOIN [Settings].[Units] u ON p.UnitID = u.UnitID
+    WHERE p.IsActive = 1
+      AND (
+            (@ProductID IS NOT NULL AND @ProductID > 0 AND p.ProductID = @ProductID)
+            OR ((@ProductID IS NULL OR @ProductID <= 0) AND @CleanBarcode IS NOT NULL AND p.Barcode = @CleanBarcode)
+      );
+
+    IF @TargetProductID IS NULL
+        RETURN;
+
+    DECLARE @QuotedPrice   DECIMAL(18, 3) = NULL;
+    DECLARE @ResolvedPrice DECIMAL(18, 3) = @DefaultSalePrice;
+    DECLARE @CostPrice     DECIMAL(18, 3) = @CatalogPurchase;
+    DECLARE @PriceSource   NVARCHAR(60)   = N'Products.SalePrice';
+    DECLARE @PolicyApplied NVARCHAR(50)   = N'SalesDefault';
+
+    IF @CleanInvType = N'Purchase'
+    BEGIN
+        DECLARE @PurchaseMode NVARCHAR(40) = N'LastPurchasePrice';
+        EXEC [Settings].[sp_InventoryCostingSettings_Get]
+            @ReturnResultSet          = 0,
+            @PurchaseInvoicePriceMode = @PurchaseMode OUTPUT;
+
+        IF ISNULL(@PartnerID, 0) > 0 AND OBJECT_ID('[Purchases].[PurchaseQuoteDetails]', 'U') IS NOT NULL
+        BEGIN
+            SELECT TOP 1 @QuotedPrice = NULLIF(ISNULL(d.UnitPrice, 0), 0)
+            FROM [Purchases].[PurchaseQuoteDetails] d
+            INNER JOIN [Purchases].[PurchaseQuoteHeader] h ON d.PurchaseQuoteID = h.PurchaseQuoteID
+            WHERE h.PartnerID = @PartnerID
+              AND d.ProductID = @TargetProductID
+              AND (h.ExpiryDate IS NULL OR CAST(h.ExpiryDate AS DATE) >= CAST(GETDATE() AS DATE))
+            ORDER BY h.QuoteDate DESC, h.PurchaseQuoteID DESC;
+        END
+
+        IF ISNULL(@QuotedPrice, 0) > 0
+        BEGIN
+            SET @ResolvedPrice = @QuotedPrice;
+            SET @CostPrice     = @QuotedPrice;
+            SET @PriceSource   = N'SupplierActiveQuote';
+            SET @PolicyApplied = N'SupplierQuoteFirst';
+        END
+        ELSE
+        BEGIN
+            DECLARE @WhLastPurchase DECIMAL(18, 3) = 0;
+            DECLARE @WhAvgCost      DECIMAL(18, 3) = 0;
+
+            SELECT TOP 1
+                @WhAvgCost      = ISNULL(AvgCostPrice, 0),
+                @WhLastPurchase = ISNULL(LastPurchasePrice, 0)
+            FROM [Inventory].[ProductStock]
+            WHERE ProductID = @TargetProductID AND WarehouseID = @EffectiveWhID;
+
+            IF @WhLastPurchase <= 0
+            BEGIN
+                SELECT TOP 1 @WhLastPurchase = ISNULL(PS2.LastPurchasePrice, 0)
+                FROM [Inventory].[ProductStock] PS2
+                WHERE PS2.ProductID = @TargetProductID AND ISNULL(PS2.LastPurchasePrice, 0) > 0
+                ORDER BY PS2.StockID DESC;
+            END
+
+            IF @WhLastPurchase <= 0 AND @ProductType IN (0, 1)
+            BEGIN
+                SELECT TOP 1 @WhLastPurchase = ISNULL(D.UnitPrice, 0)
+                FROM [Sales].[InvoiceDetails] D
+                INNER JOIN [Sales].[InvoiceHeader] H ON H.InvID = D.InvID
+                WHERE D.ProductID = @TargetProductID AND H.InvType = N'Purchase' AND H.IsPosted = 1
+                  AND ISNULL(D.UnitPrice, 0) > 0
+                ORDER BY H.InvDate DESC, H.InvID DESC, D.DetID DESC;
+            END
+
+            IF @WhAvgCost <= 0
+            BEGIN
+                SELECT TOP 1 @WhAvgCost = ISNULL(PS3.AvgCostPrice, 0)
+                FROM [Inventory].[ProductStock] PS3
+                WHERE PS3.ProductID = @TargetProductID AND ISNULL(PS3.AvgCostPrice, 0) > 0
+                ORDER BY PS3.StockID DESC;
+            END
+
+            SET @PolicyApplied = @PurchaseMode;
+            IF @PurchaseMode = N'LastPurchasePrice'
+            BEGIN
+                IF @WhLastPurchase > 0 BEGIN SET @ResolvedPrice = @WhLastPurchase; SET @PriceSource = N'LastPurchasePrice'; END
+                ELSE IF @WhAvgCost > 0 BEGIN SET @ResolvedPrice = @WhAvgCost; SET @PriceSource = N'AvgCostPrice'; END
+                ELSE BEGIN SET @ResolvedPrice = @CatalogPurchase; SET @PriceSource = N'Products.PurchasePrice'; END
+            END
+            ELSE IF @PurchaseMode = N'AvgCostPrice'
+            BEGIN
+                IF @WhAvgCost > 0 BEGIN SET @ResolvedPrice = @WhAvgCost; SET @PriceSource = N'AvgCostPrice'; END
+                ELSE IF @WhLastPurchase > 0 BEGIN SET @ResolvedPrice = @WhLastPurchase; SET @PriceSource = N'LastPurchasePrice'; END
+                ELSE BEGIN SET @ResolvedPrice = @CatalogPurchase; SET @PriceSource = N'Products.PurchasePrice'; END
+            END
+            ELSE
+            BEGIN
+                SET @ResolvedPrice = @CatalogPurchase;
+                SET @PriceSource   = N'Products.PurchasePrice';
+            END
+            SET @CostPrice = @ResolvedPrice;
+        END
+    END
+    ELSE
+    BEGIN
+        SELECT TOP 1 @QuotedPrice = qd.QuotedPrice
+        FROM [Sales].[QuotationDetails] qd
+        INNER JOIN [Sales].[Quotations] q ON qd.QuoteID = q.QuoteID
+        WHERE q.PartnerID = @PartnerID
+          AND qd.ProductID = @TargetProductID
+          AND q.IsActive = 1
+          AND (q.ExpiryDate IS NULL OR CAST(q.ExpiryDate AS DATE) >= CAST(GETDATE() AS DATE))
+        ORDER BY q.QuoteDate DESC, q.QuoteID DESC;
+
+        IF ISNULL(@QuotedPrice, 0) > 0
+        BEGIN
+            SET @ResolvedPrice = @QuotedPrice;
+            SET @PriceSource   = N'CustomerActiveQuote';
+            SET @PolicyApplied = N'CustomerQuoteFirst';
+        END
+        ELSE
+        BEGIN
+            SET @ResolvedPrice = @DefaultSalePrice;
+            SET @PriceSource   = N'Products.SalePrice';
+            SET @PolicyApplied = N'DefaultSalePrice';
+        END
+    END
+
+    SELECT
+        @TargetProductID                        AS ProductID,
+        @ProductBarcode                         AS Barcode,
+        @ProductName                            AS ProductName,
+        @UnitName                               AS UnitName,
+        CAST(@DefaultSalePrice AS DECIMAL(18,3)) AS DefaultSalePrice,
+        CAST(@CostPrice AS DECIMAL(18,3))        AS CostPrice,
+        CAST(@QuotedPrice AS DECIMAL(18,3))      AS QuotedPrice,
+        CAST(@ResolvedPrice AS DECIMAL(18,3))    AS ResolvedPrice,
+        @PriceSource                            AS PriceSource,
+        @PolicyApplied                          AS PolicyApplied;
+END
+GO
+
+IF OBJECT_ID('[Sales].[sp_Invoice_Post_Inventory_Apply]', 'P') IS NOT NULL
+    DROP PROCEDURE [Sales].[sp_Invoice_Post_Inventory_Apply];
+GO
+
+CREATE PROCEDURE [Sales].[sp_Invoice_Post_Inventory_Apply]
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF OBJECT_ID('tempdb..#TrgInserted') IS NULL OR OBJECT_ID('tempdb..#TrgDeleted') IS NULL
+        THROW 50320, N'تعذر تنفيذ ترحيل مخزون الفاتورة: يجب استدعاء الإجراء من داخل تريجر الفواتير فقط.', 1;
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION sp_InvApply_SP;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        DECLARE @ProductionMode BIT = ISNULL((SELECT TOP 1 ProductionMode FROM [Settings].[CompanySettings]), 0);
+        DECLARE @ManufPriority  NVARCHAR(40) = N'AvgCostThenCatalog';
+
+        EXEC [Settings].[sp_InventoryCostingSettings_Get]
+            @ReturnResultSet              = 0,
+            @ManufacturedCostPriorityMode = @ManufPriority OUTPUT;
+
+        UPDATE D
+        SET D.WasExploded = CASE
+                WHEN i.InvType = N'Sales'
+                     AND @ProductionMode = 1
+                     AND ISNULL(P.ProductType, 1) IN (2, 3)
+                     AND R.RecipeID IS NOT NULL
+                     AND (
+                         (R.WarehouseID IS NOT NULL AND R.WarehouseID = i.WarehouseID)
+                         OR (R.WarehouseID IS NULL AND ISNULL(PS_Curr.CurrentQty, 0) <= 0)
+                     )
+                THEN 1 ELSE 0 END,
+            D.ExplodedDetailsJson = NULL
+        FROM [Sales].[InvoiceDetails] D
+        INNER JOIN #TrgInserted i ON D.InvID = i.InvID
+        INNER JOIN #TrgDeleted d_old ON i.InvID = d_old.InvID
+        INNER JOIN [Inventory].[Products] P ON P.ProductID = D.ProductID
+        LEFT JOIN [Inventory].[Recipes] R ON R.ProductID = D.ProductID
+        LEFT JOIN [Inventory].[ProductStock] PS_Curr ON PS_Curr.ProductID = D.ProductID AND PS_Curr.WarehouseID = i.WarehouseID
+        WHERE i.IsPosted = 1 AND d_old.IsPosted = 0;
+
+        INSERT INTO [Inventory].[ProductStock] (ProductID, WarehouseID, CurrentQty, AvgCostPrice)
+        SELECT DISTINCT D.ProductID, i.WarehouseID, 0, 0
+        FROM [Sales].[InvoiceDetails] D
+        INNER JOIN #TrgInserted i ON D.InvID = i.InvID
+        INNER JOIN #TrgDeleted d_old ON i.InvID = d_old.InvID
+        WHERE i.IsPosted = 1 AND d_old.IsPosted = 0
+          AND NOT EXISTS (
+              SELECT 1 FROM [Inventory].[ProductStock] S2
+              WHERE S2.ProductID = D.ProductID AND S2.WarehouseID = i.WarehouseID
+          );
+
+        UPDATE S
+        SET S.AvgCostPrice = CASE
+            WHEN (ISNULL(S.CurrentQty, 0) + T.TotalQty) > 0
+            THEN (ISNULL(S.CurrentQty, 0) * ISNULL(S.AvgCostPrice, 0) + T.TotalSum) / (ISNULL(S.CurrentQty, 0) + T.TotalQty)
+            ELSE T.WeightedPrice END
+        FROM [Inventory].[ProductStock] S
+        INNER JOIN (
+            SELECT D.ProductID, i.WarehouseID, SUM(D.Quantity) AS TotalQty, SUM(D.Quantity * D.UnitPrice) AS TotalSum,
+                   SUM(D.Quantity * D.UnitPrice) / NULLIF(SUM(D.Quantity), 0) AS WeightedPrice
+            FROM [Sales].[InvoiceDetails] D
+            INNER JOIN #TrgInserted i ON D.InvID = i.InvID
+            INNER JOIN #TrgDeleted d_old ON i.InvID = d_old.InvID
+            WHERE i.IsPosted = 1 AND d_old.IsPosted = 0 AND i.InvType = N'Purchase'
+            GROUP BY D.ProductID, i.WarehouseID
+        ) T ON S.ProductID = T.ProductID AND S.WarehouseID = T.WarehouseID;
+
+        IF @ProductionMode = 1
+           AND EXISTS (
+               SELECT 1
+               FROM #TrgInserted i
+               INNER JOIN [Sales].[InvoiceDetails] D ON D.InvID = i.InvID
+               INNER JOIN [Inventory].[RecipeDetails] RD ON RD.IngredientProductID = D.ProductID
+               WHERE i.InvType = N'Purchase' AND i.IsPosted = 1
+           )
+        BEGIN
+            IF OBJECT_ID('[Inventory].[sp_Update_Manufactured_Costs]', 'P') IS NOT NULL
+                EXEC [Inventory].[sp_Update_Manufactured_Costs] @WarehouseID = NULL;
+        END
+
+        ;WITH ExplodedTree AS (
+            SELECT
+                D.DetID,
+                D.InvID,
+                i.InvType,
+                i.WarehouseID,
+                D.ProductID AS TargetProductID,
+                CAST(D.Quantity AS DECIMAL(18, 6)) AS TargetQty,
+                0 AS RecLevel,
+                CAST(0 AS INT) AS IsParentIntermediate
+            FROM [Sales].[InvoiceDetails] D
+            INNER JOIN #TrgInserted i ON D.InvID = i.InvID
+            INNER JOIN #TrgDeleted d_old ON i.InvID = d_old.InvID
+            WHERE i.IsPosted = 1 AND d_old.IsPosted = 0
+              AND D.WasExploded = 0
+
+            UNION ALL
+
+            SELECT
+                D.DetID,
+                D.InvID,
+                i.InvType,
+                i.WarehouseID,
+                RD.IngredientProductID AS TargetProductID,
+                CAST(CAST(D.Quantity AS DECIMAL(18, 6)) * CAST(RD.Qty AS DECIMAL(18, 6)) / CAST(NULLIF(ISNULL(R.YieldQty, 1), 0) AS DECIMAL(18, 6)) AS DECIMAL(18, 6)) AS TargetQty,
+                1 AS RecLevel,
+                CASE
+                    WHEN R_Sub.RecipeID IS NOT NULL
+                         AND ISNULL(P_Ing.ProductType, 1) IN (2, 3)
+                         AND (R_Sub.WarehouseID IS NULL OR R_Sub.WarehouseID = i.WarehouseID)
+                         AND ISNULL(PS_Ing.CurrentQty, 0) <= 0
+                    THEN 1 ELSE 0
+                END AS IsParentIntermediate
+            FROM [Sales].[InvoiceDetails] D
+            INNER JOIN #TrgInserted i ON D.InvID = i.InvID
+            INNER JOIN #TrgDeleted d_old ON i.InvID = d_old.InvID
+            INNER JOIN [Inventory].[Recipes] R ON R.ProductID = D.ProductID
+            INNER JOIN [Inventory].[RecipeDetails] RD ON RD.RecipeID = R.RecipeID
+            INNER JOIN [Inventory].[Products] P_Ing ON P_Ing.ProductID = RD.IngredientProductID
+            LEFT JOIN [Inventory].[Recipes] R_Sub ON R_Sub.ProductID = RD.IngredientProductID
+            LEFT JOIN [Inventory].[ProductStock] PS_Ing ON PS_Ing.ProductID = RD.IngredientProductID AND PS_Ing.WarehouseID = i.WarehouseID
+            WHERE i.IsPosted = 1 AND d_old.IsPosted = 0
+              AND D.WasExploded = 1
+
+            UNION ALL
+
+            SELECT
+                E.DetID,
+                E.InvID,
+                E.InvType,
+                E.WarehouseID,
+                RD_Sub.IngredientProductID AS TargetProductID,
+                CAST(E.TargetQty * CAST(RD_Sub.Qty AS DECIMAL(18, 6)) / CAST(NULLIF(ISNULL(R_Sub.YieldQty, 1), 0) AS DECIMAL(18, 6)) AS DECIMAL(18, 6)) AS TargetQty,
+                E.RecLevel + 1,
+                CASE
+                    WHEN ISNULL(P_Next.ProductType, 1) IN (2, 3)
+                         AND EXISTS (
+                             SELECT 1
+                             FROM [Inventory].[Recipes] R_Next
+                             WHERE R_Next.ProductID = RD_Sub.IngredientProductID
+                               AND (R_Next.WarehouseID IS NULL OR R_Next.WarehouseID = E.WarehouseID)
+                         )
+                         AND NOT EXISTS (
+                             SELECT 1
+                             FROM [Inventory].[ProductStock] PS_Next
+                             WHERE PS_Next.ProductID = RD_Sub.IngredientProductID
+                               AND PS_Next.WarehouseID = E.WarehouseID
+                               AND ISNULL(PS_Next.CurrentQty, 0) > 0
+                         )
+                    THEN 1 ELSE 0
+                END AS IsParentIntermediate
+            FROM ExplodedTree E
+            INNER JOIN [Inventory].[Recipes] R_Sub ON R_Sub.ProductID = E.TargetProductID
+            INNER JOIN [Inventory].[RecipeDetails] RD_Sub ON RD_Sub.RecipeID = R_Sub.RecipeID
+            INNER JOIN [Inventory].[Products] P_Next ON P_Next.ProductID = RD_Sub.IngredientProductID
+            WHERE E.IsParentIntermediate = 1 AND E.RecLevel < 15
+        )
+        SELECT
+            DetID,
+            InvID,
+            InvType,
+            WarehouseID,
+            TargetProductID AS ProductID,
+            CAST(SUM(TargetQty) AS DECIMAL(18, 4)) AS Qty
+        INTO #InvLeaves
+        FROM ExplodedTree
+        WHERE IsParentIntermediate = 0
+        GROUP BY DetID, InvID, InvType, WarehouseID, TargetProductID;
+
+        UPDATE D
+        SET D.ExplodedDetailsJson = (
+            SELECT L.ProductID, CAST(SUM(L.Qty) AS DECIMAL(18, 4)) AS Qty
+            FROM #InvLeaves L
+            WHERE L.DetID = D.DetID
+            GROUP BY L.ProductID
+            FOR JSON PATH
+        )
+        FROM [Sales].[InvoiceDetails] D
+        INNER JOIN #TrgInserted i ON D.InvID = i.InvID
+        INNER JOIN #TrgDeleted d_old ON i.InvID = d_old.InvID
+        WHERE i.IsPosted = 1 AND d_old.IsPosted = 0
+          AND D.WasExploded = 1;
+
+        INSERT INTO [Inventory].[ProductStock] (ProductID, WarehouseID, CurrentQty, AvgCostPrice)
+        SELECT DISTINCT L.ProductID, L.WarehouseID, 0, 0
+        FROM #InvLeaves L
+        WHERE NOT EXISTS (
+            SELECT 1 FROM [Inventory].[ProductStock] S2
+            WHERE S2.ProductID = L.ProductID AND S2.WarehouseID = L.WarehouseID
+        );
+
+        UPDATE S
+        SET S.CurrentQty = ISNULL(S.CurrentQty, 0) + (CASE WHEN T.InvType = N'Purchase' THEN T.Qty ELSE -T.Qty END)
+        FROM [Inventory].[ProductStock] S
+        INNER JOIN (
+            SELECT ProductID, WarehouseID, InvType, SUM(Qty) AS Qty
+            FROM #InvLeaves
+            GROUP BY ProductID, WarehouseID, InvType
+        ) T ON S.ProductID = T.ProductID AND S.WarehouseID = T.WarehouseID;
+
+        UPDATE D
+        SET D.CostPrice = CASE
+            WHEN ISNULL(P.ProductType, 1) IN (2, 3) THEN
+                CASE
+                    WHEN @ManufPriority = N'CatalogThenAvgCost' THEN
+                        COALESCE(NULLIF(P.PurchasePrice, 0), NULLIF(S.AvgCostPrice, 0), NULLIF(PS_Wh.AvgCostPrice, 0), NULLIF(R.TotalCost, 0), 0)
+                    ELSE
+                        COALESCE(
+                            CASE WHEN R.RecipeID IS NOT NULL THEN COALESCE(NULLIF(S.AvgCostPrice, 0), NULLIF(PS_Wh.AvgCostPrice, 0), NULLIF(R.TotalCost, 0)) ELSE NULL END,
+                            NULLIF(S.AvgCostPrice, 0),
+                            NULLIF(P.PurchasePrice, 0),
+                            0
+                        )
+                END
+            ELSE ISNULL(S.AvgCostPrice, 0)
+        END
+        FROM [Sales].[InvoiceDetails] D
+        INNER JOIN #TrgInserted i ON D.InvID = i.InvID
+        INNER JOIN #TrgDeleted d_old ON i.InvID = d_old.InvID
+        INNER JOIN [Inventory].[Products] P ON P.ProductID = D.ProductID
+        LEFT JOIN [Inventory].[ProductStock] S ON D.ProductID = S.ProductID AND S.WarehouseID = i.WarehouseID
+        LEFT JOIN [Inventory].[Recipes] R ON R.ProductID = D.ProductID
+        LEFT JOIN [Inventory].[ProductStock] PS_Wh ON PS_Wh.ProductID = D.ProductID AND PS_Wh.WarehouseID = R.WarehouseID
+        WHERE i.IsPosted = 1 AND d_old.IsPosted = 0 AND i.InvType = N'Sales';
+
+        DROP TABLE #InvLeaves;
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF OBJECT_ID('tempdb..#InvLeaves') IS NOT NULL DROP TABLE #InvLeaves;
+
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() = 1
+        BEGIN
+            ROLLBACK TRANSACTION sp_InvApply_SP;
+        END
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        DECLARE @ErrNum INT = CASE WHEN ERROR_NUMBER() >= 50000 THEN ERROR_NUMBER() ELSE 50323 END;
+        ;THROW @ErrNum, @ErrMsg, 1;
+    END CATCH
+END
+GO
+
+-- ============================================================================================================
+-- ضمان إرجاع UserName غير فارغ والبحث باسم المستخدم والجهاز في إجراءات سجل التحويلات المخزنية
+-- ============================================================================================================
+
+IF OBJECT_ID('[Inventory].[sp_Transfer_GetByID]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Transfer_GetByID];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_Transfer_GetByID]
+    @TransferID INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT
+        H.TransferID,
+        H.TransferDate,
+        H.FromWarehouseID,
+        ISNULL(wFrom.WarehouseName, N'') AS FromWarehouseName,
+        H.ToWarehouseID,
+        ISNULL(wTo.WarehouseName, N'') AS ToWarehouseName,
+        H.TotalQty,
+        H.TotalCost,
+        H.UserID,
+        ISNULL(NULLIF(LTRIM(RTRIM(U.FullName)), N''), ISNULL(U.Username, N'')) AS UserName,
+        H.ShiftID,
+        H.Notes,
+        H.IsPosted,
+        H.DeviceName,
+        H.ClientRequestId,
+        H.CreatedAt,
+        H.PostedBy,
+        H.PostedAt
+    FROM [Inventory].[TransferHeader] H
+    LEFT JOIN [Settings].[Warehouses] wFrom ON wFrom.WarehouseID = H.FromWarehouseID
+    LEFT JOIN [Settings].[Warehouses] wTo   ON wTo.WarehouseID   = H.ToWarehouseID
+    LEFT JOIN [Security].[Users] U ON U.UserID = H.UserID
+    WHERE H.TransferID = @TransferID;
+
+    SELECT
+        D.DetailID,
+        D.TransferID,
+        D.ProductID,
+        P.Barcode,
+        P.ProductName,
+        P.ProductNameEn,
+        Un.UnitName,
+        ISNULL(P.ProductType, 1) AS ProductType,
+        D.Quantity,
+        D.UnitCost,
+        D.TotalCost,
+        D.WasExploded,
+        ISNULL(PS_From.CurrentQty, 0) AS AvailableQtyInFromWarehouse
+    FROM [Inventory].[TransferDetails] D
+    INNER JOIN [Inventory].[TransferHeader] H ON H.TransferID = D.TransferID
+    INNER JOIN [Inventory].[Products] P ON P.ProductID = D.ProductID
+    LEFT JOIN [Settings].[Units] Un ON Un.UnitID = P.UnitID
+    LEFT JOIN [Inventory].[ProductStock] PS_From
+        ON PS_From.ProductID = D.ProductID AND PS_From.WarehouseID = H.FromWarehouseID
+    WHERE D.TransferID = @TransferID
+    ORDER BY D.DetailID ASC;
+END
+GO
+
+IF OBJECT_ID('[Inventory].[sp_Transfer_GetPaged]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Transfer_GetPaged];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_Transfer_GetPaged]
+    @PageNumber   INT           = 1,
+    @PageSize     INT           = 20,
+    @FromDate     DATE          = NULL,
+    @ToDate       DATE          = NULL,
+    @WarehouseID  INT           = NULL,
+    @StatusFilter INT           = NULL, -- NULL=الكل, 1=مرحّل, 0=مسودة
+    @SearchText   NVARCHAR(100) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF @PageNumber < 1 SET @PageNumber = 1;
+    IF @PageSize   < 1 SET @PageSize   = 20;
+
+    DECLARE @Offset INT = (@PageNumber - 1) * @PageSize;
+    DECLARE @CleanSearch NVARCHAR(100) = NULLIF(LTRIM(RTRIM(@SearchText)), N'');
+    DECLARE @CleanSearchNum NVARCHAR(100) = CASE
+        WHEN @CleanSearch IS NOT NULL AND LEFT(@CleanSearch, 1) = N'#'
+            THEN NULLIF(LTRIM(RTRIM(SUBSTRING(@CleanSearch, 2, 100))), N'')
+        ELSE @CleanSearch
+    END;
+
+    ;WITH Filtered AS (
+        SELECT
+            H.TransferID,
+            H.TransferDate,
+            H.FromWarehouseID,
+            ISNULL(wFrom.WarehouseName, N'') AS FromWarehouseName,
+            H.ToWarehouseID,
+            ISNULL(wTo.WarehouseName, N'') AS ToWarehouseName,
+            H.TotalQty,
+            H.TotalCost,
+            H.UserID,
+            ISNULL(NULLIF(LTRIM(RTRIM(U.FullName)), N''), ISNULL(U.Username, N'')) AS UserName,
+            H.ShiftID,
+            H.Notes,
+            H.IsPosted,
+            H.DeviceName,
+            H.CreatedAt
+        FROM [Inventory].[TransferHeader] H
+        LEFT JOIN [Settings].[Warehouses] wFrom ON wFrom.WarehouseID = H.FromWarehouseID
+        LEFT JOIN [Settings].[Warehouses] wTo   ON wTo.WarehouseID   = H.ToWarehouseID
+        LEFT JOIN [Security].[Users] U ON U.UserID = H.UserID
+        WHERE (@FromDate IS NULL OR CAST(H.TransferDate AS DATE) >= @FromDate)
+          AND (@ToDate   IS NULL OR CAST(H.TransferDate AS DATE) <= @ToDate)
+          AND (@WarehouseID IS NULL OR H.FromWarehouseID = @WarehouseID OR H.ToWarehouseID = @WarehouseID)
+          AND (@StatusFilter IS NULL OR H.IsPosted = CAST(@StatusFilter AS BIT))
+          AND (
+              @CleanSearch IS NULL
+              OR CAST(H.TransferID AS NVARCHAR(20)) LIKE N'%' + ISNULL(@CleanSearchNum, @CleanSearch) + N'%'
+              OR ISNULL(wFrom.WarehouseName, N'') LIKE N'%' + @CleanSearch + N'%'
+              OR ISNULL(wTo.WarehouseName, N'')   LIKE N'%' + @CleanSearch + N'%'
+              OR ISNULL(U.FullName, N'')          LIKE N'%' + @CleanSearch + N'%'
+              OR ISNULL(U.Username, N'')          LIKE N'%' + @CleanSearch + N'%'
+              OR ISNULL(H.DeviceName, N'')        LIKE N'%' + @CleanSearch + N'%'
+              OR ISNULL(H.Notes, N'')             LIKE N'%' + @CleanSearch + N'%'
+          )
+    )
+    SELECT
+        TransferID,
+        TransferDate,
+        FromWarehouseID,
+        FromWarehouseName,
+        ToWarehouseID,
+        ToWarehouseName,
+        TotalQty,
+        TotalCost,
+        UserID,
+        UserName,
+        ShiftID,
+        Notes,
+        IsPosted,
+        DeviceName,
+        CreatedAt,
+        COUNT(1) OVER () AS TotalCount
+    FROM Filtered
+    ORDER BY TransferDate DESC, TransferID DESC
+    OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY;
+END
+GO
+
+
+-- ============================================================================
+-- ترتيب الوصفات في [Inventory].[sp_Recipe_GetAll] من الأحدث إلى الأقدم
+-- (ISNULL(R.CreatedDate, '1900-01-01') DESC, R.RecipeID DESC)
+-- ============================================================================
+IF OBJECT_ID('[Inventory].[sp_Recipe_GetAll]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Recipe_GetAll];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_Recipe_GetAll]
+    @PageNumber INT = NULL,
+    @PageSize   INT = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF @PageNumber IS NOT NULL AND @PageSize IS NOT NULL
+    BEGIN
+        IF @PageNumber < 1 SET @PageNumber = 1;
+        IF @PageSize < 1 SET @PageSize = 20;
+        DECLARE @Offset INT = (@PageNumber - 1) * @PageSize;
+
+        SELECT COUNT(1) AS TotalCount
+        FROM [Inventory].[Recipes] R
+        INNER JOIN [Inventory].[Products] P ON R.ProductID = P.ProductID;
+
+        SELECT
+            R.RecipeID,
+            R.ProductID,
+            P.ProductName,
+            P.Barcode,
+            ISNULL(P.ProductType, 2) AS ProductType,
+            R.WarehouseID,
+            W.WarehouseName,
+            R.UserID,
+            ISNULL(NULLIF(LTRIM(RTRIM(U.FullName)), N''), U.Username) AS UserName,
+            CAST(ISNULL(R.YieldQty, 1) AS DECIMAL(18, 4)) AS YieldQty,
+            CAST(ISNULL(R.BatchTotalCost, R.TotalCost) AS DECIMAL(18, 3)) AS BatchTotalCost,
+            CAST(ISNULL(R.TotalCost, 0) AS DECIMAL(18, 3)) AS TotalCost,
+            R.Notes,
+            R.CreatedDate,
+            (SELECT COUNT(1) FROM [Inventory].[RecipeDetails] RD WHERE RD.RecipeID = R.RecipeID) AS IngredientsCount
+        FROM [Inventory].[Recipes] R
+        INNER JOIN [Inventory].[Products] P ON R.ProductID = P.ProductID
+        LEFT JOIN [Settings].[Warehouses] W ON R.WarehouseID = W.WarehouseID
+        LEFT JOIN [Security].[Users] U ON R.UserID = U.UserID
+        ORDER BY ISNULL(R.CreatedDate, CAST('1900-01-01' AS DATETIME)) DESC, R.RecipeID DESC
+        OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY;
+    END
+    ELSE
+    BEGIN
+        SELECT
+            R.RecipeID,
+            R.ProductID,
+            P.ProductName,
+            P.Barcode,
+            ISNULL(P.ProductType, 2) AS ProductType,
+            R.WarehouseID,
+            W.WarehouseName,
+            R.UserID,
+            ISNULL(NULLIF(LTRIM(RTRIM(U.FullName)), N''), U.Username) AS UserName,
+            CAST(ISNULL(R.YieldQty, 1) AS DECIMAL(18, 4)) AS YieldQty,
+            CAST(ISNULL(R.BatchTotalCost, R.TotalCost) AS DECIMAL(18, 3)) AS BatchTotalCost,
+            CAST(ISNULL(R.TotalCost, 0) AS DECIMAL(18, 3)) AS TotalCost,
+            R.Notes,
+            R.CreatedDate,
+            (SELECT COUNT(1) FROM [Inventory].[RecipeDetails] RD WHERE RD.RecipeID = R.RecipeID) AS IngredientsCount
+        FROM [Inventory].[Recipes] R
+        INNER JOIN [Inventory].[Products] P ON R.ProductID = P.ProductID
+        LEFT JOIN [Settings].[Warehouses] W ON R.WarehouseID = W.WarehouseID
+        LEFT JOIN [Security].[Users] U ON R.UserID = U.UserID
+        ORDER BY ISNULL(R.CreatedDate, CAST('1900-01-01' AS DATETIME)) DESC, R.RecipeID DESC;
+    END
 END
 GO

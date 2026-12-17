@@ -5,12 +5,14 @@ import '../providers/shift_provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/pos_provider.dart';
 import '../providers/voucher_provider.dart';
+import '../viewmodels/sync_viewmodel.dart';
 import '../services/api_service.dart';
 import '../services/printer_service.dart';
 import 'shift_screen.dart';
 import '../core/localization/app_localizations.dart';
 import '../core/utils/app_snackbar.dart';
 import '../errors/snap_message_service.dart';
+import '../controls/numeric_math_box.dart';
 
 double _parseD(dynamic v) {
   if (v == null) return 0.0;
@@ -138,11 +140,18 @@ class _CloseShiftScreenState extends State<CloseShiftScreen> {
     final posProvider = Provider.of<PosProvider>(context, listen: false);
     final voucherProvider =
         Provider.of<VoucherProvider>(context, listen: false);
+    final syncVm = Provider.of<SyncViewModel>(context, listen: false);
+    await syncVm.loadAllQueues();
 
     final offlineInvoices = posProvider.offlineInvoicesCount;
     final offlineVouchers = voucherProvider.offlineVouchersCount;
+    final offlineTransfers = syncVm.transfersCount;
+    final offlineOther = syncVm.wastagesCount + syncVm.stockTakesCount;
 
-    if (offlineInvoices > 0 || offlineVouchers > 0) {
+    if (offlineInvoices > 0 ||
+        offlineVouchers > 0 ||
+        offlineTransfers > 0 ||
+        offlineOther > 0) {
       final syncConfirmed = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -172,10 +181,16 @@ class _CloseShiftScreenState extends State<CloseShiftScreen> {
             ],
           ),
           content: Text(
-            context
-                .tr('cs_unsynced_data_msg')
-                .replaceAll('{invoices}', offlineInvoices.toString())
-                .replaceAll('{vouchers}', offlineVouchers.toString()),
+            [
+              context
+                  .tr('cs_unsynced_data_msg')
+                  .replaceAll('{invoices}', offlineInvoices.toString())
+                  .replaceAll('{vouchers}', offlineVouchers.toString()),
+              if (offlineTransfers > 0)
+                '• تحويلات مخزنية معلقة: $offlineTransfers (يجب مزامنتها ليتم ترحيلها مع إغلاق الوردية)',
+              if (offlineOther > 0)
+                '• عمليات جرد/هالك معلقة: $offlineOther',
+            ].join('\n'),
             style: const TextStyle(color: Color(0xFF475569)),
             textAlign: TextAlign.right,
           ),
@@ -203,22 +218,19 @@ class _CloseShiftScreenState extends State<CloseShiftScreen> {
       if (syncConfirmed == true) {
         setState(() => _isClosing = true);
 
-        bool successInvoices = true;
-        if (offlineInvoices > 0) {
-          successInvoices = await posProvider.syncOfflineInvoices();
-        }
-
-        bool successVouchers = true;
-        if (offlineVouchers > 0) {
-          successVouchers = await voucherProvider.syncOfflineVouchers();
-        }
+        final report = await syncVm.syncAll(
+          onQueuesUpdated: () async {
+            await posProvider.reloadOfflineQueueFromPrefs();
+            await voucherProvider.reloadOfflineQueueFromPrefs();
+          },
+        );
 
         setState(() => _isClosing = false);
 
-        if (!successInvoices ||
-            !successVouchers ||
+        if (!report.isAllSuccess ||
             posProvider.offlineInvoicesCount > 0 ||
-            voucherProvider.offlineVouchersCount > 0) {
+            voucherProvider.offlineVouchersCount > 0 ||
+            syncVm.transfersCount > 0) {
           SnapMessageService.showErrorMessage(
             context,
             context.tr('cs_sync_failed'),
@@ -317,6 +329,25 @@ class _CloseShiftScreenState extends State<CloseShiftScreen> {
                 context.tr('cs_confirm_close_with_print_msg'),
                 style: const TextStyle(color: Color(0xFF64748B), fontSize: 13),
                 textAlign: TextAlign.right,
+              ),
+              const SizedBox(height: 8),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF0FDFA),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFF99F6E4)),
+                ),
+                child: const Text(
+                  'سيتم ترحيل الفواتير والسندات والتحويلات المخزنية غير المرحلة التابعة لهذه الوردية تلقائياً عند الإغلاق.',
+                  style: TextStyle(
+                    color: Color(0xFF0F766E),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  textAlign: TextAlign.right,
+                ),
               ),
             ],
           ),
@@ -817,11 +848,9 @@ class _CloseShiftScreenState extends State<CloseShiftScreen> {
                                       fontWeight: FontWeight.w600),
                                 ),
                                 const SizedBox(height: 8),
-                                TextField(
+                                NumericMathBox(
                                   controller: _cashController,
-                                  keyboardType:
-                                      const TextInputType.numberWithOptions(
-                                          decimal: true),
+                                  decimalPlaces: 3,
                                   textAlign: TextAlign.right,
                                   style: const TextStyle(
                                       color: Color(0xFF0F172A),
@@ -853,7 +882,7 @@ class _CloseShiftScreenState extends State<CloseShiftScreen> {
                                           color: Color(0xFF0D9488), width: 1.5),
                                     ),
                                   ),
-                                  onChanged: (_) => setState(() {}),
+                                  onValueChanged: (_) => setState(() {}),
                                 ),
                                 const SizedBox(height: 12),
                                 // الفرق

@@ -55,7 +55,15 @@ class RecipeService:
         finally:
             conn.close()
 
-    def save_recipe(self, product_id: int, notes: str, details: List[Dict[str, Any]], warehouse_id: Optional[int] = None, yield_qty: float = 1.0) -> int:
+    def save_recipe(
+        self,
+        product_id: int,
+        notes: str,
+        details: List[Dict[str, Any]],
+        warehouse_id: Optional[int] = None,
+        yield_qty: float = 1.0,
+        user_id: Optional[int] = None,
+    ) -> int:
         if yield_qty is None or float(yield_qty) <= 0:
             raise ValueError("يجب أن تكون الكمية المنتجة من الوصفة أكبر من صفر.")
         conn = get_db_connection()
@@ -69,7 +77,20 @@ class RecipeService:
                 ET.SubElement(detail_elem, "Cost").text = str(item.get("Cost", 0.0))
             
             details_xml = ET.tostring(root, encoding="utf-8").decode("utf-8")
-            cursor.execute(SP.RECIPE_SAVE_XML, (product_id, notes or "", details_xml, warehouse_id, float(yield_qty)))
+            try:
+                cursor.execute(
+                    SP.RECIPE_SAVE_XML,
+                    (product_id, notes or "", details_xml, warehouse_id, float(yield_qty), user_id),
+                )
+            except Exception as exec_err:
+                err_txt = str(exec_err).lower()
+                if "@userid" in err_txt or "too many arguments" in err_txt or "8144" in err_txt or "8145" in err_txt:
+                    cursor.execute(
+                        SP.RECIPE_SAVE_XML_5P,
+                        (product_id, notes or "", details_xml, warehouse_id, float(yield_qty)),
+                    )
+                else:
+                    raise
             row = cursor.fetchone()
             conn.commit()
             return row[0] if row else 0

@@ -1,5 +1,10 @@
+Imports System.ComponentModel
+Imports System.Runtime.CompilerServices
+
 Namespace Models
     Public Class Product
+        Implements INotifyPropertyChanged
+
         Public Property ProductID As Integer
         Public Property ProductName As String
         Public Property ProductNameEn As String
@@ -13,6 +18,26 @@ Namespace Models
         Public Property AlertQty As Decimal
         Public Property IsActive As Boolean
         Public Property ProductType As Integer = 1
+        Public Property StockQuantity As Decimal
+
+        Private _isAlreadyInStockTake As Boolean = False
+        ''' <summary>خاصية واجهة لتعتيم الصنف في قائمة الاختيار بعد إدراجه في ورقة الجرد</summary>
+        Public Property IsAlreadyInStockTake As Boolean
+            Get
+                Return _isAlreadyInStockTake
+            End Get
+            Set(value As Boolean)
+                If _isAlreadyInStockTake <> value Then
+                    _isAlreadyInStockTake = value
+                    OnPropertyChanged()
+                End If
+            End Set
+        End Property
+
+        Public Event PropertyChanged As PropertyChangedEventHandler Implements INotifyPropertyChanged.PropertyChanged
+        Protected Sub OnPropertyChanged(<CallerMemberName> Optional propertyName As String = Nothing)
+            RaiseEvent PropertyChanged(Me, New PropertyChangedEventArgs(propertyName))
+        End Sub
 
         Public ReadOnly Property ProductTypeName As String
             Get

@@ -12,6 +12,7 @@ import '../providers/shift_provider.dart';
 import '../services/api_service.dart';
 import '../services/printer_service.dart';
 import '../viewmodels/payment_gateway_viewmodel.dart';
+import '../controls/numeric_math_box.dart';
 
 class PaymentGatewayInvoicesScreen extends StatefulWidget {
   const PaymentGatewayInvoicesScreen({super.key});
@@ -600,11 +601,10 @@ class _PaymentGatewayInvoicesScreenState
                 style: const TextStyle(fontSize: 13, color: Colors.black54),
               ),
               const SizedBox(height: 12),
-              TextField(
+              NumericMathBox(
                 controller: amountCtrl,
                 enabled: item.allowPartialRefunds && !isSubmitting,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
+                decimalPlaces: 3,
                 decoration: InputDecoration(
                   labelText: context.tr('pgw_refund_amount_label'),
                   border: const OutlineInputBorder(),
@@ -1178,9 +1178,11 @@ class _PaymentGatewayInvoicesScreenState
                                   Row(
                                     children: [
                                       Expanded(
-                                        child: TextField(
+                                        child: NumericMathBox(
                                           controller: _invIdCtrl,
-                                          keyboardType: TextInputType.number,
+                                          decimalPlaces: 0,
+                                          showCalcBadge: false,
+                                          showMathToolbar: false,
                                           decoration: InputDecoration(
                                             labelText:
                                                 context.tr('pgw_label_inv_id'),
@@ -1211,10 +1213,9 @@ class _PaymentGatewayInvoicesScreenState
                                       ),
                                       const SizedBox(width: 8),
                                       Expanded(
-                                        child: TextField(
+                                        child: NumericMathBox(
                                           controller: _amountCtrl,
-                                          keyboardType: const TextInputType
-                                              .numberWithOptions(decimal: true),
+                                          decimalPlaces: 3,
                                           decoration: InputDecoration(
                                             labelText: context.tr(
                                                 'pgw_label_required_amount'),
@@ -1242,10 +1243,11 @@ class _PaymentGatewayInvoicesScreenState
                                         Row(
                                           children: [
                                             Expanded(
-                                              child: TextField(
+                                              child: NumericMathBox(
                                                 controller: _consInvIdCtrl,
-                                                keyboardType:
-                                                    TextInputType.number,
+                                                decimalPlaces: 0,
+                                                showCalcBadge: false,
+                                                showMathToolbar: false,
                                                 decoration: InputDecoration(
                                                   labelText: context
                                                       .tr('pgw_label_inv_id'),
@@ -1267,12 +1269,9 @@ class _PaymentGatewayInvoicesScreenState
                                             ),
                                             const SizedBox(width: 6),
                                             Expanded(
-                                              child: TextField(
+                                              child: NumericMathBox(
                                                 controller: _consAmountCtrl,
-                                                keyboardType:
-                                                    const TextInputType
-                                                        .numberWithOptions(
-                                                        decimal: true),
+                                                decimalPlaces: 3,
                                                 decoration: InputDecoration(
                                                   labelText: context
                                                       .tr('pgw_label_amount'),

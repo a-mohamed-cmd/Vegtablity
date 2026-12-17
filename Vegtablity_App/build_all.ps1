@@ -42,6 +42,15 @@ Write-Host ""
 
 # 4. بناء تطبيق الويندوز لشركة واشا
 Write-Host "[4/5] جاري بناء تطبيق Windows Desktop لـ واشا (Washa Release)..." -ForegroundColor Yellow
+$cmakeCache = Join-Path $PSScriptRoot "build\windows\x64\CMakeCache.txt"
+if (Test-Path $cmakeCache) {
+    $expectedHome = ($PSScriptRoot -replace '\\', '/') + "/windows"
+    $cacheText = Get-Content $cmakeCache -Raw -ErrorAction SilentlyContinue
+    if ($cacheText -and $cacheText -notmatch [regex]::Escape("CMAKE_HOME_DIRECTORY:INTERNAL=$expectedHome")) {
+        Write-Host "[تنبيه] تم اكتشاف كاش CMake قديم لمسار مختلف؛ جاري تنظيف build\windows..." -ForegroundColor DarkYellow
+        Remove-Item -Recurse -Force (Join-Path $PSScriptRoot "build\windows")
+    }
+}
 flutter build windows --release --dart-define=FLAVOR=washa
 if ($LASTEXITCODE -ne 0) {
     Write-Host "فشل بناء تطبيق Windows لـ واشا." -ForegroundColor Red

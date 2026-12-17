@@ -78,36 +78,48 @@
 
                         <!-- Action Buttons -->
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                            <Button Content="← العودة للسجل" Click="BackToDashboardButton_Click"
-                                    Style="{DynamicResource ModernButtonStyle}" Background="#64748B" Margin="0,0,10,0"/>
+                            <Button Content="←" Tag="العودة لسجل عروض الأسعار"
+                                    ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                    Click="BackToDashboardButton_Click"
+                                    Style="{DynamicResource ModernButtonStyle}" Background="#64748B" Margin="0,0,8,0" Padding="12,8" FontSize="15"/>
 
-                            <Button Content="➕ عرض جديد" Command="{Binding NewCommand}"
-                                    Style="{DynamicResource ModernButtonStyle}" Background="#2563EB" Margin="0,0,10,0"
-                                    Visibility="{Binding CurrentPermissions.CanAdd, Converter={StaticResource BoolToVis}}"/>
+                            <Button Content="➕" Tag="عرض سعر مورد جديد"
+                                    ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                    Command="{Binding NewCommand}"
+                                    Style="{DynamicResource ModernButtonStyle}" Background="#2563EB" Margin="0,0,8,0" Padding="12,8" FontSize="15"
+                                    Visibility="{Binding CanShowAddButton, Converter={StaticResource BoolToVis}}"/>
 
-                            <Button Content="💾 حـفـظ واعتماد" Command="{Binding SaveCommand}"
-                                    Style="{DynamicResource ModernButtonStyle}" Background="#10B981" Margin="0,0,10,0"
-                                    Visibility="{Binding CurrentPermissions.CanEdit, Converter={StaticResource BoolToVis}}"/>
+                            <Button Content="💾" Tag="حفظ واعتماد عرض السعر"
+                                    ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                    Command="{Binding SaveCommand}"
+                                    Style="{DynamicResource ModernButtonStyle}" Background="#10B981" Margin="0,0,8,0" Padding="12,8" FontSize="15"
+                                    Visibility="{Binding CanShowSaveButton, Converter={StaticResource BoolToVis}}"/>
 
-                            <!-- Export Buttons (CanPrint) -->
-                            <Button Content="📊 تصدير CSV" Command="{Binding ExportCsvCommand}"
-                                    Style="{DynamicResource ModernButtonStyle}" Background="#D97706" Margin="0,0,6,0"
-                                    Visibility="{Binding CurrentPermissions.CanPrint, Converter={StaticResource BoolToVis}}"/>
+                            <!-- Export Buttons (CanPrint + Valid Items) -->
+                            <Button Content="📊" Tag="تصدير عرض السعر CSV"
+                                    ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                    Command="{Binding ExportCsvCommand}"
+                                    Style="{DynamicResource ModernButtonStyle}" Background="#D97706" Margin="0,0,6,0" Padding="12,8" FontSize="15"
+                                    Visibility="{Binding CanShowExportButtons, Converter={StaticResource BoolToVis}}"/>
 
-                            <Button Content="📄 تصدير PDF" Command="{Binding ExportPdfCommand}"
-                                    Style="{DynamicResource ModernButtonStyle}" Background="#DC2626" Margin="0,0,10,0"
-                                    Visibility="{Binding CurrentPermissions.CanPrint, Converter={StaticResource BoolToVis}}"/>
+                            <Button Content="📄" Tag="تصدير عرض السعر PDF"
+                                    ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                    Command="{Binding ExportPdfCommand}"
+                                    Style="{DynamicResource ModernButtonStyle}" Background="#DC2626" Margin="0,0,8,0" Padding="12,8" FontSize="15"
+                                    Visibility="{Binding CanShowExportButtons, Converter={StaticResource BoolToVis}}"/>
 
                             <!-- Excel Import Buttons (CanAdd) -->
-                            <Button Content="📥" Command="{Binding DownloadTemplateCommand}"
-                                    Style="{DynamicResource ModernButtonStyle}" Background="#64748B" Margin="0,0,6,0"
-                                    Visibility="{Binding CurrentPermissions.CanAdd, Converter={StaticResource BoolToVis}}"
-                                    ToolTip="تحميل قالب Excel فارغ للملء واستيراده لاحقاً"/>
+                            <Button Content="📥" Tag="تحميل قالب Excel فارغ للملء واستيراده لاحقاً"
+                                    ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                    Command="{Binding DownloadTemplateCommand}"
+                                    Style="{DynamicResource ModernButtonStyle}" Background="#64748B" Margin="0,0,6,0" Padding="12,8" FontSize="15"
+                                    Visibility="{Binding CanShowImportButtons, Converter={StaticResource BoolToVis}}"/>
 
-                            <Button Content="📂" Command="{Binding ImportFromExcelCommand}"
-                                    Style="{DynamicResource ModernButtonStyle}" Background="#7C3AED"
-                                    Visibility="{Binding CurrentPermissions.CanAdd, Converter={StaticResource BoolToVis}}"
-                                    ToolTip="استيراد ملف Excel يحتوي على أصناف عرض السعر"/>
+                            <Button Content="📂" Tag="استيراد ملف Excel يحتوي على أصناف عرض السعر"
+                                    ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                    Command="{Binding ImportFromExcelCommand}"
+                                    Style="{DynamicResource ModernButtonStyle}" Background="#7C3AED" Padding="12,8" FontSize="15"
+                                    Visibility="{Binding CanShowImportButtons, Converter={StaticResource BoolToVis}}"/>
                         </StackPanel>
                     </Grid>
                 </Border>

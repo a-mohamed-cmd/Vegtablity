@@ -109,8 +109,41 @@ Namespace ViewModels
                 If _currentQuote IsNot Nothing Then
                     AddHandler _currentQuote.PropertyChanged, AddressOf OnQuotePropertyChanged
                 End If
+                NotifyActionButtonStates()
             End Set
         End Property
+
+        Public ReadOnly Property CanShowAddButton As Boolean
+            Get
+                Return CurrentPermissions IsNot Nothing AndAlso CurrentPermissions.CanAdd
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowSaveButton As Boolean
+            Get
+                Return CanExecuteSave(Nothing)
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowExportButtons As Boolean
+            Get
+                Return CanExport(Nothing)
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowImportButtons As Boolean
+            Get
+                Return CurrentPermissions IsNot Nothing AndAlso CurrentPermissions.CanAdd
+            End Get
+        End Property
+
+        Private Sub NotifyActionButtonStates()
+            OnPropertyChanged(NameOf(CanShowAddButton))
+            OnPropertyChanged(NameOf(CanShowSaveButton))
+            OnPropertyChanged(NameOf(CanShowExportButtons))
+            OnPropertyChanged(NameOf(CanShowImportButtons))
+            CommandManager.InvalidateRequerySuggested()
+        End Sub
 
         ' ── Commands ───────────────────────────────────────────
         Public Property SaveCommand As ICommand
@@ -205,8 +238,9 @@ Namespace ViewModels
 
             ' Load all lookups ONCE — products stay in memory
             LoadLookups()
-            ExecuteNew(Nothing)
             LoadPermissions("PurchaseQuotes")
+            NotifyActionButtonStates()
+            ExecuteNew(Nothing)
         End Sub
 
         ' ── LoadLookups: single DB call at startup ──────────────
@@ -272,6 +306,7 @@ Namespace ViewModels
             OnPropertyChanged(NameOf(CanGoNextDetails))
             OnPropertyChanged(NameOf(CanGoPrevDetails))
             OnPropertyChanged(NameOf(DetailsTotalCount))
+            NotifyActionButtonStates()
 
             ' Notify View to play fade animation
             RaiseEvent DetailsRefreshed()
@@ -449,8 +484,11 @@ Namespace ViewModels
         End Sub
 
         Private Function CanExecuteSave(parameter As Object) As Boolean
-            Return CurrentQuote IsNot Nothing AndAlso
-                   CurrentQuote.PartnerID > 0 AndAlso
+            If CurrentQuote Is Nothing Then Return False
+            If CurrentPermissions Is Nothing Then Return False
+            If CurrentQuote.PurchaseQuoteID = 0 AndAlso Not CurrentPermissions.CanAdd Then Return False
+            If CurrentQuote.PurchaseQuoteID > 0 AndAlso Not CurrentPermissions.CanEdit Then Return False
+            Return CurrentQuote.PartnerID > 0 AndAlso
                    _allDetails.Any(Function(d) d.ProductID > 0)
         End Function
 
@@ -473,7 +511,7 @@ Namespace ViewModels
 
         ' ── Property Change Handlers ────────────────────────────
         Private Sub OnQuotePropertyChanged(sender As Object, e As PropertyChangedEventArgs)
-            CommandManager.InvalidateRequerySuggested()
+            NotifyActionButtonStates()
         End Sub
 
         Private Sub OnDetailPropertyChanged(sender As Object, e As PropertyChangedEventArgs)
@@ -503,12 +541,13 @@ Namespace ViewModels
                 ApplyQuoteItemFilter("")
             End If
 
-            CommandManager.InvalidateRequerySuggested()
+            NotifyActionButtonStates()
         End Sub
 
         ' ── Export/Import Logic ────────────────────────────────
         Private Function CanExport(parameter As Object) As Boolean
-            Return _allDetails IsNot Nothing AndAlso _allDetails.Any(Function(d) d.ProductID > 0)
+            If CurrentPermissions Is Nothing OrElse Not CurrentPermissions.CanPrint Then Return False
+            Return CurrentQuote IsNot Nothing AndAlso _allDetails IsNot Nothing AndAlso _allDetails.Any(Function(d) d.ProductID > 0)
         End Function
 
         Private Function GetCurrentSupplierName() As String

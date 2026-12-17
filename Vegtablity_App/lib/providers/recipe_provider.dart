@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../core/utils/app_snackbar.dart';
 import '../services/api_service.dart';
 import '../models/recipe_model.dart';
@@ -92,6 +93,8 @@ class RecipeProvider extends ChangeNotifier {
     List<Map<String, dynamic>> details, {
     int? warehouseId,
     double yieldQty = 1.0,
+    int? userId,
+    String? userName,
   }) async {
     _isLoading = true;
     _errorMessage = null;
@@ -119,12 +122,23 @@ class RecipeProvider extends ChangeNotifier {
     }
 
     try {
+      final prefs = await SharedPreferences.getInstance();
+      final int? effectiveUserId =
+          (userId != null && userId > 0) ? userId : prefs.getInt('user_id');
+      final String effectiveUserName =
+          (userName != null && userName.trim().isNotEmpty)
+              ? userName.trim()
+              : (prefs.getString('username')?.trim() ?? '');
+
       final response = await _apiService.saveRecipe({
         'ProductID': productID,
         'YieldQty': yieldQty,
         'Notes': notes,
         'Details': cleanDetails,
         if (warehouseId != null) 'WarehouseID': warehouseId,
+        if (effectiveUserId != null && effectiveUserId > 0)
+          'UserID': effectiveUserId,
+        if (effectiveUserName.isNotEmpty) 'UserName': effectiveUserName,
       });
 
       if (response.statusCode == 200) {

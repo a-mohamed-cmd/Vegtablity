@@ -212,11 +212,11 @@ class _DeliveryInfoPageState extends State<DeliveryInfoPage> {
 
   @override
   void dispose() {
+    super.dispose();
     _phoneCtrl.dispose();
     _nameCtrl.dispose();
     _addressCtrl.dispose();
     _notesCtrl.dispose();
-    super.dispose();
   }
 
   String? _trimOrNull(String value) {

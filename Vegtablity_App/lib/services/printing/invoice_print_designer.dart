@@ -157,7 +157,7 @@ class InvoicePrintDesigner {
         calculatedTotal += total;
 
         await SunmiPrinter.printText(name, style: SunmiTextStyle(align: SunmiPrintAlign.RIGHT, bold: true));
-        await SunmiPrinter.printText('  ${PrinterBase.formatQuantity(qty, unitName)} x ${PrinterBase.formatCurrency(price)} = ${PrinterBase.formatCurrency(total)}', style: SunmiTextStyle(align: SunmiPrintAlign.RIGHT));
+        await SunmiPrinter.printText('  ${PrinterBase.formatQuantity(qty, unitName)} * ${PrinterBase.formatCurrency(price)} = ${PrinterBase.formatCurrency(total)}', style: SunmiTextStyle(align: SunmiPrintAlign.RIGHT));
         if (itemDiscount > 0) {
           final String discLabel = isArabic ? 'خصم الصنف' : 'Item Discount';
           await SunmiPrinter.printText('  ($discLabel: -${PrinterBase.formatCurrency(itemDiscount)})', style: SunmiTextStyle(align: SunmiPrintAlign.RIGHT));
@@ -350,7 +350,7 @@ class InvoicePrintDesigner {
       final double itemDiscount = double.tryParse(item['discountAmount']?.toString() ?? item['DiscountAmount']?.toString() ?? '0') ?? 0.0;
 
       bytes.addAll('$name\n'.codeUnits);
-      bytes.addAll('  ${PrinterBase.formatQuantity(qty, unitName)} x ${PrinterBase.formatCurrency(price)} = ${PrinterBase.formatCurrency(total)}\n'.codeUnits);
+      bytes.addAll('  ${PrinterBase.formatQuantity(qty, unitName)} * ${PrinterBase.formatCurrency(price)} = ${PrinterBase.formatCurrency(total)}\n'.codeUnits);
       if (itemDiscount > 0) {
         final String discLabel = isArabic ? 'خصم الصنف' : 'Item Discount';
         bytes.addAll('  ($discLabel: -${PrinterBase.formatCurrency(itemDiscount)})\n'.codeUnits);
@@ -617,7 +617,7 @@ class InvoicePrintDesigner {
       final double itemDiscount = double.tryParse(item['discountAmount']?.toString() ?? item['DiscountAmount']?.toString() ?? '0') ?? 0.0;
 
       addText(name, bold: true, fontSize: headerSize);
-      addText('  $qtyFormatted x ${PrinterBase.formatCurrency(price)} = ${PrinterBase.formatCurrency(total)}', fontSize: bodySize);
+      addText('  $qtyFormatted * ${PrinterBase.formatCurrency(price)} = ${PrinterBase.formatCurrency(total)}', fontSize: bodySize);
       if (itemDiscount > 0) {
         final String discLabel = isArabic ? 'خصم الصنف' : 'Item Discount';
         addText('  ($discLabel: -${PrinterBase.formatCurrency(itemDiscount)})', fontSize: smallSize);

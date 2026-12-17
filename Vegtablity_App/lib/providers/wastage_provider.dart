@@ -1,13 +1,16 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../core/utils/app_snackbar.dart';
 import '../services/api_service.dart';
+import '../services/offline_sync_service.dart';
 import '../models/inventory_model.dart';
 
 class WastageProvider extends ChangeNotifier {
   final ApiService _apiService;
   final List<WastageItem> _items = [];
   List<Map<String, dynamic>> _warehouses = [];
+  List<Map<String, dynamic>> _availableProducts = [];
   int _selectedWarehouseId = 1;
   String _selectedWarehouseName = 'المستودع الرئيسي';
   bool _isLoading = false;
@@ -21,6 +24,7 @@ class WastageProvider extends ChangeNotifier {
   List<WastageItem> get items => _items;
   ApiService get apiService => _apiService;
   List<Map<String, dynamic>> get warehouses => _warehouses;
+  List<Map<String, dynamic>> get availableProducts => _availableProducts;
   int get selectedWarehouseId => _selectedWarehouseId;
   String get selectedWarehouseName => _selectedWarehouseName;
   bool get isLoading => _isLoading;
@@ -34,7 +38,22 @@ class WastageProvider extends ChangeNotifier {
     _selectedWarehouseName = name;
     // Clear items when warehouse changes to prevent inconsistent cost/stock mappings
     _items.clear();
+    loadWarehouseProducts();
     notifyListeners();
+  }
+
+  Future<void> loadWarehouseProducts() async {
+    try {
+      final res = await _apiService.getProductsForRecipeIngredients(
+        warehouseId: _selectedWarehouseId,
+        includeManufactured: true,
+        onlyPositiveStock: true,
+      );
+      if (res.statusCode == 200 && res.data is List) {
+        _availableProducts = List<Map<String, dynamic>>.from(res.data as List);
+        notifyListeners();
+      }
+    } catch (_) {}
   }
 
   Future<void> loadWarehouses() async {
@@ -57,6 +76,7 @@ class WastageProvider extends ChangeNotifier {
           }
         }
         notifyListeners();
+        loadWarehouseProducts();
       }
     } catch (e) {
       // Fallback local defaults
@@ -105,6 +125,13 @@ class WastageProvider extends ChangeNotifier {
     return false;
   }
 
+  double quantityForProduct(int productID) {
+    for (final item in _items) {
+      if (item.productID == productID) return item.quantity;
+    }
+    return 0.0;
+  }
+
   void addProductDirectly(Map<String, dynamic> product, double costPrice, {double stockBefore = 0.0}) {
     final int productId = product['ProductID'] as int;
     final existingIndex = _items.indexWhere((item) => item.productID == productId);
@@ -122,6 +149,7 @@ class WastageProvider extends ChangeNotifier {
         stockBefore: stockBefore,
       ));
     }
+    notifyListeners();
   }
 
   void _addMockupProduct(String barcode) {
@@ -140,13 +168,13 @@ class WastageProvider extends ChangeNotifier {
     }
   }
 
-  void updateQuantity(int productID, double qty) {
+  void updateQuantity(int productID, double qty, {bool removeIfZero = false}) {
     final index = _items.indexWhere((item) => item.productID == productID);
     if (index != -1) {
-      if (qty <= 0) {
+      if (qty <= 0 && removeIfZero) {
         _items.removeAt(index);
       } else {
-        _items[index].quantity = qty;
+        _items[index].quantity = qty < 0 ? 0.0 : qty;
       }
       notifyListeners();
     }
@@ -186,6 +214,11 @@ class WastageProvider extends ChangeNotifier {
       notifyListeners();
       return null;
     }
+    if (_items.any((i) => i.quantity <= 0)) {
+      _errorMessage = 'يجب أن تكون الكمية أكبر من صفر لجميع الأصناف';
+      notifyListeners();
+      return null;
+    }
 
     _isLoading = true;
     _errorMessage = null;
@@ -196,13 +229,15 @@ class WastageProvider extends ChangeNotifier {
       'WastageID': 0,
       'WastageDate': DateTime.now().toIso8601String(),
       'WarehouseID': _selectedWarehouseId,
+      'WarehouseName': _selectedWarehouseName,
       'TotalValue': totalCost,
       'Notes': notes,
       'Details': _items.map((e) => e.toJson()).toList(),
     };
 
     try {
-      final response = await _apiService.saveWastage(payload);
+      final apiPayload = Map<String, dynamic>.from(payload)..remove('WarehouseName');
+      final response = await _apiService.saveWastage(apiPayload);
       if (response.statusCode == 200 || response.statusCode == 201) {
         _successMessage = 'تم حفظ الهالك كمسودة بنجاح!';
         final int id = response.data['WastageID'] ?? 0;
@@ -211,20 +246,24 @@ class WastageProvider extends ChangeNotifier {
         notifyListeners();
         return id;
       } else {
+        _errorMessage = 'تعذر حفظ الهالك (${response.statusCode})';
+        _isLoading = false;
+        notifyListeners();
+        return null;
+      }
+    } catch (e) {
+      if (OfflineSyncService.isNetworkException(e)) {
         await _saveOffline(payload);
-        _successMessage = 'تم الحفظ محلياً مؤقتاً';
+        _successMessage = 'تم الحفظ محلياً بنجاح (وضع عدم الاتصال)';
         _items.clear();
         _isLoading = false;
         notifyListeners();
         return 0;
       }
-    } catch (e) {
-      await _saveOffline(payload);
-      _successMessage = 'تم الحفظ محلياً بنجاح (وضع عدم الاتصال)';
-      _items.clear();
+      _errorMessage = DbErrorHelper.format(e);
       _isLoading = false;
       notifyListeners();
-      return 0;
+      return null;
     }
   }
 

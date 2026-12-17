@@ -14,6 +14,8 @@ class SettingsProvider with ChangeNotifier {
   bool _cachedIsProductionMode = false;
   String? _cachedDeliverySystemMode;
   String? _cachedCashSaleMode;
+  Map<String, dynamic>? _inventoryCostingSettings;
+  bool _cachedFilterTransferByWarehouseStock = true;
 
   SettingsProvider(this._apiService) {
     _loadCachedSettings();
@@ -21,8 +23,20 @@ class SettingsProvider with ChangeNotifier {
   }
 
   Map<String, dynamic>? get companySettings => _companySettings;
+  Map<String, dynamic>? get inventoryCostingSettings => _inventoryCostingSettings;
   String get currencySymbol => _currencySymbol;
   bool get isLoading => _isLoading;
+
+  bool get filterTransferProductsByWarehouseStock {
+    if (_inventoryCostingSettings != null &&
+        _inventoryCostingSettings!.containsKey('FilterTransferProductsByWarehouseStock')) {
+      final val = _inventoryCostingSettings!['FilterTransferProductsByWarehouseStock'];
+      if (val is bool) return val;
+      if (val is num) return val == 1;
+      return val?.toString().toLowerCase() == 'true' || val?.toString() == '1';
+    }
+    return _cachedFilterTransferByWarehouseStock;
+  }
 
   String get companyName {
     if (_companySettings != null) {
@@ -48,6 +62,13 @@ class SettingsProvider with ChangeNotifier {
       _cachedIsProductionMode = prefs.getBool('cached_is_production_mode') ?? false;
       _cachedDeliverySystemMode = prefs.getString('cached_delivery_system_mode');
       _cachedCashSaleMode = prefs.getString('cash_sale_mode');
+      _cachedFilterTransferByWarehouseStock =
+          prefs.getBool('cached_filter_transfer_by_warehouse_stock') ?? true;
+      final savedCurrency = prefs.getString('currency_symbol') ??
+          prefs.getString('cached_currency_symbol');
+      if (savedCurrency != null && savedCurrency.trim().isNotEmpty) {
+        _currencySymbol = savedCurrency.trim();
+      }
       notifyListeners();
     } catch (_) {}
   }
@@ -187,11 +208,27 @@ class SettingsProvider with ChangeNotifier {
             } else {
               _currencySymbol = rawCurrency.trim();
             }
+            if (_currencySymbol.isNotEmpty) {
+              await prefs.setString('currency_symbol', _currencySymbol);
+              await prefs.setString('cached_currency_symbol', _currencySymbol);
+            }
           }
         }
       }
     } catch (e) {
       debugPrint("Error fetching company settings: $e");
+    }
+
+    try {
+      final invRes = await _apiService.getInventoryCostingSettings();
+      if (invRes.statusCode == 200 && invRes.data is Map) {
+        _inventoryCostingSettings = Map<String, dynamic>.from(invRes.data as Map);
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setBool('cached_filter_transfer_by_warehouse_stock',
+            filterTransferProductsByWarehouseStock);
+      }
+    } catch (_) {
+      // Fallback آمن إذا لم تُحدّث نقطة النهاية في الخادم القديم
     } finally {
       _isLoading = false;
       notifyListeners();

@@ -53,16 +53,16 @@
         </Style>
     </UserControl.Resources>
 
-    <Grid Margin="20">
+    <Grid Margin="10">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
         <!-- Header -->
-        <Border Grid.Row="0" Background="White" CornerRadius="8" Padding="12" Margin="0,0,0,15">
+        <Border Grid.Row="0" Background="White" CornerRadius="8" Padding="10,7" Margin="0,0,0,8">
             <Border.Effect>
-                <DropShadowEffect Color="#E2E8F0" BlurRadius="10" ShadowDepth="2" Opacity="0.5"/>
+                <DropShadowEffect Color="#E2E8F0" BlurRadius="8" ShadowDepth="2" Opacity="0.45"/>
             </Border.Effect>
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -73,24 +73,28 @@
 
                 <!-- ☰ Hamburger Toggle Button for History Sidebar -->
                 <Button x:Name="btnToggleHistory" Grid.Column="0"
-                        Content="☰" FontSize="20" Width="40" Height="40"
+                        Content="☰" FontSize="18" Width="34" Height="34"
                         Background="Transparent" BorderThickness="0"
                         Foreground="#334155" Cursor="Hand"
-                        VerticalAlignment="Center" Margin="0,0,10,0"
+                        VerticalAlignment="Center" Margin="0,0,8,0"
                         ToolTip="إظهار / إخفاء سجل التوالف"
                         Click="btnToggleHistory_Click"/>
 
-                <StackPanel Grid.Column="1" Orientation="Vertical" VerticalAlignment="Center">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="🗑️ " FontSize="20" VerticalAlignment="Center"/>
-                        <TextBlock Text="إدارة التوالف والهوالك" FontSize="18" FontWeight="Bold" Foreground="#1E293B" VerticalAlignment="Center"/>
-                    </StackPanel>
-                    <TextBlock Text="تسجيل واعتماد المواد التالفة وخصمها من المخزون وحساب التكلفة بدقة" Foreground="#64748B" FontSize="13" Margin="28,2,0,0"/>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="🗑️ " FontSize="18" VerticalAlignment="Center"/>
+                    <TextBlock Text="إدارة التوالف والهوالك" FontSize="17" FontWeight="Bold" Foreground="#1E293B" VerticalAlignment="Center"/>
+                    <TextBlock Text="  •  تسجيل واعتماد المواد التالفة وخصمها من المخزون وحساب التكلفة بدقة" Foreground="#64748B" FontSize="12" VerticalAlignment="Center" Margin="6,0,0,0"/>
                 </StackPanel>
 
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button Content="تحديث 🔄" Command="{Binding RefreshCommand}" Style="{StaticResource ModernButtonStyle}" Background="#64748B" Foreground="White" FontWeight="Bold" Margin="0,0,8,0" Height="36" Padding="15,0" Cursor="Hand"/>
-                    <Button Content="➕ تسجيل هالك جديد" Command="{Binding AddNewCommand}" Style="{StaticResource ModernButtonStyle}" Background="#2563EB" Foreground="White" FontWeight="Bold" Height="36" Padding="15,0" Cursor="Hand"/>
+                    <Button Content="🔄" Tag="تحديث سجل التوالف"
+                            ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                            Command="{Binding RefreshCommand}" Style="{StaticResource ModernButtonStyle}" Background="#64748B" Foreground="White" FontSize="15" Margin="0,0,6,0" Height="34" Padding="12,0" Cursor="Hand"/>
+                    <Button Content="➕" Tag="تسجيل هالك جديد"
+                            ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                            Command="{Binding AddNewCommand}"
+                            Visibility="{Binding CanShowAddNewButton, Converter={StaticResource BoolToVis}}"
+                            Style="{StaticResource ModernButtonStyle}" Background="#2563EB" Foreground="White" FontSize="15" Height="34" Padding="12,0" Cursor="Hand"/>
                 </StackPanel>
             </Grid>
         </Border>
@@ -103,7 +107,7 @@
             </Grid.ColumnDefinitions>
 
             <!-- History Sidebar with Collapsible Filter -->
-            <Border x:Name="HistoryCardBorder" Grid.Column="0" Width="370" MaxWidth="370" MinWidth="0" Background="White" CornerRadius="8" Padding="12" Margin="0,0,15,0" ClipToBounds="True">
+            <Border x:Name="HistoryCardBorder" Grid.Column="0" Width="320" MaxWidth="320" MinWidth="0" Background="White" CornerRadius="8" Padding="10" Margin="0,0,10,0" ClipToBounds="True">
                 <Border.Effect>
                     <DropShadowEffect Color="#E2E8F0" BlurRadius="10" ShadowDepth="2" Opacity="0.5"/>
                 </Border.Effect>
@@ -130,14 +134,14 @@
 
                         <!-- Filter Toggle Button -->
                         <Button x:Name="btnToggleFilter" Grid.Column="1"
-                                Content="🔍 تصفية ▼"
+                                Content="🔍" Tag="إخفاء أدوات تصفية السجل"
+                                ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
                                 Style="{StaticResource ModernButtonStyle}"
-                                FontSize="12" FontWeight="SemiBold"
+                                FontSize="13"
                                 Background="#F1F5F9" Foreground="#475569"
                                 BorderThickness="0"
-                                Padding="8,4" Cursor="Hand"
-                                Click="btnToggleFilter_Click"
-                                ToolTip="إظهار / إخفاء أدوات تصفية السجل"/>
+                                Height="28" Width="30" Padding="0" Cursor="Hand"
+                                Click="btnToggleFilter_Click"/>
                     </Grid>
 
                     <!-- Collapsible Filter Card -->
@@ -155,20 +159,24 @@
                                      helpers:WatermarkHelper.Watermark="رقم السند، المستخدم، الملاحظات..."
                                      Margin="0,0,0,6"/>
 
-                            <!-- Status Filter ComboBox -->
+                            <!-- Status Filter SearchableDropdown -->
                             <TextBlock Text="حالة السند:" FontSize="12" FontWeight="SemiBold" Foreground="#64748B" Margin="0,0,0,3"/>
-                            <ComboBox SelectedIndex="{Binding HistoryStatusFilter, UpdateSourceTrigger=PropertyChanged}"
-                                      Height="32" FontSize="12" Margin="0,0,0,8" VerticalContentAlignment="Center">
-                                <ComboBoxItem Content="الكل (جميع الحالات)"/>
-                                <ComboBoxItem Content="📝 مسودة فقط"/>
-                                <ComboBoxItem Content="✔ مرحل ومعتمد فقط"/>
-                            </ComboBox>
+                            <controls:SearchableDropdown x:Name="StatusFilterDropdown"
+                                                         ItemsSource="{Binding FilteredStatusFilterOptions}"
+                                                         DisplayMemberPath="Title"
+                                                         Watermark="حالة السند..."
+                                                         Height="34"
+                                                         Margin="0,0,0,8"
+                                                         SearchChanged="StatusFilterDropdown_SearchChanged"
+                                                         ItemSelected="StatusFilterDropdown_ItemSelected"/>
 
                             <!-- Clear Filter Button -->
-                            <Button Content="تفريغ التصفية 🔄"
+                            <Button Content="🔄" Tag="تفريغ التصفية"
+                                    ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
                                     Command="{Binding ClearHistoryFilterCommand}"
+                                    Visibility="{Binding HasHistoryFilter, Converter={StaticResource BoolToVis}}"
                                     Style="{StaticResource ModernButtonStyle}"
-                                    Height="28" FontSize="11" FontWeight="SemiBold"
+                                    Height="28" FontSize="12"
                                     Background="#E2E8F0" Foreground="#334155"
                                     BorderThickness="0"
                                     HorizontalAlignment="Stretch" Cursor="Hand"/>
@@ -201,81 +209,60 @@
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
 
-                                        <StackPanel Grid.Column="0" Margin="0,0,8,0">
+                                        <!-- Top-Right (RTL Left): ID + Date, then User on dedicated line -->
+                                        <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,8,0">
                                             <StackPanel Orientation="Horizontal">
                                                 <TextBlock Text="{Binding WastageID, StringFormat='#{0}'}" FontWeight="Bold" Foreground="#0284C7" Margin="0,0,6,0"/>
                                                 <TextBlock Text="{Binding WastageDate, StringFormat='dd/MM/yyyy HH:mm'}" FontWeight="SemiBold" Foreground="#0F172A"/>
                                             </StackPanel>
-                                            <TextBlock Text="{Binding Notes}" FontSize="11" Foreground="#64748B" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"
-                                                       Visibility="{Binding Notes, Converter={StaticResource StringToVis}}"/>
+                                            <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+                                                <TextBlock Text="{Binding UserName, StringFormat='👤 {0}'}" Foreground="#64748B" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                            </StackPanel>
                                         </StackPanel>
 
-                                        <TextBlock Grid.Column="1" Text="{Binding TotalValue, StringFormat='{}{0:N3}'}" FontWeight="Bold" Foreground="#E11D48" VerticalAlignment="Center"/>
+                                        <!-- Top-Left (RTL Right): Logical Toggle Action Buttons (Post / Unpost) + Print -->
+                                        <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
+                                            <Button Tag="اعتماد وترحيل سجل الهالك"
+                                                    ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                                    Command="{Binding DataContext.PostCardCommand, ElementName=root}"
+                                                    CommandParameter="{Binding}"
+                                                    Background="#DCFCE7" Foreground="#16A34A"
+                                                    Margin="0,0,4,0"
+                                                    Style="{StaticResource HistoryCardIconButtonStyle}"
+                                                    Visibility="{Binding CanShowPostCard, Converter={StaticResource BoolToVis}}">
+                                                <Path Data="M12,2C6.48,2 2,6.48 2,12C2,17.52 6.48,22 12,22C17.52,22 22,17.52 22,12C22,6.48 17.52,2 12,2ZM10,17L5,12L6.41,10.59L10,14.17L17.59,6.58L19,8L10,17Z"
+                                                      Fill="#16A34A" Width="15" Height="15" Stretch="Uniform"/>
+                                            </Button>
+                                            <Button Content="↩️"
+                                                    Tag="إلغاء ترحيل سجل الهالك"
+                                                    ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                                    Command="{Binding DataContext.UnpostCardCommand, ElementName=root}"
+                                                    CommandParameter="{Binding}"
+                                                    Background="#FEE2E2" Foreground="#DC2626"
+                                                    Margin="0,0,4,0"
+                                                    Style="{StaticResource HistoryCardIconButtonStyle}"
+                                                    Visibility="{Binding CanShowUnpostCard, Converter={StaticResource BoolToVis}}"/>
+                                            <Button Content="🖨️"
+                                                    Tag="طباعة مستند الهالك"
+                                                    ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                                    Command="{Binding DataContext.PrintCardCommand, ElementName=root}"
+                                                    CommandParameter="{Binding}"
+                                                    Background="#F3E8FF" Foreground="#7E22CE"
+                                                    Style="{StaticResource HistoryCardIconButtonStyle}"
+                                                    Visibility="{Binding CanShowPrintCard, Converter={StaticResource BoolToVis}}"/>
+                                        </StackPanel>
 
-                                        <Grid Grid.Row="1" Grid.ColumnSpan="2" Margin="0,7,0,0">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
-
-                                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding UserName}" Foreground="#64748B" FontSize="11" VerticalAlignment="Center"/>
-                                                <TextBlock Text=" • " Foreground="#CBD5E1" FontSize="11" VerticalAlignment="Center"/>
-                                                <Border CornerRadius="4" Padding="6,1" VerticalAlignment="Center">
-                                                    <Border.Style>
-                                                        <Style TargetType="Border">
-                                                            <Setter Property="Background" Value="#FEF3C7"/>
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding IsPosted}" Value="True">
-                                                                    <Setter Property="Background" Value="#D1FAE5"/>
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </Border.Style>
-                                                    <TextBlock FontSize="11" FontWeight="Bold">
-                                                        <TextBlock.Style>
-                                                            <Style TargetType="TextBlock">
-                                                                <Setter Property="Text" Value="مسودة"/>
-                                                                <Setter Property="Foreground" Value="#B45309"/>
-                                                                <Style.Triggers>
-                                                                    <DataTrigger Binding="{Binding IsPosted}" Value="True">
-                                                                        <Setter Property="Text" Value="✔ مرحل"/>
-                                                                        <Setter Property="Foreground" Value="#065F46"/>
-                                                                    </DataTrigger>
-                                                                </Style.Triggers>
-                                                            </Style>
-                                                        </TextBlock.Style>
-                                                    </TextBlock>
-                                                </Border>
+                                        <!-- Bottom Details: Warehouse, Notes & Separate Financial Cost Line -->
+                                        <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Margin="0,6,0,0">
+                                            <TextBlock Text="{Binding WarehouseName}" FontSize="11" Foreground="#475569" FontWeight="SemiBold"
+                                                       Visibility="{Binding WarehouseName, Converter={StaticResource StringToVis}}"/>
+                                            <TextBlock Text="{Binding Notes}" FontSize="11" Foreground="#64748B" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"
+                                                       Visibility="{Binding Notes, Converter={StaticResource StringToVis}}"/>
+                                            <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                                <TextBlock Text="تكلفة الهالك: " Foreground="#64748B" FontSize="11" VerticalAlignment="Center"/>
+                                                <TextBlock Text="{Binding TotalValue, StringFormat='{}{0:N3}'}" FontWeight="Bold" Foreground="#E11D48" FontSize="11.5" VerticalAlignment="Center"/>
                                             </StackPanel>
-
-                                            <!-- Action Icons: Post (Draft only) & Print -->
-                                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                                <Button Content="✔"
-                                                        Command="{Binding DataContext.PostCardCommand, ElementName=root}"
-                                                        CommandParameter="{Binding}"
-                                                        Background="#DCFCE7" Foreground="#15803D"
-                                                        Margin="0,0,5,0"
-                                                        ToolTip="اعتماد وترحيل سجل الهالك">
-                                                    <Button.Style>
-                                                        <Style TargetType="Button" BasedOn="{StaticResource HistoryCardIconButtonStyle}">
-                                                            <Setter Property="Visibility" Value="Visible"/>
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding IsPosted}" Value="True">
-                                                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </Button.Style>
-                                                </Button>
-                                                <Button Content="🖨️"
-                                                        Command="{Binding DataContext.PrintCardCommand, ElementName=root}"
-                                                        CommandParameter="{Binding}"
-                                                        Background="#F3E8FF" Foreground="#7E22CE"
-                                                        Style="{StaticResource HistoryCardIconButtonStyle}"
-                                                        ToolTip="طباعة مستند الهالك"/>
-                                            </StackPanel>
-                                        </Grid>
+                                        </StackPanel>
                                     </Grid>
                                 </Border>
                             </DataTemplate>
@@ -291,32 +278,36 @@
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
                             <!-- Previous Button -->
-                            <Button Grid.Column="0" Content="◀ السابق"
+                            <Button Grid.Column="0" Content="◀" Tag="الصفحة السابقة"
+                                    ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
                                     Command="{Binding PreviousPageCommand}"
+                                    Visibility="{Binding HasPreviousPage, Converter={StaticResource BoolToVis}}"
                                     Style="{StaticResource ModernButtonStyle}"
                                     Background="#E2E8F0" Foreground="#334155"
-                                    FontSize="11" FontWeight="SemiBold"
-                                    Height="28" Padding="8,0" Cursor="Hand"/>
+                                    FontSize="12"
+                                    Height="28" Width="32" Padding="0" Cursor="Hand"/>
                             <!-- Page Info -->
                             <TextBlock Grid.Column="1" Text="{Binding PageInfo}"
                                        FontSize="11" FontWeight="Bold" Foreground="#64748B"
                                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             <!-- Next Button -->
-                            <Button Grid.Column="2" Content="التالي ▶"
+                            <Button Grid.Column="2" Content="▶" Tag="الصفحة التالية"
+                                    ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
                                     Command="{Binding NextPageCommand}"
+                                    Visibility="{Binding HasNextPage, Converter={StaticResource BoolToVis}}"
                                     Style="{StaticResource ModernButtonStyle}"
                                     Background="#E2E8F0" Foreground="#334155"
-                                    FontSize="11" FontWeight="SemiBold"
-                                    Height="28" Padding="8,0" Cursor="Hand"/>
+                                    FontSize="12"
+                                    Height="28" Width="32" Padding="0" Cursor="Hand"/>
                         </Grid>
                     </Border>
                 </Grid>
             </Border>
 
             <!-- Details / Edit Form -->
-            <Border Grid.Column="1" Background="White" CornerRadius="8" Padding="20">
+            <Border Grid.Column="1" Background="White" CornerRadius="8" Padding="12,10">
                 <Border.Effect>
-                    <DropShadowEffect Color="#E2E8F0" BlurRadius="10" ShadowDepth="2" Opacity="0.5"/>
+                    <DropShadowEffect Color="#E2E8F0" BlurRadius="8" ShadowDepth="2" Opacity="0.45"/>
                 </Border.Effect>
 
                 <Grid>
@@ -334,108 +325,272 @@
                         </Grid.Style>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
                             <RowDefinition Height="*"/>
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
 
-                        <!-- Header Row: Title + Status Badge -->
-                        <Grid Grid.Row="0">
+                        <!-- Header Row: Compact Dynamic Title + Metadata + Expand Table + Status Badge -->
+                        <Grid Grid.Row="0" Margin="0,0,0,6">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <!-- Dynamic Title -->
-                            <TextBlock FontSize="18" FontWeight="Bold" Foreground="#0F172A" Margin="0,0,0,15" VerticalAlignment="Center">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="Text" Value="تعديل سجل الهالك"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsNewEntry}" Value="True">
-                                                <Setter Property="Text" Value="تسجيل هالك جديد"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
-                            <!-- Status Badge (only for existing records) -->
-                            <Border Grid.Column="1" CornerRadius="6" Padding="12,4" VerticalAlignment="Top" Margin="0,0,0,15">
-                                <Border.Style>
-                                    <Style TargetType="Border">
-                                        <Setter Property="Background" Value="#FEF3C7"/>
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsNewEntry}" Value="False">
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding CurrentWastage.IsPosted}" Value="True">
-                                                <Setter Property="Background" Value="#D1FAE5"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Border.Style>
-                                <TextBlock FontWeight="Bold">
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock FontSize="15.5" FontWeight="Bold" Foreground="#0F172A" VerticalAlignment="Center">
                                     <TextBlock.Style>
                                         <Style TargetType="TextBlock">
-                                            <Setter Property="Text" Value="مسودة"/>
-                                            <Setter Property="Foreground" Value="#B45309"/>
+                                            <Setter Property="Text" Value="تعديل سجل الهالك"/>
                                             <Style.Triggers>
-                                                <DataTrigger Binding="{Binding CurrentWastage.IsPosted}" Value="True">
-                                                    <Setter Property="Text" Value="✔ مرحّل"/>
-                                                    <Setter Property="Foreground" Value="#065F46"/>
+                                                <DataTrigger Binding="{Binding IsNewEntry}" Value="True">
+                                                    <Setter Property="Text" Value="تسجيل هالك جديد"/>
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
                                     </TextBlock.Style>
                                 </TextBlock>
-                            </Border>
+                                <StackPanel Orientation="Horizontal" Margin="10,0,0,0" VerticalAlignment="Center">
+                                    <StackPanel.Style>
+                                        <Style TargetType="StackPanel">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsNewEntry}" Value="True">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </StackPanel.Style>
+                                    <TextBlock Text="{Binding CurrentWastage.WastageID, StringFormat='(#{0})'}" FontSize="12" Foreground="#0284C7" FontWeight="Bold" VerticalAlignment="Center"/>
+                                    <TextBlock Text="  •  " FontSize="12" Foreground="#CBD5E1" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding CurrentWastage.WastageDate, StringFormat='dd/MM/yyyy HH:mm'}" FontSize="11.5" Foreground="#64748B" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                    <TextBlock Text="  •  " FontSize="12" Foreground="#CBD5E1" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding CurrentWastage.UserName}" FontSize="11.5" Foreground="#64748B" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <!-- Focus / Maximize Table Button -->
+                                <Button x:Name="btnToggleTableFocus"
+                                        Content="⛶" Tag="توسيع مساحة جدول الأصناف (إخفاء السجل والرأس)"
+                                        ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                        Click="btnToggleTableFocus_Click"
+                                        Style="{StaticResource ModernButtonStyle}"
+                                        Background="#F1F5F9" Foreground="#0F766E"
+                                        FontSize="14" Height="28" Padding="10,0" Margin="0,0,6,0" Cursor="Hand"/>
+
+                                <!-- Header Collapse Button -->
+                                <Button Content="{Binding HeaderToggleIcon}"
+                                        Tag="إظهار / طيّ بيانات المستودع والملاحظات"
+                                        ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                        Command="{Binding ToggleHeaderCardCommand}"
+                                        Style="{StaticResource ModernButtonStyle}"
+                                        Background="#F8FAFC" Foreground="#475569"
+                                        FontSize="11" Height="28" Padding="9,0" Margin="0,0,6,0" Cursor="Hand"/>
+
+                                <!-- Status Badge (only for existing records) -->
+                                <Border CornerRadius="6" Padding="10,3" VerticalAlignment="Center">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="Background" Value="#FEF3C7"/>
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsNewEntry}" Value="False">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding CurrentWastage.IsPosted}" Value="True">
+                                                    <Setter Property="Background" Value="#D1FAE5"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <TextBlock FontWeight="Bold" FontSize="12">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Text" Value="مسودة"/>
+                                                <Setter Property="Foreground" Value="#B45309"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding CurrentWastage.IsPosted}" Value="True">
+                                                        <Setter Property="Text" Value="✔ مرحّل"/>
+                                                        <Setter Property="Foreground" Value="#065F46"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </Border>
+                            </StackPanel>
                         </Grid>
 
-                        <Grid Grid.Row="1">
+                        <!-- Collapsible Compact Warehouse & Notes Strip -->
+                        <Border Grid.Row="1" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10,6" Margin="0,0,0,6">
+                            <Grid>
+                                <!-- Expanded compact inline row -->
+                                <Grid Visibility="{Binding IsHeaderCardExpanded, Converter={StaticResource BoolToVis}}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="230"/>
+                                        <ColumnDefinition Width="12"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <TextBlock Grid.Column="0" Text="المستودع *:" Foreground="#475569" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                    <controls:SearchableDropdown Grid.Column="1" x:Name="WarehouseDropdown"
+                                                                 ItemsSource="{Binding FilteredWarehouses}"
+                                                                 DisplayMemberPath="WarehouseName"
+                                                                 Watermark="اختر المستودع..."
+                                                                 Height="34"
+                                                                 IsEnabled="{Binding IsWastageEditable}"
+                                                                 SearchChanged="WarehouseDropdown_SearchChanged"
+                                                                 ItemSelected="WarehouseDropdown_ItemSelected"/>
+
+                                    <TextBlock Grid.Column="3" Text="ملاحظات:" Foreground="#475569" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                    <TextBox Grid.Column="4" Text="{Binding CurrentWastage.Notes, UpdateSourceTrigger=PropertyChanged}"
+                                             IsReadOnly="{Binding CurrentWastage.IsPosted}"
+                                             Height="34" FontSize="12.5" VerticalContentAlignment="Center"
+                                             helpers:WatermarkHelper.Watermark="ملاحظات اختيارية حول سبب الهالك..."
+                                             Style="{DynamicResource ModernTextBoxStyle}"/>
+                                </Grid>
+
+                                <!-- Collapsed compact summary bar -->
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <StackPanel.Style>
+                                        <Style TargetType="StackPanel">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsHeaderCardExpanded}" Value="False">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </StackPanel.Style>
+                                    <TextBlock Text="🏢 المستودع: " FontSize="11.5" FontWeight="SemiBold" Foreground="#64748B" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding SelectedWarehouseSummary}" FontSize="12" FontWeight="Bold" Foreground="#0F766E" VerticalAlignment="Center"/>
+                                    <TextBlock Text="  •  📝 " FontSize="11.5" Foreground="#94A3B8" VerticalAlignment="Center"
+                                               Visibility="{Binding CurrentWastage.Notes, Converter={StaticResource StringToVis}}"/>
+                                    <TextBlock Text="{Binding CurrentWastage.Notes}" FontSize="11.5" Foreground="#475569" TextTrimming="CharacterEllipsis" MaxWidth="420" VerticalAlignment="Center"
+                                               Visibility="{Binding CurrentWastage.Notes, Converter={StaticResource StringToVis}}"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <!-- Add Rows, Table Search & ItemsControl -->
+                        <Grid Grid.Row="2">
                             <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
 
-                            <!-- Warehouse & Notes -->
-                            <Grid Grid.Row="0" Margin="0,0,0,15">
+                            <!-- Add Row Toolbar + Instant Table Search -->
+                            <Grid Grid.Row="0" Margin="0,0,0,6">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="1*"/>
-                                    <ColumnDefinition Width="15"/>
-                                    <ColumnDefinition Width="1.5*"/>
-                                </Grid.ColumnDefinitions>
-                                
-                                <StackPanel Grid.Column="0">
-                                    <TextBlock Text="المستودع (يخصم منه) *" Foreground="#64748B" Margin="0,0,0,5" FontWeight="Bold"/>
-                                    <controls:SearchableDropdown x:Name="WarehouseDropdown"
-                                                                 ItemsSource="{Binding FilteredWarehouses}"
-                                                                 DisplayMemberPath="WarehouseName"
-                                                                 Watermark="اختر المستودع..."
-                                                                 Height="40"
-                                                                 IsEnabled="{Binding IsWastageEditable}"
-                                                                 SearchChanged="WarehouseDropdown_SearchChanged"
-                                                                 ItemSelected="WarehouseDropdown_ItemSelected"/>
-                                </StackPanel>
-                                
-                                <StackPanel Grid.Column="2">
-                                    <TextBlock Text="ملاحظات:" Foreground="#64748B" Margin="0,0,0,5" FontWeight="Bold"/>
-                                    <TextBox Text="{Binding CurrentWastage.Notes, UpdateSourceTrigger=PropertyChanged}" Height="40" VerticalContentAlignment="Center" Style="{DynamicResource ModernTextBoxStyle}"/>
-                                </StackPanel>
-                            </Grid>
-
-                            <!-- Add Row Toolbar -->
-                            <Grid Grid.Row="1" Margin="0,0,0,10">
-                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="قائمة المنتجات التالفة:" FontWeight="Bold" FontSize="15" Foreground="#334155" VerticalAlignment="Center"/>
-                                <Button Grid.Column="1" Content="➕ إضافة صنف" Click="BtnAddItem_Click" Style="{StaticResource ModernButtonStyle}" Background="#3B82F6" Foreground="White" FontWeight="Bold" Height="34" Padding="15,0" Cursor="Hand"/>
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="الأصناف التالفة" FontWeight="Bold" FontSize="14" Foreground="#334155" VerticalAlignment="Center"/>
+                                    <Border Background="#FEE2E2" CornerRadius="10" Padding="7,1" Margin="6,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding TotalDetailsCount}" FontSize="11.5" FontWeight="Bold" Foreground="#BE123C"/>
+                                    </Border>
+                                </StackPanel>
+
+                                <!-- Instant Search Any Value in Wastage Table -->
+                                <Border Grid.Column="1" Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="7"
+                                        Padding="8,0" Margin="10,0" Height="32" VerticalAlignment="Center">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="🔍" FontSize="13" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#0F766E"/>
+                                        <TextBox Grid.Column="1"
+                                                 x:Name="DetailSearchTextBox"
+                                                 Text="{Binding DetailSearchText, UpdateSourceTrigger=PropertyChanged}"
+                                                 BorderThickness="0" Background="Transparent" FontSize="12.5" VerticalContentAlignment="Center"
+                                                 helpers:WatermarkHelper.Watermark="ابحث في الجدول عن أي قيمة (الاسم، الكود، الكمية، الرصيد، التكلفة، بعد الخصم)..."/>
+                                        <TextBlock Grid.Column="2"
+                                                   Text="{Binding DetailsFilterSummaryText}"
+                                                   Visibility="{Binding HasDetailSearch, Converter={StaticResource BoolToVis}}"
+                                                   FontSize="11" FontWeight="Bold" Foreground="#0F766E" VerticalAlignment="Center" Margin="6,0"/>
+                                        <Button Grid.Column="3"
+                                                Content="✕" Tag="مسح بحث الجدول"
+                                                ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                                Command="{Binding ClearDetailSearchCommand}"
+                                                Visibility="{Binding HasDetailSearch, Converter={StaticResource BoolToVis}}"
+                                                Style="{StaticResource ModernButtonStyle}" Background="#FEE2E2" Foreground="#DC2626"
+                                                Width="24" Height="24" Padding="0" FontSize="11" Cursor="Hand"/>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Unified Action Toolbar beside Search (Icon-First + Dynamic Validation) -->
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Content="📋" Tag="تنزيل قالب Excel لاستيراد الهالك"
+                                            ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                            Command="{Binding DownloadTemplateCommand}"
+                                            Visibility="{Binding CanShowImportButtons, Converter={StaticResource BoolToVis}}"
+                                            Style="{StaticResource ModernButtonStyle}" Background="#0891B2" Foreground="White" FontSize="14" Height="32" Margin="0,0,5,0" Padding="9,0" Cursor="Hand"/>
+                                    <Button Content="📂" Tag="استيراد أصناف من ملف Excel (العمود A: الكود/الباركود، العمود B: الكمية)"
+                                            ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                            Command="{Binding ImportFromExcelCommand}"
+                                            Visibility="{Binding CanShowImportButtons, Converter={StaticResource BoolToVis}}"
+                                            Style="{StaticResource ModernButtonStyle}" Background="#8B5CF6" Foreground="White" FontSize="14" Height="32" Margin="0,0,5,0" Padding="9,0" Cursor="Hand"/>
+                                    <Button Content="➕" Tag="إضافة صف منتج تالف جديد"
+                                            ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                            Click="BtnAddItem_Click"
+                                            Visibility="{Binding CanShowAddItemButton, Converter={StaticResource BoolToVis}}"
+                                            Style="{StaticResource ModernButtonStyle}" Background="#3B82F6" Foreground="White" FontSize="14" Height="32" Margin="0,0,5,0" Padding="9,0" Cursor="Hand"/>
+                                    <Button Content="💾"
+                                            ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                            Command="{Binding SaveCommand}"
+                                            Visibility="{Binding CanShowSaveButton, Converter={StaticResource BoolToVis}}"
+                                            Foreground="White" FontSize="14" Height="32" Margin="0,0,5,0" Padding="9,0" Cursor="Hand">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource ModernButtonStyle}">
+                                                <Setter Property="Tag" Value="حفظ التعديلات"/>
+                                                <Setter Property="Background" Value="#10B981"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsNewEntry}" Value="True">
+                                                        <Setter Property="Tag" Value="حفظ كمسودة"/>
+                                                        <Setter Property="Background" Value="#2563EB"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
+                                    <Button Content="🚀" Tag="اعتماد وخصم الهالك من المخزون"
+                                            ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                            Command="{Binding PostCommand}"
+                                            Visibility="{Binding CanShowPostButton, Converter={StaticResource BoolToVis}}"
+                                            Style="{StaticResource ModernButtonStyle}" Background="#F59E0B" Foreground="White" FontSize="14" Height="32" Margin="0,0,5,0" Padding="9,0" Cursor="Hand"/>
+                                    <Button Content="↩️" Tag="إلغاء الترحيل وفتح السند للتعديل"
+                                            ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                            Command="{Binding UnpostCommand}"
+                                            Visibility="{Binding CanShowUnpostButton, Converter={StaticResource BoolToVis}}"
+                                            Style="{StaticResource ModernButtonStyle}" Background="#EF4444" Foreground="White" FontSize="14" Height="32" Margin="0,0,5,0" Padding="9,0" Cursor="Hand"/>
+                                    <Button Content="📊" Tag="تصدير ورقة الهالك إلى CSV"
+                                            ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                            Command="{Binding ExportCsvCommand}"
+                                            Visibility="{Binding CanShowPrintButton, Converter={StaticResource BoolToVis}}"
+                                            Style="{StaticResource ModernButtonStyle}" Background="#D97706" Foreground="White" FontSize="14" Height="32" Margin="0,0,5,0" Padding="9,0" Cursor="Hand"/>
+                                    <Button Content="🖨️" Tag="طباعة مستند الهالك (PDF)"
+                                            ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                            Command="{Binding PrintCommand}"
+                                            Visibility="{Binding CanShowPrintButton, Converter={StaticResource BoolToVis}}"
+                                            Style="{StaticResource ModernButtonStyle}" Background="#8E44AD" Foreground="White" FontSize="14" Height="32" Margin="0,0,5,0" Padding="9,0" Cursor="Hand"/>
+                                    <Button Content="✖" Tag="إغلاق ورقة الهالك"
+                                            ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                            Command="{Binding CancelCommand}"
+                                            Visibility="{Binding CanShowCancelButton, Converter={StaticResource BoolToVis}}"
+                                            Style="{StaticResource ModernButtonStyle}" Background="#64748B" Foreground="White" FontSize="13" Height="32" Padding="9,0" Cursor="Hand"/>
+                                </StackPanel>
                             </Grid>
                             
                             <!-- Table Column Headers -->
-                            <Border Grid.Row="2" Background="#F1F5F9" CornerRadius="8,8,0,0" Padding="8,10" BorderBrush="#E2E8F0" BorderThickness="1,1,1,1">
+                            <Border Grid.Row="1" Background="#F1F5F9" CornerRadius="8,8,0,0" Padding="8,7" BorderBrush="#E2E8F0" BorderThickness="1,1,1,1">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <!-- 0: Product Code / Barcode -->
@@ -467,9 +622,9 @@
                             </Border>
 
                             <!-- ItemsControl with WastageItemRowControl -->
-                            <Border Grid.Row="3" BorderBrush="#E2E8F0" BorderThickness="1,0,1,1" CornerRadius="0,0,8,8">
-                                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" MinHeight="220">
-                                    <ItemsControl x:Name="DetailsItemsControl" ItemsSource="{Binding CurrentWastage.Details}">
+                            <Border Grid.Row="2" BorderBrush="#E2E8F0" BorderThickness="1,0,1,1" CornerRadius="0,0,8,8">
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" MinHeight="280">
+                                    <ItemsControl x:Name="DetailsItemsControl" ItemsSource="{Binding DetailsView}">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
                                                 <controls:WastageItemRowControl
@@ -486,150 +641,13 @@
                             </Border>
                         </Grid>
 
-                        <!-- Footer Actions -->
-                        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,15,0,0">
-                            <!-- إجمالي التكلفة -->
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,20,0">
-                                <TextBlock Text="إجمالي تكلفة الهالك:" Foreground="#64748B" FontSize="14" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                                <TextBlock Text="{Binding CurrentWastage.TotalValue, StringFormat='{}{0:N3}'}" FontSize="18" FontWeight="Bold" Foreground="#E11D48" VerticalAlignment="Center"/>
+                        <!-- Slim Summary Footer (All action buttons moved to top toolbar) -->
+                        <Border Grid.Row="3" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="6" Padding="12,5" Margin="0,6,0,0">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <TextBlock Text="إجمالي تكلفة الهالك:" Foreground="#64748B" FontSize="13" FontWeight="SemiBold" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="{Binding CurrentWastage.TotalValue, StringFormat='{}{0:N3}'}" FontSize="16" FontWeight="Bold" Foreground="#E11D48" VerticalAlignment="Center"/>
                             </StackPanel>
-                            <!-- Post Button (only for saved drafts) -->
-                            <Button Content="✔ اعتماد وخصم من المخزون" Command="{Binding PostCommand}" Margin="0,0,10,0" Width="200">
-                                <Button.Style>
-                                    <Style TargetType="Button" BasedOn="{StaticResource ModernButtonStyle}">
-                                        <Setter Property="Background" Value="#e74c3c"/>
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                        <Style.Triggers>
-                                            <MultiDataTrigger>
-                                                <MultiDataTrigger.Conditions>
-                                                    <Condition Binding="{Binding IsNewEntry}" Value="False"/>
-                                                    <Condition Binding="{Binding CurrentWastage.IsPosted}" Value="False"/>
-                                                </MultiDataTrigger.Conditions>
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                            </MultiDataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Button.Style>
-                            </Button>
-                            <!-- Unpost Button: only for posted records + CanDelete permission -->
-                            <Button Content="↩ إلغاء الترحيل" Command="{Binding UnpostCommand}" Margin="0,0,10,0" Width="160">
-                                <Button.Style>
-                                    <Style TargetType="Button" BasedOn="{StaticResource ModernButtonStyle}">
-                                        <Setter Property="Background" Value="#DC2626"/>
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                        <Style.Triggers>
-                                            <MultiDataTrigger>
-                                                <MultiDataTrigger.Conditions>
-                                                    <Condition Binding="{Binding CurrentWastage.IsPosted}" Value="True"/>
-                                                    <Condition Binding="{Binding CanUnpostAllowed}" Value="True"/>
-                                                </MultiDataTrigger.Conditions>
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                            </MultiDataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Button.Style>
-                            </Button>
-                            <!-- Print Button: icon only, visible when WastageID > 0 -->
-                            <Button Width="40" Height="36" Margin="0,0,6,0" Padding="0">
-                                <Button.ToolTip>
-                                    <ToolTip Content="🖨️ طباعة مستند الهالك (PDF)" FontSize="13" FontFamily="Cairo"/>
-                                </Button.ToolTip>
-                                <Button.Style>
-                                    <Style TargetType="Button" BasedOn="{StaticResource ModernButtonStyle}">
-                                        <Setter Property="Content" Value="🖨️"/>
-                                        <Setter Property="FontSize" Value="16"/>
-                                        <Setter Property="Background" Value="#8e44ad"/>
-                                        <Setter Property="Command" Value="{Binding PrintCommand}"/>
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding CurrentWastage.WastageID, FallbackValue=0}" Value="0">
-                                                <Setter Property="Visibility" Value="Collapsed"/>
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding IsEditing}" Value="True">
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Button.Style>
-                            </Button>
-                            <!-- Download Template Button: icon only, visible when editing and not posted -->
-                            <Button Width="40" Height="36" Margin="0,0,6,0" Padding="0">
-                                <Button.ToolTip>
-                                    <ToolTip Content="📄 تنزيل قالب Excel لاستيراد الهالك" FontSize="13" FontFamily="Cairo"/>
-                                </Button.ToolTip>
-                                <Button.Style>
-                                    <Style TargetType="Button" BasedOn="{StaticResource ModernButtonStyle}">
-                                        <Setter Property="Content" Value="📄"/>
-                                        <Setter Property="FontSize" Value="16"/>
-                                        <Setter Property="Background" Value="#2980b9"/>
-                                        <Setter Property="Command" Value="{Binding DownloadTemplateCommand}"/>
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                        <Style.Triggers>
-                                            <MultiDataTrigger>
-                                                <MultiDataTrigger.Conditions>
-                                                    <Condition Binding="{Binding IsEditing}" Value="True"/>
-                                                    <Condition Binding="{Binding CurrentWastage.IsPosted}" Value="False"/>
-                                                </MultiDataTrigger.Conditions>
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                            </MultiDataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Button.Style>
-                            </Button>
-                            <!-- Import from Excel: icon only, visible when editing and not posted -->
-                            <Button Width="40" Height="36" Margin="0,0,6,0" Padding="0">
-                                <Button.ToolTip>
-                                    <ToolTip FontSize="13" FontFamily="Cairo">
-                                        <StackPanel>
-                                            <TextBlock Text="📥 استيراد أصناف من ملف Excel" FontWeight="Bold"/>
-                                            <TextBlock Text="• العمود A = كود الصنف أو الباركود" Margin="0,4,0,0"/>
-                                            <TextBlock Text="• العمود B = الكمية"/>
-                                            <TextBlock Text="نزّل القالب بالزر الأزرق أولاً ▶" Foreground="#27ae60" Margin="0,6,0,0" FontStyle="Italic"/>
-                                        </StackPanel>
-                                    </ToolTip>
-                                </Button.ToolTip>
-                                <Button.Style>
-                                    <Style TargetType="Button" BasedOn="{StaticResource ModernButtonStyle}">
-                                        <Setter Property="Content" Value="📥"/>
-                                        <Setter Property="FontSize" Value="16"/>
-                                        <Setter Property="Background" Value="#27ae60"/>
-                                        <Setter Property="Command" Value="{Binding ImportFromExcelCommand}"/>
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                        <Style.Triggers>
-                                            <MultiDataTrigger>
-                                                <MultiDataTrigger.Conditions>
-                                                    <Condition Binding="{Binding IsEditing}" Value="True"/>
-                                                    <Condition Binding="{Binding CurrentWastage.IsPosted}" Value="False"/>
-                                                </MultiDataTrigger.Conditions>
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                            </MultiDataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Button.Style>
-                            </Button>
-                            <Button Content="إلغاء" Command="{Binding RefreshCommand}" Style="{StaticResource ModernButtonStyle}" Background="#95a5a6" Width="90" Margin="0,0,10,0"/>
-
-                            <!-- Save Button: hidden if posted -->
-                            <Button Width="150">
-                                <Button.Style>
-                                    <Style TargetType="Button" BasedOn="{StaticResource ModernButtonStyle}">
-                                        <Setter Property="Content" Value="حفظ كمسودة"/>
-                                        <Setter Property="Background" Value="#3498db"/>
-                                        <Setter Property="Command" Value="{Binding SaveCommand}"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding CurrentWastage.IsPosted}" Value="True">
-                                                <Setter Property="IsEnabled" Value="False"/>
-                                                <Setter Property="Content" Value="تم الاعتماد"/>
-                                                <Setter Property="Background" Value="#94a3b8"/>
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding IsNewEntry}" Value="False">
-                                                <Setter Property="Content" Value="حفظ التعديلات"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Button.Style>
-                            </Button>
-                        </StackPanel>
+                        </Border>
                     </Grid>
 
                     <!-- Placeholder when nothing is open -->

@@ -9,7 +9,17 @@
         <helpers:BooleanInverterConverter x:Key="BoolToInvertedConverter"/>
     </UserControl.Resources>
 
-    <Border Background="White" BorderBrush="#F1F5F9" BorderThickness="0,0,0,1" Padding="4,4" MinHeight="46">
+    <Border x:Name="RowBorder" BorderBrush="#F1F5F9" BorderThickness="0,0,0,1" Padding="4,4" MinHeight="46">
+        <Border.Style>
+            <Style TargetType="Border">
+                <Setter Property="Background" Value="White"/>
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsCounted}" Value="False">
+                        <Setter Property="Background" Value="#FFFBEB"/>
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+        </Border.Style>
         <Grid VerticalAlignment="Center">
             <Grid.ColumnDefinitions>
                 <!-- 0: Product Code / Barcode -->
@@ -20,8 +30,8 @@
                 <ColumnDefinition Width="32"/>
                 <!-- 3: System Quantity (Read-Only) -->
                 <ColumnDefinition Width="85"/>
-                <!-- 4: Actual Quantity (Input) -->
-                <ColumnDefinition Width="85"/>
+                <!-- 4: Actual Quantity (Input + Quick Match ✓) -->
+                <ColumnDefinition Width="110"/>
                 <!-- 5: Difference Quantity (Read-Only) -->
                 <ColumnDefinition Width="80"/>
                 <!-- 6: Cost Price -->
@@ -51,6 +61,7 @@
                                          Height="38"
                                          Margin="2,2"
                                          DisplayMemberPath="SearchText"
+                                         DisabledMemberPath="IsAlreadyInStockTake"
                                          Watermark="اختر أو ابحث عن الصنف..."
                                          IsEnabled="{Binding IsLocked, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToInvertedConverter}}"
                                          SearchChanged="ProductDropdown_SearchChanged"
@@ -90,19 +101,50 @@
                      VerticalContentAlignment="Center"
                      Style="{DynamicResource ModernTextBoxStyle}"/>
 
-            <!-- 4: Actual Quantity NumericMathBox -->
-            <controls:NumericMathBox x:Name="ActualQtyBox"
-                                     Grid.Column="4"
-                                     Height="38"
-                                     Margin="2,2"
-                                     Value="{Binding ActualQuantity, Mode=TwoWay}"
-                                     DecimalPlaces="2"
-                                     DisplayFormat="0.##"
-                                     BoxFontWeight="Bold"
-                                     TextForeground="#0F172A"
-                                     IsEnabled="{Binding IsLocked, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToInvertedConverter}}"
-                                     ValueChanged="AmountBox_ValueChanged"
-                                     EnterCommitted="ActualQtyBox_EnterCommitted"/>
+            <!-- 4: Actual Quantity NumericMathBox + Quick Match -->
+            <Grid Grid.Column="4" Margin="2,2">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <controls:NumericMathBox x:Name="ActualQtyBox"
+                                         Grid.Column="0"
+                                         Height="38"
+                                         Value="{Binding ActualQuantity, Mode=TwoWay}"
+                                         DecimalPlaces="2"
+                                         DisplayFormat="0.##"
+                                         BoxFontWeight="Bold"
+                                         TextForeground="#0F172A"
+                                         IsEnabled="{Binding IsLocked, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToInvertedConverter}}"
+                                         PreviewKeyDown="ActualQtyBox_PreviewKeyDown"
+                                         ValueChanged="AmountBox_ValueChanged"
+                                         EnterCommitted="ActualQtyBox_EnterCommitted"/>
+                <Button x:Name="ConfirmMatchBtn"
+                        Grid.Column="1"
+                        Width="24" Height="38" Margin="3,0,0,0"
+                        Content="✓" FontSize="12" FontWeight="Bold"
+                        Tag="تأكيد مطابقة الكمية الفعلية مع الدفترية"
+                        ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                        Cursor="Hand"
+                        IsEnabled="{Binding IsLocked, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToInvertedConverter}}"
+                        Click="ConfirmMatchBtn_Click">
+                    <Button.Style>
+                        <Style TargetType="Button">
+                            <Setter Property="Background" Value="#ECFDF5"/>
+                            <Setter Property="Foreground" Value="#047857"/>
+                            <Setter Property="BorderBrush" Value="#A7F3D0"/>
+                            <Setter Property="BorderThickness" Value="1"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsCounted}" Value="True">
+                                    <Setter Property="Background" Value="#F1F5F9"/>
+                                    <Setter Property="Foreground" Value="#10B981"/>
+                                    <Setter Property="BorderBrush" Value="#CBD5E1"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+            </Grid>
 
             <!-- 5: Difference Quantity TextBox (Read-Only) -->
             <TextBox x:Name="DiffQtyBox"
@@ -139,6 +181,7 @@
                                      BoxFontWeight="SemiBold"
                                      TextForeground="#0F172A"
                                      IsEnabled="{Binding IsLocked, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToInvertedConverter}}"
+                                     PreviewKeyDown="CostPriceBox_PreviewKeyDown"
                                      ValueChanged="AmountBox_ValueChanged"
                                      EnterCommitted="CostPriceBox_EnterCommitted"/>
 

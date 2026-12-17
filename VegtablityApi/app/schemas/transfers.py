@@ -17,6 +17,7 @@ class TransferSaveRequest(BaseModel):
     Notes: Optional[str] = None
     IsPosted: bool = False
     ShiftID: Optional[int] = None
+    DeviceName: Optional[str] = None
     ClientRequestId: Optional[str] = None
     Details: List[TransferItemRequest]
 

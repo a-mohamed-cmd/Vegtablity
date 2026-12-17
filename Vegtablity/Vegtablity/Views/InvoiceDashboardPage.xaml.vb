@@ -174,6 +174,14 @@ Namespace Views
             ExecuteRowCommand(sender, VM?.ShowPaymentPanelCommand)
         End Sub
 
+        Private Sub PostInvoiceBtn_Click(sender As Object, e As RoutedEventArgs)
+            ExecuteRowCommand(sender, VM?.PostInvoiceCommand)
+        End Sub
+
+        Private Sub UnpostInvoiceBtn_Click(sender As Object, e As RoutedEventArgs)
+            ExecuteRowCommand(sender, VM?.UnpostInvoiceCommand)
+        End Sub
+
         Private Sub DeleteInvoiceBtn_Click(sender As Object, e As RoutedEventArgs)
             ExecuteRowCommand(sender, VM?.DeleteInvoiceCommand)
         End Sub

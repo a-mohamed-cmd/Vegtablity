@@ -4,6 +4,7 @@ import '../core/utils/app_snackbar.dart';
 import '../core/utils/device_identity_helper.dart';
 import '../models/warehouse_transfer_model.dart';
 import '../services/api_service.dart';
+import '../services/offline_sync_service.dart';
 
 class WarehouseTransferViewModel extends ChangeNotifier {
   final ApiService _apiService;
@@ -18,6 +19,7 @@ class WarehouseTransferViewModel extends ChangeNotifier {
 
   bool _isLoadingList = false;
   bool _isSaving = false;
+  bool _lastSaveWasOffline = false;
   String? _errorMessage;
 
   // Active editor document state
@@ -27,7 +29,10 @@ class WarehouseTransferViewModel extends ChangeNotifier {
   int? _fromWarehouseID;
   int? _toWarehouseID;
   int? _shiftID;
+  String? _deviceName;
+  String? _createdByName;
   bool _isPosted = false;
+  bool _filterProductsByWarehouseStock = true;
   String _notes = '';
   String _clientRequestId = DeviceIdentityHelper.newRequestId();
   final List<WarehouseTransferItem> _items = [];
@@ -41,6 +46,7 @@ class WarehouseTransferViewModel extends ChangeNotifier {
 
   bool get isLoadingList => _isLoadingList;
   bool get isSaving => _isSaving;
+  bool get lastSaveWasOffline => _lastSaveWasOffline;
   String? get errorMessage => _errorMessage;
 
   int get transferID => _transferID;
@@ -49,8 +55,50 @@ class WarehouseTransferViewModel extends ChangeNotifier {
   int? get fromWarehouseID => _fromWarehouseID;
   int? get toWarehouseID => _toWarehouseID;
   int? get shiftID => _shiftID;
+  String? get deviceName => _deviceName;
+  String? get createdByName => _createdByName;
   bool get isPosted => _isPosted;
   bool get isEditable => !_isPosted;
+  bool get hasSourceWarehouse =>
+      _fromWarehouseID != null && _fromWarehouseID! > 0;
+  bool get hasValidWarehouses =>
+      hasSourceWarehouse &&
+      _toWarehouseID != null &&
+      _toWarehouseID! > 0 &&
+      _fromWarehouseID != _toWarehouseID;
+  bool get canSave =>
+      isEditable &&
+      hasValidWarehouses &&
+      _items.isNotEmpty &&
+      _items.every((i) => i.productID > 0 && i.quantity > 0);
+  String? get validationMessage {
+    if (!isEditable) return null;
+    if (!hasSourceWarehouse) {
+      return 'يرجى اختيار المستودع المُرسل (المصدر) أولاً.';
+    }
+    if (_toWarehouseID == null || _toWarehouseID! <= 0) {
+      return 'يرجى اختيار المستودع المستلم (الوجهة).';
+    }
+    if (_fromWarehouseID == _toWarehouseID) {
+      return 'يجب أن يختلف المستودع المستلم عن المستودع المُرسل.';
+    }
+    if (_items.isEmpty) {
+      return 'أضف صنفاً واحداً على الأقل من زر + بأسفل الشاشة.';
+    }
+    if (_items.any((i) => i.productID <= 0 || i.quantity <= 0)) {
+      return 'تأكد من إدخال كمية أكبر من صفر لجميع الأصناف.';
+    }
+    return null;
+  }
+
+  double quantityInCartForProduct(int productId) {
+    for (final item in _items) {
+      if (item.productID == productId) return item.quantity;
+    }
+    return 0.0;
+  }
+  bool get canShowPostButton => _transferID > 0 && !_isPosted;
+  bool get filterProductsByWarehouseStock => _filterProductsByWarehouseStock;
   String get notes => _notes;
   List<WarehouseTransferItem> get items => List.unmodifiable(_items);
 
@@ -78,6 +126,19 @@ class WarehouseTransferViewModel extends ChangeNotifier {
       }
     } catch (_) {}
 
+    try {
+      final invCfg = await _apiService.getInventoryCostingSettings();
+      if (invCfg.statusCode == 200 && invCfg.data is Map) {
+        final val = invCfg.data['FilterTransferProductsByWarehouseStock'];
+        _filterProductsByWarehouseStock =
+            val == null ? true : (val == true || val == 1 || val.toString().toLowerCase() == 'true');
+      }
+    } catch (_) {
+      final prefs = await SharedPreferences.getInstance();
+      _filterProductsByWarehouseStock =
+          prefs.getBool('cached_filter_transfer_by_warehouse_stock') ?? true;
+    }
+
     if (_fromWarehouseID == null && _warehouses.isNotEmpty) {
       final prefs = await SharedPreferences.getInstance();
       final cachedId = prefs.getInt('selected_warehouse_id');
@@ -103,6 +164,8 @@ class WarehouseTransferViewModel extends ChangeNotifier {
   Future<void> fetchTransfers({
     int page = 1,
     bool append = false,
+    String? fromDate,
+    String? toDate,
     int? warehouseId,
     int? statusFilter,
     String? searchText,
@@ -112,12 +175,28 @@ class WarehouseTransferViewModel extends ChangeNotifier {
     notifyListeners();
 
     try {
+      final cleanSearch = (searchText ?? '').trim();
+      String? effectiveFrom = fromDate;
+      String? effectiveTo = toDate;
+
+      // عند عدم البحث برقم التحويل، تُعرض تحويلات الشهر الحالي فقط؛ وعند البحث يُبحث لأي مدة
+      if (cleanSearch.isEmpty && effectiveFrom == null && effectiveTo == null) {
+        final now = DateTime.now();
+        final lastDay = DateTime(now.year, now.month + 1, 0);
+        effectiveFrom =
+            '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-01';
+        effectiveTo =
+            '${lastDay.year.toString().padLeft(4, '0')}-${lastDay.month.toString().padLeft(2, '0')}-${lastDay.day.toString().padLeft(2, '0')}';
+      }
+
       final res = await _apiService.getTransfers(
         pageNumber: page,
         pageSize: _pageSize,
+        fromDate: effectiveFrom,
+        toDate: effectiveTo,
         warehouseId: warehouseId,
         statusFilter: statusFilter,
-        searchText: searchText,
+        searchText: cleanSearch.isNotEmpty ? cleanSearch : null,
       );
       if (res.statusCode == 200 && res.data is Map) {
         final data = Map<String, dynamic>.from(res.data as Map);
@@ -147,6 +226,8 @@ class WarehouseTransferViewModel extends ChangeNotifier {
     _transferNumber = '';
     _transferDate = DateTime.now();
     _shiftID = null;
+    _deviceName = null;
+    _createdByName = null;
     _isPosted = false;
     _notes = '';
     _clientRequestId = DeviceIdentityHelper.newRequestId();
@@ -171,6 +252,8 @@ class WarehouseTransferViewModel extends ChangeNotifier {
         _fromWarehouseID = doc.fromWarehouseID;
         _toWarehouseID = doc.toWarehouseID;
         _shiftID = doc.shiftID;
+        _deviceName = doc.deviceName;
+        _createdByName = doc.createdByName;
         _isPosted = doc.isPosted;
         _notes = doc.notes ?? '';
         _clientRequestId = DeviceIdentityHelper.newRequestId();
@@ -337,14 +420,23 @@ class WarehouseTransferViewModel extends ChangeNotifier {
     }
 
     _isSaving = true;
+    _lastSaveWasOffline = false;
     _errorMessage = null;
     notifyListeners();
 
     try {
-      final int? validPassedShiftId =
+      int? validPassedShiftId =
           (shiftId != null && shiftId > 0) ? shiftId : null;
+      if (validPassedShiftId == null) {
+        final prefs = await SharedPreferences.getInstance();
+        final cachedShift = prefs.getInt('active_shift_id');
+        if (cachedShift != null && cachedShift > 0) {
+          validPassedShiftId = cachedShift;
+        }
+      }
       final int? effectiveShiftId =
           _transferID > 0 ? (_shiftID ?? validPassedShiftId) : validPassedShiftId;
+      final String deviceName = await DeviceIdentityHelper.getDeviceName();
 
       final payload = {
         'TransferID': _transferID,
@@ -354,27 +446,73 @@ class WarehouseTransferViewModel extends ChangeNotifier {
         'Notes': _notes.trim(),
         'IsPosted': postImmediately,
         if (effectiveShiftId != null) 'ShiftID': effectiveShiftId,
+        'DeviceName': deviceName,
         'ClientRequestId': _clientRequestId,
         'Details': validItems.map((e) => e.toApiJson()).toList(),
       };
 
-      final res = await _apiService.saveTransfer(
-        payload,
-        transferId: _transferID > 0 ? _transferID : null,
-      );
+      try {
+        final res = await _apiService.saveTransfer(
+          payload,
+          transferId: _transferID > 0 ? _transferID : null,
+        );
 
-      if (res.statusCode == 200 && res.data is Map) {
-        final int savedId = (res.data['TransferID'] as num?)?.toInt() ?? 0;
-        if (savedId > 0) {
-          await loadTransferById(savedId);
-          return savedId;
+        if (res.statusCode == 200 && res.data is Map) {
+          final int savedId = (res.data['TransferID'] as num?)?.toInt() ?? 0;
+          if (savedId > 0) {
+            await loadTransferById(savedId);
+            return savedId;
+          }
         }
+        _errorMessage = 'تعذر حفظ سند التحويل.';
+        return null;
+      } catch (e) {
+        if (OfflineSyncService.isNetworkException(e)) {
+          final offlinePayload = {
+            ...payload,
+            '_fromWarehouseName': fromWarehouseName,
+            '_toWarehouseName': toWarehouseName,
+            '_totalQty': totalQty,
+            '_totalCost': totalCost,
+            'Details': validItems.map((item) => item.toPrintJson()).toList(),
+          };
+          await OfflineSyncService.enqueueOfflineTransferStatic(offlinePayload);
+          _lastSaveWasOffline = true;
+          _transferID = 0;
+          _transferNumber = '';
+          _notes = '';
+          _items.clear();
+          _clientRequestId = DeviceIdentityHelper.newRequestId();
+          notifyListeners();
+          return 0;
+        }
+        _errorMessage = DbErrorHelper.format(e);
+        return null;
       }
-      _errorMessage = 'تعذر حفظ سند التحويل.';
-      return null;
+    } finally {
+      _isSaving = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> postTransferById(int transferId) async {
+    if (transferId <= 0) return false;
+    _isSaving = true;
+    _errorMessage = null;
+    notifyListeners();
+    try {
+      final res = await _apiService.postTransfer(transferId);
+      if (res.statusCode == 200) {
+        if (_transferID == transferId) {
+          await loadTransferById(transferId);
+        }
+        return true;
+      }
+      _errorMessage = 'تعذر ترحيل سند التحويل.';
+      return false;
     } catch (e) {
       _errorMessage = DbErrorHelper.format(e);
-      return null;
+      return false;
     } finally {
       _isSaving = false;
       notifyListeners();
@@ -400,6 +538,18 @@ class WarehouseTransferViewModel extends ChangeNotifier {
       _isSaving = false;
       notifyListeners();
     }
+  }
+
+  Future<UnpostImpactResult> checkUnpostImpact() async {
+    if (_transferID <= 0) return UnpostImpactResult();
+    try {
+      final res = await _apiService.checkTransferUnpostImpact(_transferID);
+      if (res.statusCode == 200 && res.data is Map) {
+        return UnpostImpactResult.fromJson(
+            Map<String, dynamic>.from(res.data as Map));
+      }
+    } catch (_) {}
+    return UnpostImpactResult();
   }
 
   Future<bool> unpostCurrentTransfer() async {
@@ -450,6 +600,9 @@ class WarehouseTransferViewModel extends ChangeNotifier {
       'TransferDate': _transferDate.toIso8601String().split('T').first,
       'FromWarehouseName': fromWarehouseName,
       'ToWarehouseName': toWarehouseName,
+      'ShiftID': _shiftID,
+      'DeviceName': _deviceName,
+      'UserName': _createdByName,
       'IsPosted': _isPosted,
       'TotalQty': totalQty,
       'TotalCost': totalCost,

@@ -117,11 +117,21 @@ class ApiService {
     return await _dio.get('/products/for-sales');
   }
 
-  Future<Response> getProductsForRecipeIngredients({int? warehouseId}) async {
-    final queryParams =
-        warehouseId != null ? {'warehouse_id': warehouseId} : null;
-    return await _dio.get('/products/for-recipe-ingredients',
-        queryParameters: queryParams);
+  Future<Response> getProductsForRecipeIngredients({
+    int? warehouseId,
+    bool includeManufactured = false,
+    bool onlyPositiveStock = false,
+    bool forStockTake = false,
+  }) async {
+    final queryParams = <String, dynamic>{};
+    if (warehouseId != null) queryParams['warehouse_id'] = warehouseId;
+    if (includeManufactured) queryParams['include_manufactured'] = true;
+    if (onlyPositiveStock) queryParams['only_positive_stock'] = true;
+    if (forStockTake) queryParams['for_stock_take'] = true;
+    return await _dio.get(
+      '/products/for-recipe-ingredients',
+      queryParameters: queryParams.isNotEmpty ? queryParams : null,
+    );
   }
 
   Future<Response> getProductsForRecipeTarget(
@@ -276,6 +286,23 @@ class ApiService {
     return await _dio.get('/products/barcode/$barcode');
   }
 
+  /// جلب تسعير الصنف للفاتورة (يلتزم بعرض السعر النشط أولاً ثم سياسة تسعير المخزون)
+  Future<Response> getProductPricingForInvoice({
+    String? barcode,
+    int? productId,
+    int? partnerId,
+    int? warehouseId,
+    String invType = 'Sales',
+  }) async {
+    return await _dio.get('/products/pricing-for-invoice', queryParameters: {
+      if (barcode != null && barcode.trim().isNotEmpty) 'barcode': barcode.trim(),
+      if (productId != null && productId > 0) 'product_id': productId,
+      if (partnerId != null && partnerId > 0) 'partner_id': partnerId,
+      if (warehouseId != null && warehouseId > 0) 'warehouse_id': warehouseId,
+      'inv_type': invType,
+    });
+  }
+
   Future<Response> quickAddProduct(Map<String, dynamic> productData) async {
     return await _dio.post('/products/quick-add', data: productData);
   }
@@ -394,6 +421,10 @@ class ApiService {
     return await _dio.get('/purchase-quotes/$quoteId/details');
   }
 
+  Future<Response> getPurchaseQuoteById(int quoteId) async {
+    return await _dio.get('/purchase-quotes/$quoteId');
+  }
+
   // ─── Vouchers (سندات القبض والصرف) ──────────────────────────────────────
 
   /// جلب الفواتير المُرحّلة وغير المسدّدة للشريك
@@ -468,6 +499,16 @@ class ApiService {
     return await _dio.get('/settings/warehouses');
   }
 
+  /// جلب إعدادات تكلفة المخزون وفلترة التحويلات
+  Future<Response> getInventoryCostingSettings() async {
+    return await _dio.get('/settings/inventory-costing');
+  }
+
+  /// فحص أثر إلغاء ترحيل فاتورة المشتريات
+  Future<Response> checkInvoiceUnpostImpact(int invId) async {
+    return await _dio.get('/invoices/$invId/check-unpost-impact');
+  }
+
   /// جلب الطلبات اليومية للتوصيل بالتاريخ
   Future<Response> getDailyOrders(String date) async {
     return await _dio
@@ -486,6 +527,8 @@ class ApiService {
   Future<Response> getTransfers({
     int pageNumber = 1,
     int pageSize = 20,
+    String? fromDate,
+    String? toDate,
     int? warehouseId,
     int? statusFilter,
     String? searchText,
@@ -495,6 +538,10 @@ class ApiService {
       queryParameters: {
         'page_number': pageNumber,
         'page_size': pageSize,
+        if (fromDate != null && fromDate.trim().isNotEmpty)
+          'from_date': fromDate.trim(),
+        if (toDate != null && toDate.trim().isNotEmpty)
+          'to_date': toDate.trim(),
         if (warehouseId != null && warehouseId > 0) 'warehouse_id': warehouseId,
         if (statusFilter != null) 'status_filter': statusFilter,
         if (searchText != null && searchText.trim().isNotEmpty)
@@ -513,9 +560,13 @@ class ApiService {
       '/transfers/product-cost',
       queryParameters: {
         'product_id': productId,
-        'from_warehouse_id': fromWarehouseId,
+        'warehouse_id': fromWarehouseId,
       },
     );
+  }
+
+  Future<Response> checkTransferUnpostImpact(int transferId) async {
+    return await _dio.get('/transfers/$transferId/check-unpost-impact');
   }
 
   Future<Response> saveTransfer(

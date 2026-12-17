@@ -10,6 +10,8 @@ Namespace Models
         Public Property ProductType As Integer
         Public Property WarehouseID As Integer?
         Public Property WarehouseName As String
+        Public Property UserID As Integer?
+        Public Property UserName As String
         Public Property YieldQty As Decimal = 1D
         Public Property BatchTotalCost As Decimal
         Public Property TotalCost As Decimal
@@ -17,6 +19,31 @@ Namespace Models
         Public Property CreatedDate As DateTime
         Public Property IngredientsCount As Integer
         Public Property Details As List(Of RecipeDetail)
+        Public Property CanUserPrintPermission As Boolean = True
+
+        Public ReadOnly Property HasBarcode As Boolean
+            Get
+                Return Not String.IsNullOrWhiteSpace(Barcode)
+            End Get
+        End Property
+
+        Public ReadOnly Property HasWarehouseName As Boolean
+            Get
+                Return Not String.IsNullOrWhiteSpace(WarehouseName)
+            End Get
+        End Property
+
+        Public ReadOnly Property DisplayUserName As String
+            Get
+                Return If(Not String.IsNullOrWhiteSpace(UserName), UserName.Trim(), "النظام")
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowPrintCard As Boolean
+            Get
+                Return RecipeID > 0 AndAlso CanUserPrintPermission
+            End Get
+        End Property
 
         Public Sub New()
             Details = New List(Of RecipeDetail)()

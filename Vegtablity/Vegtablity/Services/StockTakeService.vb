@@ -60,6 +60,8 @@ Namespace Services
                         )
                     )
 
+                    Dim resolvedDeviceName As String = If(Not String.IsNullOrWhiteSpace(header.DeviceName), header.DeviceName.Trim(), Environment.MachineName)
+
                     Dim p As New DynamicParameters()
                     p.Add("@StockTakeID", header.StockTakeID, dbType:=DbType.Int32, direction:=ParameterDirection.InputOutput)
                     p.Add("@StockTakeDate", header.StockTakeDate)
@@ -68,6 +70,8 @@ Namespace Services
                     p.Add("@TotalDifferenceValue", header.TotalDifferenceValue)
                     p.Add("@Notes", header.Notes)
                     p.Add("@DetailsXml", xml.ToString(), dbType:=DbType.Xml)
+                    p.Add("@UserName", header.UserName)
+                    p.Add("@DeviceName", resolvedDeviceName)
 
                     conn.Execute(Helpers.StoredProcedures.SP_STOCKTAKE_SAVE_XML, p, commandType:=CommandType.StoredProcedure)
                     

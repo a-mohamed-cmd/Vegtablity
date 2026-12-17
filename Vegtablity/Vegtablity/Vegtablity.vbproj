@@ -335,6 +335,11 @@
     <Compile Include="ViewModels\WarehouseTransferDashboardViewModel.vb" />
     <Compile Include="ViewModels\CustomerJournalDebtAgingViewModel.vb" />
     <Compile Include="ViewModels\ReportsViewModel.vb" />
+    <Compile Include="Reports\ReportModuleBase.vb" />
+    <Compile Include="Reports\RawPurchasesDetailedReport.vb" />
+    <Compile Include="Reports\RawPurchasesSummaryReport.vb" />
+    <Compile Include="Reports\WarehouseTransfersDetailedReport.vb" />
+    <Compile Include="Reports\WarehouseTransfersByProductReport.vb" />
     <Compile Include="Models\Unit.vb" />
     <Compile Include="Models\Category.vb" />
     <Compile Include="Models\Warehouse.vb" />
@@ -382,6 +387,7 @@
     <Compile Include="Helpers\JournalPrinter.vb" />
     <Compile Include="Helpers\DailyOrdersReportPrinter.vb" />
     <Compile Include="Helpers\ExcelImporter.vb" />
+    <Compile Include="Helpers\CsvImporter.vb" />
     <Compile Include="Views\LicenseWindow.xaml.vb">
       <DependentUpon>LicenseWindow.xaml</DependentUpon>
     </Compile>

@@ -154,7 +154,7 @@ Namespace Helpers
             Return If(val, "")
         End Function
 
-        Private Shared Function NormalizeBarcode(raw As String) As String
+        Friend Shared Function NormalizeBarcode(raw As String) As String
             If String.IsNullOrWhiteSpace(raw) Then Return ""
             Dim s = raw.Trim()
             ' معالجة تحويل Excel للأرقام الطويلة أو الكسور الصفرية مثل 6001234.0

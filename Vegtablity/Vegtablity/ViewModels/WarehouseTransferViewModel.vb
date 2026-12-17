@@ -146,12 +146,68 @@ Namespace ViewModels
             End Get
         End Property
 
+        Public ReadOnly Property CanShowAddButton As Boolean
+            Get
+                Return CurrentPermissions Is Nothing OrElse CurrentPermissions.CanAdd
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowSaveButton As Boolean
+            Get
+                Return CanExecuteSaveDraft(Nothing)
+            End Get
+        End Property
+
         Public ReadOnly Property CanShowPostButton As Boolean
             Get
                 Return CurrentTransfer IsNot Nothing AndAlso CurrentTransfer.TransferID > 0 AndAlso
-                       Not CurrentTransfer.IsPosted AndAlso Not CurrentTransfer.IsCancelled
+                       Not CurrentTransfer.IsPosted AndAlso Not CurrentTransfer.IsCancelled AndAlso
+                       Not _isSaving AndAlso
+                       (CurrentPermissions Is Nothing OrElse CurrentPermissions.CanEdit) AndAlso
+                       CurrentTransfer.FromWarehouseID.HasValue AndAlso CurrentTransfer.FromWarehouseID.Value > 0 AndAlso
+                       CurrentTransfer.ToWarehouseID.HasValue AndAlso CurrentTransfer.ToWarehouseID.Value > 0 AndAlso
+                       CurrentTransfer.FromWarehouseID.Value <> CurrentTransfer.ToWarehouseID.Value AndAlso
+                       _allInvoiceDetails.Any(Function(d) d IsNot Nothing AndAlso d.ProductID > 0 AndAlso d.Quantity > 0D)
             End Get
         End Property
+
+        Public ReadOnly Property CanShowUnpostButton As Boolean
+            Get
+                Return IsTransferPosted AndAlso Not _isSaving AndAlso
+                       (CurrentPermissions Is Nothing OrElse CurrentPermissions.CanEdit)
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowPrintButton As Boolean
+            Get
+                Return CurrentTransfer IsNot Nothing AndAlso CurrentTransfer.TransferID > 0 AndAlso Not _isSaving AndAlso
+                       (CurrentPermissions Is Nothing OrElse CurrentPermissions.CanPrint)
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowImportButton As Boolean
+            Get
+                Return IsEditAllowed AndAlso Not _isSaving AndAlso
+                       (CurrentPermissions Is Nothing OrElse CurrentPermissions.CanAdd OrElse CurrentPermissions.CanEdit)
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowDownloadTemplateButton As Boolean
+            Get
+                Return IsEditAllowed AndAlso
+                       (CurrentPermissions Is Nothing OrElse CurrentPermissions.CanAdd OrElse CurrentPermissions.CanEdit)
+            End Get
+        End Property
+
+        Private Function CanExecuteSaveDraft(obj As Object) As Boolean
+            If _isSaving OrElse Not IsEditAllowed OrElse CurrentTransfer Is Nothing Then Return False
+            If CurrentTransfer.TransferID = 0 AndAlso CurrentPermissions IsNot Nothing AndAlso Not CurrentPermissions.CanAdd Then Return False
+            If CurrentTransfer.TransferID > 0 AndAlso CurrentPermissions IsNot Nothing AndAlso Not CurrentPermissions.CanEdit Then Return False
+            If Not CurrentTransfer.FromWarehouseID.HasValue OrElse CurrentTransfer.FromWarehouseID.Value <= 0 OrElse
+               Not CurrentTransfer.ToWarehouseID.HasValue OrElse CurrentTransfer.ToWarehouseID.Value <= 0 OrElse
+               CurrentTransfer.FromWarehouseID.Value = CurrentTransfer.ToWarehouseID.Value Then Return False
+            Return _allInvoiceDetails.Any(Function(d) d IsNot Nothing AndAlso d.ProductID > 0 AndAlso d.Quantity > 0D)
+        End Function
 
         Public Property NewCommand As ICommand
         Public Property AddItemCommand As ICommand
@@ -174,12 +230,12 @@ Namespace ViewModels
             NewCommand = New RelayCommand(AddressOf ExecuteNew, Function(o) CurrentPermissions Is Nothing OrElse CurrentPermissions.CanAdd)
             AddItemCommand = New RelayCommand(AddressOf ExecuteAddItem, Function(o) IsEditAllowed)
             RemoveItemCommand = New RelayCommand(AddressOf ExecuteRemoveItem, Function(o) IsEditAllowed)
-            SaveCommand = New RelayCommand(AddressOf ExecuteSaveDraft, Function(o) IsEditAllowed AndAlso Not IsSaving)
-            PostCommand = New RelayCommand(AddressOf ExecutePost, Function(o) CanShowPostButton AndAlso Not IsSaving)
-            SaveAndPostCommand = New RelayCommand(AddressOf ExecutePost, Function(o) CanShowPostButton AndAlso Not IsSaving)
-            UnpostCommand = New RelayCommand(AddressOf ExecuteUnpost, Function(o) IsTransferPosted AndAlso Not IsSaving)
+            SaveCommand = New RelayCommand(AddressOf ExecuteSaveDraft, AddressOf CanExecuteSaveDraft)
+            PostCommand = New RelayCommand(AddressOf ExecutePost, Function(o) CanShowPostButton)
+            SaveAndPostCommand = New RelayCommand(AddressOf ExecutePost, Function(o) CanShowPostButton)
+            UnpostCommand = New RelayCommand(AddressOf ExecuteUnpost, Function(o) CanShowUnpostButton)
             DeleteTransferCommand = New RelayCommand(AddressOf ExecuteDelete, Function(o) CanShowDeleteButton AndAlso Not IsSaving)
-            PrintCommand = New RelayCommand(AddressOf ExecutePrint, Function(o) CurrentTransfer IsNot Nothing AndAlso (CurrentPermissions Is Nothing OrElse CurrentPermissions.CanPrint))
+            PrintCommand = New RelayCommand(AddressOf ExecutePrint, Function(o) CanShowPrintButton)
             DownloadTemplateCommand = New RelayCommand(AddressOf ExecuteDownloadTemplate, Function(o) CurrentPermissions Is Nothing OrElse CurrentPermissions.CanAdd)
             ImportExcelCommand = New RelayCommand(AddressOf ExecuteImportExcel, Function(o) IsEditAllowed AndAlso Not IsSaving)
             ToggleGuideCardCommand = New RelayCommand(Sub(o) IsGuideCardOpen = Not IsGuideCardOpen)
@@ -198,21 +254,26 @@ Namespace ViewModels
             OnPropertyChanged(NameOf(IsTransferPosted))
             OnPropertyChanged(NameOf(IsEditAllowed))
             OnPropertyChanged(NameOf(IsTransferLocked))
+            OnPropertyChanged(NameOf(CanShowAddButton))
+            OnPropertyChanged(NameOf(CanShowSaveButton))
             OnPropertyChanged(NameOf(CanShowPostButton))
+            OnPropertyChanged(NameOf(CanShowUnpostButton))
             OnPropertyChanged(NameOf(CanShowDeleteButton))
+            OnPropertyChanged(NameOf(CanShowPrintButton))
+            OnPropertyChanged(NameOf(CanShowImportButton))
+            OnPropertyChanged(NameOf(CanShowDownloadTemplateButton))
             OnPropertyChanged(NameOf(TotalItemsCount))
             CommandManager.InvalidateRequerySuggested()
         End Sub
 
         Private Sub OnTransferHeaderPropertyChanged(sender As Object, e As PropertyChangedEventArgs)
-            If e.PropertyName = NameOf(TransferHeader.IsPosted) OrElse e.PropertyName = NameOf(TransferHeader.TransferID) Then
-                RaiseAllTransferStateProperties()
-            ElseIf e.PropertyName = NameOf(TransferHeader.FromWarehouseID) Then
+            If e.PropertyName = NameOf(TransferHeader.FromWarehouseID) Then
                 If _filterProductsByWarehouseStock Then
                     LoadProductsForCurrentWarehouse()
                 End If
                 RefreshCostsForSelectedFromWarehouse()
             End If
+            RaiseAllTransferStateProperties()
         End Sub
 
         Private Sub LoadReferenceData()
@@ -364,7 +425,7 @@ Namespace ViewModels
             Dim valid = _allInvoiceDetails.Where(Function(d) d IsNot Nothing AndAlso d.ProductID > 0).ToList()
             CurrentTransfer.TotalQty = valid.Sum(Function(d) d.Quantity)
             CurrentTransfer.TotalCost = valid.Sum(Function(d) d.TotalPrice)
-            OnPropertyChanged(NameOf(TotalItemsCount))
+            RaiseAllTransferStateProperties()
         End Sub
 
         Private Function ValidateBeforeSave() As Boolean
@@ -424,7 +485,7 @@ Namespace ViewModels
 
             _isSaving = True
             OnPropertyChanged(NameOf(IsSaving))
-            CommandManager.InvalidateRequerySuggested()
+            RaiseAllTransferStateProperties()
 
             Try
                 If String.IsNullOrWhiteSpace(CurrentTransfer.ClientRequestId) Then
@@ -443,7 +504,7 @@ Namespace ViewModels
             Finally
                 _isSaving = False
                 OnPropertyChanged(NameOf(IsSaving))
-                CommandManager.InvalidateRequerySuggested()
+                RaiseAllTransferStateProperties()
             End Try
         End Sub
 
@@ -462,6 +523,7 @@ Namespace ViewModels
 
             _isSaving = True
             OnPropertyChanged(NameOf(IsSaving))
+            RaiseAllTransferStateProperties()
             Try
                 Dim uid = If(Session.CurrentUser IsNot Nothing, Session.CurrentUser.UserID, 1)
                 _transferService.UnpostTransfer(CurrentTransfer.TransferID, uid)
@@ -472,7 +534,7 @@ Namespace ViewModels
             Finally
                 _isSaving = False
                 OnPropertyChanged(NameOf(IsSaving))
-                CommandManager.InvalidateRequerySuggested()
+                RaiseAllTransferStateProperties()
             End Try
         End Sub
 

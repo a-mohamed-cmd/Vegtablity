@@ -86,6 +86,11 @@
        - **الجرد الآلي (`[Inventory].[trg_StockTake_Approve]`):**
          - `[Inventory].[sp_StockTake_Approve_StockEffects]` ← تسوية أرصدة `ProductStock` للمستودع المحفوظ في ورقة الجرد.
          - `[Inventory].[sp_StockTake_Approve_Journals]` ← تسجيل قيود العجز والزيادة باستخدام حساب المخزن `Warehouses.AccountID`.
+       - **الوصفات والتصنيع (`[Inventory].[sp_Recipe_GetByProduct]`):**
+         - `[Inventory].[sp_Recipe_ResolveDetailsCosts]` ← حلّ سياسة التكلفة وحساب تكلفة كل مكوّن مرة واحدة في `#RecipeDetailsCost`.
+         - `[Inventory].[sp_Recipe_GetByProduct_Header]` ← إرجاع رأس الوصفة وإجمالي التكلفة من `#RecipeDetailsCost`.
+         - `[Inventory].[sp_Recipe_GetByProduct_Details]` ← إرجاع تفاصيل المكونات وتكاليفها من `#RecipeDetailsCost`.
+       - **إعدادات التسعير والتكلفة الموحدة:** يجب استدعاء `[Settings].[sp_InventoryCostingSettings_Get]` (`@ReturnResultSet = 0` + معاملات `OUTPUT`) داخل أي إجراء مخزن أو تريجر لقراءة سياسات التسعير، ويُمنع الاستعلام المباشر عن جدول `[Settings].[InventoryCostingSettings]` في الإجراءات المستهلكة؛ كما يُرجع `[Inventory].[sp_Inventory_GetProductCostByPolicy]` التنفيذ إلى `[Inventory].[sp_Inventory_ResolveCost]`.
        - **الأرشفة وبوابات الدفع:** `[Sales].[sp_CancelledInvoice_SaveSnapshot]` و`[Sales].[sp_InvoicePaymentLink_RevertToPending]`.
    - هذا التقسيم يسهّل الصيانة والتحليل والاختبار، ويحقق مبدأ **MVVM** بالكامل داخل قاعدة البيانات.
 
@@ -185,6 +190,45 @@ END
    - في شاشات الإدخال والعرض المرتبطة، يجب إعادة استخدام أدوات `Controls/` المعتمدة وتوسيعها عند اللزوم بدلاً من بناء واجهات عامة متكررة:
      - سطور الفواتير وإجمالياتها: `InvoiceItemRowControl` و `InvoiceTotalsCardControl` (نفس تصميم وسطّر فاتورة المبيعات في الوحدات الشبيهة كالتحويلات المخزنية).
      - سطور الوحدات الأخرى: `QuoteItemRowControl`, `RecipeItemRowControl`, `WastageItemRowControl`, `StockTakeItemRowControl`, `VoucherRowControl`, `VoucherSmartFilterControl`, `JournalRowControl`, `ReportRowControl`, `PartnerCardControl`, `PaymentGatewayLinkRowControl`, `PayrollRowControl`, `AttendanceRowControl`, `LeaveRowControl`, `EndOfServiceRowControl`, `DocumentAlertRowControl`, `SalesDiscountProductRowControl`, `SetupReadinessBannerControl`, `AccountTreeControl`.
+
+5. **تطبيق Flutter (`Vegtablity_App\lib\controls\` و`Vegtablity_App\lib\widgets\`) — إلزامية `NumericMathBox` و`CatalogScannerPickerPage`:**
+   - **يجب استخدام [numeric_math_box.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/controls/numeric_math_box.dart) (`NumericMathBox`) في أي موضع إدخال عددي أو أرقام صحيحة أو كسور عشرية (`decimal` / `int` / `double`)** داخل تطبيق Flutter (الكميات، الأسعار، التكاليف، الخصومات، المبالغ، الكمية المنتجة، الأرصدة، الأعداد الصحيحة).
+   - **يُمنع** استخدام `TextField` أو `TextFormField` تقليدي مع `TextInputType.number` أو `TextInputType.numberWithOptions` لإدخال الأرقام أو المبالغ؛ لضمان التحديد التلقائي عند التركيز، وتحويل الأرقام العربية، ودعم العمليات الحسابية (`+`, `-`, `*`, `/`, `%`, `()`)، وتنسيق الدقة العشرية (`decimalPlaces`)، والخروج الآمن وإخفاء لوحة الإدخال تلقائياً عند الضغط على علامة الصح/Enter (`dismissKeyboard`).
+   - **إلزامية استخدام [catalog_scanner_picker_page.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/widgets/catalog_scanner_picker_page.dart) (`CatalogScannerPickerPage`) لأي عرض أو اختيار للأصناف في تطبيق Flutter:**
+     - **يُمنع** بناء شاشات أو نوافذ منبثقة مكررة ومتفرقة لعرض الأصناف واختيارها داخل شاشات المبيعات والمشتريات والوصفات والهوالك والتحويلات أو أي شاشة جديدة؛ يجب الاعتماد على [CatalogScannerPickerPage](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/widgets/catalog_scanner_picker_page.dart) وتوسيعها عند الحاجة (مثل تمرير `customProductLoader` و`preferSalePrice` و`searchMode`) لضمان توحيد تجربة البحث السريع في الذاكرة، وخيار التثبيت (`تثبيت`)، وماسح الباركود بالكاميرا، والإضافة السريعة لصنف جديد، وشارة الكمية المضافة، والعودة المباشرة للعربة/المستند.
+
+6. **الاعتماد على الرموز في الأزرار والنصوص عند الضرورة القصوى (`Icon-First Buttons & Tag/Tooltip`):**
+   - في كلٍّ من **WPF** و**Flutter**، يجب الاعتماد بشكل رئيسي على **الرموز/الأيقونات** في الأزرار بدلاً من النصوص لتوفير المساحة والحفاظ على نظافة الواجهة، ويُكتفى بالنصوص داخل الأزرار في **أضيق الظروف** فقط (عندما يتعذر فهم الوظيفة بالرمز وحده أو للأزرار الرئيسية الحرجة).
+   - **إلزامية إضافة وسم نصي (`Tag` / `ToolTip` / `tooltip`):** عند تصميم زر يعتمد على رمز/أيقونة، يجب تمرير النص التوضيحي في وسم الزر:
+     - **في WPF:** إسناد النص التوضيحي إلى خاصيتي `Tag="..."` و`ToolTip="..."` على عنصر `Button` (مع الحفاظ على ربط `Tag="{Binding}"` إذا احتاجه معالج الحدث في جداول العرض والاعتماد على `ToolTip`).
+     - **في Flutter:** إسناد النص التوضيحي إلى `tooltip: '...'` (أو تغليف الزر بـ `Tooltip(message: '...', ...)` مع `Semantics(label: '...', button: true)` للأزرار المخصصة).
+   - **الرمز الرسمي المعتمد لزر الترحيل / الاعتماد (`Post` / `Approve`):**
+     - يُعتمد الرمز المتجهي الأخضر المستخدم في جدول سندات الصرف ([VoucherRowControl.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Controls/VoucherRowControl.xaml#L159-L167)) كرمز قياسي موحّد لزر الترحيل المباشر في جداول العرض واللوحات وبطاقات السجل في **WPF**:
+       - `Path Data="M12,2C6.48,2 2,6.48 2,12C2,17.52 6.48,22 12,22C17.52,22 22,17.52 22,12C22,6.48 17.52,2 12,2ZM10,17L5,12L6.41,10.59L10,14.17L17.59,6.58L19,8L10,17Z"`
+       - اللون المعتمد: `Fill="#16A34A"` مع `Stretch="Uniform"` (مقاس `16x16` في جداول اللوحات و`15x15` في أزرار بطاقات السجل).
+       - وفي **Flutter** يُستخدم ما يكافئه (`Icons.check_circle_rounded` أو `Icons.check_circle_outline_rounded` باللون الأخضر `#16A34A`).
+
+7. **الظهور الديناميكي للأزرار وفق شروط التحقق مع الإبقاء على حراسة التنفيذ (`Dynamic Validation-Driven Button Visibility & CanExecute Guards`):**
+   - في جميع شاشات المستندات والعمليات في كلٍّ من **WPF** و**Flutter** (الفواتير، التحويلات المخزنية، التوالف، الجرد، عروض الأسعار، نقطة البيع، السندات)، يجب أن يظهر كل زر إجراء **ديناميكياً فقط عند تحقق شروط الصلاحية والتحقق (`Validation`) وحالة المستند**، ويُخفى تماماً (`Visibility.Collapsed` في WPF / عدم عرض الزر أو إخفاؤه شرطياً في Flutter) عند عدم تحققها **بدلاً من إظهاره مفعّلاً قبل الجاهزية أو باهتاً معطّلاً (`IsEnabled=False` / `onPressed: null`)**.
+   - **الضوابط الإلزامية للظهور حسب الإجراء:**
+     - **زر الحفظ (`Save`):** يظهر فقط عندما يكون المستند قابلاً للتعديل وتتحقق كامل شروط `Validation` (مثل اختيار الشريك/المستودع، وجود صنف واحد صالح على الأقل، صحة حساب الدفع عند وجود مدفوع، وعدم ترحيل المستند مع توفر صلاحية الإضافة/التعديل)، وتُحدَّث خصائص الظهور لحظياً مع كل تعديل في الحقول أو السطور (`NotifyActionButtonStates`).
+     - **زر الترحيل / الاعتماد (`Post` / `Approve`):** لا يظهر إطلاقاً قبل الحفظ، وإنما يظهر **فقط بعد الحفظ كمسودة** (`ID > 0` وغير مرحّل ومع توفر صلاحية التعديل/الاعتماد).
+     - **أزرار الطباعة والتصدير والروابط (`Print` / `Export` / `SendPaymentLink`):** تظهر فقط عند توفر الصلاحية وجاهزية المستند (مثل `ID > 0` للطباعة أو إصدار رابط الدفع).
+     - **أزرار إلغاء الترحيل والحذف (`Unpost` / `Delete`):** يظهر زر إلغاء الترحيل فقط للمستند المرحّل بعد الحفظ مع توفر الصلاحية، ويظهر زر الحذف فقط للمسودة المحفوظة غير المرحّلة مع توفر صلاحية الحذف.
+   - **الإبقاء على حراسة التنفيذ (`Defense-in-Depth`):** إخفاء الزر لا يُلغي شرط الحماية في منطق الأمر أو المعالج؛ يجب الإبقاء على دوال `CanExecute` في **WPF** وفحوصات المنع (`isLoading` / validation guards) في **Flutter** متزامنة مع شروط الظهور نفسها كطبقة أمان ثانية تمنع أي تنفيذ عرضي أو مضاعف.
+
+8. **التصميم القياسي المعتمد لبطاقات السجل في القوائم الجانبية (`Standard History Card Layout — المرجع: بطاقة سجل الجرد`):**
+   - يُعتمد تصميم بطاقة سجل الجرد في [StockTakePage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/StockTakePage.xaml#L197-L257) كالتصميم القياسي الإلزامي لأي بطاقة سجل مستندات يتم إنشاؤها أو تعديلها لاحقاً (في **WPF** و**Flutter** بما يلائم الشاشة)، وذلك وفق البنية الشبكية التالية:
+     - **أعلى البطاقة — جهة البداية (`Grid.Row="0", Grid.Column="0"` / Top-Right RTL):**
+       - السطر الأول: **رقم المستند (`#ID`)** بخط عريض ولون مميّز، يليه **التاريخ والوقت (`dd/MM/yyyy HH:mm`)**.
+       - السطر الثاني (مخصّص ومستقل): **اسم المستخدم (`👤 UserName`)**، وإذا توفّر اسم الجهاز يُعرض بجانبه (`• 💻 DeviceName`).
+     - **أعلى البطاقة — جهة النهاية (`Grid.Row="0", Grid.Column="1"` / Top-Left RTL):**
+       - **أزرار الإجراءات الأيقونية فقط (بدون أي شارات أو نصوص حالة مثل «معتمد» أو «مرحل» أو «مسودة»)**؛ بحيث تعبّر الأزرار نفسها عن حالة المستند وفق البند **7.7** (مثل: زر الاعتماد/الترحيل بالرمز المعتمد الموحّد `Path Data="M12,2C6.48,2 2,6.48 2,12C2,17.52 6.48,22 12,22C17.52,22 22,17.52 22,12C22,6.48 17.52,2 12,2ZM10,17L5,12L6.41,10.59L10,14.17L17.59,6.58L19,8L10,17Z"` بلون `#16A34A` يظهر للمسودة غير المعتمدة ويختفي بعد الاعتماد، مع التبديل المنطقي لزر إلغاء الترحيل `↩️` عند توفره وصلاحيته، بجانب زر الطباعة `🖨️` مع `Tag` و`ToolTip`).
+     - **أسفل البطاقة (`Grid.Row="1", Grid.ColumnSpan="2"`):**
+       - السطر الأول: **المستودع / الجهة المرتبطة** (`WarehouseName` أو ما يكافئها).
+       - السطر الثاني (يظهر فقط عند وجود نص): **الملاحظات (`Notes`)** مقصوصة بـ `TextTrimming="CharacterEllipsis"`.
+       - السطر الأخير (مستقل ومخصّص): **القيمة المالية / التكلفة / الفرق المالي** بتسمية واضحة وقيمة بارزة (`N3`).
+   - كما يجب استبدال أي فلتر حالة أو قائمة اختيار داخل منطقة السجل بأداة النظام المعتمدة `SearchableDropdown` بدلاً من `ComboBox`، وامتداد البطاقة بعرض القائمة كاملاً (`HorizontalAlignment="Stretch"`).
 
 ---
 

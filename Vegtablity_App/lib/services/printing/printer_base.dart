@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sunmi_printer_plus/sunmi_printer_plus.dart';
 
 class PrinterBase {
@@ -25,9 +26,35 @@ class PrinterBase {
 
   static String getCurrencySymbol(Map<String, dynamic>? companySettings,
       {bool isArabic = true}) {
-    final rawCurrency = companySettings?['CurrencySymbol']?.toString() ?? '';
+    final rawCurrency = companySettings?['CurrencySymbol']?.toString().trim() ?? '';
     if (rawCurrency.isEmpty) return isArabic ? 'د.ك' : 'KWD';
+    if (rawCurrency.contains('/')) {
+      final parts = rawCurrency.split('/');
+      return isArabic ? parts.first.trim() : parts.last.trim();
+    }
     return rawCurrency;
+  }
+
+  /// قراءة العملة المحفوظة محلياً في SharedPreferences أولاً ثم إعدادات الشركة
+  static Future<String> getSavedCurrencySymbol(
+    Map<String, dynamic>? companySettings, {
+    bool isArabic = true,
+  }) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = (prefs.getString('currency_symbol') ??
+              prefs.getString('cached_currency_symbol') ??
+              '')
+          .trim();
+      if (saved.isNotEmpty) {
+        if (saved.contains('/')) {
+          final parts = saved.split('/');
+          return isArabic ? parts.first.trim() : parts.last.trim();
+        }
+        return saved;
+      }
+    } catch (_) {}
+    return getCurrencySymbol(companySettings, isArabic: isArabic);
   }
 
   /// Robust product name resolver checking all possible API/Database keys
@@ -38,6 +65,8 @@ class PrinterBase {
         item['Name'] ??
         item['product_name'] ??
         item['ProductName'] ??
+        item['IngredientName'] ??
+        item['ingredientName'] ??
         item['ItemName'] ??
         item['item_name'] ??
         item['productName'] ??

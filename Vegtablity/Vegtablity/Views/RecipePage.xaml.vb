@@ -11,7 +11,6 @@ Namespace Views
         Inherits UserControl
 
         Private _isSidebarVisible As Boolean = True
-        Private _isFilterVisible As Boolean = True
 
         Public Sub New()
             InitializeComponent()
@@ -24,6 +23,10 @@ Namespace Views
             If vm Is Nothing Then Return
             AddHandler vm.RecipeLoaded, AddressOf OnRecipeLoaded
             AddHandler vm.RequestSnackbar, AddressOf ShowSnackbar
+
+            If RecipesListView IsNot Nothing Then
+                AddHandler RecipesListView.MouseLeftButtonUp, AddressOf RecipesListView_MouseLeftButtonUp
+            End If
 
             If vm.SelectedTargetProduct IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(vm.SelectedTargetProduct.ProductName) Then
                 Dispatcher.BeginInvoke(New Action(Sub()
@@ -39,6 +42,14 @@ Namespace Views
                     End Sub), System.Windows.Threading.DispatcherPriority.Loaded)
                 End If
             End If
+        End Sub
+
+        Private Sub RecipesListView_MouseLeftButtonUp(sender As Object, e As MouseButtonEventArgs)
+            Dim vm = TryCast(Me.DataContext, RecipeViewModel)
+            If vm Is Nothing OrElse RecipesListView Is Nothing Then Return
+            If FindVisualParent(Of Button)(TryCast(e.OriginalSource, DependencyObject)) IsNot Nothing Then Return
+            Dim selected = TryCast(RecipesListView.SelectedItem, Recipe)
+            vm.ForceLoadRecipe(selected)
         End Sub
 
         Private Sub ShowSnackbar(message As String)
@@ -65,148 +76,55 @@ Namespace Views
             End Sub), System.Windows.Threading.DispatcherPriority.Loaded)
         End Sub
 
-        ' ── 📄 Export PDF & 📊 Export Excel ──────────────────────────────────
-        Private Sub BtnExportPdf_Click(sender As Object, e As RoutedEventArgs)
-            Dim vm = TryCast(Me.DataContext, RecipeViewModel)
-            If vm Is Nothing OrElse vm.SelectedTargetProduct Is Nothing Then
-                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.Recipe.SelectProductBeforeExport, Errors.SystemMessages.Common.DefaultWarningTitle, "RecipePage")
-                Return
-            End If
-
-            Try
-                Dim recipeSvc As New Services.RecipeService()
-                Dim recipeData = recipeSvc.GetRecipeByProduct(vm.SelectedTargetProduct.ProductID, vm.SelectedWarehouseID)
-
-                If recipeData Is Nothing OrElse recipeData.Details Is Nothing OrElse recipeData.Details.Count = 0 Then
-                    recipeData = New Recipe With {
-                        .ProductID = vm.SelectedTargetProduct.ProductID,
-                        .ProductName = vm.SelectedTargetProduct.ProductName,
-                        .Notes = vm.Notes,
-                        .TotalCost = vm.TotalRecipeCost,
-                        .Details = vm.CurrentRecipeDetails.ToList()
-                    }
-                End If
-
-                If recipeData.Details IsNot Nothing Then
-                    For Each d In recipeData.Details
-                        If String.IsNullOrWhiteSpace(d.IngredientName) OrElse String.IsNullOrWhiteSpace(d.IngredientBarcode) Then
-                            Dim p = vm.RawMaterialProducts.FirstOrDefault(Function(item) item.ProductID = d.IngredientProductID)
-                            If p IsNot Nothing Then
-                                If String.IsNullOrWhiteSpace(d.IngredientName) Then d.IngredientName = p.ProductName
-                                If String.IsNullOrWhiteSpace(d.IngredientBarcode) Then d.IngredientBarcode = p.Barcode
-                                If String.IsNullOrWhiteSpace(d.UnitName) Then d.UnitName = p.UnitName
-                            End If
-                        End If
-                    Next
-                End If
-
-                Dim whName As String = ""
-                If vm.SelectedWarehouseID.HasValue AndAlso vm.Warehouses IsNot Nothing Then
-                    Dim wh = vm.Warehouses.FirstOrDefault(Function(w) w.WarehouseID = vm.SelectedWarehouseID.Value)
-                    If wh IsNot Nothing Then whName = wh.WarehouseName
-                End If
-
-                Helpers.ReportExporter.ExportRecipeToPdf(recipeData, whName)
-            Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "تعذر تصدير الوصفة إلى PDF")
-            End Try
-        End Sub
-
-        Private Sub BtnExportExcel_Click(sender As Object, e As RoutedEventArgs)
-            Dim vm = TryCast(Me.DataContext, RecipeViewModel)
-            If vm Is Nothing OrElse vm.SelectedTargetProduct Is Nothing Then
-                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.Recipe.SelectProductBeforeExport, Errors.SystemMessages.Common.DefaultWarningTitle, "RecipePage")
-                Return
-            End If
-
-            Try
-                Dim recipeSvc As New Services.RecipeService()
-                Dim recipeData = recipeSvc.GetRecipeByProduct(vm.SelectedTargetProduct.ProductID, vm.SelectedWarehouseID)
-
-                If recipeData Is Nothing OrElse recipeData.Details Is Nothing OrElse recipeData.Details.Count = 0 Then
-                    recipeData = New Recipe With {
-                        .ProductID = vm.SelectedTargetProduct.ProductID,
-                        .ProductName = vm.SelectedTargetProduct.ProductName,
-                        .Notes = vm.Notes,
-                        .TotalCost = vm.TotalRecipeCost,
-                        .Details = vm.CurrentRecipeDetails.ToList()
-                    }
-                End If
-
-                If recipeData.Details IsNot Nothing Then
-                    For Each d In recipeData.Details
-                        If String.IsNullOrWhiteSpace(d.IngredientName) OrElse String.IsNullOrWhiteSpace(d.IngredientBarcode) Then
-                            Dim p = vm.RawMaterialProducts.FirstOrDefault(Function(item) item.ProductID = d.IngredientProductID)
-                            If p IsNot Nothing Then
-                                If String.IsNullOrWhiteSpace(d.IngredientName) Then d.IngredientName = p.ProductName
-                                If String.IsNullOrWhiteSpace(d.IngredientBarcode) Then d.IngredientBarcode = p.Barcode
-                                If String.IsNullOrWhiteSpace(d.UnitName) Then d.UnitName = p.UnitName
-                            End If
-                        End If
-                    Next
-                End If
-
-                Dim whName As String = ""
-                If vm.SelectedWarehouseID.HasValue AndAlso vm.Warehouses IsNot Nothing Then
-                    Dim wh = vm.Warehouses.FirstOrDefault(Function(w) w.WarehouseID = vm.SelectedWarehouseID.Value)
-                    If wh IsNot Nothing Then whName = wh.WarehouseName
-                End If
-
-                Helpers.ReportExporter.ExportRecipeToCsv(recipeData, whName)
-            Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "تعذر تصدير الوصفة إلى Excel")
-            End Try
-        End Sub
-
-        ' ── ☰ Hamburger: toggle recipe list sidebar with smooth animation ─────
+        ' ── ☰ Hamburger & ⛶ Focus Table Toggle ───────────────────────────────
         Private Sub BtnToggleSidebar_Click(sender As Object, e As RoutedEventArgs)
-            _isSidebarVisible = Not _isSidebarVisible
+            SetSidebarVisible(Not _isSidebarVisible)
+        End Sub
 
-            Dim targetWidth As Double = If(_isSidebarVisible, 350, 0)
+        Private Sub BtnToggleTableFocus_Click(sender As Object, e As RoutedEventArgs)
+            Dim vm = TryCast(Me.DataContext, RecipeViewModel)
+            If vm Is Nothing Then Return
+            Dim enterFocusMode = _isSidebarVisible OrElse vm.IsHeaderCardExpanded
+            If enterFocusMode Then
+                SetSidebarVisible(False)
+                vm.IsHeaderCardExpanded = False
+                If BtnToggleTableFocus IsNot Nothing Then
+                    BtnToggleTableFocus.Content = "🗗"
+                    BtnToggleTableFocus.Tag = "إرجاع عرض السجل وبيانات الوصفة"
+                End If
+            Else
+                SetSidebarVisible(True)
+                vm.IsHeaderCardExpanded = True
+                If BtnToggleTableFocus IsNot Nothing Then
+                    BtnToggleTableFocus.Content = "⛶"
+                    BtnToggleTableFocus.Tag = "توسيع مساحة جدول المكونات (إخفاء السجل والرأس)"
+                End If
+            End If
+        End Sub
+
+        Private Sub SetSidebarVisible(visible As Boolean)
+            If _isSidebarVisible = visible Then Return
+            _isSidebarVisible = visible
+
+            Dim targetWidth As Double = If(_isSidebarVisible, 320, 0)
+            Dim targetMargin As Thickness = If(_isSidebarVisible, New Thickness(0, 0, 10, 0), New Thickness(0))
+            SidebarBorder.Margin = targetMargin
+
             Dim widthAnim As New DoubleAnimation() With {
                 .To = targetWidth,
-                .Duration = New Duration(TimeSpan.FromMilliseconds(300)),
+                .Duration = New Duration(TimeSpan.FromMilliseconds(260)),
                 .EasingFunction = New CubicEase() With {.EasingMode = If(_isSidebarVisible, EasingMode.EaseOut, EasingMode.EaseIn)}
             }
             SidebarBorder.BeginAnimation(Border.MaxWidthProperty, widthAnim)
 
             Dim opacityAnim As New DoubleAnimation() With {
                 .To = If(_isSidebarVisible, 1.0, 0.0),
-                .Duration = New Duration(TimeSpan.FromMilliseconds(250)),
+                .Duration = New Duration(TimeSpan.FromMilliseconds(220)),
                 .EasingFunction = New CubicEase() With {.EasingMode = EasingMode.EaseInOut}
             }
             SidebarBorder.BeginAnimation(UIElement.OpacityProperty, opacityAnim)
 
             BtnToggleSidebar.ToolTip = If(_isSidebarVisible, "إخفاء قائمة الوصفات", "إظهار قائمة الوصفات")
-        End Sub
-
-        ' ── 🔍 Toggle collapsible filter box in sidebar with animation ───────
-        Private Sub BtnToggleFilter_Click(sender As Object, e As RoutedEventArgs)
-            _isFilterVisible = Not _isFilterVisible
-
-            If _isFilterVisible Then
-                FilterCardBorder.Visibility = Visibility.Visible
-                Dim fadeIn As New DoubleAnimation() With {
-                    .From = 0.0,
-                    .To = 1.0,
-                    .Duration = New Duration(TimeSpan.FromMilliseconds(200)),
-                    .EasingFunction = New CubicEase() With {.EasingMode = EasingMode.EaseOut}
-                }
-                FilterCardBorder.BeginAnimation(UIElement.OpacityProperty, fadeIn)
-                BtnToggleFilter.Content = "🔍 تصفية ▼"
-            Else
-                Dim fadeOut As New DoubleAnimation() With {
-                    .From = 1.0,
-                    .To = 0.0,
-                    .Duration = New Duration(TimeSpan.FromMilliseconds(150)),
-                    .EasingFunction = New CubicEase() With {.EasingMode = EasingMode.EaseIn}
-                }
-                AddHandler fadeOut.Completed, Sub(s, ev)
-                                                  FilterCardBorder.Visibility = Visibility.Collapsed
-                                              End Sub
-                FilterCardBorder.BeginAnimation(UIElement.OpacityProperty, fadeOut)
-                BtnToggleFilter.Content = "🔍 تصفية ◀"
-            End If
         End Sub
 
         ' ── SearchableDropdown: Target Product search & selection ─────────────
@@ -300,6 +218,15 @@ Namespace Views
         End Sub
 
         ' ── Visual Tree helpers ───────────────────────────────────────────────
+        Private Function FindVisualParent(Of T As DependencyObject)(child As DependencyObject) As T
+            Dim current = child
+            While current IsNot Nothing
+                If TypeOf current Is T Then Return DirectCast(current, T)
+                current = System.Windows.Media.VisualTreeHelper.GetParent(current)
+            End While
+            Return Nothing
+        End Function
+
         Private Function FindVisualChild(Of T As DependencyObject)(parent As DependencyObject) As T
             If parent Is Nothing Then Return Nothing
             For i As Integer = 0 To System.Windows.Media.VisualTreeHelper.GetChildrenCount(parent) - 1

@@ -44,8 +44,16 @@ async def save_recipe(
         raise HTTPException(status_code=400, detail="يجب أن تكون الكمية المنتجة من الوصفة أكبر من صفر")
 
     service = RecipeService()
+    effective_user_id = payload.get("UserID") or payload.get("user_id") or user_id
     try:
-        recipe_id = service.save_recipe(product_id, notes, details, warehouse_id, yield_qty=yield_qty)
+        recipe_id = service.save_recipe(
+            product_id,
+            notes,
+            details,
+            warehouse_id,
+            yield_qty=yield_qty,
+            user_id=effective_user_id,
+        )
         return {"RecipeID": recipe_id, "message": "تم حفظ الوصفة وتحديث أسعار التكلفة بنجاح"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

@@ -11,6 +11,7 @@ import '../providers/voucher_provider.dart';
 import '../core/localization/app_localizations.dart';
 import '../core/utils/app_snackbar.dart';
 import '../errors/snap_message_service.dart';
+import '../controls/numeric_math_box.dart';
 import 'pos_screen.dart';
 
 double _parseDouble(dynamic value) {
@@ -1559,9 +1560,9 @@ class _InvoiceDetailsBottomSheetState
                           ),
                           const SizedBox(height: 16),
                         ],
-                        TextField(
+                        NumericMathBox(
                           controller: controller,
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          decimalPlaces: 3,
                           textAlign: TextAlign.center,
                           style: const TextStyle(
                               color: Color(0xFF0F766E),
@@ -1660,18 +1661,17 @@ class _InvoiceDetailsBottomSheetState
                                   ],
                                 ),
                                 const SizedBox(height: 6),
-                                TextField(
+                                NumericMathBox(
                                   controller: sController,
-                                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                  decimalPlaces: 3,
                                   style: const TextStyle(color: Color(0xFF0F766E), fontWeight: FontWeight.bold),
                                   decoration: InputDecoration(
                                     labelText: context.tr('di_payment_amount_single'),
                                     labelStyle: const TextStyle(color: Color(0xFF64748B), fontSize: 12),
                                     contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                                   ),
-                                  onChanged: (val) {
-                                    final double parsed = double.tryParse(val) ?? 0.0;
-                                    s['Amount'] = parsed;
+                                  onValueChanged: (val) {
+                                    s['Amount'] = val;
                                     setDialogState(() {});
                                   },
                                 ),

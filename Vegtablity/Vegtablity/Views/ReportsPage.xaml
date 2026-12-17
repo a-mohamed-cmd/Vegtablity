@@ -143,8 +143,8 @@
         <!-- ======================================================= -->
         <Border x:Name="SidebarBorder"
                 Grid.Column="0"
-                Width="255"
-                MaxWidth="255"
+                Width="270"
+                MaxWidth="270"
                 Margin="0,0,12,0"
                 ClipToBounds="True"
                 Style="{StaticResource CardBorder}"
@@ -153,11 +153,12 @@
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
 
                 <!-- Sidebar Header + Collapse Button -->
-                <Grid Grid.Row="0" Margin="4,0,4,10">
+                <Grid Grid.Row="0" Margin="4,0,4,8">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
@@ -174,7 +175,8 @@
 
                     <Button Grid.Column="1"
                             Click="BtnToggleSidebar_Click"
-                            ToolTip="طي القائمة الجانبية"
+                            Tag="طي القائمة الجانبية"
+                            ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
                             Background="#F1F5F9"
                             Foreground="#475569"
                             BorderBrush="#E2E8F0"
@@ -197,57 +199,128 @@
                     </Button>
                 </Grid>
 
-                <Separator Grid.Row="1" Background="#F1F5F9" Margin="0,0,0,8"/>
+                <!-- Sidebar Quick Filter Search -->
+                <Border Grid.Row="1"
+                        Background="#F8FAFC"
+                        BorderBrush="#CBD5E1"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Height="32"
+                        Padding="8,0"
+                        Margin="2,0,2,8">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="🔍" FontSize="11.5" Foreground="#64748B" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <Grid Grid.Column="1">
+                            <TextBox x:Name="TxtSidebarSearch"
+                                     Text="{Binding SidebarSearchText, UpdateSourceTrigger=PropertyChanged}"
+                                     Background="Transparent"
+                                     BorderThickness="0"
+                                     FontSize="11.5"
+                                     FontWeight="SemiBold"
+                                     Foreground="#0F172A"
+                                     VerticalContentAlignment="Center"/>
+                            <TextBlock Text="ابحث في التقارير..."
+                                       FontSize="11"
+                                       Foreground="#94A3B8"
+                                       VerticalAlignment="Center"
+                                       IsHitTestVisible="False">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Text, ElementName=TxtSidebarSearch}" Value="">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
+                        <Button Grid.Column="2"
+                                Content="✕"
+                                Tag="مسح البحث"
+                                ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                Command="{Binding ClearSidebarSearchCommand}"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                Foreground="#64748B"
+                                FontWeight="Bold"
+                                Cursor="Hand"
+                                Padding="4,0"/>
+                    </Grid>
+                </Border>
 
-                <!-- Report Navigation ListBox (Indices 0..14 preserved 100%) -->
-                <ListBox Grid.Row="2"
+                <Separator Grid.Row="2" Background="#F1F5F9" Margin="0,0,0,6"/>
+
+                <!-- Grouped Report Navigation ListBox (TabIndex 0..22 preserved 100%) -->
+                <ListBox Grid.Row="3"
                          x:Name="ReportListBox"
                          BorderThickness="0"
                          Background="Transparent"
-                         SelectedIndex="{Binding SelectedReportTab, Mode=TwoWay}"
+                         ItemsSource="{Binding ReportNavItemsView}"
+                         SelectedValue="{Binding SelectedReportTab, Mode=TwoWay}"
+                         SelectedValuePath="TabIndex"
                          ItemContainerStyle="{StaticResource NavListItem}"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                          ScrollViewer.VerticalScrollBarVisibility="Auto">
-                    <!-- 0 -->
-                    <ListBoxItem Content="📦 أرباح الأصناف والمنتجات"/>
-                    <!-- 1 -->
-                    <ListBoxItem Content="🧾 أرباح الفواتير التفصيلي"/>
-                    <!-- 2 -->
-                    <ListBoxItem Content="📅 المبيعات اليومية / الشهرية"/>
-                    <!-- 3 -->
-                    <ListBoxItem Content="🏆 مبيعات العملاء - أقوى شركاء"/>
-                    <!-- 4 -->
-                    <ListBoxItem Content="⏳ أعمار الديون - فواتير متأخرة"/>
-                    <!-- 5 -->
-                    <ListBoxItem Content="🏢 جرد وتقييم المخزون"/>
-                    <!-- 6 -->
-                    <ListBoxItem Content="🕸️ الأصناف الراكدة"/>
-                    <!-- 7 -->
-                    <ListBoxItem Content="🔄 حركة صنف في مستودع"/>
-                    <!-- 8 -->
-                    <ListBoxItem Content="💸 تحليل المصروفات"/>
-                    <!-- 9 -->
-                    <ListBoxItem Content="📜 عروض الأسعار"/>
-                    <!-- 10 -->
-                    <ListBoxItem Content="📊 ملخص ربحية العملاء"/>
-                    <!-- 11 -->
-                    <ListBoxItem Content="📑 تفاصيل أرباح فواتير العميل"/>
-                    <!-- 12 -->
-                    <ListBoxItem Content="🛒 ربحية أصناف العميل"/>
-                    <!-- 13 -->
-                    <ListBoxItem Content="🗑️ تقرير الهالك والتوالف"/>
-                    <!-- 14 -->
-                    <ListBoxItem Content="🏬 مبيعات الفروع والمخازن"/>
-                    <!-- 15 -->
-                    <ListBoxItem Content="📥 تقرير فواتير المشتريات"/>
-                    <!-- 16 (NEW) -->
-                    <ListBoxItem Content="⏳ أعمار ديون العملاء (القيود)"/>
-                    <!-- 17 (TempOrder - By Delivery Date) -->
-                    <ListBoxItem Content="🚚 طلبات التوصيل (تاريخ التوصيل)"
-                                 Visibility="{Binding IsTempOrderEnabled, Converter={StaticResource BoolToVis}}"/>
-                    <!-- 18 (TempOrder - By Order Date) -->
-                    <ListBoxItem Content="📦 طلبات التوصيل (تاريخ الطلب)"
-                                 Visibility="{Binding IsTempOrderEnabled, Converter={StaticResource BoolToVis}}"/>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding DisplayText}" TextTrimming="CharacterEllipsis"/>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                    <ListBox.GroupStyle>
+                        <GroupStyle>
+                            <GroupStyle.ContainerStyle>
+                                <Style TargetType="{x:Type GroupItem}">
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="{x:Type GroupItem}">
+                                                <Expander IsExpanded="True"
+                                                          Margin="0,3,0,6"
+                                                          BorderThickness="0"
+                                                          Background="Transparent">
+                                                    <Expander.Header>
+                                                        <Border Background="#F8FAFC"
+                                                                BorderBrush="#E2E8F0"
+                                                                BorderThickness="1"
+                                                                CornerRadius="8"
+                                                                Padding="8,4"
+                                                                Margin="2,0">
+                                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                                <TextBlock Text="{Binding Name}"
+                                                                           FontSize="12"
+                                                                           FontWeight="Bold"
+                                                                           Foreground="#1E293B"
+                                                                           VerticalAlignment="Center"/>
+                                                                <Border Background="#EFF6FF"
+                                                                        BorderBrush="#BFDBFE"
+                                                                        BorderThickness="1"
+                                                                        CornerRadius="6"
+                                                                        Padding="6,0"
+                                                                        Margin="8,0,0,0"
+                                                                        VerticalAlignment="Center">
+                                                                    <TextBlock Text="{Binding ItemCount}"
+                                                                               FontSize="10.5"
+                                                                               FontWeight="Bold"
+                                                                               Foreground="#2563EB"/>
+                                                                </Border>
+                                                            </StackPanel>
+                                                        </Border>
+                                                    </Expander.Header>
+                                                    <ItemsPresenter Margin="4,3,0,0"/>
+                                                </Expander>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Style>
+                            </GroupStyle.ContainerStyle>
+                        </GroupStyle>
+                    </ListBox.GroupStyle>
                 </ListBox>
             </Grid>
         </Border>
@@ -322,47 +395,29 @@
                         <!-- Start Date -->
                         <StackPanel Orientation="Horizontal" Margin="0,2,12,2" VerticalAlignment="Center">
                             <TextBlock Text="من:" VerticalAlignment="Center" Margin="0,0,6,0" FontWeight="SemiBold" FontSize="12" Foreground="#475569"/>
-                            <TextBox x:Name="txtStartDate"
-                                     Text="{Binding SelectedStartDateText, UpdateSourceTrigger=PropertyChanged}"
-                                     Width="105" Height="34" Padding="8,0"
-                                     FontSize="12.5" FontWeight="SemiBold"
-                                     VerticalContentAlignment="Center" HorizontalContentAlignment="Center"
-                                     PreviewTextInput="DateTextBox_PreviewTextInput"
-                                     TextChanged="StartDateTextBox_TextChanged"
-                                     LostFocus="StartDateTextBox_LostFocus">
-                                <TextBox.Resources>
-                                    <Style TargetType="Border">
-                                        <Setter Property="CornerRadius" Value="7"/>
-                                    </Style>
-                                </TextBox.Resources>
-                            </TextBox>
+                            <controls:DateBoxControl x:Name="txtStartDate"
+                                                     SelectedDate="{Binding SelectedStartDate, Mode=TwoWay}"
+                                                     Width="115" Height="34"
+                                                     FontSize="12.5" FontWeight="SemiBold"
+                                                     ToolTip="أدخل التاريخ: dd/MM/yyyy أو ddMMyyyy"/>
                         </StackPanel>
 
                         <!-- End Date -->
                         <StackPanel Orientation="Horizontal" Margin="0,2,12,2" VerticalAlignment="Center">
                             <TextBlock Text="إلى:" VerticalAlignment="Center" Margin="0,0,6,0" FontWeight="SemiBold" FontSize="12" Foreground="#475569"/>
-                            <TextBox x:Name="txtEndDate"
-                                     Text="{Binding SelectedEndDateText, UpdateSourceTrigger=PropertyChanged}"
-                                     Width="105" Height="34" Padding="8,0"
-                                     FontSize="12.5" FontWeight="SemiBold"
-                                     VerticalContentAlignment="Center" HorizontalContentAlignment="Center"
-                                     PreviewTextInput="DateTextBox_PreviewTextInput"
-                                     TextChanged="EndDateTextBox_TextChanged"
-                                     LostFocus="EndDateTextBox_LostFocus">
-                                <TextBox.Resources>
-                                    <Style TargetType="Border">
-                                        <Setter Property="CornerRadius" Value="7"/>
-                                    </Style>
-                                </TextBox.Resources>
-                            </TextBox>
+                            <controls:DateBoxControl x:Name="txtEndDate"
+                                                     SelectedDate="{Binding SelectedEndDate, Mode=TwoWay}"
+                                                     Width="115" Height="34"
+                                                     FontSize="12.5" FontWeight="SemiBold"
+                                                     ToolTip="أدخل التاريخ: dd/MM/yyyy أو ddMMyyyy"/>
                         </StackPanel>
 
-                        <!-- Contextual Warehouse / Branch SearchableDropdown (Tabs 5, 7, 13, 14) -->
+                        <!-- Contextual Warehouse / Branch SearchableDropdown (Tabs 5, 7, 13, 14, 15, 17-22) -->
                         <StackPanel Orientation="Horizontal"
                                     Margin="0,2,12,2"
                                     VerticalAlignment="Center"
                                     Visibility="{Binding ShowWarehouseFilter, Converter={StaticResource BoolToVis}}">
-                            <TextBlock Text="الفرع / المخزن:" VerticalAlignment="Center" Margin="0,0,6,0" FontWeight="Bold" FontSize="12" Foreground="#1E40AF"/>
+                            <TextBlock Text="{Binding WarehouseFilterLabel}" VerticalAlignment="Center" Margin="0,0,6,0" FontWeight="Bold" FontSize="12" Foreground="#1E40AF"/>
                             <controls:SearchableDropdown x:Name="WarehouseFilterDropdown"
                                                          Width="205" Height="34"
                                                          ItemsSource="{Binding Warehouses}"
@@ -370,6 +425,21 @@
                                                          Watermark="ابحث عن الفرع أو المخزن..."
                                                          SearchChanged="WarehouseDropdown_SearchChanged"
                                                          ItemSelected="WarehouseDropdown_ItemSelected"/>
+                        </StackPanel>
+
+                        <!-- Contextual To-Warehouse SearchableDropdown (Tabs 21, 22) -->
+                        <StackPanel Orientation="Horizontal"
+                                    Margin="0,2,12,2"
+                                    VerticalAlignment="Center"
+                                    Visibility="{Binding ShowToWarehouseFilter, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="إلى مخزن (الوارد):" VerticalAlignment="Center" Margin="0,0,6,0" FontWeight="Bold" FontSize="12" Foreground="#047857"/>
+                            <controls:SearchableDropdown x:Name="ToWarehouseFilterDropdown"
+                                                         Width="205" Height="34"
+                                                         ItemsSource="{Binding ToWarehouses}"
+                                                         DisplayMemberPath="WarehouseName"
+                                                         Watermark="ابحث عن المخزن الوارد إليه..."
+                                                         SearchChanged="ToWarehouseDropdown_SearchChanged"
+                                                         ItemSelected="ToWarehouseDropdown_ItemSelected"/>
                         </StackPanel>
 
                         <!-- Contextual Partner / Customer / Supplier SearchableDropdown (Tabs 4, 10, 11, 12, 15, 16, 17, 18) -->
@@ -424,6 +494,53 @@
                                     <Style TargetType="Button" BasedOn="{StaticResource PresetBtn}">
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding DeliveryStatusFilter}" Value="0">
+                                                <Setter Property="Background" Value="#D97706"/>
+                                                <Setter Property="Foreground" Value="White"/>
+                                                <Setter Property="BorderBrush" Value="#D97706"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                        </StackPanel>
+
+                        <!-- Contextual Transfer Status Filter (Tabs 21, 22) -->
+                        <StackPanel Orientation="Horizontal"
+                                    Margin="0,2,12,2"
+                                    VerticalAlignment="Center"
+                                    Visibility="{Binding ShowTransferStatusFilter, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="الحالة:" VerticalAlignment="Center" Margin="0,0,6,0" FontWeight="Bold" FontSize="12" Foreground="#1E40AF"/>
+                            <Button Content="الكل" Command="{Binding SetTransferStatusCommand}" CommandParameter="-1">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource PresetBtn}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding TransferStatusFilter}" Value="-1">
+                                                <Setter Property="Background" Value="#2563EB"/>
+                                                <Setter Property="Foreground" Value="White"/>
+                                                <Setter Property="BorderBrush" Value="#2563EB"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                            <Button Content="✅ مرحّل" Command="{Binding SetTransferStatusCommand}" CommandParameter="1">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource PresetBtn}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding TransferStatusFilter}" Value="1">
+                                                <Setter Property="Background" Value="#059669"/>
+                                                <Setter Property="Foreground" Value="White"/>
+                                                <Setter Property="BorderBrush" Value="#059669"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                            <Button Content="⏳ مسودة" Command="{Binding SetTransferStatusCommand}" CommandParameter="0" Margin="0">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource PresetBtn}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding TransferStatusFilter}" Value="0">
                                                 <Setter Property="Background" Value="#D97706"/>
                                                 <Setter Property="Foreground" Value="White"/>
                                                 <Setter Property="BorderBrush" Value="#D97706"/>

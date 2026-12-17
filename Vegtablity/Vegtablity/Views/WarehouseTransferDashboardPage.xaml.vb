@@ -138,10 +138,7 @@ Namespace Views
         End Sub
 
         Private Sub UpdateStatsBtnLabel()
-            Dim lbl = TryCast(ToggleStatsBtn.Template.FindName("StatsBtnLabel", ToggleStatsBtn), TextBlock)
-            If lbl IsNot Nothing Then
-                lbl.Text = If(_statsVisible, "إخفاء الإحصائيات", "إظهار الإحصائيات")
-            End If
+            ToggleStatsBtn.ToolTip = If(_statsVisible, "إخفاء ملخص الإحصائيات", "إظهار ملخص الإحصائيات")
         End Sub
 
         Private Sub DgTransfers_LoadingRow(sender As Object, e As DataGridRowEventArgs)
@@ -170,6 +167,14 @@ Namespace Views
 
         Private Sub OpenTransferBtn_Click(sender As Object, e As RoutedEventArgs)
             ExecuteRowCommand(sender, VM?.OpenTransferCommand)
+        End Sub
+
+        Private Sub PostTransferBtn_Click(sender As Object, e As RoutedEventArgs)
+            ExecuteRowCommand(sender, VM?.PostTransferCommand)
+        End Sub
+
+        Private Sub UnpostTransferBtn_Click(sender As Object, e As RoutedEventArgs)
+            ExecuteRowCommand(sender, VM?.UnpostTransferCommand)
         End Sub
 
         Private Sub PrintTransferBtn_Click(sender As Object, e As RoutedEventArgs)

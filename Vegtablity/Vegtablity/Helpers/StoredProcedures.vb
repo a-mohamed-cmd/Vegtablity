@@ -265,6 +265,10 @@ Namespace Helpers
         Public Const SP_REPORT_WAREHOUSESALES As String = "[Reports].[sp_Report_WarehouseSales]"
         Public Const SP_REPORT_PURCHASEINVOICES As String = "[Reports].[sp_Report_PurchaseInvoices]"
         Public Const SP_REPORT_CUSTOMERDEBTAGING_JOURNAL As String = "[Reports].[sp_Report_CustomerDebtAging_Journal]"
+        Public Const SP_REPORT_RAWPURCHASES_DETAILED As String = "[Reports].[sp_Report_RawPurchasesDetailed]"
+        Public Const SP_REPORT_RAWPURCHASES_SUMMARY As String = "[Reports].[sp_Report_RawPurchasesSummaryByProduct]"
+        Public Const SP_REPORT_TRANSFERS_DETAILED As String = "[Reports].[sp_Report_WarehouseTransfersDetailed]"
+        Public Const SP_REPORT_TRANSFERS_BY_PRODUCT As String = "[Reports].[sp_Report_WarehouseTransfersByProduct]"
 
         Public Const SP_REPORT_INVOICE_PRINT As String = "[Sales].[sp_Report_InvoicePrint]"
 

@@ -16,6 +16,7 @@ import '../screens/delivery_info_page.dart';
 import '../core/localization/app_localizations.dart';
 import '../core/utils/device_identity_helper.dart';
 import '../errors/snap_message_service.dart';
+import '../controls/numeric_math_box.dart';
 
 class PartnerBillingScreen extends StatefulWidget {
   final Map<String, dynamic> partner;
@@ -53,6 +54,8 @@ class _PartnerBillingScreenState extends State<PartnerBillingScreen> {
   final _barcodeInputController = TextEditingController();
   final _focusNode = FocusNode();
   final _discountController = TextEditingController(text: '0.0');
+  final Map<String, FocusNode> _qtyFocusNodes = {};
+  bool _pruneQtyFocusScheduled = false;
 
   List<Map<String, dynamic>> _filteredAllowedItems = [];
   bool _isLoading = false;
@@ -165,7 +168,96 @@ class _PartnerBillingScreenState extends State<PartnerBillingScreen> {
     _barcodeInputController.dispose();
     _focusNode.dispose();
     _discountController.dispose();
+    for (final node in _qtyFocusNodes.values) {
+      node.dispose();
+    }
+    _qtyFocusNodes.clear();
     super.dispose();
+  }
+
+  FocusNode _qtyFocusNodeFor(String scope, int productId) {
+    return _qtyFocusNodes.putIfAbsent('${scope}_$productId', () => FocusNode());
+  }
+
+  void _schedulePruneQtyFocusNodes() {
+    if (_pruneQtyFocusScheduled) return;
+    _pruneQtyFocusScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _pruneQtyFocusScheduled = false;
+      if (!mounted) return;
+      final cartIds = _cartItems
+          .map((e) => (e['ProductID'] as num?)?.toInt() ?? 0)
+          .where((id) => id > 0)
+          .toSet();
+      for (final key in _qtyFocusNodes.keys.toList()) {
+        final parts = key.split('_');
+        final pid = parts.length == 2 ? int.tryParse(parts[1]) ?? 0 : 0;
+        if (!cartIds.contains(pid)) {
+          _qtyFocusNodes.remove(key)?.dispose();
+        }
+      }
+    });
+  }
+
+  void _requestQtyFocus(String scope, int nextProductId) {
+    final nextNode = _qtyFocusNodeFor(scope, nextProductId);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final ctx = nextNode.context;
+      if (ctx != null) {
+        Scrollable.ensureVisible(
+          ctx,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+          alignment: 0.35,
+        );
+      }
+      if (nextNode.canRequestFocus) {
+        nextNode.requestFocus();
+      }
+    });
+  }
+
+  void _focusNextCartQty(String scope, int currentIndex) {
+    final int nextIndex = currentIndex + 1;
+    if (nextIndex >= _cartItems.length) {
+      NumericMathBox.dismissKeyboard(context);
+      return;
+    }
+    final int nextPid =
+        (_cartItems[nextIndex]['ProductID'] as num?)?.toInt() ?? 0;
+    if (nextPid <= 0) {
+      NumericMathBox.dismissKeyboard(context);
+      return;
+    }
+    _requestQtyFocus(scope, nextPid);
+  }
+
+  bool _hasNextInCatalog(int currentIndex) {
+    final cartIds = _cartItems
+        .map((c) => (c['ProductID'] as num?)?.toInt() ?? 0)
+        .toSet();
+    for (int i = currentIndex + 1; i < _filteredAllowedItems.length; i++) {
+      final pid =
+          (_filteredAllowedItems[i]['ProductID'] as num?)?.toInt() ?? 0;
+      if (pid > 0 && cartIds.contains(pid)) return true;
+    }
+    return false;
+  }
+
+  void _focusNextCatalogQty(int currentIndex) {
+    final cartIds = _cartItems
+        .map((c) => (c['ProductID'] as num?)?.toInt() ?? 0)
+        .toSet();
+    for (int i = currentIndex + 1; i < _filteredAllowedItems.length; i++) {
+      final pid =
+          (_filteredAllowedItems[i]['ProductID'] as num?)?.toInt() ?? 0;
+      if (pid > 0 && cartIds.contains(pid)) {
+        _requestQtyFocus('catalog', pid);
+        return;
+      }
+    }
+    NumericMathBox.dismissKeyboard(context);
   }
 
   double get _subtotal {
@@ -630,11 +722,11 @@ class _PartnerBillingScreenState extends State<PartnerBillingScreen> {
                                 ],
                               ),
                               const SizedBox(height: 8),
-                              TextField(
+                              NumericMathBox(
                                 controller: controller,
-                                keyboardType:
-                                    const TextInputType.numberWithOptions(
-                                        decimal: true),
+                                decimalPlaces: 3,
+                                showMathToolbar: false,
+                                showCalcBadge: false,
                                 style: const TextStyle(
                                     color: Colors.tealAccent,
                                     fontWeight: FontWeight.bold,
@@ -652,10 +744,8 @@ class _PartnerBillingScreenState extends State<PartnerBillingScreen> {
                                       borderSide:
                                           BorderSide(color: Colors.teal)),
                                 ),
-                                onChanged: (val) {
-                                  final double parsed =
-                                      double.tryParse(val) ?? 0.0;
-                                  split['Amount'] = parsed;
+                                onValueChanged: (val) {
+                                  split['Amount'] = val;
                                   setDialogState(() {});
                                 },
                               ),
@@ -1080,59 +1170,71 @@ class _PartnerBillingScreenState extends State<PartnerBillingScreen> {
                         ),
                       ],
                     )
-                  : Column(
-                      children: [
-                        // Search bar in mobile
-                        _buildSearchBar(primaryColor),
-                        // Small stats
-                        Container(
-                          margin: const EdgeInsets.symmetric(horizontal: 12),
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 14, vertical: 10),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: const Color(0xFFE2E8F0)),
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  : CustomScrollView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      slivers: [
+                        SliverToBoxAdapter(
+                          child: Column(
                             children: [
-                              Text(
-                                  '${context.tr('pb_items_in_cart')}${_cartItems.length}',
-                                  style: const TextStyle(
-                                      color: Color(0xFF0F172A),
-                                      fontWeight: FontWeight.bold)),
-                              Text(
-                                  context.tr('pb_total_kd').replaceAll(
-                                      '{total}', _subtotal.toStringAsFixed(3)),
-                                  style: TextStyle(
-                                      color: widget.type == 'Sales'
-                                          ? const Color(0xFF059669)
-                                          : const Color(0xFFB45309),
-                                      fontWeight: FontWeight.bold)),
+                              // Search bar in mobile
+                              _buildSearchBar(primaryColor),
+                              // Small stats
+                              Container(
+                                margin:
+                                    const EdgeInsets.symmetric(horizontal: 12),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 14, vertical: 10),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                      color: const Color(0xFFE2E8F0)),
+                                ),
+                                child: Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                        '${context.tr('pb_items_in_cart')}${_cartItems.length}',
+                                        style: const TextStyle(
+                                            color: Color(0xFF0F172A),
+                                            fontWeight: FontWeight.bold)),
+                                    Text(
+                                        context
+                                            .tr('pb_total_kd')
+                                            .replaceAll('{total}',
+                                                _subtotal.toStringAsFixed(3)),
+                                        style: TextStyle(
+                                            color: widget.type == 'Sales'
+                                                ? const Color(0xFF059669)
+                                                : const Color(0xFFB45309),
+                                            fontWeight: FontWeight.bold)),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              if (widget.type == 'Sales' &&
+                                  context
+                                      .watch<SettingsProvider>()
+                                      .isTempOrderDeliveryMode)
+                                DeliverySummaryCard(
+                                  cardKey: _deliveryCardKey,
+                                  customerName: _tempCustomerName,
+                                  phone: _tempPhone,
+                                  address: _tempAddress,
+                                  deliveryDate: _tempDeliveryDate,
+                                  deliveryTime: _tempDeliveryTime,
+                                  onTap: _openDeliveryEditor,
+                                ),
                             ],
                           ),
                         ),
-                        const SizedBox(height: 6),
-                        if (widget.type == 'Sales' &&
-                            context
-                                .watch<SettingsProvider>()
-                                .isTempOrderDeliveryMode)
-                          DeliverySummaryCard(
-                            cardKey: _deliveryCardKey,
-                            customerName: _tempCustomerName,
-                            phone: _tempPhone,
-                            address: _tempAddress,
-                            deliveryDate: _tempDeliveryDate,
-                            deliveryTime: _tempDeliveryTime,
-                            onTap: _openDeliveryEditor,
-                          ),
-                        // Allowed Items List (Tap to add)
-                        Expanded(
-                          child: _buildMobileCatalogList(),
+                        // Allowed Items List (Full-Page Scrollable)
+                        ..._buildMobileCatalogSlivers(),
+                        // Checkout bar inside full-page scroll
+                        SliverToBoxAdapter(
+                          child: _buildMobileCheckoutBar(primaryColor),
                         ),
-                        // Checkout bottom bar
-                        _buildMobileCheckoutBar(primaryColor),
                       ],
                     ),
         ),
@@ -1211,29 +1313,35 @@ class _PartnerBillingScreenState extends State<PartnerBillingScreen> {
     return Container(
       color: const Color(0xFFF4F7FA),
       padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _buildSearchBar(primaryColor),
-          const SizedBox(height: 6),
-          Text(
-            context.tr('pb_approved_items_title'),
-            style: const TextStyle(
-                fontWeight: FontWeight.bold,
-                color: Color(0xFF475569),
-                fontSize: 13),
+      child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildSearchBar(primaryColor),
+                const SizedBox(height: 6),
+                Text(
+                  context.tr('pb_approved_items_title'),
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF475569),
+                      fontSize: 13),
+                ),
+                const SizedBox(height: 8),
+              ],
+            ),
           ),
-          const SizedBox(height: 8),
-          Expanded(
-            child: GridView.builder(
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 3,
-                crossAxisSpacing: 10,
-                mainAxisSpacing: 10,
-                childAspectRatio: 1.08,
-              ),
-              itemCount: _filteredAllowedItems.length,
-              itemBuilder: (context, index) {
+          SliverGrid(
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 3,
+              crossAxisSpacing: 10,
+              mainAxisSpacing: 10,
+              childAspectRatio: 1.08,
+            ),
+            delegate: SliverChildBuilderDelegate(
+              (context, index) {
                 final item = _filteredAllowedItems[index];
                 final price = (item['UnitPrice'] ?? item['QuotedPrice'] ?? 0.0)
                     .toDouble();
@@ -1307,8 +1415,9 @@ class _PartnerBillingScreenState extends State<PartnerBillingScreen> {
                   ),
                 );
               },
+              childCount: _filteredAllowedItems.length,
             ),
-          )
+          ),
         ],
       ),
     );
@@ -1320,104 +1429,127 @@ class _PartnerBillingScreenState extends State<PartnerBillingScreen> {
         color: Colors.white,
         border: Border(left: BorderSide(color: Color(0xFFE2E8F0))),
       ),
-      child: Column(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: primaryColor.withValues(alpha: 0.06),
-              border:
-                  const Border(bottom: BorderSide(color: Color(0xFFE2E8F0))),
-            ),
-            child: Row(
+      child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverToBoxAdapter(
+            child: Column(
               children: [
-                Icon(Icons.shopping_cart_rounded, color: primaryColor),
-                const SizedBox(width: 8),
-                Text(context.tr('pb_cart_title'),
-                    style: const TextStyle(
-                        color: Color(0xFF0F172A),
-                        fontWeight: FontWeight.bold,
-                        fontSize: 16)),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: primaryColor.withValues(alpha: 0.06),
+                    border: const Border(
+                        bottom: BorderSide(color: Color(0xFFE2E8F0))),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.shopping_cart_rounded, color: primaryColor),
+                      const SizedBox(width: 8),
+                      Text(context.tr('pb_cart_title'),
+                          style: const TextStyle(
+                              color: Color(0xFF0F172A),
+                              fontWeight: FontWeight.bold,
+                              fontSize: 16)),
+                    ],
+                  ),
+                ),
+                if (widget.type == 'Sales' &&
+                    context.watch<SettingsProvider>().isTempOrderDeliveryMode)
+                  DeliverySummaryCard(
+                    cardKey: _deliveryCardKey,
+                    customerName: _tempCustomerName,
+                    phone: _tempPhone,
+                    address: _tempAddress,
+                    deliveryDate: _tempDeliveryDate,
+                    deliveryTime: _tempDeliveryTime,
+                    onTap: _openDeliveryEditor,
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                  ),
               ],
             ),
           ),
-          if (widget.type == 'Sales' &&
-              context.watch<SettingsProvider>().isTempOrderDeliveryMode)
-            DeliverySummaryCard(
-              cardKey: _deliveryCardKey,
-              customerName: _tempCustomerName,
-              phone: _tempPhone,
-              address: _tempAddress,
-              deliveryDate: _tempDeliveryDate,
-              deliveryTime: _tempDeliveryTime,
-              onTap: _openDeliveryEditor,
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-            ),
-          Expanded(
-            child: _cartItems.isEmpty
-                ? Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
+          if (_cartItems.isEmpty)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 36),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.remove_shopping_cart_outlined,
+                        size: 48, color: Color(0xFFCBD5E1)),
+                    const SizedBox(height: 8),
+                    Text(context.tr('pb_cart_empty'),
+                        style: const TextStyle(color: Color(0xFF64748B)),
+                        textAlign: TextAlign.center),
+                  ],
+                ),
+              ),
+            )
+          else
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              sliver: SliverList.separated(
+                itemCount: _cartItems.length,
+                separatorBuilder: (_, __) =>
+                    const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                itemBuilder: (context, index) {
+                  final item = _cartItems[index];
+                  final int pid = (item['ProductID'] as num?)?.toInt() ?? 0;
+                  return ListTile(
+                    key: ValueKey('pb_cart_row_$pid'),
+                    title: Text(item['name'],
+                        style: const TextStyle(
+                            color: Color(0xFF0F172A),
+                            fontWeight: FontWeight.bold)),
+                    subtitle: Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        const Icon(Icons.remove_shopping_cart_outlined,
-                            size: 48, color: Color(0xFFCBD5E1)),
-                        const SizedBox(height: 8),
-                        Text(context.tr('pb_cart_empty'),
-                            style: const TextStyle(color: Color(0xFF64748B)),
-                            textAlign: TextAlign.center),
+                        Text(
+                            '${context.tr('pb_item_price')}${item['price'].toStringAsFixed(3)}${context.tr('pb_item_quantity')}',
+                            style: const TextStyle(color: Color(0xFF64748B))),
+                        _QuantityEditor(
+                          key: ValueKey('pb_cart_qty_$pid'),
+                          initialQuantity: item['quantity'],
+                          focusNode:
+                              pid > 0 ? _qtyFocusNodeFor('cart', pid) : null,
+                          textInputAction: index < _cartItems.length - 1
+                              ? TextInputAction.next
+                              : TextInputAction.done,
+                          onChanged: (newQty) =>
+                              _updateCartQuantity(item['ProductID'], newQty),
+                          onSubmitNext: () => _focusNextCartQty('cart', index),
+                        ),
                       ],
                     ),
-                  )
-                : ListView.separated(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    itemCount: _cartItems.length,
-                    separatorBuilder: (_, __) =>
-                        const Divider(height: 1, color: Color(0xFFF1F5F9)),
-                    itemBuilder: (context, index) {
-                      final item = _cartItems[index];
-                      return ListTile(
-                        title: Text(item['name'],
-                            style: const TextStyle(
-                                color: Color(0xFF0F172A),
-                                fontWeight: FontWeight.bold)),
-                        subtitle: Wrap(
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Text(
-                                '${context.tr('pb_item_price')}${item['price'].toStringAsFixed(3)}${context.tr('pb_item_quantity')}',
-                                style:
-                                    const TextStyle(color: Color(0xFF64748B))),
-                            _QuantityEditor(
-                              initialQuantity: item['quantity'],
-                              onChanged: (newQty) => _updateCartQuantity(
-                                  item['ProductID'], newQty),
-                            ),
-                          ],
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '${item['total'].toStringAsFixed(3)} ${Provider.of<SettingsProvider>(context, listen: false).currencySymbol}',
+                          style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF059669),
+                              fontSize: 15),
                         ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              '${item['total'].toStringAsFixed(3)} ${Provider.of<SettingsProvider>(context, listen: false).currencySymbol}',
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF059669),
-                                  fontSize: 15),
-                            ),
-                            const SizedBox(width: 8),
-                            IconButton(
-                              icon: const Icon(Icons.delete_outline_rounded,
-                                  color: Color(0xFFE11D48)),
-                              onPressed: () =>
-                                  _updateCartQuantity(item['ProductID'], 0),
-                            ),
-                          ],
+                        const SizedBox(width: 8),
+                        IconButton(
+                          icon: const Icon(Icons.delete_outline_rounded,
+                              color: Color(0xFFE11D48)),
+                          onPressed: () {
+                            _updateCartQuantity(item['ProductID'], 0);
+                            _schedulePruneQtyFocusNodes();
+                          },
                         ),
-                      );
-                    },
-                  ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          SliverToBoxAdapter(
+            child: _buildCheckoutSummaryPanel(primaryColor),
           ),
-          _buildCheckoutSummaryPanel(primaryColor),
         ],
       ),
     );
@@ -1457,10 +1589,11 @@ class _PartnerBillingScreenState extends State<PartnerBillingScreen> {
               SizedBox(
                 width: 100,
                 height: 36,
-                child: TextField(
+                child: NumericMathBox(
                   controller: _discountController,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
+                  decimalPlaces: 3,
+                  showMathToolbar: false,
+                  showCalcBadge: false,
                   textAlign: TextAlign.center,
                   style: const TextStyle(
                       color: Color(0xFF0F172A), fontWeight: FontWeight.bold),
@@ -1475,7 +1608,7 @@ class _PartnerBillingScreenState extends State<PartnerBillingScreen> {
                     fillColor: Colors.white,
                     filled: true,
                   ),
-                  onChanged: (val) {
+                  onValueChanged: (_) {
                     setState(() {});
                   },
                 ),
@@ -1585,96 +1718,117 @@ class _PartnerBillingScreenState extends State<PartnerBillingScreen> {
 
   // === UI Panels for Mobile Layout ===
 
-  Widget _buildMobileCatalogList() {
-    return _filteredAllowedItems.isEmpty
-        ? Center(
-            child: Text(context.tr('pb_no_results'),
-                style: const TextStyle(color: Color(0xFF64748B))))
-        : ListView.separated(
-            padding: const EdgeInsets.fromLTRB(12, 6, 12, 16),
-            itemCount: _filteredAllowedItems.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 8),
-            itemBuilder: (context, index) {
-              final item = _filteredAllowedItems[index];
-              final price =
-                  (item['UnitPrice'] ?? item['QuotedPrice'] ?? 0.0).toDouble();
-              final name = item['ProductName'] ?? '';
-              final barcode = item['Barcode'] ?? '';
-              final unitName = item['UnitName'] ?? '';
+  List<Widget> _buildMobileCatalogSlivers() {
+    if (_filteredAllowedItems.isEmpty) {
+      return [
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 48),
+            child: Center(
+              child: Text(context.tr('pb_no_results'),
+                  style: const TextStyle(color: Color(0xFF64748B))),
+            ),
+          ),
+        ),
+      ];
+    }
 
-              final cartIndex = _cartItems
-                  .indexWhere((c) => c['ProductID'] == item['ProductID']);
-              final cartQty =
-                  cartIndex != -1 ? _cartItems[cartIndex]['quantity'] : 0.0;
+    return [
+      SliverPadding(
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 16),
+        sliver: SliverList.separated(
+          itemCount: _filteredAllowedItems.length,
+          separatorBuilder: (_, __) => const SizedBox(height: 8),
+          itemBuilder: (context, index) {
+            final item = _filteredAllowedItems[index];
+            final price =
+                (item['UnitPrice'] ?? item['QuotedPrice'] ?? 0.0).toDouble();
+            final name = item['ProductName'] ?? '';
+            final barcode = item['Barcode'] ?? '';
+            final unitName = item['UnitName'] ?? '';
 
-              return Container(
-                decoration: BoxDecoration(
-                  color: cartQty > 0 ? const Color(0xFFF0FDFA) : Colors.white,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                      color: cartQty > 0
-                          ? const Color(0xFF0D9488)
-                          : const Color(0xFFE2E8F0)),
-                  boxShadow: [
-                    BoxShadow(
-                      color: const Color(0xFF0F172A).withValues(alpha: 0.03),
-                      blurRadius: 8,
-                      offset: const Offset(0, 3),
-                    ),
-                  ],
-                ),
-                child: ListTile(
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                  title: Text(name,
-                      style: const TextStyle(
-                          color: Color(0xFF0F172A),
-                          fontWeight: FontWeight.bold,
-                          fontSize: 15)),
-                  subtitle: Text(
-                      '$barcode | السعر: ${price.toStringAsFixed(3)} ${Provider.of<SettingsProvider>(context, listen: false).currencySymbol} / $unitName',
-                      style: const TextStyle(
-                          color: Color(0xFF64748B), fontSize: 12)),
-                  trailing: cartQty > 0
-                      ? Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              icon: const Icon(Icons.remove_circle_rounded,
-                                  color: Color(0xFFE11D48)),
-                              onPressed: () =>
-                                  _decrementOrRemoveProduct(item['ProductID']),
-                            ),
-                            _QuantityEditor(
-                              initialQuantity: cartQty,
-                              onChanged: (newQty) => _updateCartQuantity(
-                                  item['ProductID'], newQty),
-                            ),
-                            IconButton(
-                              icon: const Icon(Icons.add_circle_rounded,
-                                  color: Color(0xFF059669)),
-                              onPressed: () => _addOrIncrementProduct(item),
-                            ),
-                          ],
-                        )
-                      : ElevatedButton(
-                          onPressed: () => _addOrIncrementProduct(item),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF0D9488),
-                            foregroundColor: Colors.white,
-                            elevation: 0,
-                            shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10)),
+            final cartIndex =
+                _cartItems.indexWhere((c) => c['ProductID'] == item['ProductID']);
+            final cartQty =
+                cartIndex != -1 ? _cartItems[cartIndex]['quantity'] : 0.0;
+
+            return Container(
+              decoration: BoxDecoration(
+                color: cartQty > 0 ? const Color(0xFFF0FDFA) : Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                    color: cartQty > 0
+                        ? const Color(0xFF0D9488)
+                        : const Color(0xFFE2E8F0)),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFF0F172A).withValues(alpha: 0.03),
+                    blurRadius: 8,
+                    offset: const Offset(0, 3),
+                  ),
+                ],
+              ),
+              child: ListTile(
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                title: Text(name,
+                    style: const TextStyle(
+                        color: Color(0xFF0F172A),
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15)),
+                subtitle: Text(
+                    '$barcode | السعر: ${price.toStringAsFixed(3)} ${Provider.of<SettingsProvider>(context, listen: false).currencySymbol} / $unitName',
+                    style: const TextStyle(
+                        color: Color(0xFF64748B), fontSize: 12)),
+                trailing: cartQty > 0
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            icon: const Icon(Icons.remove_circle_rounded,
+                                color: Color(0xFFE11D48)),
+                            onPressed: () =>
+                                _decrementOrRemoveProduct(item['ProductID']),
                           ),
-                          child: Text(context.tr('pb_add_btn'),
-                              style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.bold)),
+                          _QuantityEditor(
+                            key: ValueKey('pb_cat_qty_${item['ProductID']}'),
+                            initialQuantity: cartQty,
+                            focusNode: _qtyFocusNodeFor('catalog',
+                                (item['ProductID'] as num?)?.toInt() ?? 0),
+                            textInputAction: _hasNextInCatalog(index)
+                                ? TextInputAction.next
+                                : TextInputAction.done,
+                            onChanged: (newQty) =>
+                                _updateCartQuantity(item['ProductID'], newQty),
+                            onSubmitNext: () => _focusNextCatalogQty(index),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.add_circle_rounded,
+                                color: Color(0xFF059669)),
+                            onPressed: () => _addOrIncrementProduct(item),
+                          ),
+                        ],
+                      )
+                    : ElevatedButton(
+                        onPressed: () => _addOrIncrementProduct(item),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF0D9488),
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10)),
                         ),
-                ),
-              );
-            },
-          );
+                        child: Text(context.tr('pb_add_btn'),
+                            style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold)),
+                      ),
+              ),
+            );
+          },
+        ),
+      ),
+    ];
   }
 
   Widget _buildMobileCheckoutBar(Color primaryColor) {
@@ -1828,13 +1982,26 @@ class _PartnerBillingScreenState extends State<PartnerBillingScreen> {
                                         Text(
                                             '${context.tr('pb_item_price')}${item['price'].toStringAsFixed(3)}${context.tr('pb_item_quantity')}'),
                                         _QuantityEditor(
+                                          key: ValueKey(
+                                              'pb_sheet_qty_${item['ProductID']}'),
                                           initialQuantity: item['quantity'],
+                                          focusNode: _qtyFocusNodeFor(
+                                              'sheet',
+                                              (item['ProductID'] as num?)
+                                                      ?.toInt() ??
+                                                  0),
+                                          textInputAction:
+                                              index < _cartItems.length - 1
+                                                  ? TextInputAction.next
+                                                  : TextInputAction.done,
                                           onChanged: (newQty) {
                                             _updateCartQuantity(
                                                 item['ProductID'], newQty);
                                             setSheetState(() {});
                                             setState(() {});
                                           },
+                                          onSubmitNext: () =>
+                                              _focusNextCartQty('sheet', index),
                                         ),
                                       ],
                                     ),
@@ -1872,16 +2039,17 @@ class _PartnerBillingScreenState extends State<PartnerBillingScreen> {
                         Container(
                           width: 100,
                           height: 35,
-                          child: TextField(
+                          child: NumericMathBox(
                             controller: _discountController,
-                            keyboardType: const TextInputType.numberWithOptions(
-                                decimal: true),
+                            decimalPlaces: 3,
+                            showMathToolbar: false,
+                            showCalcBadge: false,
                             textAlign: TextAlign.center,
                             decoration: const InputDecoration(
                               contentPadding: EdgeInsets.zero,
                               border: OutlineInputBorder(),
                             ),
-                            onChanged: (val) {
+                            onValueChanged: (_) {
                               setSheetState(() {});
                               setState(() {});
                             },
@@ -1914,9 +2082,18 @@ class _PartnerBillingScreenState extends State<PartnerBillingScreen> {
 class _QuantityEditor extends StatefulWidget {
   final num initialQuantity;
   final Function(num) onChanged;
+  final FocusNode? focusNode;
+  final TextInputAction? textInputAction;
+  final VoidCallback? onSubmitNext;
 
-  const _QuantityEditor(
-      {required this.initialQuantity, required this.onChanged});
+  const _QuantityEditor({
+    super.key,
+    required this.initialQuantity,
+    required this.onChanged,
+    this.focusNode,
+    this.textInputAction,
+    this.onSubmitNext,
+  });
 
   @override
   _QuantityEditorState createState() => _QuantityEditorState();
@@ -1924,18 +2101,33 @@ class _QuantityEditor extends StatefulWidget {
 
 class _QuantityEditorState extends State<_QuantityEditor> {
   late TextEditingController _controller;
+  FocusNode? _internalFocusNode;
+
+  FocusNode get _effectiveFocusNode => widget.focusNode ?? _internalFocusNode!;
 
   @override
   void initState() {
     super.initState();
     _controller =
         TextEditingController(text: widget.initialQuantity.toString());
+    if (widget.focusNode == null) {
+      _internalFocusNode = FocusNode();
+    }
   }
 
   @override
   void didUpdateWidget(covariant _QuantityEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.initialQuantity != widget.initialQuantity) {
+    if (widget.focusNode != oldWidget.focusNode) {
+      if (widget.focusNode != null) {
+        _internalFocusNode?.dispose();
+        _internalFocusNode = null;
+      } else {
+        _internalFocusNode ??= FocusNode();
+      }
+    }
+    if (!_effectiveFocusNode.hasFocus &&
+        oldWidget.initialQuantity != widget.initialQuantity) {
       if (num.tryParse(_controller.text) != widget.initialQuantity) {
         _controller.text = widget.initialQuantity.toString();
       }
@@ -1944,8 +2136,9 @@ class _QuantityEditorState extends State<_QuantityEditor> {
 
   @override
   void dispose() {
-    _controller.dispose();
     super.dispose();
+    _internalFocusNode?.dispose();
+    _controller.dispose();
   }
 
   @override
@@ -1953,20 +2146,30 @@ class _QuantityEditorState extends State<_QuantityEditor> {
     return SizedBox(
       width: 60,
       height: 35,
-      child: TextField(
+      child: NumericMathBox(
         controller: _controller,
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        focusNode: _effectiveFocusNode,
+        decimalPlaces: 3,
+        showMathToolbar: false,
+        showCalcBadge: false,
+        minValue: 0.001,
         textAlign: TextAlign.center,
+        textInputAction: widget.textInputAction,
         decoration: const InputDecoration(
           contentPadding: EdgeInsets.zero,
           border: OutlineInputBorder(),
         ),
         onSubmitted: (val) {
-          final numVal = num.tryParse(val);
-          if (numVal != null) {
-            widget.onChanged(numVal);
+          if (val > 0) {
+            widget.onChanged(val);
           } else {
             _controller.text = widget.initialQuantity.toString();
+          }
+          widget.onSubmitNext?.call();
+        },
+        onValueChanged: (val) {
+          if (val > 0) {
+            widget.onChanged(val);
           }
         },
       ),

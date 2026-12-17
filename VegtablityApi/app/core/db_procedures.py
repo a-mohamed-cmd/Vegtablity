@@ -73,8 +73,9 @@ class StoredProcedures:
     # Retrieves all available products
     PRODUCT_GET_ALL = "{CALL [Inventory].[sp_Product_GetAll]}"
     
-    # Retrieves a specific product using its barcode
+    # Retrieves a specific product using its barcode or ID
     PRODUCT_GET_BY_BARCODE = "{CALL [Inventory].[sp_Product_GetByBarcode] (?)}"
+    PRODUCT_GET_BY_ID = "EXEC [Inventory].[sp_Product_GetByID] @ProductID=?"
 
     # Retrieves product stock for a specific warehouse
     PRODUCT_STOCK_GET = "EXEC [Inventory].[sp_Stock_GetByProduct] @ProductID=?, @WarehouseID=?"
@@ -87,17 +88,32 @@ class StoredProcedures:
 
     # Retrieves centralized Inventory Costing Settings
     INVENTORY_COSTING_SETTINGS_GET = "EXEC [Settings].[sp_InventoryCostingSettings_Get]"
+    INVENTORY_COSTING_SETTINGS_SAVE = """
+        EXEC [Settings].[sp_InventoryCostingSettings_Save]
+            @RecipeCostCalculationMode=?,
+            @TransferRawNormalCostMode=?,
+            @TransferManufacturedCostMode=?,
+            @WastageCostMode=?,
+            @StockTakeCostMode=?,
+            @ManufacturedCostPriorityMode=?,
+            @FilterTransferProductsByWarehouseStock=?
+    """
 
     # Product filtering procedures
     PRODUCT_GET_FOR_PURCHASE = "EXEC [Inventory].[sp_Product_GetForPurchase]"
     PRODUCT_GET_FOR_SALES = "EXEC [Inventory].[sp_Product_GetForSales]"
-    PRODUCT_GET_FOR_RECIPE_INGREDIENTS = "EXEC [Inventory].[sp_Product_GetForRecipeIngredients] @WarehouseID=?"
+    PRODUCT_GET_FOR_RECIPE_INGREDIENTS = "EXEC [Inventory].[sp_Product_GetForRecipeIngredients] @WarehouseID=?, @IncludeManufactured=?, @OnlyPositiveStock=?, @ForStockTake=?"
+    PRODUCT_GET_FOR_RECIPE_INGREDIENTS_3P = "EXEC [Inventory].[sp_Product_GetForRecipeIngredients] @WarehouseID=?, @IncludeManufactured=?, @OnlyPositiveStock=?"
+    PRODUCT_GET_FOR_RECIPE_INGREDIENTS_1P = "EXEC [Inventory].[sp_Product_GetForRecipeIngredients] @WarehouseID=?"
     PRODUCT_GET_FOR_RECIPE_TARGET = "EXEC [Inventory].[sp_Product_GetForRecipeTarget] @WarehouseID=?, @IncludeAll=?"
+    GET_PRODUCT_PRICING_FOR_INVOICE = "EXEC [Sales].[sp_GetProductPricingForInvoice] @Barcode=?, @PartnerID=?, @InvType=?, @WarehouseID=?, @ProductID=?"
+    GET_PRODUCT_PRICING_FOR_INVOICE_2P = "EXEC [Sales].[sp_GetProductPricingForInvoice] @Barcode=?, @PartnerID=?"
 
     # Recipe procedures
     RECIPE_GET_ALL = "EXEC [Inventory].[sp_Recipe_GetAll]"
     RECIPE_GET_BY_PRODUCT = "EXEC [Inventory].[sp_Recipe_GetByProduct] @ProductID=?, @WarehouseID=?"
-    RECIPE_SAVE_XML = "EXEC [Inventory].[sp_Recipe_Save_XML] @ProductID=?, @Notes=?, @DetailsXML=?, @WarehouseID=?, @YieldQty=?"
+    RECIPE_SAVE_XML = "EXEC [Inventory].[sp_Recipe_Save_XML] @ProductID=?, @Notes=?, @DetailsXML=?, @WarehouseID=?, @YieldQty=?, @UserID=?"
+    RECIPE_SAVE_XML_5P = "EXEC [Inventory].[sp_Recipe_Save_XML] @ProductID=?, @Notes=?, @DetailsXML=?, @WarehouseID=?, @YieldQty=?"
     RECIPE_DELETE = "EXEC [Inventory].[sp_Recipe_Delete] @RecipeID=?"
 
 
@@ -135,7 +151,9 @@ class StoredProcedures:
     
     # Retrieves purchase quotations based on a search text
     PURCHASE_QUOTES_GET_ALL = "{CALL [Purchases].[sp_PurchaseQuote_GetAll] (?)}"
-    
+    PURCHASE_QUOTE_GET_BY_ID = "EXEC [Purchases].[sp_PurchaseQuote_GetByID] @PurchaseQuoteID=?"
+    PURCHASE_QUOTE_DELETE = "EXEC [Purchases].[sp_PurchaseQuote_Delete] @PurchaseQuoteID=?"
+
     # Retrieves details/items for a specific purchase quotation
     PURCHASE_QUOTE_DETAILS = "EXEC [Purchases].[sp_PurchaseQuote_GetDetails] @PurchaseQuoteID=?"
 
@@ -158,6 +176,7 @@ class StoredProcedures:
     INVOICE_GET_BY_ID = "{CALL [Sales].[sp_Invoice_GetByID] (?)}"
     INVOICE_SEARCH_BY_PHONE = "EXEC [Sales].[sp_Invoice_SearchByPhone] @Phone=?"
     INVOICE_DELETE_BY_ID = "EXEC [Sales].[sp_Invoice_DeleteByID] @InvID=?, @UserID=?"
+    INVOICE_CHECK_UNPOST_IMPACT = "EXEC [Sales].[sp_Invoice_CheckUnpostImpact] @InvID=?"
     
     # Retrieves the line items for a specific invoice
     INVOICE_DETAILS_GET = "{CALL [Sales].[sp_InvoiceDetails_GetByInvID] (?)}"
@@ -300,7 +319,35 @@ class StoredProcedures:
         SELECT @WastageID as WastageID;
     """
 
-    # Saves a stocktake document (draft/pending) with details using XML
+    # Saves a stocktake document (draft/pending) with details using JSON (with fallback for older DBs)
+    STOCKTAKE_SAVE_JSON = """
+        DECLARE @StockTakeID INT = ?;
+        EXEC [Inventory].[sp_StockTake_Save_JSON]
+            @StockTakeID = @StockTakeID OUTPUT,
+            @StockTakeDate = ?,
+            @UserID = ?,
+            @WarehouseID = ?,
+            @TotalDifferenceValue = ?,
+            @Notes = ?,
+            @DetailsJson = ?,
+            @UserName = ?,
+            @DeviceName = ?;
+        SELECT @StockTakeID as StockTakeID;
+    """
+
+    STOCKTAKE_SAVE_JSON_LEGACY = """
+        DECLARE @StockTakeID INT = ?;
+        EXEC [Inventory].[sp_StockTake_Save_JSON]
+            @StockTakeID = @StockTakeID OUTPUT,
+            @StockTakeDate = ?,
+            @UserID = ?,
+            @WarehouseID = ?,
+            @TotalDifferenceValue = ?,
+            @Notes = ?,
+            @DetailsJson = ?;
+        SELECT @StockTakeID as StockTakeID;
+    """
+
     STOCKTAKE_SAVE_XML = """
         DECLARE @StockTakeID INT = ?;
         EXEC [Inventory].[sp_StockTake_Save_XML]
@@ -432,6 +479,7 @@ class StoredProcedures:
     """
     TRANSFER_POST = "EXEC [Inventory].[sp_Transfer_Post] @TransferID=?, @UserID=?"
     TRANSFER_UNPOST = "EXEC [Inventory].[sp_Transfer_Unpost] @TransferID=?, @UserID=?"
+    TRANSFER_CHECK_UNPOST_IMPACT = "EXEC [Inventory].[sp_Transfer_CheckUnpostImpact] @TransferID=?"
     TRANSFER_DELETE = "EXEC [Inventory].[sp_Transfer_Delete] @TransferID=?"
     TRANSFER_GET_BY_ID = "EXEC [Inventory].[sp_Transfer_GetByID] @TransferID=?"
     TRANSFER_GET_PAGED = """

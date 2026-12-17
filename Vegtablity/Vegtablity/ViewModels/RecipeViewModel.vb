@@ -1,5 +1,8 @@
 Imports System.Collections.ObjectModel
+Imports System.ComponentModel
+Imports System.Globalization
 Imports System.Windows
+Imports System.Windows.Data
 Imports System.Windows.Input
 Imports Vegtablity.Helpers
 Imports Vegtablity.Models
@@ -15,12 +18,11 @@ Namespace ViewModels
 
         Private _suppressTargetFilter As Boolean = False
         Private _suppressIngredientFilter As Boolean = False
+        Private _isLoadingRecipeDetails As Boolean = False
         Private _allProducts As New List(Of Product)()
 
         Public Property Warehouses As ObservableCollection(Of Warehouse)
         Public Property FilteredWarehouses As New ObservableCollection(Of Warehouse)()
-
-        Private _isLoadingRecipeDetails As Boolean = False
 
         Private _selectedWarehouseID As Integer?
         Public Property SelectedWarehouseID As Integer?
@@ -29,12 +31,15 @@ Namespace ViewModels
             End Get
             Set(value As Integer?)
                 If SetProperty(_selectedWarehouseID, value) Then
+                    OnPropertyChanged(NameOf(SelectedWarehouseSummary))
+                    OnPropertyChanged(NameOf(SelectedRecipeSummary))
                     If Not _isLoadingRecipeDetails Then
                         LoadRawMaterialProductsForSelectedWarehouse()
                         If SelectedTargetProduct IsNot Nothing Then
                             LoadRecipeDetails(SelectedTargetProduct.ProductID)
                         End If
                     End If
+                    NotifyActionButtonStates()
                 End If
             End Set
         End Property
@@ -57,28 +62,159 @@ Namespace ViewModels
         Public Property FilteredRawMaterialProducts As ObservableCollection(Of Product)
         Public Property CurrentRecipeDetails As ObservableCollection(Of RecipeDetail)
 
-        Private _recipeSearchBarcode As String = ""
-        Public Property RecipeSearchBarcode As String
+        Private _detailsView As ICollectionView
+        Public Property DetailsView As ICollectionView
             Get
-                Return _recipeSearchBarcode
+                Return _detailsView
+            End Get
+            Private Set(value As ICollectionView)
+                SetProperty(_detailsView, value)
+            End Set
+        End Property
+
+        Private _recipeSearchText As String = String.Empty
+        Public Property RecipeSearchText As String
+            Get
+                Return _recipeSearchText
             End Get
             Set(value As String)
-                If SetProperty(_recipeSearchBarcode, value) Then
+                Dim nextVal = If(value, String.Empty)
+                If SetProperty(_recipeSearchText, nextVal) Then
+                    OnPropertyChanged(NameOf(HasRecipeSearch))
                     FilterRecipes()
                 End If
             End Set
         End Property
 
-        Private _recipeSearchName As String = ""
-        Public Property RecipeSearchName As String
+        Public ReadOnly Property HasRecipeSearch As Boolean
             Get
-                Return _recipeSearchName
+                Return Not String.IsNullOrWhiteSpace(RecipeSearchText)
+            End Get
+        End Property
+
+        Private _detailSearchText As String = String.Empty
+        Public Property DetailSearchText As String
+            Get
+                Return _detailSearchText
             End Get
             Set(value As String)
-                If SetProperty(_recipeSearchName, value) Then
-                    FilterRecipes()
+                Dim nextVal = If(value, String.Empty)
+                If SetProperty(_detailSearchText, nextVal) Then
+                    OnPropertyChanged(NameOf(HasDetailSearch))
+                    ApplyDetailsSearchFilter()
                 End If
             End Set
+        End Property
+
+        Public ReadOnly Property HasDetailSearch As Boolean
+            Get
+                Return Not String.IsNullOrWhiteSpace(DetailSearchText)
+            End Get
+        End Property
+
+        Public ReadOnly Property TotalDetailsCount As Integer
+            Get
+                If CurrentRecipeDetails Is Nothing Then Return 0
+                Return CurrentRecipeDetails.Where(Function(d) d IsNot Nothing AndAlso d.IngredientProductID > 0).Count()
+            End Get
+        End Property
+
+        Public ReadOnly Property VisibleDetailsCount As Integer
+            Get
+                If DetailsView Is Nothing Then Return 0
+                Dim cnt As Integer = 0
+                For Each item In DetailsView
+                    Dim det = TryCast(item, RecipeDetail)
+                    If det IsNot Nothing AndAlso det.IngredientProductID > 0 Then
+                        cnt += 1
+                    End If
+                Next
+                Return cnt
+            End Get
+        End Property
+
+        Public ReadOnly Property DetailsFilterSummaryText As String
+            Get
+                If Not HasDetailSearch Then Return String.Empty
+                Return $"عرض {VisibleDetailsCount} من {TotalDetailsCount}"
+            End Get
+        End Property
+
+        Private _isHeaderCardExpanded As Boolean = True
+        Public Property IsHeaderCardExpanded As Boolean
+            Get
+                Return _isHeaderCardExpanded
+            End Get
+            Set(value As Boolean)
+                If SetProperty(_isHeaderCardExpanded, value) Then
+                    OnPropertyChanged(NameOf(HeaderToggleIcon))
+                End If
+            End Set
+        End Property
+
+        Public ReadOnly Property HeaderToggleIcon As String
+            Get
+                Return If(IsHeaderCardExpanded, "▲", "▼")
+            End Get
+        End Property
+
+        Public ReadOnly Property SelectedWarehouseSummary As String
+            Get
+                If Not SelectedWarehouseID.HasValue OrElse SelectedWarehouseID.Value <= 0 Then Return "غير محدد"
+                Dim wh = Warehouses?.FirstOrDefault(Function(w) w.WarehouseID = SelectedWarehouseID.Value)
+                Return If(wh IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(wh.WarehouseName), wh.WarehouseName, $"#{SelectedWarehouseID.Value}")
+            End Get
+        End Property
+
+        Public ReadOnly Property SelectedRecipeSummary As String
+            Get
+                Dim prodName = If(SelectedTargetProduct IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(SelectedTargetProduct.ProductName), SelectedTargetProduct.ProductName, "لم يُحدد منتج")
+                Return $"📦 {prodName}  •  🏢 {SelectedWarehouseSummary}  •  ⚖ المنتجة: {YieldQty:0.##}"
+            End Get
+        End Property
+
+        Private _currentRecipeID As Integer = 0
+        Public Property CurrentRecipeID As Integer
+            Get
+                Return _currentRecipeID
+            End Get
+            Private Set(value As Integer)
+                If SetProperty(_currentRecipeID, value) Then
+                    OnPropertyChanged(NameOf(IsExistingRecipe))
+                    OnPropertyChanged(NameOf(SaveButtonTag))
+                    NotifyActionButtonStates()
+                End If
+            End Set
+        End Property
+
+        Public ReadOnly Property IsExistingRecipe As Boolean
+            Get
+                Return CurrentRecipeID > 0
+            End Get
+        End Property
+
+        Public ReadOnly Property SaveButtonTag As String
+            Get
+                Return If(IsExistingRecipe, "حفظ تعديلات الوصفة", "حفظ الوصفة الجديدة")
+            End Get
+        End Property
+
+        Private _currentRecipeUserName As String = String.Empty
+        Public Property CurrentRecipeUserName As String
+            Get
+                Return _currentRecipeUserName
+            End Get
+            Private Set(value As String)
+                If SetProperty(_currentRecipeUserName, If(value, String.Empty)) Then
+                    OnPropertyChanged(NameOf(HasCurrentUserName))
+                End If
+            End Set
+        End Property
+
+        Public ReadOnly Property HasCurrentUserName As Boolean
+            Get
+                Return Not String.IsNullOrWhiteSpace(CurrentRecipeUserName)
+            End Get
         End Property
 
         Private _targetSearchText As String = ""
@@ -117,6 +253,14 @@ Namespace ViewModels
             End Set
         End Property
 
+        Public Sub ForceLoadRecipe(recipe As Recipe)
+            If recipe Is Nothing Then Return
+            If CurrentRecipeID = recipe.RecipeID AndAlso SelectedTargetProduct IsNot Nothing AndAlso SelectedTargetProduct.ProductID = recipe.ProductID Then
+                Return
+            End If
+            LoadRecipeDetails(recipe.ProductID)
+        End Sub
+
         Private _selectedTargetProduct As Product
         Public Property SelectedTargetProduct As Product
             Get
@@ -124,14 +268,17 @@ Namespace ViewModels
             End Get
             Set(value As Product)
                 If SetProperty(_selectedTargetProduct, value) Then
+                    OnPropertyChanged(NameOf(SelectedRecipeSummary))
                     If value IsNot Nothing Then
-                        ' Block filter re-run when WPF writes display name back into Text
                         _suppressTargetFilter = True
                         _targetSearchText = value.ProductName
                         OnPropertyChanged(NameOf(TargetSearchText))
                         _suppressTargetFilter = False
                         LoadRecipeDetails(value.ProductID)
+                    Else
+                        CurrentRecipeID = 0
                     End If
+                    NotifyActionButtonStates()
                 End If
             End Set
         End Property
@@ -144,7 +291,6 @@ Namespace ViewModels
             Set(value As Product)
                 If SetProperty(_selectedIngredientToAdd, value) Then
                     If value IsNot Nothing Then
-                        ' Block filter re-run when WPF writes display name back into Text
                         _suppressIngredientFilter = True
                         _ingredientSearchText = value.ProductName
                         OnPropertyChanged(NameOf(IngredientSearchText))
@@ -154,7 +300,7 @@ Namespace ViewModels
             End Set
         End Property
 
-        Private _ingredientQtyToAdd As Decimal = 1.0
+        Private _ingredientQtyToAdd As Decimal = 1.0D
         Public Property IngredientQtyToAdd As Decimal
             Get
                 Return _ingredientQtyToAdd
@@ -181,7 +327,9 @@ Namespace ViewModels
             End Get
             Set(value As Decimal)
                 If SetProperty(_yieldQty, value) Then
+                    OnPropertyChanged(NameOf(SelectedRecipeSummary))
                     CalculateTotalCost()
+                    NotifyActionButtonStates()
                 End If
             End Set
         End Property
@@ -263,12 +411,50 @@ Namespace ViewModels
             End Get
         End Property
 
+        ' Dynamic Visibility Properties (Rule 7.7)
+        Public ReadOnly Property CanShowNewButton As Boolean
+            Get
+                Return CanNewRecipe()
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowAddItemButton As Boolean
+            Get
+                Return CanAddIngredient()
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowSaveButton As Boolean
+            Get
+                Return CanSaveRecipe()
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowExportButtons As Boolean
+            Get
+                Return CanExportRecipe()
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowDeleteButton As Boolean
+            Get
+                Return CanDeleteRecipe()
+            End Get
+        End Property
+
+        ' Commands
         Public Property AddIngredientCommand As ICommand
         Public Property RemoveIngredientCommand As ICommand
         Public Property SaveRecipeCommand As ICommand
         Public Property DeleteRecipeCommand As ICommand
         Public Property NewRecipeCommand As ICommand
-        Public Property ClearRecipeFilterCommand As ICommand
+        Public Property RefreshCommand As ICommand
+        Public Property ExportPdfCommand As ICommand
+        Public Property ExportCsvCommand As ICommand
+        Public Property PrintCardCommand As ICommand
+        Public Property ClearRecipeSearchCommand As ICommand
+        Public Property ClearDetailSearchCommand As ICommand
+        Public Property ToggleHeaderCardCommand As ICommand
         Public Property NextPageCommand As ICommand
         Public Property PreviousPageCommand As ICommand
         Public Property FirstPageCommand As ICommand
@@ -294,24 +480,94 @@ Namespace ViewModels
             FilteredRawMaterialProducts = New ObservableCollection(Of Product)()
             CurrentRecipeDetails = New ObservableCollection(Of RecipeDetail)()
 
-            AddIngredientCommand = New RelayCommand(AddressOf AddIngredient)
+            AddIngredientCommand = New RelayCommand(AddressOf AddIngredient, AddressOf CanAddIngredient)
             RemoveIngredientCommand = New RelayCommand(AddressOf RemoveIngredient)
-            SaveRecipeCommand = New RelayCommand(AddressOf SaveRecipe)
-            DeleteRecipeCommand = New RelayCommand(AddressOf DeleteRecipe)
-            NewRecipeCommand = New RelayCommand(AddressOf ResetForm)
-            ClearRecipeFilterCommand = New RelayCommand(AddressOf ClearRecipeFilter)
+            SaveRecipeCommand = New RelayCommand(AddressOf SaveRecipe, AddressOf CanSaveRecipe)
+            DeleteRecipeCommand = New RelayCommand(AddressOf DeleteRecipe, AddressOf CanDeleteRecipe)
+            NewRecipeCommand = New RelayCommand(AddressOf ResetForm, AddressOf CanNewRecipe)
+            RefreshCommand = New RelayCommand(AddressOf LoadAllRecipes)
+            ExportPdfCommand = New RelayCommand(AddressOf ExecuteExportPdf, AddressOf CanExportRecipe)
+            ExportCsvCommand = New RelayCommand(AddressOf ExecuteExportCsv, AddressOf CanExportRecipe)
+            PrintCardCommand = New RelayCommand(AddressOf ExecutePrintCard, AddressOf CanExecutePrintCard)
+            ClearRecipeSearchCommand = New RelayCommand(Sub(o) RecipeSearchText = String.Empty, Function(o) HasRecipeSearch)
+            ClearDetailSearchCommand = New RelayCommand(Sub(o) DetailSearchText = String.Empty, Function(o) HasDetailSearch)
+            ToggleHeaderCardCommand = New RelayCommand(Sub(o) IsHeaderCardExpanded = Not IsHeaderCardExpanded)
             NextPageCommand = New RelayCommand(AddressOf GoToNextPage, Function() HasNextPage)
             PreviousPageCommand = New RelayCommand(AddressOf GoToPreviousPage, Function() HasPreviousPage)
             FirstPageCommand = New RelayCommand(AddressOf GoToFirstPage, Function() HasPreviousPage)
             LastPageCommand = New RelayCommand(AddressOf GoToLastPage, Function() HasNextPage)
 
             LoadPermissions("Recipes")
+            CurrentRecipeUserName = ResolveCurrentUserDisplayName()
+            RefreshDetailsViewSource()
             LoadInitialData()
+            NotifyActionButtonStates()
+        End Sub
+
+        Private Shared Function ResolveCurrentUserDisplayName() As String
+            If Services.Session.CurrentUser Is Nothing Then Return "النظام"
+            If Not String.IsNullOrWhiteSpace(Services.Session.CurrentUser.FullName) Then
+                Return Services.Session.CurrentUser.FullName.Trim()
+            End If
+            If Not String.IsNullOrWhiteSpace(Services.Session.CurrentUser.Username) Then
+                Return Services.Session.CurrentUser.Username.Trim()
+            End If
+            Return "النظام"
+        End Function
+
+        Private Function CanAddOrEditPermission() As Boolean
+            If CurrentPermissions Is Nothing Then Return True
+            Return If(IsExistingRecipe, CurrentPermissions.CanEdit, CurrentPermissions.CanAdd)
+        End Function
+
+        Private Function CanNewRecipe() As Boolean
+            Return CurrentPermissions Is Nothing OrElse CurrentPermissions.CanAdd
+        End Function
+
+        Private Function CanAddIngredient() As Boolean
+            Return SelectedTargetProduct IsNot Nothing AndAlso
+                   SelectedWarehouseID.GetValueOrDefault() > 0 AndAlso
+                   CanAddOrEditPermission()
+        End Function
+
+        Private Function HasValidIngredients() As Boolean
+            Return CurrentRecipeDetails IsNot Nothing AndAlso
+                   CurrentRecipeDetails.Any(Function(d) d IsNot Nothing AndAlso d.IngredientProductID > 0 AndAlso d.Qty > 0D)
+        End Function
+
+        Private Function CanSaveRecipe() As Boolean
+            Return SelectedTargetProduct IsNot Nothing AndAlso
+                   SelectedWarehouseID.GetValueOrDefault() > 0 AndAlso
+                   YieldQty > 0D AndAlso
+                   HasValidIngredients() AndAlso
+                   CanAddOrEditPermission()
+        End Function
+
+        Private Function CanExportRecipe() As Boolean
+            Return IsExistingRecipe AndAlso
+                   SelectedTargetProduct IsNot Nothing AndAlso
+                   (CurrentPermissions Is Nothing OrElse CurrentPermissions.CanPrint)
+        End Function
+
+        Private Function CanDeleteRecipe() As Boolean
+            Return IsExistingRecipe AndAlso
+                   (CurrentPermissions Is Nothing OrElse CurrentPermissions.CanDelete)
+        End Function
+
+        Private Sub NotifyActionButtonStates()
+            OnPropertyChanged(NameOf(CanShowNewButton))
+            OnPropertyChanged(NameOf(CanShowAddItemButton))
+            OnPropertyChanged(NameOf(CanShowSaveButton))
+            OnPropertyChanged(NameOf(CanShowExportButtons))
+            OnPropertyChanged(NameOf(CanShowDeleteButton))
+            OnPropertyChanged(NameOf(TotalDetailsCount))
+            OnPropertyChanged(NameOf(VisibleDetailsCount))
+            OnPropertyChanged(NameOf(DetailsFilterSummaryText))
+            CommandManager.InvalidateRequerySuggested()
         End Sub
 
         Private Sub LoadInitialData()
             Try
-                ' Load Currency Symbol from Company Settings
                 Try
                     Dim settingsSvc As New Services.SettingsService()
                     Dim companyInfo = settingsSvc.GetCompanyInfo()
@@ -325,7 +581,6 @@ Namespace ViewModels
                 Catch
                 End Try
 
-                ' Load Warehouses
                 Try
                     Dim wList = _warehouseService.GetAllWarehouses()
                     Warehouses.Clear()
@@ -339,17 +594,11 @@ Namespace ViewModels
                 Catch
                 End Try
 
-                ' Load all products (used as fallback lookup when loading existing recipes)
                 _allProducts = If(_productService.GetAllProducts(), New List(Of Product)())
-
                 RawMaterialProducts.Clear()
 
-                ' Target Products: Manufactured (2) or Semi-Finished (3) without a recipe yet
                 RefreshManufacturedProducts()
-
-                ' Ingredient Products: Raw Material (0), Semi-Finished (3), or Standard (1) loaded via sp_Product_GetForRecipeIngredients for selected warehouse
                 LoadRawMaterialProductsForSelectedWarehouse()
-
                 LoadAllRecipes()
             Catch ex As Exception
                 Helpers.SnackbarService.ShowError(ex, "تعذر تحميل بيانات الأصناف والوصفات")
@@ -377,7 +626,7 @@ Namespace ViewModels
                 Dim rProducts = _productService.GetProductsForRecipeIngredients(SelectedWarehouseID)
                 RawMaterialProducts = New ObservableCollection(Of Product)(If(rProducts, New List(Of Product)()))
                 FilterRawMaterialProducts()
-            Catch ex As Exception
+            Catch
             End Try
         End Sub
 
@@ -388,13 +637,13 @@ Namespace ViewModels
         ''' <summary>Called by SearchableDropdown.SearchChanged event to filter ManufacturedProducts</summary>
         Public Sub ApplyManufacturedFilter(query As String)
             FilteredManufacturedProducts.Clear()
-            Dim q = If(query, "").Trim().ToLower()
+            Dim q = NormalizeSearchText(query).ToLowerInvariant()
 
             For Each p In ManufacturedProducts
                 If String.IsNullOrWhiteSpace(q) OrElse
-                   (p.ProductName IsNot Nothing AndAlso p.ProductName.ToLower().Contains(q)) OrElse
-                   (p.ProductNameEn IsNot Nothing AndAlso p.ProductNameEn.ToLower().Contains(q)) OrElse
-                   (p.Barcode IsNot Nothing AndAlso p.Barcode.ToLower().Contains(q)) Then
+                   (p.ProductName IsNot Nothing AndAlso p.ProductName.ToLowerInvariant().Contains(q)) OrElse
+                   (p.ProductNameEn IsNot Nothing AndAlso p.ProductNameEn.ToLowerInvariant().Contains(q)) OrElse
+                   (p.Barcode IsNot Nothing AndAlso p.Barcode.ToLowerInvariant().Contains(q)) Then
                     FilteredManufacturedProducts.Add(p)
                 End If
             Next
@@ -402,13 +651,13 @@ Namespace ViewModels
 
         Private Sub FilterRawMaterialProducts()
             FilteredRawMaterialProducts.Clear()
-            Dim query = IngredientSearchText.Trim().ToLower()
+            Dim query = NormalizeSearchText(IngredientSearchText).ToLowerInvariant()
 
             For Each p In RawMaterialProducts
                 If String.IsNullOrWhiteSpace(query) OrElse
-                   (p.ProductName IsNot Nothing AndAlso p.ProductName.ToLower().Contains(query)) OrElse
-                   (p.ProductNameEn IsNot Nothing AndAlso p.ProductNameEn.ToLower().Contains(query)) OrElse
-                   (p.Barcode IsNot Nothing AndAlso p.Barcode.ToLower().Contains(query)) Then
+                   (p.ProductName IsNot Nothing AndAlso p.ProductName.ToLowerInvariant().Contains(query)) OrElse
+                   (p.ProductNameEn IsNot Nothing AndAlso p.ProductNameEn.ToLowerInvariant().Contains(query)) OrElse
+                   (p.Barcode IsNot Nothing AndAlso p.Barcode.ToLowerInvariant().Contains(query)) Then
                     FilteredRawMaterialProducts.Add(p)
                 End If
             Next
@@ -417,10 +666,14 @@ Namespace ViewModels
         Private Sub LoadAllRecipes()
             Try
                 Dim result = _recipeService.GetRecipesPaged(_currentPage, PageSize)
+                Dim canPrintPerm = (CurrentPermissions Is Nothing OrElse CurrentPermissions.CanPrint)
                 Recipes.Clear()
-                For Each r In result.Data
-                    Recipes.Add(r)
-                Next
+                If result.Data IsNot Nothing Then
+                    For Each r In result.Data
+                        r.CanUserPrintPermission = canPrintPerm
+                        Recipes.Add(r)
+                    Next
+                End If
                 _totalRecords = result.TotalCount
                 NotifyPaginationChanged()
                 FilterRecipes()
@@ -467,33 +720,120 @@ Namespace ViewModels
             End If
         End Sub
 
+        Private Shared Function NormalizeSearchText(raw As String) As String
+            If String.IsNullOrWhiteSpace(raw) Then Return String.Empty
+            Dim sb As New System.Text.StringBuilder(raw.Length)
+            For Each ch In raw.Trim()
+                Select Case ch
+                    Case "٠"c, "۰"c : sb.Append("0"c)
+                    Case "١"c, "۱"c : sb.Append("1"c)
+                    Case "٢"c, "۲"c : sb.Append("2"c)
+                    Case "٣"c, "۳"c : sb.Append("3"c)
+                    Case "٤"c, "۴"c : sb.Append("4"c)
+                    Case "٥"c, "۵"c : sb.Append("5"c)
+                    Case "٦"c, "۶"c : sb.Append("6"c)
+                    Case "٧"c, "۷"c : sb.Append("7"c)
+                    Case "٨"c, "۸"c : sb.Append("8"c)
+                    Case "٩"c, "۹"c : sb.Append("9"c)
+                    Case "٫"c : sb.Append("."c)
+                    Case Else : sb.Append(ch)
+                End Select
+            Next
+            Return sb.ToString()
+        End Function
+
         Public Sub FilterRecipes()
             FilteredRecipes.Clear()
-            Dim bCode = If(RecipeSearchBarcode, "").Trim().ToLower()
-            Dim pName = If(RecipeSearchName, "").Trim().ToLower()
+            Dim normalizedQuery = NormalizeSearchText(RecipeSearchText)
+            Dim terms = normalizedQuery.Split({" "c}, StringSplitOptions.RemoveEmptyEntries)
 
             For Each r In Recipes
-                Dim matchBarcode = String.IsNullOrWhiteSpace(bCode) OrElse (r.Barcode IsNot Nothing AndAlso r.Barcode.ToLower().Contains(bCode))
-                Dim matchName = String.IsNullOrWhiteSpace(pName) OrElse (r.ProductName IsNot Nothing AndAlso r.ProductName.ToLower().Contains(pName))
-                If matchBarcode AndAlso matchName Then
+                If terms.Length = 0 Then
+                    FilteredRecipes.Add(r)
+                    Continue For
+                End If
+
+                Dim haystack = String.Join(" ",
+                    r.RecipeID.ToString(CultureInfo.InvariantCulture),
+                    r.ProductID.ToString(CultureInfo.InvariantCulture),
+                    If(r.ProductName, String.Empty),
+                    If(r.Barcode, String.Empty),
+                    If(r.WarehouseName, String.Empty),
+                    If(r.DisplayUserName, String.Empty))
+
+                Dim allMatched As Boolean = True
+                For Each term In terms
+                    If haystack.IndexOf(term, StringComparison.OrdinalIgnoreCase) < 0 Then
+                        allMatched = False
+                        Exit For
+                    End If
+                Next
+
+                If allMatched Then
                     FilteredRecipes.Add(r)
                 End If
             Next
         End Sub
 
-        Public Sub ClearRecipeFilter(parameter As Object)
-            _recipeSearchBarcode = ""
-            _recipeSearchName = ""
-            OnPropertyChanged(NameOf(RecipeSearchBarcode))
-            OnPropertyChanged(NameOf(RecipeSearchName))
-            FilterRecipes()
+        Public Sub RefreshDetailsViewSource()
+            If CurrentRecipeDetails IsNot Nothing Then
+                Dim view = CollectionViewSource.GetDefaultView(CurrentRecipeDetails)
+                view.Filter = AddressOf FilterDetailItem
+                DetailsView = view
+            Else
+                DetailsView = Nothing
+            End If
+            ApplyDetailsSearchFilter()
         End Sub
+
+        Private Sub ApplyDetailsSearchFilter()
+            If DetailsView IsNot Nothing Then
+                DetailsView.Refresh()
+            End If
+            NotifyActionButtonStates()
+        End Sub
+
+        Private Function FilterDetailItem(obj As Object) As Boolean
+            Dim detail = TryCast(obj, RecipeDetail)
+            If detail Is Nothing Then Return False
+
+            Dim normalizedQuery = NormalizeSearchText(DetailSearchText)
+            If String.IsNullOrWhiteSpace(normalizedQuery) Then Return True
+
+            ' إبقاء الأسطر الفارغة المضافة حديثاً ظاهرة لسهولة الإدخال المباشر
+            If detail.IngredientProductID <= 0 AndAlso
+               String.IsNullOrWhiteSpace(detail.IngredientBarcode) AndAlso
+               String.IsNullOrWhiteSpace(detail.IngredientName) Then
+                Return True
+            End If
+
+            Dim terms = normalizedQuery.Split({" "c}, StringSplitOptions.RemoveEmptyEntries)
+            If terms.Length = 0 Then Return True
+
+            Dim rowIndexText = String.Join(" ",
+                detail.IngredientProductID.ToString(CultureInfo.InvariantCulture),
+                If(detail.IngredientBarcode, String.Empty),
+                If(detail.IngredientName, String.Empty),
+                If(detail.UnitName, String.Empty),
+                detail.Qty.ToString("0.####", CultureInfo.InvariantCulture),
+                detail.PerUnitQty.ToString("0.####", CultureInfo.InvariantCulture),
+                detail.UnitCost.ToString("0.###", CultureInfo.InvariantCulture),
+                detail.LineCost.ToString("0.###", CultureInfo.InvariantCulture))
+
+            For Each term In terms
+                If rowIndexText.IndexOf(term, StringComparison.OrdinalIgnoreCase) < 0 Then
+                    Return False
+                End If
+            Next
+            Return True
+        End Function
 
         Private Sub SetSelectedTargetProductSilently(product As Product)
             SetProperty(_selectedTargetProduct, product, NameOf(SelectedTargetProduct))
             _suppressTargetFilter = True
             _targetSearchText = If(product?.ProductName, String.Empty)
             OnPropertyChanged(NameOf(TargetSearchText))
+            OnPropertyChanged(NameOf(SelectedRecipeSummary))
             _suppressTargetFilter = False
         End Sub
 
@@ -517,6 +857,10 @@ Namespace ViewModels
                 If r IsNot Nothing Then
                     Notes = r.Notes
                     YieldQty = If(r.YieldQty > 0D, r.YieldQty, 1D)
+                    CurrentRecipeID = r.RecipeID
+                    CurrentRecipeUserName = If(Not String.IsNullOrWhiteSpace(r.UserName),
+                                               r.UserName,
+                                               If(SelectedRecipe IsNot Nothing AndAlso SelectedRecipe.RecipeID = r.RecipeID, SelectedRecipe.DisplayUserName, "النظام"))
                     If r.Details IsNot Nothing Then
                         For Each d In r.Details
                             CurrentRecipeDetails.Add(d)
@@ -525,6 +869,8 @@ Namespace ViewModels
                 Else
                     Notes = String.Empty
                     YieldQty = 1D
+                    CurrentRecipeID = 0
+                    CurrentRecipeUserName = ResolveCurrentUserDisplayName()
                 End If
 
                 ' Resolve target product across un-reciped candidates, full product catalog, or recipe header
@@ -551,9 +897,12 @@ Namespace ViewModels
                 End If
 
                 SetSelectedTargetProductSilently(matchedProduct)
+                _detailSearchText = String.Empty
+                OnPropertyChanged(NameOf(DetailSearchText))
+                OnPropertyChanged(NameOf(HasDetailSearch))
+                RefreshDetailsViewSource()
                 CalculateTotalCost()
 
-                ' Notify view to sync SearchableDropdown display text
                 Dim name = If(matchedProduct?.ProductName, If(r?.ProductName, String.Empty))
                 RaiseEvent RecipeLoaded(Me, (productID, If(name, String.Empty)))
             Catch ex As Exception
@@ -562,7 +911,7 @@ Namespace ViewModels
         End Sub
 
         Private Sub AddIngredient(parameter As Object)
-            ' Add an empty row directly to the grid for inline editing
+            If Not CanAddIngredient() Then Return
             Dim newDetail As New RecipeDetail With {
                 .IngredientProductID = 0,
                 .IngredientName = String.Empty,
@@ -573,6 +922,7 @@ Namespace ViewModels
                 .LineCost = 0
             }
             CurrentRecipeDetails.Add(newDetail)
+            RefreshDetailsViewSource()
             CalculateTotalCost()
         End Sub
 
@@ -580,6 +930,7 @@ Namespace ViewModels
             Dim detail = TryCast(parameter, RecipeDetail)
             If detail IsNot Nothing Then
                 CurrentRecipeDetails.Remove(detail)
+                RefreshDetailsViewSource()
                 CalculateTotalCost()
             End If
         End Sub
@@ -594,6 +945,7 @@ Namespace ViewModels
             Next
             BatchTotalCost = Math.Round(sum, 3, MidpointRounding.AwayFromZero)
             TotalRecipeCost = If(safeYield > 0D, Math.Round(sum / safeYield, 3, MidpointRounding.AwayFromZero), 0D)
+            NotifyActionButtonStates()
         End Sub
 
         Private Sub SaveRecipe(parameter As Object)
@@ -607,7 +959,6 @@ Namespace ViewModels
                 Return
             End If
 
-            ' تلقائياً: حذف الصفوف الفارغة أو غير المكتملة (بدون صنف أو بكمية أقل من أو تساوي 0)
             Dim emptyRows = CurrentRecipeDetails.Where(
                 Function(d) d.IngredientProductID <= 0 OrElse d.Qty <= 0 OrElse
                             (String.IsNullOrWhiteSpace(d.IngredientBarcode) AndAlso String.IsNullOrWhiteSpace(d.IngredientName))
@@ -630,21 +981,30 @@ Namespace ViewModels
 
                 RefreshManufacturedProducts()
                 LoadAllRecipes()
-                SelectedRecipe = Recipes.FirstOrDefault(Function(r) r.RecipeID = recipeID)
+                Dim saved = Recipes.FirstOrDefault(Function(r) r.RecipeID = recipeID)
+                If saved IsNot Nothing Then
+                    SelectedRecipe = saved
+                Else
+                    LoadRecipeDetails(SelectedTargetProduct.ProductID)
+                End If
             Catch ex As Exception
                 Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.Recipe.SaveError)
             End Try
         End Sub
 
         Private Sub DeleteRecipe(parameter As Object)
-            If SelectedRecipe Is Nothing Then
+            Dim targetRecipeID = CurrentRecipeID
+            If targetRecipeID <= 0 AndAlso SelectedRecipe IsNot Nothing Then
+                targetRecipeID = SelectedRecipe.RecipeID
+            End If
+            If targetRecipeID <= 0 Then
                 Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.Recipe.SelectToDelete, Errors.SystemMessages.Common.DefaultWarningTitle)
                 Return
             End If
 
             If Errors.SnapMessageService.Confirm(Errors.SystemMessages.Recipe.ConfirmDeleteMessage, Errors.SystemMessages.Recipe.ConfirmDeleteTitle, Errors.SnapConfirmIntent.DangerDelete) Then
                 Try
-                    _recipeService.DeleteRecipe(SelectedRecipe.RecipeID)
+                    _recipeService.DeleteRecipe(targetRecipeID)
                     Errors.SnapMessageService.ShowSuccess(Errors.SystemMessages.Recipe.DeletedSuccess, Errors.SystemMessages.Common.DefaultSuccessTitle)
                     ResetForm(Nothing)
                     RefreshManufacturedProducts()
@@ -660,13 +1020,108 @@ Namespace ViewModels
             SetSelectedTargetProductSilently(Nothing)
             FilterManufacturedProducts()
             SelectedIngredientToAdd = Nothing
-            IngredientQtyToAdd = 1.0
+            IngredientQtyToAdd = 1.0D
             YieldQty = 1D
             Notes = String.Empty
+            CurrentRecipeID = 0
+            CurrentRecipeUserName = ResolveCurrentUserDisplayName()
             CurrentRecipeDetails.Clear()
+            _detailSearchText = String.Empty
+            OnPropertyChanged(NameOf(DetailSearchText))
+            OnPropertyChanged(NameOf(HasDetailSearch))
+            RefreshDetailsViewSource()
             BatchTotalCost = 0D
             TotalRecipeCost = 0D
+            NotifyActionButtonStates()
             RaiseEvent RecipeLoaded(Me, (0, String.Empty))
+        End Sub
+
+        ' ─────────────────────────────────────────────
+        ' طباعة وتصدير الوصفة (PDF & CSV)
+        ' ─────────────────────────────────────────────
+        Private Function BuildExportableRecipe(productID As Integer, warehouseID As Integer?, Optional fallbackHeader As Recipe = Nothing) As (RecipeData As Recipe, WarehouseName As String)
+            Dim recipeData = _recipeService.GetRecipeByProduct(productID, warehouseID)
+
+            If recipeData Is Nothing OrElse recipeData.Details Is Nothing OrElse recipeData.Details.Count = 0 Then
+                recipeData = New Recipe With {
+                    .RecipeID = If(fallbackHeader IsNot Nothing, fallbackHeader.RecipeID, CurrentRecipeID),
+                    .ProductID = productID,
+                    .ProductName = If(fallbackHeader IsNot Nothing, fallbackHeader.ProductName, SelectedTargetProduct?.ProductName),
+                    .WarehouseID = warehouseID,
+                    .YieldQty = YieldQty,
+                    .BatchTotalCost = BatchTotalCost,
+                    .TotalCost = TotalRecipeCost,
+                    .Notes = Notes,
+                    .Details = CurrentRecipeDetails.Where(Function(d) d IsNot Nothing AndAlso d.IngredientProductID > 0).ToList()
+                }
+            End If
+
+            If recipeData.Details IsNot Nothing Then
+                For Each d In recipeData.Details
+                    If String.IsNullOrWhiteSpace(d.IngredientName) OrElse String.IsNullOrWhiteSpace(d.IngredientBarcode) OrElse String.IsNullOrWhiteSpace(d.UnitName) Then
+                        Dim p = RawMaterialProducts.FirstOrDefault(Function(item) item.ProductID = d.IngredientProductID)
+                        If p Is Nothing AndAlso _allProducts IsNot Nothing Then
+                            p = _allProducts.FirstOrDefault(Function(item) item.ProductID = d.IngredientProductID)
+                        End If
+                        If p IsNot Nothing Then
+                            If String.IsNullOrWhiteSpace(d.IngredientName) Then d.IngredientName = p.ProductName
+                            If String.IsNullOrWhiteSpace(d.IngredientBarcode) Then d.IngredientBarcode = p.Barcode
+                            If String.IsNullOrWhiteSpace(d.UnitName) Then d.UnitName = p.UnitName
+                        End If
+                    End If
+                Next
+            End If
+
+            Dim effWhId = If(recipeData.WarehouseID, warehouseID)
+            Dim whName As String = If(recipeData.WarehouseName, String.Empty)
+            If String.IsNullOrWhiteSpace(whName) AndAlso effWhId.HasValue AndAlso Warehouses IsNot Nothing Then
+                Dim wh = Warehouses.FirstOrDefault(Function(w) w.WarehouseID = effWhId.Value)
+                If wh IsNot Nothing Then whName = wh.WarehouseName
+            End If
+
+            Return (recipeData, whName)
+        End Function
+
+        Private Sub ExecuteExportPdf()
+            If SelectedTargetProduct Is Nothing Then
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.Recipe.SelectProductBeforeExport, Errors.SystemMessages.Common.DefaultWarningTitle, "RecipePage")
+                Return
+            End If
+            Try
+                Dim built = BuildExportableRecipe(SelectedTargetProduct.ProductID, SelectedWarehouseID)
+                Helpers.ReportExporter.ExportRecipeToPdf(built.RecipeData, built.WarehouseName)
+            Catch ex As Exception
+                Helpers.SnackbarService.ShowError(ex, "تعذر تصدير الوصفة إلى PDF")
+            End Try
+        End Sub
+
+        Private Sub ExecuteExportCsv()
+            If SelectedTargetProduct Is Nothing Then
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.Recipe.SelectProductBeforeExport, Errors.SystemMessages.Common.DefaultWarningTitle, "RecipePage")
+                Return
+            End If
+            Try
+                Dim built = BuildExportableRecipe(SelectedTargetProduct.ProductID, SelectedWarehouseID)
+                Helpers.ReportExporter.ExportRecipeToCsv(built.RecipeData, built.WarehouseName)
+            Catch ex As Exception
+                Helpers.SnackbarService.ShowError(ex, "تعذر تصدير الوصفة إلى CSV")
+            End Try
+        End Sub
+
+        Private Function CanExecutePrintCard(parameter As Object) As Boolean
+            Dim card = TryCast(parameter, Recipe)
+            Return card IsNot Nothing AndAlso card.CanShowPrintCard
+        End Function
+
+        Private Sub ExecutePrintCard(parameter As Object)
+            Dim card = TryCast(parameter, Recipe)
+            If card Is Nothing OrElse card.ProductID <= 0 Then Return
+            Try
+                Dim built = BuildExportableRecipe(card.ProductID, card.WarehouseID, card)
+                Helpers.ReportExporter.ExportRecipeToPdf(built.RecipeData, built.WarehouseName)
+            Catch ex As Exception
+                Helpers.SnackbarService.ShowError(ex, "تعذر طباعة الوصفة")
+            End Try
         End Sub
     End Class
 End Namespace

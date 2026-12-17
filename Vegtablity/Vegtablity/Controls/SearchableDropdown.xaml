@@ -127,6 +127,12 @@
                                             <Trigger Property="IsSelected" Value="True">
                                                 <Setter TargetName="Bd" Property="Background" Value="#DBEAFE"/>
                                             </Trigger>
+                                            <Trigger Property="IsEnabled" Value="False">
+                                                <Setter Property="Opacity" Value="0.42"/>
+                                                <Setter Property="Cursor" Value="Arrow"/>
+                                                <Setter TargetName="Bd" Property="Background" Value="#F1F5F9"/>
+                                                <Setter Property="Foreground" Value="#94A3B8"/>
+                                            </Trigger>
                                         </ControlTemplate.Triggers>
                                     </ControlTemplate>
                                 </Setter.Value>

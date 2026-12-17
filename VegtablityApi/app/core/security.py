@@ -30,7 +30,7 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None):
 def hash_password_net_style(password: str):
     return hashlib.sha256(password.encode('utf-8')).hexdigest().upper()
 
-async def get_current_user_id(token: str = Depends(oauth2_scheme)):
+async def get_current_user_claims(token: str = Depends(oauth2_scheme)):
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Could not validate credentials",
@@ -41,6 +41,14 @@ async def get_current_user_id(token: str = Depends(oauth2_scheme)):
         user_id: int = payload.get("user_id")
         if user_id is None:
             raise credentials_exception
-        return user_id
+        return {
+            "user_id": int(user_id),
+            "username": payload.get("sub"),
+        }
     except JWTError:
         raise credentials_exception
+
+
+async def get_current_user_id(token: str = Depends(oauth2_scheme)):
+    claims = await get_current_user_claims(token)
+    return claims["user_id"]

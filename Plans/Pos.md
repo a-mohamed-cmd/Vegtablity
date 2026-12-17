@@ -3397,3 +3397,104 @@
    * لذلك تم إنشاء قائمة مستقلة تماماً مخصصة للبحث فقط باسم `FilteredQuoteItems` تغذي أداة `SearchableDropdown` عبر الدالة `ApplyQuoteItemFilter(searchText)` دون حذف أو تصفية أي عنصر من `_allQuoteDetails` أو `_allDetails`.
 2. **الانتقال الذكي لصفحة الصنف وتحديده (`SelectQuoteItemForEdit`):**
 ... [truncated for diff preview]
+
+
+... [truncated for diff preview]
+
+
+---
+
+... [truncated for diff preview]
+
+
+---
+
+## 159. استكمال إصلاح توقف تحديث الواجهة في فاتورة المشتريات والتحويلات المخزنية وحماية دورة حياة المتحكمات (Flutter)
+- **التحويلات المخزنية ([warehouse_transfer_screen.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/screens/inventory/warehouse_transfer_screen.dart)):**
+  - استبدال مصفوفة `_qtyControllers` و`_itemCardKeys` وتعديل النص أثناء `build()` بإنشاء `_TransferQuantityEditor` مستقل لكل صف بمفتاح فريد (`trf_qty_${productID}_${identityHashCode(item)}`) مع `ObjectKey(item)` على بطاقة الصنف، لمنع إطلاق `notifyListeners()` أثناء البناء أو حدوث تضارب مفاتيح عند الحذف وإعادة الإضافة أو الحفظ.
+  - تحويل تنظيف `FocusNode` إلى مؤجل ما بعد الإطار (`_schedulePruneQtyFocusNodes`) مع عدم التخلص منه إلا بعد انفصاله عن الشجرة، وإضافة `setState(() {})` بعد الرجوع من [CatalogScannerPickerPage](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/widgets/catalog_scanner_picker_page.dart)، وإلغاء التركيز فوراً عند حفظ التحويل (`FocusManager.instance.primaryFocus?.unfocus()`).
+  - تغليف صف التكلفة السفلية بـ `Flexible` لمنع `RenderFlex overflow` على الشاشات الضيقة.
+- **فاتورة المشتريات والـ POS ([pos_screen.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/screens/pos_screen.dart) + [pos_provider.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/providers/pos_provider.dart) + [numeric_math_box.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/controls/numeric_math_box.dart) + [partner_billing_screen.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/screens/partner_billing_screen.dart) + [catalog_scanner_picker_page.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/widgets/catalog_scanner_picker_page.dart)):**
+  - إصلاح ترتيب `dispose()` في `_QuantityEditorState` و`_ExtraDiscountInputFieldState` و`_QuantityEditorState` بشاشة عروض الشركاء بحيث يُستدعى `super.dispose()` قبل `_controller.dispose()`، وحماية `NumericMathBox.dispose()` بمغلف `try/catch` حول إزالة المستمعين.
+  - منح `_PriceEditor` (الخاص بالمشتريات) مفتاحاً فريداً للصف ونقل حوار تعديل السعر إلى `_PriceEditDialog` المستقل لضمان التخلص الآمن من المتحكم وإلغاء التركيز عند الإغلاق.
+  - حماية `PosProvider.addProductWithPolicyPricing` من استبدال `ProductID` بقيمة صفرية وإلغاء التركيز وتنظيف العقد فور نجاح `saveInvoice` قبل بدء الطباعة، وإضافة حماية ضد النقر المزدوج أثناء الإضافة غير المتزامنة في `CatalogScannerPickerPage`.
+- **الاختبارات ([pos_catalog_bug_test.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/test/pos_catalog_bug_test.dart)):**
+  - إضافة اختبارات واجهة تغطي فاتورة المشتريات (تعديل السعر والكمية وإنهاء الطلب ثم الإضافة والحذف في فاتورة جديدة) والتحويلات المخزنية (الإضافة من الكتالوج والحذف والحفظ ثم الإضافة والحذف بعد الحفظ).
+
+
+---
+
+## 160. زر الحفظ والطباعة الموحد بالـ AppBar للمشتريات وإعادة البناء النظيف في المبيعات والتحويلات (Flutter)
+- **فاتورة المشتريات ([pos_screen.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/screens/pos_screen.dart)):**
+  - نقل زر الحفظ والطباعة إلى الشريط العلوي `AppBar.actions` كزر موحد ([SavePrintActionIcon](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/controls/save_print_action_icon.dart)) يظهر عند وجود أصناف بالسلة، مع استبدال زر الحفظ السفلي في لوحة الدفع الجانبية واللوحة المنبثقة للهاتف بخيار تأكيد خيارات الدفع فقط.
+  - بعد إتمام حفظ وطباعة فاتورة المشتريات: مسح السلة والخصم وبيانات الشريك وإلغاء التركيز ثم إغلاق الشاشة (`Navigator.pop`) للعودة مباشرة إلى شاشة الموردين السابقة.
+- **فاتورة المبيعات ([pos_screen.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/screens/pos_screen.dart)) والتحويلات المخزنية ([warehouse_transfer_screen.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/screens/inventory/warehouse_transfer_screen.dart)):**
+  - بعد حفظ وطباعة الفاتورة/السند: تنظيف الحالة (`PosProvider.clearInvoice` أو `WarehouseTransferViewModel.startNewTransfer` للسندات الجديدة) ثم استبدال الشاشة في مكانها عبر `Navigator.pushReplacement` مع `Duration.zero` وتمرير `initialProducts` في المبيعات للحفاظ على سرعة الأداء الفورية ومنح الصفحة `State` نظيفاً بالكامل يمنع أي تجمد أو توقف في تحديث `UI`.
+
+
+---
+
+## 161. توحيد زر الحفظ بالـ AppBar لفتح شاشة السداد وإصلاح دورة حياة كارت التوصيل (Flutter)
+- **توحيد زر الـ AppBar في المبيعات والمشتريات ([pos_screen.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/screens/pos_screen.dart)):**
+  - إظهار زر الحفظ ([SavePrintActionIcon](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/controls/save_print_action_icon.dart)) في `AppBar.actions` لكلٍّ من فاتورة المبيعات وفاتورة المشتريات عند وجود أصناف بالسلة، وعند الضغط عليه تُفتح شاشة السداد (`_showCheckoutBottomSheet`) بكامل خياراتها وزر الدفع/الحفظ والطباعة كما هي تماماً.
+  - الإبقاء على مسح البيانات وإغلاق الشاشة والعودة لصفحة الموردين بعد إتمام حفظ وطباعة فاتورة المشتريات، وتنظيف وإعادة بناء الشاشة في مكانها في المبيعات والتحويلات المخزنية.
+- **إصلاح دورة حياة كارت التوصيل ([delivery_info_page.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/screens/delivery_info_page.dart) + [pos_screen.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/screens/pos_screen.dart)):**
+  - استدعاء `super.dispose()` قبل التخلص من متحكمات النصوص الأربعة (`_phoneCtrl`، `_nameCtrl`، `_addressCtrl`، `_notesCtrl`) أثناء أنيميشن إغلاق صفحة التوصيل، مع إلغاء أي تركيز متبقٍّ فور العودة إلى `_openDeliveryEditor`.
+
+
+---
+
+## 162. إظهار نوع الصنف ديناميكياً في كارت الكتالوج وربطه بقاعدة البيانات (FastAPI + Flutter)
+- **تحديث نموذج الاستجابة بالـ API ([products.py](file:///d:/VB.NET/backup/Vegtablity_V2/VegtablityApi/app/schemas/products.py) + [product_service.py](file:///d:/VB.NET/backup/Vegtablity_V2/VegtablityApi/app/services/product_service.py)):**
+  - إضافة حقل `ProductType: int = 1` إلى نموذج `Product` في FastAPI لمنع حذف قيمة `ProductType` الراجعة من الإجراءات المخزنة عند التسلسل (`Response Serialization`)، مع توحيد تطبيع الصفوف عبر `_normalize_product_row`.
+- **تحديث شارة نوع الصنف في كارت الكتالوج ([catalog_scanner_picker_page.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/widgets/catalog_scanner_picker_page.dart)):**
+  - عرض نوع الصنف ديناميكياً بألوان مميزة وفق قيمة `ProductType` (`0`: `مادة خام`، `1`: `عادي`، `2`: `منتج مصنّع`، `3`: `منتج وسيط`).
+
+
+---
+
+## 163. إضافة حقل رقم فاتورة المورد (`ReferenceNo`) في شاشة فاتورة المشتريات (Flutter)
+- **واجهة فاتورة المشتريات ([pos_screen.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/screens/pos_screen.dart) + [app_localizations.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/core/localization/app_localizations.dart)):**
+  - الإبقاء على منطقة عرض كروت الأصناف بالحجم الكامل دون تقليصها.
+  - إضافة حقل إدخال **رقم فاتورة المورد** (`_referenceNoController` بطول أقصى `50` مطابقاً لمعامل `@ReferenceNo NVARCHAR(50)` في الإجراء المخزن `[Sales].[sp_Invoice_Save_XML]` وشاشة WPF [PurchaseInvoicePage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/PurchaseInvoicePage.xaml)) أسفل بطاقة اختيار المورد عند فتح الشاشة بوضع `Purchase` فقط، مع استخدام `hintText` (`رقم فاتورة المورد` / `Supplier Invoice No.`) فقط دون أي `label` أو `labelText`.
+  - تعبئة الحقل تلقائياً عند تعديل فاتورة مشتريات سابقة (`editingInvoice['ReferenceNo']`) وتنظيفه عند إغلاق الشاشة بعد الحفظ.
+- **ربط المزود ([pos_provider.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/providers/pos_provider.dart)):**
+  - تمرير `ReferenceNo` ضمن `_buildInvoicePayload` و`saveInvoice` و`updateInvoiceWithDelivery` ليُحفظ في الخادم وفي سجل العمل دون اتصال تلقائياً.
+- **الاختبارات ([pos_catalog_bug_test.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/test/pos_catalog_bug_test.dart)):**
+  - إضافة اختبار يؤكد استخدام `hintText` فقط لحقل `رقم فاتورة المورد` بدون `label`/`labelText`، وإرسال `ReferenceNo` في طلب الحفظ `/sales/invoice`، وتعبئته تلقائياً عند التعديل.
+
+
+---
+
+## 164. عزل سلة المشتريات عن المبيعات وإصلاح focus وتحديث الواجهة بعد تعديل السعر (Flutter)
+- **عزل سلة الفواتير حسب النطاق ([pos_provider.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/providers/pos_provider.dart) + [pos_screen.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/screens/pos_screen.dart)):**
+  - تحويل حالة السلة داخل `PosProvider` إلى خريطة مسودات معزولة (`_PosCartState` لكل `cartScope`: `'Sales'` للمبيعات، `'Purchase'` للمشتريات، و`'Edit_...'` لجلسات التعديل التي تُنظّف تلقائياً عند إغلاق الشاشة عبر `disposeCartScope`).
+  - ربط كافة عمليات القراءة والإضافة والتعديل والحذف والخصم الإضافي والحفظ في `PosScreen` و`_ExtraDiscountInputField` بنطاق `_cartScope` الخاص بالشاشة لمنع تسرب أصناف المشتريات إلى المبيعات أو العكس نهائياً.
+- **إصلاح بقاء التركيز وتجمّد الحذف بعد تعديل السعر بـ Enter ([numeric_math_box.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/controls/numeric_math_box.dart) + [pos_screen.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/screens/pos_screen.dart)):**
+  - تنفيذ `_safeExitInput()` في `NumericMathBox` قبل استدعاء `onSubmitted` عندما يكون الحقل غير مخصص للانتقال (`TextInputAction.next`) حتى لا يُغلق الحوار قبل تفريغ التركيز وإخفاء لوحة المفاتيح.
+  - تأمين `_PriceEditorState._showEditDialog` و`_PriceEditDialogState` بـ `FocusNode` مستقل وحراسة `_isClosing` ضد الإغلاق المزدوج وفك التركيز قبل فتح الحوار وبعد إغلاقه لمنع استعادة `DialogRoute` للتركيز على حقول السلة، مع فك التركيز وتنظيف العقد فوراً عند حذف أي صنف.
+- **الاختبارات ([pos_catalog_bug_test.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/test/pos_catalog_bug_test.dart)):**
+  - إضافة اختبار لعزل سلة المبيعات عن المشتريات عبر التنقل، واختبار تعديل سعر الشراء والضغط على `Enter` والتحقق من زوال التركيز وتحديث الواجهة فوراً عند حذف الصنف.
+
+
+---
+
+## 165. إلغاء Popup تعديل السعر واستبداله بإدخال مباشر وتوحيد معمارية السلة مع التحويلات والهالك ([pos_screen.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/screens/pos_screen.dart))
+- **إلغاء نافذة تعديل السعر المنبثقة (`_PriceEditDialog` / `_PriceEditor`):**
+  - استبدال النافذة المنبثقة بعنصر إدخال مباشر داخل البطاقة (`_InlinePriceEditor`) يعتمد على `NumericMathBox` لتعديل سعر الشراء لحظياً مع دعم الانتقال المباشر بالضغط على `Enter` نحو حقل الكمية لنفس الصنف، بدون أي `DialogRoute` أو زر تحديث قد يعلق بالذاكرة عند الخروج.
+- **إزالة مسبّبات صراع التركيز بين المبيعات والمشتريات والالتزام بنفس نمط التحويلات والهالك:**
+  - إزالة `KeyboardListener(focusNode: _focusNode, autofocus: true)` من حول `Scaffold` واستبداله بمراقب اختصار `F12` عبر `HardwareKeyboard.instance.addHandler`.
+  - تبسيط `_QuantityEditorState` بإزالة مستمع `_onFocusChanged` المكرّر والاعتماد على `NumericMathBox` وحده في تثبيت القيم عند الخروج، وتحويل عرض سلة الأصناف إلى `ListView` مباشرة بمفاتيح عناصر ثابتة ومنع إعادة تدوير العقد أثناء التركيز.
+- **الاختبارات ([pos_catalog_bug_test.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/test/pos_catalog_bug_test.dart)):**
+  - تحديث اختبارات فاتورة المشتريات للتحقق من تعديل السعر مباشرةً داخل البطاقة بدون Popup وتحديث الواجهة فوراً عند حذف أي صنف.
+
+
+---
+
+## 166. إعادة بناء كارت الصنف بنمط التوالف المباشر وعزل إعادة بناء الشاشة الرئيسية ([pos_screen.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/screens/pos_screen.dart) + [home_screen.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/screens/home_screen.dart) + [sync_progress_widgets.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/widgets/sync_progress_widgets.dart))
+- **إعادة بناء كارت السلة بنمط [wastage_screen.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/screens/inventory/wastage_screen.dart) المباشر:**
+  - إزالة تغليف `ListTile` والويدجتات الوسيطة (`_QuantityEditor` / `_InlinePriceEditor`) التي كانت تنشئ متحكمات داخلية وتستدعي `unfocus()` المتزامن و`didUpdateWidget` أثناء الحذف.
+  - إدارة `_qtyControllers` و`_qtyFocusNodes` و`_priceControllers` و`_priceFocusNodes` و`_itemCardKeys` مباشرةً من `_PosScreenState` عبر `NumericMathBox` مع تمرير `value` وتنظيف العناصر المحذوفة بعد الإطار (`postFrameCallback`) وتغليف `Scaffold` بـ `Consumer<PosProvider>` مع استدعاء `setState` فوراً عند الحذف.
+  - تحديث `NumericMathBox.didUpdateWidget` ([numeric_math_box.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/controls/numeric_math_box.dart)) لمزامنة `value` بصمت دائماً عندما لا يملك الحقل التركيز دون استدعاء `notifyListeners` أثناء البناء.
+- **عزل `HomeScreen` و`HomeSyncBannerWidget` عن تحديثات السلة:**
+  - استخدام `context.select<PosProvider, int>((p) => p.offlineInvoicesCount)` في [home_screen.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/screens/home_screen.dart) و[sync_progress_widgets.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/widgets/sync_progress_widgets.dart) حتى لا يُعاد بناء الشاشة الرئيسية مع كل تعديل أو حذف في المبيعات أو المشتريات.

@@ -54,6 +54,8 @@ class _OfflineOperationDetailsSheetState
       case SyncCategoryType.invoice:
         final bool isPurchase = raw['InvType'] == 'Purchase';
         return isPurchase ? const Color(0xFFF59E0B) : const Color(0xFF10B981);
+      case SyncCategoryType.warehouseTransfer:
+        return const Color(0xFF0D9488);
       case SyncCategoryType.voucher:
         final bool isPayment = raw['VoucherType'] == 'Payment';
         return isPayment ? const Color(0xFFEF4444) : const Color(0xFF3B82F6);
@@ -71,6 +73,8 @@ class _OfflineOperationDetailsSheetState
         return isPurchase
             ? Icons.shopping_cart_checkout_rounded
             : Icons.receipt_long_rounded;
+      case SyncCategoryType.warehouseTransfer:
+        return Icons.swap_horiz_rounded;
       case SyncCategoryType.voucher:
         final bool isPayment = raw['VoucherType'] == 'Payment';
         return isPayment
@@ -406,6 +410,8 @@ class _OfflineOperationDetailsSheetState
     switch (item.category) {
       case SyncCategoryType.invoice:
         return _buildInvoiceDetailsBody();
+      case SyncCategoryType.warehouseTransfer:
+        return _buildWarehouseTransferDetailsBody();
       case SyncCategoryType.voucher:
         return _buildVoucherDetailsBody();
       case SyncCategoryType.wastage:
@@ -864,6 +870,203 @@ class _OfflineOperationDetailsSheetState
                 ),
               ],
             ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ===========================================================================
+  // 1B. WAREHOUSE TRANSFER DETAILS
+  // ===========================================================================
+  Widget _buildWarehouseTransferDetailsBody() {
+    final List<dynamic> details =
+        (raw['Details'] is List) ? raw['Details'] : [];
+    final String notes = raw['Notes']?.toString() ?? '';
+    final String fromWh = raw['_fromWarehouseName']?.toString() ??
+        '${context.tr('sync_sheet_warehouse_prefix')} #${raw['FromWarehouseID'] ?? 1}';
+    final String toWh = raw['_toWarehouseName']?.toString() ??
+        '${context.tr('sync_sheet_warehouse_prefix')} #${raw['ToWarehouseID'] ?? 1}';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: const Color(0xFF1E293B),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: Colors.white10),
+          ),
+          child: Column(
+            children: [
+              _buildInfoRow(Icons.outbox_rounded, 'من مستودع:', fromWh),
+              const Divider(color: Colors.white10, height: 16),
+              _buildInfoRow(Icons.move_to_inbox_rounded, 'إلى مستودع:', toWh),
+              if (raw['ShiftID'] != null) ...[
+                const Divider(color: Colors.white10, height: 16),
+                _buildInfoRow(
+                  Icons.point_of_sale_rounded,
+                  context.tr('sync_sheet_shift_lbl'),
+                  '#${raw['ShiftID']}',
+                ),
+              ],
+              if (notes.isNotEmpty) ...[
+                const Divider(color: Colors.white10, height: 16),
+                _buildInfoRow(
+                  Icons.notes_rounded,
+                  context.tr('sync_sheet_stk_notes_lbl'),
+                  notes,
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: const BoxDecoration(
+            color: Color(0xFF1E293B),
+            borderRadius: BorderRadius.vertical(top: Radius.circular(12)),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                flex: 3,
+                child: Text(
+                  '${context.tr('sync_sheet_col_item')} (${details.length})',
+                  style: const TextStyle(
+                    color: Colors.white54,
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              const Expanded(
+                child: Text(
+                  'الكمية',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white54,
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              const Expanded(
+                child: Text(
+                  'التكلفة',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white54,
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              const Expanded(
+                child: Text(
+                  'الإجمالي',
+                  textAlign: TextAlign.end,
+                  style: TextStyle(
+                    color: Colors.white54,
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Container(
+          decoration: BoxDecoration(
+            color: const Color(0xFF1E293B).withValues(alpha: 0.55),
+            borderRadius:
+                const BorderRadius.vertical(bottom: Radius.circular(12)),
+            border: Border.all(color: Colors.white10),
+          ),
+          child: ListView.separated(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: details.length,
+            separatorBuilder: (_, __) =>
+                const Divider(color: Colors.white10, height: 1),
+            itemBuilder: (context, i) {
+              final d = Map<String, dynamic>.from(details[i] as Map);
+              final pid = d['ProductID'] ?? '';
+              final String pName = d['ProductName']?.toString() ??
+                  '${context.tr('sync_sheet_item_prefix')} #$pid';
+              final double qty = ((d['Quantity'] ?? 0) as num).toDouble();
+              final double cost = ((d['UnitCost'] ?? 0) as num).toDouble();
+              final double tot =
+                  ((d['TotalCost'] ?? (qty * cost)) as num).toDouble();
+              return Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                child: Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: Text(
+                        pName,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Text(
+                        qty.toStringAsFixed(2),
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Colors.amber,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Text(
+                        cost.toStringAsFixed(3),
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Text(
+                        tot.toStringAsFixed(3),
+                        textAlign: TextAlign.end,
+                        style: const TextStyle(
+                          color: Colors.tealAccent,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 16),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: const Color(0xFF1E293B),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: _themeColor.withValues(alpha: 0.4)),
+          ),
+          child: _buildSummaryRow(
+            'إجمالي تكلفة التحويل:',
+            item.amount.toStringAsFixed(3),
+            _themeColor,
+            isLarge: true,
           ),
         ),
       ],

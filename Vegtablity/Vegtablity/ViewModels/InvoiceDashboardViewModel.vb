@@ -242,6 +242,8 @@ Namespace ViewModels
         Public Property PrevPageCommand As ICommand
         Public Property OpenInvoiceCommand As ICommand
         Public Property PrintInvoiceCommand As ICommand
+        Public Property PostInvoiceCommand As ICommand
+        Public Property UnpostInvoiceCommand As ICommand
         Public Property DeleteInvoiceCommand As ICommand
         Public Property ShowPaymentPanelCommand As ICommand
         Public Property ConfirmPaymentCommand As ICommand
@@ -255,6 +257,9 @@ Namespace ViewModels
         Private _canPrintSalesPerm As Boolean = False
         Private _canPrintPurchasesPerm As Boolean = False
         Private _canPrintDashboardPerm As Boolean = False
+        Private _canEditSalesPerm As Boolean = False
+        Private _canEditPurchasesPerm As Boolean = False
+        Private _canEditDashboardPerm As Boolean = False
 
         ' ── CurrentUserID ──
         Public Property CurrentUserID As Integer = 1
@@ -298,6 +303,8 @@ Namespace ViewModels
             FilterStatusCommand = New RelayCommand(Sub(p) FilterStatus = CStr(p))
             OpenInvoiceCommand = New RelayCommand(AddressOf ExecuteOpenInvoice, Function(p) p IsNot Nothing)
             PrintInvoiceCommand = New RelayCommand(AddressOf ExecutePrintInvoice, AddressOf CanExecutePrintInvoice)
+            PostInvoiceCommand = New RelayCommand(AddressOf ExecutePostInvoice, AddressOf CanExecutePostInvoice)
+            UnpostInvoiceCommand = New RelayCommand(AddressOf ExecuteUnpostInvoice, AddressOf CanExecuteUnpostInvoice)
             DeleteInvoiceCommand = New RelayCommand(AddressOf ExecuteDeleteInvoice, AddressOf CanExecuteDeleteInvoice)
             ShowPaymentPanelCommand = New RelayCommand(AddressOf ExecuteShowPayment,
                                                      Function(p) If(TryCast(p, InvoiceListItem) IsNot Nothing, DirectCast(p, InvoiceListItem).CanAddPayment, CanShowPaymentPanel))
@@ -328,6 +335,9 @@ Namespace ViewModels
                     _canPrintDashboardPerm = (dash IsNot Nothing AndAlso dash.CanPrint)
                     _canPrintSalesPerm = (sales IsNot Nothing AndAlso sales.CanPrint)
                     _canPrintPurchasesPerm = (purch IsNot Nothing AndAlso purch.CanPrint)
+                    _canEditDashboardPerm = (dash IsNot Nothing AndAlso dash.CanEdit)
+                    _canEditSalesPerm = (sales IsNot Nothing AndAlso sales.CanEdit)
+                    _canEditPurchasesPerm = (purch IsNot Nothing AndAlso purch.CanEdit)
                 End If
             Catch
             End Try
@@ -380,6 +390,9 @@ Namespace ViewModels
                     item.CanUserPrintPermission = (Not item.IsCancelled) AndAlso If(item.InvType = "Purchase",
                         (_canPrintPurchasesPerm OrElse _canPrintDashboardPerm),
                         (_canPrintSalesPerm OrElse _canPrintDashboardPerm))
+                    item.CanUserEditPermission = (Not item.IsCancelled) AndAlso If(item.InvType = "Purchase",
+                        (_canEditPurchasesPerm OrElse _canEditDashboardPerm),
+                        (_canEditSalesPerm OrElse _canEditDashboardPerm))
                     Invoices.Add(item)
                 Next
                 TotalCount = result.TotalCount
@@ -426,6 +439,79 @@ Namespace ViewModels
                 End If
             Catch ex As Exception
                 Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.Invoices.PrintPrepError)
+            End Try
+        End Sub
+
+        Private Function CanExecutePostInvoice(parameter As Object) As Boolean
+            Dim item = TryCast(parameter, InvoiceListItem)
+            If item Is Nothing Then item = SelectedInvoice
+            Return item IsNot Nothing AndAlso item.CanPostUnposted
+        End Function
+
+        Private Sub ExecutePostInvoice(parameter As Object)
+            Dim item = TryCast(parameter, InvoiceListItem)
+            If item Is Nothing Then item = SelectedInvoice
+            If item Is Nothing OrElse Not item.CanPostUnposted Then Return
+
+            Dim confirmMsg = If(item.InvType = "Purchase",
+                "هل أنت متأكد من ترحيل فاتورة المشتريات؟ سيتم تحديث المخزون وتوليد القيود المحاسبية الآلية.",
+                Errors.SystemMessages.Invoices.SalesPostConfirmMessage)
+
+            If Not Errors.SnapMessageService.Confirm(
+                confirmMsg,
+                Errors.SystemMessages.Invoices.PostConfirmTitle,
+                Errors.SnapConfirmIntent.WarningAction,
+                Errors.SystemMessages.Invoices.PostConfirmBtn,
+                Errors.SystemMessages.Common.BtnCancel) Then Return
+
+            Try
+                Dim userID = If(Services.Session.CurrentUser IsNot Nothing, Services.Session.CurrentUser.UserID, CurrentUserID)
+                _invoiceService.PostInvoice(item.InvID, userID)
+                RaiseEvent RequestSnackbar(Errors.SystemMessages.Invoices.PostSuccess)
+                LoadStats()
+                LoadInvoices()
+            Catch ex As Exception
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.Invoices.PostError)
+            End Try
+        End Sub
+
+        Private Function CanExecuteUnpostInvoice(parameter As Object) As Boolean
+            Dim item = TryCast(parameter, InvoiceListItem)
+            If item Is Nothing Then item = SelectedInvoice
+            Return item IsNot Nothing AndAlso item.CanUnpostPosted
+        End Function
+
+        Private Sub ExecuteUnpostInvoice(parameter As Object)
+            Dim item = TryCast(parameter, InvoiceListItem)
+            If item Is Nothing Then item = SelectedInvoice
+            If item Is Nothing OrElse Not item.CanUnpostPosted Then Return
+
+            Dim confirmMsg As String
+            If item.InvType = "Purchase" Then
+                Dim defaultMsg =
+                    "تحذير: إلغاء الترحيل سيعكس المخزون ويحذف القيود." & vbCrLf &
+                    "ستعود الفاتورة لوضع مسودة حيث يمكنك تعديلها ثم إعادة الترحيل." & vbCrLf & vbCrLf &
+                    "هل أنت متأكد؟"
+                confirmMsg = _invoiceService.CheckPurchaseUnpostImpact(item.InvID).BuildWarningMessage("فاتورة المشتريات", defaultMsg)
+            Else
+                confirmMsg = Errors.SystemMessages.Invoices.SalesUnpostConfirmMessage
+            End If
+
+            If Not Errors.SnapMessageService.Confirm(
+                confirmMsg,
+                Errors.SystemMessages.Invoices.UnpostConfirmTitle,
+                Errors.SnapConfirmIntent.WarningAction,
+                Errors.SystemMessages.Invoices.UnpostConfirmBtn,
+                Errors.SystemMessages.Common.BtnBack) Then Return
+
+            Try
+                Dim userID = If(Services.Session.CurrentUser IsNot Nothing, Services.Session.CurrentUser.UserID, CurrentUserID)
+                _invoiceService.UnpostInvoice(item.InvID, userID)
+                RaiseEvent RequestSnackbar(Errors.SystemMessages.Invoices.UnpostSuccess)
+                LoadStats()
+                LoadInvoices()
+            Catch ex As Exception
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.Invoices.UnpostError)
             End Try
         End Sub
 

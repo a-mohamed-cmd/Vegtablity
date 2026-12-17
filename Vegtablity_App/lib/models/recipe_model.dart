@@ -4,10 +4,15 @@ class RecipeHeader {
   final String productName;
   final String? barcode;
   final int? productType;
+  final int? warehouseId;
+  final String? warehouseName;
+  final int? userId;
+  final String? userName;
   final double yieldQty;
   final double batchTotalCost;
   final double totalCost;
   final String? notes;
+  final String? createdDate;
   final int ingredientsCount;
   final List<RecipeDetailItem> details;
 
@@ -17,10 +22,15 @@ class RecipeHeader {
     required this.productName,
     this.barcode,
     this.productType,
+    this.warehouseId,
+    this.warehouseName,
+    this.userId,
+    this.userName,
     this.yieldQty = 1.0,
     this.batchTotalCost = 0.0,
     required this.totalCost,
     this.notes,
+    this.createdDate,
     required this.ingredientsCount,
     this.details = const [],
   });
@@ -37,10 +47,17 @@ class RecipeHeader {
       productName: json['ProductName'] ?? '',
       barcode: json['Barcode'],
       productType: json['ProductType'],
+      warehouseId: (json['WarehouseID'] as num?)?.toInt() ??
+          (json['warehouse_id'] as num?)?.toInt(),
+      warehouseName: (json['WarehouseName'] ?? json['warehouse_name'])?.toString(),
+      userId: (json['UserID'] as num?)?.toInt() ??
+          (json['user_id'] as num?)?.toInt(),
+      userName: (json['UserName'] ?? json['user_name'])?.toString(),
       yieldQty: safeYield,
       batchTotalCost: parsedBatchCost,
       totalCost: parsedUnitCost,
       notes: json['Notes'],
+      createdDate: (json['CreatedDate'] ?? json['created_date'])?.toString(),
       ingredientsCount: json['IngredientsCount'] ?? 0,
       details: (json['Details'] as List<dynamic>?)
               ?.map((d) => RecipeDetailItem.fromJson(d))
@@ -56,10 +73,15 @@ class RecipeHeader {
       'ProductName': productName,
       'Barcode': barcode,
       'ProductType': productType,
+      'WarehouseID': warehouseId,
+      'WarehouseName': warehouseName,
+      'UserID': userId,
+      'UserName': userName,
       'YieldQty': yieldQty,
       'BatchTotalCost': batchTotalCost,
       'TotalCost': totalCost,
       'Notes': notes,
+      'CreatedDate': createdDate,
       'IngredientsCount': ingredientsCount,
       'Details': details.map((d) => d.toJson()).toList(),
     };

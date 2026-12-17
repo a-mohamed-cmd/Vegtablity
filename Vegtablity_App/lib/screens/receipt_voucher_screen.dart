@@ -14,6 +14,7 @@ import '../providers/auth_provider.dart';
 import '../services/integrations/integration_service.dart';
 import '../widgets/payment_link_issue_dialog.dart';
 import '../widgets/knet_direct_payment_dialog.dart';
+import '../controls/numeric_math_box.dart';
 
 /// شاشة سند القبض - تحصيل مديونيات من العملاء
 class ReceiptVoucherScreen extends StatefulWidget {
@@ -1010,15 +1011,14 @@ class _ReceiptVoucherScreenState extends State<ReceiptVoucherScreen> {
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: TextField(
+            child: NumericMathBox(
               controller: _freePaymentCtrl,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
+              decimalPlaces: 3,
               style: const TextStyle(
                   color: Color(0xFF0F766E),
                   fontWeight: FontWeight.bold,
                   fontSize: 18),
-              onChanged: (v) => setState(() {}),
+              onValueChanged: (_) => setState(() {}),
               decoration: InputDecoration(
                 labelText: context.tr('rv_free_payment_label'),
                 labelStyle: const TextStyle(color: Color(0xFF64748B)),
@@ -1158,13 +1158,11 @@ class _ReceiptVoucherScreenState extends State<ReceiptVoucherScreen> {
                               fontWeight: FontWeight.w600)),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: TextFormField(
-                          initialValue: payAmount.toStringAsFixed(3),
-                          keyboardType: const TextInputType.numberWithOptions(
-                              decimal: true),
-                          inputFormatters: [
-                            FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))
-                          ],
+                        child: NumericMathBox(
+                          key: ValueKey('rv_amt_$id'),
+                          value: payAmount,
+                          decimalPlaces: 3,
+                          maxValue: remainder,
                           style: const TextStyle(
                               color: Color(0xFF059669),
                               fontWeight: FontWeight.bold,
@@ -1190,10 +1188,9 @@ class _ReceiptVoucherScreenState extends State<ReceiptVoucherScreen> {
                                 borderSide: const BorderSide(
                                     color: Color(0xFF0D9488), width: 1.5)),
                           ),
-                          onChanged: (v) {
-                            final parsed = double.tryParse(v) ?? 0;
+                          onValueChanged: (v) {
                             setState(() =>
-                                _payAmountMap[id] = parsed.clamp(0, remainder));
+                                _payAmountMap[id] = v.clamp(0, remainder));
                           },
                         ),
                       ),

@@ -200,23 +200,25 @@ class _DailyOrdersScreenState extends State<DailyOrdersScreen> {
                           if (vm.canPrintFullReport)
                             Padding(
                               padding: const EdgeInsets.only(left: 6),
-                              child: ElevatedButton.icon(
-                                onPressed: () => _handlePrintFullReport(vm),
-                                icon: const Icon(Icons.print, size: 17),
-                                label: const Text(
-                                  'طباعة اليوم',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 12.5,
-                                  ),
-                                ),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: const Color(0xFF0F766E),
-                                  foregroundColor: Colors.white,
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 10, vertical: 8),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(10),
+                              child: Tooltip(
+                                message: 'طباعة اليوم',
+                                child: Semantics(
+                                  label: 'طباعة اليوم',
+                                  button: true,
+                                  child: ElevatedButton(
+                                    onPressed: () =>
+                                        _handlePrintFullReport(vm),
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: const Color(0xFF0F766E),
+                                      foregroundColor: Colors.white,
+                                      minimumSize: const Size(40, 36),
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 10, vertical: 8),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                    ),
+                                    child: const Icon(Icons.print, size: 19),
                                   ),
                                 ),
                               ),

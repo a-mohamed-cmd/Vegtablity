@@ -115,54 +115,71 @@
 
                         <!-- Action Buttons -->
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                            <Button Content="📜 سجل الفواتير" Command="{Binding LoadHistoryCommand}" Click="HistoryButton_Click"
-                                    Style="{DynamicResource ModernButtonStyle}" Background="#6366F1" Margin="0,0,10,0"
+                            <Button Content="📜" Tag="سجل الفواتير"
+                                    ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                    Command="{Binding LoadHistoryCommand}" Click="HistoryButton_Click"
+                                    Style="{DynamicResource ModernButtonStyle}" Background="#6366F1" Margin="0,0,8,0" Padding="12,8" FontSize="15"
                                     Visibility="Collapsed"/>
 
-                            <Button x:Name="BtnGoBack" Content="← رجوع" Click="BtnGoBack_Click"
-                                    Style="{DynamicResource ModernButtonStyle}" Background="#64748B" Margin="0,0,10,0"
-                                    ToolTip="العودة للحسابات"/>
+                            <Button x:Name="BtnGoBack" Content="←" Tag="العودة للحسابات"
+                                    ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                    Click="BtnGoBack_Click"
+                                    Style="{DynamicResource ModernButtonStyle}" Background="#64748B" Margin="0,0,8,0" Padding="12,8" FontSize="15"/>
 
                             <!-- Excel Buttons -->
-                            <Button Content="📥 استيراد Excel" Command="{Binding ImportExcelCommand}"
-                                    Style="{DynamicResource ModernButtonStyle}" Background="#059669" Margin="0,0,6,0"
-                                    Visibility="{Binding IsEditAllowed, Converter={StaticResource BoolToVis}}"
-                                    ToolTip="استيراد أصناف الفاتورة من ملف Excel"/>
-                            <Button Content="📋 تنزيل القالب" Command="{Binding DownloadTemplateCommand}"
-                                    Style="{DynamicResource ModernButtonStyle}" Background="#0891B2" Margin="0,0,10,0"
-                                    ToolTip="تنزيل قالب Excel للتعبئة"/>
+                            <Button Content="📥" Tag="استيراد أصناف الفاتورة من ملف Excel"
+                                    ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                    Command="{Binding ImportExcelCommand}"
+                                    Style="{DynamicResource ModernButtonStyle}" Background="#059669" Margin="0,0,6,0" Padding="12,8" FontSize="15"
+                                    Visibility="{Binding CanShowImportButton, Converter={StaticResource BoolToVis}}"/>
+                            <Button Content="📋" Tag="تنزيل قالب Excel للتعبئة"
+                                    ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                    Command="{Binding DownloadTemplateCommand}"
+                                    Style="{DynamicResource ModernButtonStyle}" Background="#0891B2" Margin="0,0,8,0" Padding="12,8" FontSize="15"
+                                    Visibility="{Binding CanShowDownloadTemplateButton, Converter={StaticResource BoolToVis}}"/>
 
-                            <Button Content="➕ فاتورة جديدة" Command="{Binding NewCommand}" Click="NewInvoiceButton_Click"
-                                    Style="{DynamicResource ModernButtonStyle}" Background="#3B82F6" Margin="0,0,10,0"
-                                    IsEnabled="{Binding CurrentPermissions.CanAdd}"/>
+                            <Button Content="➕" Tag="فاتورة جديدة"
+                                    ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                    Command="{Binding NewCommand}" Click="NewInvoiceButton_Click"
+                                    Style="{DynamicResource ModernButtonStyle}" Background="#3B82F6" Margin="0,0,8,0" Padding="12,8" FontSize="15"
+                                    Visibility="{Binding CanShowAddButton, Converter={StaticResource BoolToVis}}"/>
 
-                            <Button Content="💾 حـفـظ" Command="{Binding SaveCommand}" 
-                                    Style="{DynamicResource ModernButtonStyle}" Background="#10B981" Margin="0,0,10,0"
-                                    Visibility="{Binding IsEditAllowed, Converter={StaticResource BoolToVis}}"/>
+                            <Button Content="💾" Tag="حفظ الفاتورة"
+                                    ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                    Command="{Binding SaveCommand}" 
+                                    Style="{DynamicResource ModernButtonStyle}" Background="#10B981" Margin="0,0,8,0" Padding="12,8" FontSize="15"
+                                    Visibility="{Binding CanShowSaveButton, Converter={StaticResource BoolToVis}}"/>
 
-                            <Button Content="🖨 طـبـاعـة" Command="{Binding PrintCommand}" 
-                                    Style="{DynamicResource ModernButtonStyle}" Background="#6366F1" Margin="0,0,10,0"
-                                    IsEnabled="{Binding CurrentPermissions.CanPrint}"/>
+                            <Button Content="🖨️" Tag="طباعة الفاتورة"
+                                    ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                    Command="{Binding PrintCommand}" 
+                                    Style="{DynamicResource ModernButtonStyle}" Background="#6366F1" Margin="0,0,8,0" Padding="12,8" FontSize="15"
+                                    Visibility="{Binding CanShowPrintButton, Converter={StaticResource BoolToVis}}"/>
 
-                            <Button Content="🔗 رابط دفع إلكتروني" Command="{Binding SendPaymentLinkCommand}"
-                                    Style="{DynamicResource ModernButtonStyle}" Background="#0D9488" Margin="0,0,10,0"
-                                    Visibility="{Binding IsPaymentGatewaySelected, Converter={StaticResource BoolToVis}}"
-                                    ToolTip="إصدار وإرسال رابط دفع إلكتروني للعميل أو طباعة رمز QR"/>
+                            <Button Content="🔗" Tag="إصدار وإرسال رابط دفع إلكتروني للعميل أو طباعة رمز QR"
+                                    ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                    Command="{Binding SendPaymentLinkCommand}"
+                                    Style="{DynamicResource ModernButtonStyle}" Background="#0D9488" Margin="0,0,8,0" Padding="12,8" FontSize="15"
+                                    Visibility="{Binding CanShowSendPaymentLinkButton, Converter={StaticResource BoolToVis}}"/>
 
                             <!-- Unpost Button (only visible when invoice is posted) -->
-                            <Button Content="↩️ إلغاء الترحيل" Command="{Binding UnpostInvoiceCommand}" 
-                                    Style="{DynamicResource ModernButtonStyle}" Background="#EF4444" Margin="0,0,10,0"
-                                    Visibility="{Binding IsInvoicePosted, Converter={StaticResource BoolToVis}}"
-                                    ToolTip="إلغاء الترحيل وفتح الفاتورة للتعديل"/>
+                            <Button Content="↩️" Tag="إلغاء الترحيل وفتح الفاتورة للتعديل"
+                                    ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                    Command="{Binding UnpostInvoiceCommand}" 
+                                    Style="{DynamicResource ModernButtonStyle}" Background="#EF4444" Margin="0,0,8,0" Padding="12,8" FontSize="15"
+                                    Visibility="{Binding CanShowUnpostButton, Converter={StaticResource BoolToVis}}"/>
 
-                            <Button Content="🗑 حذف الفاتورة" Command="{Binding DeleteInvoiceCommand}"
-                                    Style="{DynamicResource ModernButtonStyle}" Background="#DC2626" Margin="0,0,10,0"
-                                    Visibility="{Binding CanShowDeleteButton, Converter={StaticResource BoolToVis}}"
-                                    ToolTip="حذف الفاتورة غير المرحلة نهائياً"/>
+                            <Button Content="🗑️" Tag="حذف الفاتورة غير المرحّلة نهائياً"
+                                    ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                    Command="{Binding DeleteInvoiceCommand}"
+                                    Style="{DynamicResource ModernButtonStyle}" Background="#DC2626" Margin="0,0,8,0" Padding="12,8" FontSize="15"
+                                    Visibility="{Binding CanShowDeleteButton, Converter={StaticResource BoolToVis}}"/>
 
-                            <Button Content="🚀 ترحيل الفاتورة" Command="{Binding PostCommand}" 
-                                    Style="{DynamicResource ModernButtonStyle}" Background="#F59E0B"
-                                    Visibility="{Binding IsEditAllowed, Converter={StaticResource BoolToVis}}"/>
+                            <Button Content="🚀" Tag="ترحيل الفاتورة"
+                                    ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                    Command="{Binding PostCommand}" 
+                                    Style="{DynamicResource ModernButtonStyle}" Background="#F59E0B" Padding="12,8" FontSize="15"
+                                    Visibility="{Binding CanShowPostButton, Converter={StaticResource BoolToVis}}"/>
                         </StackPanel>
                     </Grid>
                 </Border>

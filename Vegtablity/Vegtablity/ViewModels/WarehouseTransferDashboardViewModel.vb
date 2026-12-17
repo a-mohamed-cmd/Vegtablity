@@ -238,11 +238,21 @@ Namespace ViewModels
                 Return _isLoading
             End Get
             Set(value As Boolean)
-                SetProperty(_isLoading, value)
+                If SetProperty(_isLoading, value) Then
+                    OnPropertyChanged(NameOf(CanShowRefreshButton))
+                    CommandManager.InvalidateRequerySuggested()
+                End If
             End Set
         End Property
 
+        Public ReadOnly Property CanShowRefreshButton As Boolean
+            Get
+                Return Not IsLoading
+            End Get
+        End Property
+
         Private _canAddPerm As Boolean
+        Private _canEditPerm As Boolean
         Private _canDeletePerm As Boolean
         Private _canPrintPerm As Boolean
 
@@ -259,6 +269,8 @@ Namespace ViewModels
         Public Property ClearSearchCommand As ICommand
         Public Property NewTransferCommand As ICommand
         Public Property OpenTransferCommand As ICommand
+        Public Property PostTransferCommand As ICommand
+        Public Property UnpostTransferCommand As ICommand
         Public Property PrintTransferCommand As ICommand
         Public Property DeleteTransferCommand As ICommand
 
@@ -269,22 +281,24 @@ Namespace ViewModels
             _cancelledTransferService = New CancelledTransferService()
             _warehouseService = New WarehouseService()
 
-            RefreshCommand = New RelayCommand(Sub(p) LoadTransfers())
+            RefreshCommand = New RelayCommand(Sub(p) LoadTransfers(), Function(p) Not IsLoading)
             NextPageCommand = New RelayCommand(Sub(p)
                                                    If CanGoNext Then CurrentPage += 1
-                                               End Sub)
+                                               End Sub, Function(p) CanGoNext)
             PrevPageCommand = New RelayCommand(Sub(p)
                                                    If CanGoPrev Then CurrentPage -= 1
-                                               End Sub)
-            ClearSearchCommand = New RelayCommand(Sub(p) SearchText = String.Empty)
+                                               End Sub, Function(p) CanGoPrev)
+            ClearSearchCommand = New RelayCommand(Sub(p) SearchText = String.Empty, Function(p) HasSearchText)
             NewTransferCommand = New RelayCommand(Sub(p)
                                                       If Not CanAddTransfer Then
                                                           Errors.SnapMessageService.ShowWarning("ليس لديك صلاحية إنشاء تحويل مخزني جديد.", "تنبيه الصلاحيات", "WarehouseTransferDashboard")
                                                           Return
                                                       End If
                                                       RaiseEvent RequestNewTransfer()
-                                                  End Sub)
-            OpenTransferCommand = New RelayCommand(AddressOf ExecuteOpenTransfer, Function(p) p IsNot Nothing OrElse SelectedTransfer IsNot Nothing)
+                                                  End Sub, Function(p) CanAddTransfer)
+            OpenTransferCommand = New RelayCommand(AddressOf ExecuteOpenTransfer, AddressOf CanExecuteOpenTransfer)
+            PostTransferCommand = New RelayCommand(AddressOf ExecutePostTransfer, AddressOf CanExecutePostTransfer)
+            UnpostTransferCommand = New RelayCommand(AddressOf ExecuteUnpostTransfer, AddressOf CanExecuteUnpostTransfer)
             PrintTransferCommand = New RelayCommand(AddressOf ExecutePrintTransfer, AddressOf CanExecutePrintTransfer)
             DeleteTransferCommand = New RelayCommand(AddressOf ExecuteDeleteTransfer, AddressOf CanExecuteDeleteTransfer)
 
@@ -299,14 +313,17 @@ Namespace ViewModels
                     Dim permSvc As New PermissionService()
                     Dim perm = permSvc.GetPermissionsForForm(Services.Session.CurrentUser.RoleID, "WarehouseTransfers")
                     _canAddPerm = (perm IsNot Nothing AndAlso perm.CanAdd)
+                    _canEditPerm = (perm IsNot Nothing AndAlso perm.CanEdit)
                     _canDeletePerm = (perm IsNot Nothing AndAlso perm.CanDelete)
                     _canPrintPerm = (perm IsNot Nothing AndAlso perm.CanPrint)
                 Else
                     _canAddPerm = True
+                    _canEditPerm = True
                     _canDeletePerm = True
                     _canPrintPerm = True
                 End If
                 OnPropertyChanged(NameOf(CanAddTransfer))
+                CommandManager.InvalidateRequerySuggested()
             Catch
             End Try
         End Sub
@@ -341,6 +358,7 @@ Namespace ViewModels
                 _allCachedTransfers.Clear()
                 If paged IsNot Nothing AndAlso paged.Items IsNot Nothing Then
                     For Each item In paged.Items
+                        item.CanUserEditPermission = _canEditPerm
                         item.CanUserDeletePermission = _canDeletePerm
                         item.CanUserPrintPermission = _canPrintPerm
                         _allCachedTransfers.Add(item)
@@ -368,6 +386,7 @@ Namespace ViewModels
                 _allCancelledTransfers.Clear()
                 If paged IsNot Nothing AndAlso paged.Items IsNot Nothing Then
                     For Each item In paged.Items
+                        item.CanUserEditPermission = False
                         item.CanUserDeletePermission = False
                         item.CanUserPrintPermission = _canPrintPerm
                         _allCancelledTransfers.Add(item)
@@ -493,6 +512,11 @@ Namespace ViewModels
             OnPropertyChanged(NameOf(CanGoPrev))
         End Sub
 
+        Private Function CanExecuteOpenTransfer(parameter As Object) As Boolean
+            Dim item = If(TryCast(parameter, TransferHeader), SelectedTransfer)
+            Return item IsNot Nothing AndAlso item.CanOpenTransfer
+        End Function
+
         Private Sub ExecuteOpenTransfer(parameter As Object)
             Dim item = If(TryCast(parameter, TransferHeader), SelectedTransfer)
             If item IsNot Nothing AndAlso item.TransferID > 0 Then
@@ -502,6 +526,59 @@ Namespace ViewModels
                     RaiseEvent RequestOpenTransfer(item.TransferID)
                 End If
             End If
+        End Sub
+
+        Private Function CanExecutePostTransfer(parameter As Object) As Boolean
+            Dim item = If(TryCast(parameter, TransferHeader), SelectedTransfer)
+            Return item IsNot Nothing AndAlso item.CanPostUnposted
+        End Function
+
+        Private Sub ExecutePostTransfer(parameter As Object)
+            Dim item = If(TryCast(parameter, TransferHeader), SelectedTransfer)
+            If item Is Nothing OrElse Not item.CanPostUnposted Then Return
+
+            If Not Errors.SnapMessageService.Confirm(
+                Errors.SystemMessages.WarehouseTransfers.ConfirmPost,
+                $"ترحيل سند التحويل #{item.TransferID}") Then Return
+
+            Try
+                Dim uid = If(Services.Session.CurrentUser IsNot Nothing, Services.Session.CurrentUser.UserID, 1)
+                _transferService.PostTransfer(item.TransferID, uid)
+                Errors.SnapMessageService.ShowSuccess(Errors.SystemMessages.WarehouseTransfers.PostSuccess)
+                LoadTransfers()
+            Catch ex As Exception
+                Errors.SnapMessageService.ShowError(ex, "تعذر ترحيل سند التحويل المخزني.", "WarehouseTransferDashboard")
+            End Try
+        End Sub
+
+        Private Function CanExecuteUnpostTransfer(parameter As Object) As Boolean
+            Dim item = If(TryCast(parameter, TransferHeader), SelectedTransfer)
+            Return item IsNot Nothing AndAlso item.CanUnpostPosted
+        End Function
+
+        Private Sub ExecuteUnpostTransfer(parameter As Object)
+            Dim item = If(TryCast(parameter, TransferHeader), SelectedTransfer)
+            If item Is Nothing OrElse Not item.CanUnpostPosted Then Return
+
+            Dim confirmMsg = _transferService.CheckUnpostImpact(item.TransferID).BuildWarningMessage(
+                $"سند التحويل #{item.TransferID}",
+                Errors.SystemMessages.WarehouseTransfers.ConfirmUnpost)
+
+            If Not Errors.SnapMessageService.Confirm(
+                confirmMsg,
+                "إلغاء ترحيل سند التحويل",
+                Errors.SnapConfirmIntent.WarningAction,
+                "نعم، إلغاء الترحيل",
+                "تراجع") Then Return
+
+            Try
+                Dim uid = If(Services.Session.CurrentUser IsNot Nothing, Services.Session.CurrentUser.UserID, 1)
+                _transferService.UnpostTransfer(item.TransferID, uid)
+                Errors.SnapMessageService.ShowSuccess(Errors.SystemMessages.WarehouseTransfers.UnpostSuccess)
+                LoadTransfers()
+            Catch ex As Exception
+                Errors.SnapMessageService.ShowError(ex, "تعذر إلغاء ترحيل سند التحويل المخزني.", "WarehouseTransferDashboard")
+            End Try
         End Sub
 
         Private Function CanExecutePrintTransfer(parameter As Object) As Boolean

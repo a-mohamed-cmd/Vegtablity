@@ -33,3 +33,19 @@ class PurchaseQuoteService:
         finally:
             conn.close()
 
+    def get_quote_by_id(self, quote_id: int):
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        try:
+            cursor.execute(SP.PURCHASE_QUOTE_GET_BY_ID, (quote_id,))
+            while cursor.description is None:
+                if not cursor.nextset():
+                    break
+            if cursor.description is None:
+                return None
+            columns = [column[0] for column in cursor.description]
+            row = cursor.fetchone()
+            return dict(zip(columns, row)) if row else None
+        finally:
+            conn.close()
+

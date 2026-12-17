@@ -1,5 +1,6 @@
 Imports System.Windows
 Imports System.Windows.Controls
+Imports System.Windows.Data
 Imports System.Windows.Input
 Imports System.Collections
 Imports System.Reflection
@@ -84,6 +85,23 @@ Namespace Controls
             End Set
         End Property
 
+        ''' <summary>اسم خاصية Boolean على العنصر؛ عند True يتم تعتيم العنصر وتعطيل اختياره</summary>
+        Public Shared ReadOnly DisabledMemberPathProperty As DependencyProperty =
+            DependencyProperty.Register(NameOf(DisabledMemberPath), GetType(String),
+                GetType(SearchableDropdown),
+                New PropertyMetadata(String.Empty, AddressOf OnDisabledMemberPathChanged))
+
+        Public Property DisabledMemberPath As String
+            Get
+                Return CStr(GetValue(DisabledMemberPathProperty))
+            End Get
+            Set(value As String)
+                SetValue(DisabledMemberPathProperty, value)
+            End Set
+        End Property
+
+        Private _baseItemContainerStyle As Style
+
         ' ══════════════════════════════════════════════════════
         '  Events
         ' ══════════════════════════════════════════════════════
@@ -116,6 +134,10 @@ Namespace Controls
 
         Private Sub OnLoaded(sender As Object, e As RoutedEventArgs)
             _isInitialized = True
+            If _baseItemContainerStyle Is Nothing AndAlso ItemsList IsNot Nothing Then
+                _baseItemContainerStyle = ItemsList.ItemContainerStyle
+            End If
+            ApplyDisabledItemContainerStyle()
             UpdateListBox()
             If Not String.IsNullOrEmpty(Watermark) Then
                 Helpers.WatermarkHelper.SetWatermark(SearchBox, Watermark)
@@ -133,6 +155,47 @@ Namespace Controls
         ' ══════════════════════════════════════════════════════
         '  Dependency Property Callbacks
         ' ══════════════════════════════════════════════════════
+
+        Private Shared Sub OnDisabledMemberPathChanged(d As DependencyObject, e As DependencyPropertyChangedEventArgs)
+            Dim ctrl = TryCast(d, SearchableDropdown)
+            If ctrl Is Nothing OrElse Not ctrl._isInitialized Then Return
+            ctrl.ApplyDisabledItemContainerStyle()
+        End Sub
+
+        Private Sub ApplyDisabledItemContainerStyle()
+            If ItemsList Is Nothing Then Return
+            If _baseItemContainerStyle Is Nothing Then
+                _baseItemContainerStyle = ItemsList.ItemContainerStyle
+            End If
+            If String.IsNullOrWhiteSpace(DisabledMemberPath) Then
+                ItemsList.ItemContainerStyle = _baseItemContainerStyle
+                Return
+            End If
+            Dim st As New Style(GetType(ListBoxItem), _baseItemContainerStyle)
+            st.Setters.Add(New Setter(ListBoxItem.IsEnabledProperty, New Binding(DisabledMemberPath) With {.Converter = New Helpers.BooleanInverterConverter()}))
+            ItemsList.ItemContainerStyle = st
+        End Sub
+
+        Private Function IsItemDisabled(item As Object) As Boolean
+            If item Is Nothing OrElse String.IsNullOrWhiteSpace(DisabledMemberPath) Then Return False
+            Try
+                Dim prop = item.GetType().GetProperty(DisabledMemberPath)
+                If prop IsNot Nothing Then
+                    Dim val = prop.GetValue(item)
+                    If TypeOf val Is Boolean Then Return CBool(val)
+                End If
+            Catch
+            End Try
+            Return False
+        End Function
+
+        Private Function FirstEnabledItem() As Object
+            If ItemsList Is Nothing Then Return Nothing
+            For Each it In ItemsList.Items
+                If Not IsItemDisabled(it) Then Return it
+            Next
+            Return Nothing
+        End Function
 
         Private Shared Sub OnItemsSourceChanged(d As DependencyObject, e As DependencyPropertyChangedEventArgs)
             Dim ctrl = TryCast(d, SearchableDropdown)
@@ -266,9 +329,10 @@ Namespace Controls
                     If DropPopup.IsOpen AndAlso ItemsList.SelectedItem IsNot Nothing Then
                         CommitSelection(ItemsList.SelectedItem)
                     ElseIf DropPopup.IsOpen AndAlso ItemsList.Items.Count > 0 Then
-                        ' إذا كانت القائمة مفتوحة ولم يُحدد عنصر بعينه، اختر أول عنصر من النتائج المطابقة فوراً
-                        CommitSelection(ItemsList.Items(0))
-                    ElseIf ItemsList.Items.Count = 1 Then
+                        ' إذا كانت القائمة مفتوحة ولم يُحدد عنصر بعينه، اختر أول عنصر غير معطّل
+                        Dim firstEnabled = FirstEnabledItem()
+                        If firstEnabled IsNot Nothing Then CommitSelection(firstEnabled)
+                    ElseIf ItemsList.Items.Count = 1 AndAlso Not IsItemDisabled(ItemsList.Items(0)) Then
                         CommitSelection(ItemsList.Items(0))
                     ElseIf SelectedItem IsNot Nothing Then
                         ' الاختيار موجود بالفعل → انتقل مباشرة
@@ -351,7 +415,7 @@ Namespace Controls
 
         ''' <summary>تأكيد الاختيار — يُعيِّن SelectedItem ويُغلق القائمة ويُطلق الأحداث</summary>
         Private Sub CommitSelection(item As Object)
-            If item Is Nothing Then Return
+            If item Is Nothing OrElse IsItemDisabled(item) Then Return
 
             _busy = True
             SelectedItem = item
@@ -416,12 +480,14 @@ Namespace Controls
             If ItemsSource Is Nothing OrElse String.IsNullOrWhiteSpace(searchText) Then Return Nothing
             Dim lower = searchText.Trim().ToLower()
             For Each item In ItemsSource
+                If IsItemDisabled(item) Then Continue For
                 Dim display = GetDisplayText(item).ToLower()
                 If display = lower Then Return item  ' تطابق كامل أولاً
             Next
             ' تطابق جزئي
             Dim results As New List(Of Object)
             For Each item In ItemsSource
+                If IsItemDisabled(item) Then Continue For
                 If GetDisplayText(item).ToLower().Contains(lower) Then results.Add(item)
             Next
             If results.Count = 1 Then Return results(0)

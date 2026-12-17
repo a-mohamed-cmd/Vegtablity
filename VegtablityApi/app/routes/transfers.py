@@ -35,11 +35,15 @@ async def get_transfers(
 @router.get("/product-cost", response_model=dict)
 async def get_transfer_product_cost(
     product_id: int,
-    warehouse_id: int,
+    warehouse_id: Optional[int] = Query(None),
+    from_warehouse_id: Optional[int] = Query(None),
     user_id: int = Depends(get_current_user_id),
 ):
     TransferService.require_permission(user_id, "view")
-    return TransferService().get_product_cost(product_id, warehouse_id)
+    resolved_wh = warehouse_id if warehouse_id is not None else from_warehouse_id
+    if resolved_wh is None or resolved_wh <= 0:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="يرجى تحديد رقم المستودع.")
+    return TransferService().get_product_cost(product_id, resolved_wh)
 
 
 @router.get("/{transfer_id}", response_model=dict)
@@ -62,7 +66,7 @@ async def create_transfer(
     user_id: int = Depends(get_current_user_id),
 ):
     TransferService.require_permission(user_id, "add")
-    device_name = request.headers.get("X-Device-Name")
+    device_name = payload.DeviceName or request.headers.get("X-Device-Name")
     payload.TransferID = 0
     try:
         transfer_id = TransferService().save_transfer(payload, user_id, device_name=device_name)
@@ -79,7 +83,7 @@ async def update_transfer(
     user_id: int = Depends(get_current_user_id),
 ):
     TransferService.require_permission(user_id, "edit")
-    device_name = request.headers.get("X-Device-Name")
+    device_name = payload.DeviceName or request.headers.get("X-Device-Name")
     payload.TransferID = transfer_id
     try:
         saved_id = TransferService().save_transfer(payload, user_id, device_name=device_name)
@@ -106,6 +110,15 @@ async def unpost_transfer(
     TransferService.require_permission(user_id, "edit")
     TransferService().unpost_transfer(transfer_id, user_id)
     return {"TransferID": transfer_id, "message": "تم إلغاء ترحيل سند التحويل وإرجاع الكميات وحذف القيد"}
+
+
+@router.get("/{transfer_id}/check-unpost-impact", response_model=dict)
+async def check_transfer_unpost_impact(
+    transfer_id: int,
+    user_id: int = Depends(get_current_user_id),
+):
+    TransferService.require_permission(user_id, "view")
+    return TransferService().check_unpost_impact(transfer_id)
 
 
 @router.delete("/{transfer_id}", response_model=TransferActionResponse)

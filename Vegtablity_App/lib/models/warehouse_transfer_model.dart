@@ -75,6 +75,7 @@ class WarehouseTransferHeader {
   final double totalCost;
   final bool isPosted;
   final int? shiftID;
+  final String? deviceName;
   final String? notes;
   final String? createdByName;
   final String? createdAt;
@@ -92,11 +93,20 @@ class WarehouseTransferHeader {
     required this.totalCost,
     required this.isPosted,
     this.shiftID,
+    this.deviceName,
     this.notes,
     this.createdByName,
     this.createdAt,
     this.details = const [],
   });
+
+  static String? _firstNonEmpty(List<dynamic> candidates) {
+    for (final c in candidates) {
+      final text = (c ?? '').toString().trim();
+      if (text.isNotEmpty && text != 'null') return text;
+    }
+    return null;
+  }
 
   factory WarehouseTransferHeader.fromJson(Map<String, dynamic> json) {
     return WarehouseTransferHeader(
@@ -111,14 +121,48 @@ class WarehouseTransferHeader {
       totalCost: (json['TotalCost'] as num?)?.toDouble() ?? 0.0,
       isPosted: json['IsPosted'] == true,
       shiftID: (json['ShiftID'] as num?)?.toInt(),
+      deviceName: _firstNonEmpty([json['DeviceName'], json['deviceName']]),
       notes: json['Notes']?.toString(),
-      createdByName: (json['CreatedByName'] ?? json['Username'])?.toString(),
+      createdByName: _firstNonEmpty([
+        json['CreatedByName'],
+        json['UserName'],
+        json['Username'],
+      ]),
       createdAt: json['CreatedAt']?.toString(),
       details: (json['Details'] as List<dynamic>?)
               ?.map((d) =>
                   WarehouseTransferItem.fromJson(Map<String, dynamic>.from(d)))
               .toList() ??
           [],
+    );
+  }
+}
+
+class UnpostImpactResult {
+  final bool hasImpact;
+  final int downstreamSalesCount;
+  final int downstreamOtherCount;
+  final int negativeStockItemsCount;
+  final String affectedProductNames;
+
+  UnpostImpactResult({
+    this.hasImpact = false,
+    this.downstreamSalesCount = 0,
+    this.downstreamOtherCount = 0,
+    this.negativeStockItemsCount = 0,
+    this.affectedProductNames = '',
+  });
+
+  factory UnpostImpactResult.fromJson(Map<String, dynamic> json) {
+    return UnpostImpactResult(
+      hasImpact: json['HasImpact'] == true || json['HasImpact'] == 1,
+      downstreamSalesCount:
+          (json['DownstreamSalesCount'] as num?)?.toInt() ?? 0,
+      downstreamOtherCount:
+          (json['DownstreamOtherCount'] as num?)?.toInt() ?? 0,
+      negativeStockItemsCount:
+          (json['NegativeStockItemsCount'] as num?)?.toInt() ?? 0,
+      affectedProductNames: (json['AffectedProductNames'] ?? '').toString(),
     );
   }
 }

@@ -11,6 +11,7 @@ class Product(BaseModel):
     StockQuantity: float = 0.0
     CategoryID: Optional[int] = None
     CatName: Optional[str] = None
+    ProductType: int = 1
 
 class ProductSearchResponse(BaseModel):
     products: List[Product]

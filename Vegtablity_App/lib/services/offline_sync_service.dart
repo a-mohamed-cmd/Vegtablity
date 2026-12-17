@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../core/utils/device_identity_helper.dart';
 import '../models/sync_models.dart';
 import 'api_service.dart';
 import 'printer_service.dart';
@@ -81,6 +82,32 @@ class OfflineSyncService {
     final prefs = await SharedPreferences.getInstance();
     final List<String> encoded = list.map((m) => json.encode(m)).toList();
     await prefs.setStringList('unsynced_stocktakes', encoded);
+  }
+
+  Future<List<Map<String, dynamic>>> getRawTransfersQueue() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final List<String> list =
+          prefs.getStringList('unsynced_transfers') ?? [];
+      return list
+          .map((s) => Map<String, dynamic>.from(json.decode(s) as Map))
+          .toList();
+    } catch (_) {}
+    return [];
+  }
+
+  Future<void> saveRawTransfersQueue(List<Map<String, dynamic>> list) async {
+    final prefs = await SharedPreferences.getInstance();
+    final List<String> encoded = list.map((m) => json.encode(m)).toList();
+    await prefs.setStringList('unsynced_transfers', encoded);
+  }
+
+  static Future<void> enqueueOfflineTransferStatic(
+      Map<String, dynamic> transferPayload) async {
+    final prefs = await SharedPreferences.getInstance();
+    final List<String> list = prefs.getStringList('unsynced_transfers') ?? [];
+    list.add(json.encode(Map<String, dynamic>.from(transferPayload)));
+    await prefs.setStringList('unsynced_transfers', list);
   }
 
   /// إضافة فاتورة إلى طابور الأوفلاين (تُستخدم مثلاً في شاشة فواتير عروض الأسعار عند انقطاع الإنترنت)
@@ -328,6 +355,12 @@ class OfflineSyncService {
           final double totalValue =
               ((w['TotalValue'] ?? 0) as num).toDouble();
           final String notes = w['Notes']?.toString() ?? '';
+          final String whName = w['WarehouseName']?.toString().trim() ?? '';
+          final String whSub = whName.isNotEmpty
+              ? whName
+              : (isAr
+                  ? 'مستودع رقم #${w['WarehouseID'] ?? 1}'
+                  : 'Warehouse #${w['WarehouseID'] ?? 1}');
 
           return SyncQueueItemModel(
             category: SyncCategoryType.wastage,
@@ -336,16 +369,49 @@ class OfflineSyncService {
             title: isAr
                 ? 'مسودة هالك (${details.length} أصناف)'
                 : 'Wastage Draft (${details.length} items)',
-            subtitle: notes.isEmpty
-                ? (isAr
-                    ? 'مستودع رقم #${w['WarehouseID'] ?? 1}'
-                    : 'Warehouse #${w['WarehouseID'] ?? 1}')
-                : notes,
+            subtitle: notes.isEmpty ? whSub : '$whSub | $notes',
             amount: totalValue,
             date: _formatDateString(w['WastageDate']?.toString()),
             itemsCount: details.length,
             rawPayload: w,
             lastError: w['_lastSyncError']?.toString(),
+          );
+        });
+
+      case SyncCategoryType.warehouseTransfer:
+        final rawList = await getRawTransfersQueue();
+        return List.generate(rawList.length, (i) {
+          final tr = Map<String, dynamic>.from(rawList[i]);
+          final List<dynamic> details =
+              (tr['Details'] is List) ? tr['Details'] : [];
+          final double totalCost =
+              ((tr['_totalCost'] ?? tr['TotalCost'] ?? 0) as num).toDouble();
+          final String fromWh = tr['_fromWarehouseName']?.toString().trim() ??
+              (isAr
+                  ? 'مستودع #${tr['FromWarehouseID'] ?? 1}'
+                  : 'Warehouse #${tr['FromWarehouseID'] ?? 1}');
+          final String toWh = tr['_toWarehouseName']?.toString().trim() ??
+              (isAr
+                  ? 'مستودع #${tr['ToWarehouseID'] ?? 1}'
+                  : 'Warehouse #${tr['ToWarehouseID'] ?? 1}');
+          final String notes = tr['Notes']?.toString().trim() ?? '';
+          final String route =
+              isAr ? 'من: $fromWh ➔ إلى: $toWh' : '$fromWh -> $toWh';
+
+          return SyncQueueItemModel(
+            category: SyncCategoryType.warehouseTransfer,
+            indexInCategory: i,
+            uniqueKey:
+                'transfer_${i}_${tr['ClientRequestId'] ?? tr['TransferDate'] ?? ''}',
+            title: isAr
+                ? 'تحويل مخزني (${details.length} أصناف)'
+                : 'Warehouse Transfer (${details.length} items)',
+            subtitle: notes.isEmpty ? route : '$route | $notes',
+            amount: totalCost,
+            date: _formatDateString(tr['TransferDate']?.toString()),
+            itemsCount: details.length,
+            rawPayload: tr,
+            lastError: tr['_lastSyncError']?.toString(),
           );
         });
 
@@ -358,6 +424,12 @@ class OfflineSyncService {
           final double diffVal =
               ((st['TotalDifferenceValue'] ?? 0) as num).toDouble();
           final String notes = st['Notes']?.toString() ?? '';
+          final String whName = st['WarehouseName']?.toString().trim() ?? '';
+          final String whSub = whName.isNotEmpty
+              ? whName
+              : (isAr
+                  ? 'مستودع رقم #${st['WarehouseID'] ?? 1}'
+                  : 'Warehouse #${st['WarehouseID'] ?? 1}');
 
           return SyncQueueItemModel(
             category: SyncCategoryType.stocktake,
@@ -366,11 +438,7 @@ class OfflineSyncService {
             title: isAr
                 ? 'مسودة جرد مخزني (${details.length} أصناف)'
                 : 'StockTake Draft (${details.length} items)',
-            subtitle: notes.isEmpty
-                ? (isAr
-                    ? 'مستودع رقم #${st['WarehouseID'] ?? 1}'
-                    : 'Warehouse #${st['WarehouseID'] ?? 1}')
-                : notes,
+            subtitle: notes.isEmpty ? whSub : '$whSub | $notes',
             amount: diffVal,
             date: _formatDateString(st['StockTakeDate']?.toString()),
             itemsCount: details.length,
@@ -534,12 +602,17 @@ class OfflineSyncService {
               m['product_name'] ??
               m['name'] ??
               '$itemPrefix #$pid';
+          final double qty = ((m['Quantity'] ?? 0) as num).toDouble();
+          final double costPrice = ((m['CostPrice'] ?? 0) as num).toDouble();
           return {
             ...m,
             'ProductName': pName,
             'product_name': pName,
             'name': pName,
-            'Quantity': m['Quantity'] ?? 0,
+            'Quantity': qty,
+            'CostPrice': costPrice,
+            'TotalCost':
+                ((m['TotalCost'] ?? (qty * costPrice)) as num).toDouble(),
             'UnitName': m['UnitName'] ?? '',
           };
         }).toList();
@@ -549,6 +622,7 @@ class OfflineSyncService {
           'is_offline_unapproved': true,
           'WastageID': unapprovedDocLabel,
           'id': unapprovedDocLabel,
+          'TotalValue': raw['TotalValue'] ?? item.amount,
           'Reason': raw['Notes'] ??
               (isAr ? 'إتلاف محفوظ محلياً' : 'Locally saved wastage'),
           'Date': item.date,
@@ -561,6 +635,49 @@ class OfflineSyncService {
           isReprint: true,
         );
 
+      case SyncCategoryType.warehouseTransfer:
+        final List<dynamic> rawDetails =
+            (raw['Details'] is List) ? raw['Details'] : [];
+        final List<Map<String, dynamic>> formattedItems = rawDetails.map((d) {
+          final m = Map<String, dynamic>.from(d as Map);
+          final pid = m['ProductID'] ?? '';
+          final pName = m['ProductName'] ??
+              m['product_name'] ??
+              m['name'] ??
+              '$itemPrefix #$pid';
+          final double qty = ((m['Quantity'] ?? 0) as num).toDouble();
+          final double unitCost = ((m['UnitCost'] ?? 0) as num).toDouble();
+          return {
+            ...m,
+            'ProductName': pName,
+            'Barcode': m['Barcode'] ?? '',
+            'UnitName': m['UnitName'] ?? '',
+            'Quantity': qty,
+            'UnitCost': unitCost,
+            'TotalCost':
+                ((m['TotalCost'] ?? (qty * unitCost)) as num).toDouble(),
+          };
+        }).toList();
+
+        final Map<String, dynamic> printTransfer = {
+          'TransferID': 0,
+          'TransferNumber': unapprovedDocLabel,
+          'TransferDate': raw['TransferDate'] ?? item.date,
+          'FromWarehouseName': raw['_fromWarehouseName'] ??
+              '${isAr ? 'مستودع' : 'Warehouse'} #${raw['FromWarehouseID'] ?? 1}',
+          'ToWarehouseName': raw['_toWarehouseName'] ??
+              '${isAr ? 'مستودع' : 'Warehouse'} #${raw['ToWarehouseID'] ?? 1}',
+          'IsPosted': false,
+          'Notes': raw['Notes'] ?? '',
+          'TotalQty': raw['_totalQty'] ??
+              formattedItems.fold<double>(
+                  0.0, (s, e) => s + ((e['Quantity'] ?? 0) as num).toDouble()),
+          'TotalCost': item.amount,
+          'Details': formattedItems,
+          'is_offline_unapproved': true,
+        };
+        return await printerService.printWarehouseTransfer(printTransfer);
+
       case SyncCategoryType.stocktake:
         final List<dynamic> rawDetails =
             (raw['Details'] is List) ? raw['Details'] : [];
@@ -571,13 +688,30 @@ class OfflineSyncService {
               m['product_name'] ??
               m['name'] ??
               '$itemPrefix #$pid';
+          final double sysQty =
+              (m['SystemQuantity'] as num?)?.toDouble() ?? 0.0;
+          final double actQty =
+              (m['ActualQuantity'] ?? m['CountedQty'] as num?)?.toDouble() ??
+                  0.0;
+          final double diffQty =
+              (m['DifferenceQuantity'] as num?)?.toDouble() ??
+                  (actQty - sysQty);
+          final double costPrice =
+              (m['CostPrice'] as num?)?.toDouble() ?? 0.0;
+          final double diffVal =
+              (m['DifferenceValue'] as num?)?.toDouble() ??
+                  (diffQty * costPrice);
           return {
             ...m,
             'ProductName': pName,
             'product_name': pName,
             'name': pName,
-            'CountedQty': m['ActualQuantity'] ?? m['CountedQty'] ?? 0,
-            'counted': m['ActualQuantity'] ?? m['CountedQty'] ?? 0,
+            'SystemQuantity': sysQty,
+            'ActualQuantity': actQty,
+            'CountedQty': actQty,
+            'counted': actQty,
+            'DifferenceQuantity': diffQty,
+            'DifferenceValue': diffVal,
             'UnitName': m['UnitName'] ?? '',
           };
         }).toList();
@@ -603,7 +737,7 @@ class OfflineSyncService {
   // 4. Core Sync Execution (Single Item & Batch Helper)
   // ===========================================================================
 
-  bool isNetworkConnectionError(Object e) {
+  static bool isNetworkException(Object e) {
     if (e is DioException) {
       return e.type == DioExceptionType.connectionError ||
           e.type == DioExceptionType.connectionTimeout ||
@@ -612,6 +746,8 @@ class OfflineSyncService {
     }
     return false;
   }
+
+  bool isNetworkConnectionError(Object e) => isNetworkException(e);
 
   String extractReadableError(Object e, {bool isAr = true}) {
     if (e is DioException) {
@@ -748,6 +884,7 @@ class OfflineSyncService {
         case SyncCategoryType.wastage:
           final cleanPayload = Map<String, dynamic>.from(item.rawPayload);
           cleanPayload.remove('_lastSyncError');
+          cleanPayload.remove('WarehouseName');
           if (cleanPayload['Details'] is List) {
             cleanPayload['Details'] = (cleanPayload['Details'] as List).map((d) {
               final m = Map<String, dynamic>.from(d as Map);
@@ -786,9 +923,81 @@ class OfflineSyncService {
             );
           }
 
+        case SyncCategoryType.warehouseTransfer:
+          final cleanPayload = Map<String, dynamic>.from(item.rawPayload);
+          cleanPayload.remove('_lastSyncError');
+          cleanPayload.remove('_fromWarehouseName');
+          cleanPayload.remove('_toWarehouseName');
+          cleanPayload.remove('_totalQty');
+          cleanPayload.remove('_totalCost');
+          if ((cleanPayload['DeviceName']?.toString().trim() ?? '').isEmpty) {
+            cleanPayload['DeviceName'] =
+                await DeviceIdentityHelper.getDeviceName();
+          }
+          if ((cleanPayload['ClientRequestId']?.toString().trim() ?? '').isEmpty) {
+            cleanPayload['ClientRequestId'] =
+                DeviceIdentityHelper.newRequestId();
+          }
+          if (cleanPayload['Details'] is List) {
+            cleanPayload['Details'] = (cleanPayload['Details'] as List).map((d) {
+              final m = Map<String, dynamic>.from(d as Map);
+              return {
+                'ProductID': m['ProductID'],
+                'Quantity': m['Quantity'],
+                'UnitCost': m['UnitCost'] ?? 0.0,
+              };
+            }).toList();
+          }
+          final int? existingTransferId = (cleanPayload['TransferID'] is num &&
+                  (cleanPayload['TransferID'] as num).toInt() > 0)
+              ? (cleanPayload['TransferID'] as num).toInt()
+              : null;
+
+          final response = await _apiService.saveTransfer(
+            cleanPayload,
+            transferId: existingTransferId,
+          );
+          if (response.statusCode == 200 || response.statusCode == 201) {
+            final dynamic data = response.data;
+            final int? transferId = (data is Map
+                ? (data['TransferID'] ?? data['id'])
+                : null) as int?;
+            return SyncItemResultModel(
+              success: true,
+              category: item.category,
+              title: item.title,
+              subtitle: item.subtitle,
+              serverReferenceId: transferId,
+              amount: item.amount,
+              date: item.date,
+            );
+          } else {
+            return SyncItemResultModel(
+              success: false,
+              category: item.category,
+              title: item.title,
+              subtitle: item.subtitle,
+              amount: item.amount,
+              date: item.date,
+              errorMessage: '$unexpectedRespPrefix (${response.statusCode})',
+            );
+          }
+
         case SyncCategoryType.stocktake:
           final cleanPayload = Map<String, dynamic>.from(item.rawPayload);
           cleanPayload.remove('_lastSyncError');
+          cleanPayload.remove('WarehouseName');
+          if ((cleanPayload['DeviceName']?.toString().trim() ?? '').isEmpty) {
+            cleanPayload['DeviceName'] =
+                await DeviceIdentityHelper.getDeviceName();
+          }
+          if ((cleanPayload['UserName']?.toString().trim() ?? '').isEmpty) {
+            final prefs = await SharedPreferences.getInstance();
+            final savedUsername = prefs.getString('username')?.trim() ?? '';
+            if (savedUsername.isNotEmpty) {
+              cleanPayload['UserName'] = savedUsername;
+            }
+          }
           if (cleanPayload['Details'] is List) {
             cleanPayload['Details'] = (cleanPayload['Details'] as List).map((d) {
               final m = Map<String, dynamic>.from(d as Map);
@@ -882,6 +1091,18 @@ class OfflineSyncService {
             list[index]['_lastSyncError'] = errorToSave;
           }
           await saveRawWastagesQueue(list);
+        }
+        break;
+
+      case SyncCategoryType.warehouseTransfer:
+        final list = await getRawTransfersQueue();
+        if (index >= 0 && index < list.length) {
+          if (remove) {
+            list.removeAt(index);
+          } else if (errorToSave != null) {
+            list[index]['_lastSyncError'] = errorToSave;
+          }
+          await saveRawTransfersQueue(list);
         }
         break;
 

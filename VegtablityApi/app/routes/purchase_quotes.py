@@ -30,3 +30,19 @@ async def get_purchase_quote_details(
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+
+@router.get("/{quote_id}", response_model=dict)
+async def get_purchase_quote_by_id(
+    quote_id: int,
+    user_id: int = Depends(get_current_user_id)
+):
+    try:
+        quote = service.get_quote_by_id(quote_id)
+        if not quote:
+            raise HTTPException(status_code=404, detail="لم يتم العثور على عرض سعر المورد")
+        return quote
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+

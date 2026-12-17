@@ -47,6 +47,14 @@ echo.
 
 REM 4. Build Windows Desktop for Washa
 echo [4/5] Building Windows Desktop for Washa (washa release)...
+set "NORM_CD=%CD:\=/%"
+if exist "build\windows\x64\CMakeCache.txt" (
+    findstr /I /C:"CMAKE_HOME_DIRECTORY:INTERNAL=%NORM_CD%/windows" "build\windows\x64\CMakeCache.txt" >nul
+    if errorlevel 1 (
+        echo [INFO] Detected stale CMakeCache from a different path; cleaning build\windows...
+        rmdir /s /q "build\windows"
+    )
+)
 call flutter build windows --release --dart-define=FLAVOR=washa
 if errorlevel 1 (
     echo [ERROR] Failed to build Washa Windows Desktop.

@@ -368,6 +368,16 @@ class _SyncCenterScreenState extends State<SyncCenterScreen> {
               () => _selectedCategoryFilter = SyncCategoryType.invoice),
         ),
         _buildFilterChipCard(
+          title: context.tr('sync_cat_transfers'),
+          count: syncVm.transfersCount,
+          icon: Icons.swap_horiz_rounded,
+          color: const Color(0xFF0F766E),
+          isSelected:
+              _selectedCategoryFilter == SyncCategoryType.warehouseTransfer,
+          onTap: () => setState(() =>
+              _selectedCategoryFilter = SyncCategoryType.warehouseTransfer),
+        ),
+        _buildFilterChipCard(
           title: context.tr('sync_cat_vouchers'),
           count: syncVm.vouchersCount,
           icon: Icons.payments_rounded,
@@ -547,6 +557,10 @@ class _SyncCenterScreenState extends State<SyncCenterScreen> {
       case SyncCategoryType.invoice:
         badgeColor = const Color(0xFF0284C7);
         badgeIcon = Icons.receipt_long_rounded;
+        break;
+      case SyncCategoryType.warehouseTransfer:
+        badgeColor = const Color(0xFF0F766E);
+        badgeIcon = Icons.swap_horiz_rounded;
         break;
       case SyncCategoryType.voucher:
         badgeColor = const Color(0xFF7C3AED);

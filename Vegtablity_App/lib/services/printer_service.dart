@@ -56,6 +56,15 @@ class PrinterService extends ChangeNotifier {
       final response = await _apiService!.getCompanySettings();
       if (response.statusCode == 200 && response.data != null) {
         _companySettings = Map<String, dynamic>.from(response.data);
+        final rawCur = _companySettings?['CurrencySymbol']?.toString().trim() ?? '';
+        if (rawCur.isNotEmpty) {
+          final mainCur = rawCur.contains('/') ? rawCur.split('/').first.trim() : rawCur;
+          if (mainCur.isNotEmpty) {
+            final prefs = await SharedPreferences.getInstance();
+            await prefs.setString('currency_symbol', mainCur);
+            await prefs.setString('cached_currency_symbol', mainCur);
+          }
+        }
         notifyListeners();
       }
     } catch (e) {
@@ -174,6 +183,8 @@ class PrinterService extends ChangeNotifier {
       return await printStockTakeReceipt(data, isReprint: true);
     } else if (docType == 'recipe') {
       return await printRecipe(data, isReprint: true);
+    } else if (docType == 'warehouse_transfer') {
+      return await printWarehouseTransfer(data, isReprint: true);
     }
     return false;
   }
@@ -378,6 +389,14 @@ class PrinterService extends ChangeNotifier {
       final String? openWarehouseName = prefs.getString('selected_warehouse_name');
       final String langCode = prefs.getString('app_language_code') ?? 'ar';
       final bool arabic = isArabic ?? (langCode == 'ar');
+      final String cSymbol = await PrinterBase.getSavedCurrencySymbol(
+        settings,
+        isArabic: arabic,
+      );
+      final String currentUsername =
+          (prefs.getString('username') ?? recipe['UserName'] ?? '')
+              .toString()
+              .trim();
 
       final int loops = (_connectionType == 'Network') ? _printCopies.clamp(1, 10) : 1;
 
@@ -387,7 +406,10 @@ class PrinterService extends ChangeNotifier {
             recipe: recipe,
             companySettings: settings,
             paperSize: _paperSize,
+            openWarehouseName: openWarehouseName,
             isArabic: arabic,
+            currencySymbol: cSymbol,
+            userName: currentUsername,
           );
         } else if (_connectionType == 'Network') {
           final socket = await Socket.connect(_ipAddress, _port, timeout: const Duration(seconds: 5));
@@ -398,6 +420,8 @@ class PrinterService extends ChangeNotifier {
             openWarehouseName: openWarehouseName,
             isArabic: arabic,
             networkPrintMode: _networkPrintMode,
+            currencySymbol: cSymbol,
+            userName: currentUsername,
           );
           socket.add(bytes);
           await socket.flush();
@@ -530,6 +554,14 @@ class PrinterService extends ChangeNotifier {
       final String? openWarehouseName = prefs.getString('selected_warehouse_name');
       final String langCode = prefs.getString('app_language_code') ?? 'ar';
       final bool arabic = isArabic ?? (langCode == 'ar');
+      final String cSymbol = await PrinterBase.getSavedCurrencySymbol(
+        _companySettings,
+        isArabic: arabic,
+      );
+      final String currentUsername =
+          (prefs.getString('username') ?? data['UserName'] ?? '')
+              .toString()
+              .trim();
 
       final int loops = (_connectionType == 'Network') ? _printCopies.clamp(1, 10) : 1;
 
@@ -539,7 +571,10 @@ class PrinterService extends ChangeNotifier {
             data: data,
             companySettings: _companySettings,
             paperSize: _paperSize,
+            openWarehouseName: openWarehouseName,
             isArabic: arabic,
+            currencySymbol: cSymbol,
+            userName: currentUsername,
           );
         } else if (_connectionType == 'Network') {
           final socket = await Socket.connect(_ipAddress, _port, timeout: const Duration(seconds: 5));
@@ -550,6 +585,8 @@ class PrinterService extends ChangeNotifier {
             openWarehouseName: openWarehouseName,
             isArabic: arabic,
             networkPrintMode: _networkPrintMode,
+            currencySymbol: cSymbol,
+            userName: currentUsername,
           );
           socket.add(printBytes);
           await socket.flush();
@@ -569,29 +606,49 @@ class PrinterService extends ChangeNotifier {
     bool isReprint = false,
   }) async {
     try {
+      if (!isReprint) {
+        registerLastAddedDocument('warehouse_transfer', data);
+      }
       if (_companySettings == null) await _loadCompanySettings();
       final prefs = await SharedPreferences.getInstance();
       final String langCode = prefs.getString('app_language_code') ?? 'ar';
       final bool arabic = isArabic ?? (langCode == 'ar');
+      final String cSymbol = await PrinterBase.getSavedCurrencySymbol(
+        _companySettings,
+        isArabic: arabic,
+      );
+      final String fallbackUsername =
+          (prefs.getString('username') ?? '').trim();
+      final Map<String, dynamic> enrichedData = Map<String, dynamic>.from(data);
+      if ((enrichedData['UserName'] ?? enrichedData['CreatedByName'] ?? '')
+              .toString()
+              .trim()
+              .isEmpty &&
+          fallbackUsername.isNotEmpty) {
+        enrichedData['UserName'] = fallbackUsername;
+      }
       final int loops = (_connectionType == 'Network') ? _printCopies.clamp(1, 10) : 1;
 
       for (int i = 0; i < loops; i++) {
         if (_connectionType == 'Bluetooth' || _connectionType == 'None') {
           await WarehouseTransferPrintDesigner.printSunmiTransfer(
-            data: data,
+            data: enrichedData,
             companySettings: _companySettings,
             paperSize: _paperSize,
             isArabic: arabic,
+            currencySymbol: cSymbol,
           );
         } else if (_connectionType == 'Network') {
           final socket = await Socket.connect(_ipAddress, _port,
               timeout: const Duration(seconds: 5));
           final List<int> printBytes =
-              await WarehouseTransferPrintDesigner.renderTransferToCanvasEscPos(
-            data: data,
+              await WarehouseTransferPrintDesigner.buildTransferPrintBytes(
+            data: enrichedData,
             companySettings: _companySettings,
             paperSize: _paperSize,
             isArabic: arabic,
+            networkPrintMode: _networkPrintMode,
+            currencySymbol: cSymbol,
           );
           socket.add(printBytes);
           await socket.flush();
@@ -619,6 +676,10 @@ class PrinterService extends ChangeNotifier {
       final String? openWarehouseName = prefs.getString('selected_warehouse_name');
       final String langCode = prefs.getString('app_language_code') ?? 'ar';
       final bool arabic = isArabic ?? (langCode == 'ar');
+      final String cSymbol = await PrinterBase.getSavedCurrencySymbol(
+        _companySettings,
+        isArabic: arabic,
+      );
 
       final int loops = (_connectionType == 'Network') ? _printCopies.clamp(1, 10) : 1;
 
@@ -628,7 +689,9 @@ class PrinterService extends ChangeNotifier {
             data: data,
             companySettings: _companySettings,
             paperSize: _paperSize,
+            openWarehouseName: openWarehouseName,
             isArabic: arabic,
+            currencySymbol: cSymbol,
           );
         } else if (_connectionType == 'Network') {
           final socket = await Socket.connect(_ipAddress, _port, timeout: const Duration(seconds: 5));
@@ -639,6 +702,7 @@ class PrinterService extends ChangeNotifier {
             openWarehouseName: openWarehouseName,
             isArabic: arabic,
             networkPrintMode: _networkPrintMode,
+            currencySymbol: cSymbol,
           );
           socket.add(printBytes);
           await socket.flush();

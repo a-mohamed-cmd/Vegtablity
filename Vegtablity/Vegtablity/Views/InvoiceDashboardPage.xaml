@@ -509,57 +509,6 @@
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
 
-                        <!-- Status Badge -->
-                        <DataGridTemplateColumn Header="الحالة" Width="110">
-                            <DataGridTemplateColumn.CellTemplate>
-                                <DataTemplate>
-                                    <Border CornerRadius="6" Padding="10,6" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="16,0,0,0">
-                                        <Border.Style>
-                                            <Style TargetType="Border">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsPosted}" Value="True">
-                                                        <Setter Property="Background" Value="#F0FDF4"/>
-                                                        <Setter Property="BorderBrush" Value="#BBF7D0"/>
-                                                        <Setter Property="BorderThickness" Value="1"/>
-                                                    </DataTrigger>
-                                                    <DataTrigger Binding="{Binding IsPosted}" Value="False">
-                                                        <Setter Property="Background" Value="#FEFCE8"/>
-                                                        <Setter Property="BorderBrush" Value="#FEF08A"/>
-                                                        <Setter Property="BorderThickness" Value="1"/>
-                                                    </DataTrigger>
-                                                    <DataTrigger Binding="{Binding IsCancelled}" Value="True">
-                                                        <Setter Property="Background" Value="#FEF2F2"/>
-                                                        <Setter Property="BorderBrush" Value="#FECACA"/>
-                                                        <Setter Property="BorderThickness" Value="1"/>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Border.Style>
-                                        <TextBlock FontSize="12" FontWeight="Bold" VerticalAlignment="Center" HorizontalAlignment="Center">
-                                            <TextBlock.Style>
-                                                <Style TargetType="TextBlock">
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding IsPosted}" Value="True">
-                                                            <Setter Property="Text" Value="✔ مرحّلة"/>
-                                                            <Setter Property="Foreground" Value="#15803D"/>
-                                                        </DataTrigger>
-                                                        <DataTrigger Binding="{Binding IsPosted}" Value="False">
-                                                            <Setter Property="Text" Value="✎ مسودة"/>
-                                                            <Setter Property="Foreground" Value="#A16207"/>
-                                                        </DataTrigger>
-                                                        <DataTrigger Binding="{Binding IsCancelled}" Value="True">
-                                                            <Setter Property="Text" Value="🚫 ملغاة"/>
-                                                            <Setter Property="Foreground" Value="#DC2626"/>
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </TextBlock.Style>
-                                        </TextBlock>
-                                    </Border>
-                                </DataTemplate>
-                            </DataGridTemplateColumn.CellTemplate>
-                        </DataGridTemplateColumn>
-
                         <!-- Date -->
                         <DataGridTextColumn Header="التاريخ" Binding="{Binding InvDate, StringFormat=yyyy/MM/dd}" Width="110">
                             <DataGridTextColumn.ElementStyle>
@@ -579,6 +528,19 @@
                                     <Setter Property="Padding" Value="16,0"/>
                                     <Setter Property="FontWeight" Value="SemiBold"/>
                                     <Setter Property="Foreground" Value="#0F172A"/>
+                                </Style>
+                            </DataGridTextColumn.ElementStyle>
+                        </DataGridTextColumn>
+
+                        <!-- Notes -->
+                        <DataGridTextColumn Header="ملاحظات الفاتورة" Binding="{Binding Notes}" Width="180">
+                            <DataGridTextColumn.ElementStyle>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="VerticalAlignment" Value="Center"/>
+                                    <Setter Property="Padding" Value="12,0"/>
+                                    <Setter Property="Foreground" Value="#64748B"/>
+                                    <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                                    <Setter Property="ToolTip" Value="{Binding Notes}"/>
                                 </Style>
                             </DataGridTextColumn.ElementStyle>
                         </DataGridTextColumn>
@@ -620,10 +582,10 @@
                         </DataGridTextColumn>
 
                         <!-- Actions (Borderless Expressive Icons Only) -->
-                        <DataGridTemplateColumn Header="إجراءات" Width="165">
+                        <DataGridTemplateColumn Header="إجراءات" Width="205">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
-                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="12,0,0,0">
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="10,0,0,0">
                                         <!-- Open invoice icon -->
                                         <Button Content="👁️" Tag="{Binding}"
                                                 Click="OpenInvoiceBtn_Click"
@@ -640,6 +602,30 @@
                                                 Margin="0,0,4,0">
                                             <Button.Visibility>
                                                 <Binding Path="CanPrintInvoice" Converter="{StaticResource BoolToVis}"/>
+                                            </Button.Visibility>
+                                        </Button>
+                                        <!-- Post invoice icon (only when unposted) -->
+                                        <Button Tag="{Binding}"
+                                                Click="PostInvoiceBtn_Click"
+                                                Style="{StaticResource RowIconButtonStyle}"
+                                                Foreground="#16A34A"
+                                                ToolTip="ترحيل الفاتورة"
+                                                Margin="0,0,4,0">
+                                            <Button.Visibility>
+                                                <Binding Path="CanPostUnposted" Converter="{StaticResource BoolToVis}"/>
+                                            </Button.Visibility>
+                                            <Path Data="M12,2C6.48,2 2,6.48 2,12C2,17.52 6.48,22 12,22C17.52,22 22,17.52 22,12C22,6.48 17.52,2 12,2ZM10,17L5,12L6.41,10.59L10,14.17L17.59,6.58L19,8L10,17Z"
+                                                  Fill="#16A34A" Width="16" Height="16" Stretch="Uniform"/>
+                                        </Button>
+                                        <!-- Unpost invoice icon (only when posted) -->
+                                        <Button Content="↩️" Tag="{Binding}"
+                                                Click="UnpostInvoiceBtn_Click"
+                                                Style="{StaticResource RowIconButtonStyle}"
+                                                Foreground="#EA580C"
+                                                ToolTip="إلغاء ترحيل الفاتورة"
+                                                Margin="0,0,4,0">
+                                            <Button.Visibility>
+                                                <Binding Path="CanUnpostPosted" Converter="{StaticResource BoolToVis}"/>
                                             </Button.Visibility>
                                         </Button>
                                         <!-- Add payment icon (only for posted with remainder) -->

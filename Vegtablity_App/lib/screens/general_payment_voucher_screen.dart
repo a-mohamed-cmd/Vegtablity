@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../providers/account_provider.dart';
 import '../providers/voucher_provider.dart';
@@ -11,6 +10,7 @@ import '../providers/shift_provider.dart';
 import '../services/printer_service.dart';
 import '../core/localization/app_localizations.dart';
 import '../errors/snap_message_service.dart';
+import '../controls/numeric_math_box.dart';
 
 class GeneralPaymentVoucherScreen extends StatefulWidget {
   const GeneralPaymentVoucherScreen({Key? key}) : super(key: key);
@@ -485,14 +485,9 @@ class _GeneralPaymentVoucherScreenState
                             ),
                           ],
                         ),
-                        child: TextField(
+                        child: NumericMathBox(
                           controller: _amountCtrl,
-                          keyboardType: const TextInputType.numberWithOptions(
-                              decimal: true),
-                          inputFormatters: [
-                            FilteringTextInputFormatter.allow(
-                                RegExp(r'^\d*\.?\d*'))
-                          ],
+                          decimalPlaces: 3,
                           style: const TextStyle(
                               fontSize: 24,
                               fontWeight: FontWeight.bold,

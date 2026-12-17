@@ -93,4 +93,42 @@ class SettingsService:
         finally:
             conn.close()
 
+    def get_inventory_costing_settings(self) -> Dict[str, Any]:
+        defaults: Dict[str, Any] = {
+            "RecipeCostCalculationMode": "AvgCostPrice",
+            "TransferRawNormalCostMode": "AvgCostPrice",
+            "TransferManufacturedCostMode": "AvgCostThenCatalog",
+            "WastageCostMode": "AvgCostPrice",
+            "StockTakeCostMode": "AvgCostPrice",
+            "ManufacturedCostPriorityMode": "AvgCostThenCatalog",
+            "FilterTransferProductsByWarehouseStock": True,
+        }
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        try:
+            try:
+                cursor.execute(SP.INVENTORY_COSTING_SETTINGS_GET)
+                while cursor.description is None:
+                    if not cursor.nextset():
+                        break
+                if cursor.description is not None:
+                    cols = [c[0] for c in cursor.description]
+                    row = cursor.fetchone()
+                    if row:
+                        data = dict(zip(cols, row))
+                        merged = dict(defaults)
+                        for k, v in data.items():
+                            if v is not None:
+                                if k == "FilterTransferProductsByWarehouseStock":
+                                    merged[k] = bool(v)
+                                else:
+                                    merged[k] = v
+                        return merged
+            except Exception:
+                # Fallback آمن للنسخ القديمة التي لا تحتوي جدول/إجراء InventoryCostingSettings
+                pass
+            return defaults
+        finally:
+            conn.close()
+
 

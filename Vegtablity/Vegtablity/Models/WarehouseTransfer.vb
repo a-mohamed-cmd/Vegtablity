@@ -124,6 +124,9 @@ Namespace Models
             Set(value As Boolean)
                 If SetProperty(_isPosted, value) Then
                     OnPropertyChanged(NameOf(StatusText))
+                    OnPropertyChanged(NameOf(CanPostUnposted))
+                    OnPropertyChanged(NameOf(CanUnpostPosted))
+                    OnPropertyChanged(NameOf(CanDeleteUnposted))
                 End If
             End Set
         End Property
@@ -136,6 +139,8 @@ Namespace Models
             Set(value As Boolean)
                 If SetProperty(_isCancelled, value) Then
                     OnPropertyChanged(NameOf(StatusText))
+                    OnPropertyChanged(NameOf(CanPostUnposted))
+                    OnPropertyChanged(NameOf(CanUnpostPosted))
                     OnPropertyChanged(NameOf(CanDeleteUnposted))
                     OnPropertyChanged(NameOf(CanPrintTransfer))
                     OnPropertyChanged(NameOf(CancelledBadgeText))
@@ -239,6 +244,19 @@ Namespace Models
             End Get
         End Property
 
+        Private _canUserEditPermission As Boolean
+        Public Property CanUserEditPermission As Boolean
+            Get
+                Return _canUserEditPermission
+            End Get
+            Set(value As Boolean)
+                If SetProperty(_canUserEditPermission, value) Then
+                    OnPropertyChanged(NameOf(CanPostUnposted))
+                    OnPropertyChanged(NameOf(CanUnpostPosted))
+                End If
+            End Set
+        End Property
+
         Private _canUserDeletePermission As Boolean
         Public Property CanUserDeletePermission As Boolean
             Get
@@ -263,15 +281,36 @@ Namespace Models
             End Set
         End Property
 
+        Public ReadOnly Property CanOpenTransfer As Boolean
+            Get
+                Return TransferID > 0
+            End Get
+        End Property
+
+        Public ReadOnly Property CanPostUnposted As Boolean
+            Get
+                Return (Not IsCancelled) AndAlso (Not IsPosted) AndAlso CanUserEditPermission AndAlso TransferID > 0 AndAlso
+                       FromWarehouseID.HasValue AndAlso FromWarehouseID.Value > 0 AndAlso
+                       ToWarehouseID.HasValue AndAlso ToWarehouseID.Value > 0 AndAlso
+                       FromWarehouseID.Value <> ToWarehouseID.Value AndAlso TotalQty > 0D
+            End Get
+        End Property
+
+        Public ReadOnly Property CanUnpostPosted As Boolean
+            Get
+                Return (Not IsCancelled) AndAlso IsPosted AndAlso CanUserEditPermission AndAlso TransferID > 0
+            End Get
+        End Property
+
         Public ReadOnly Property CanDeleteUnposted As Boolean
             Get
-                Return (Not IsCancelled) AndAlso (Not IsPosted) AndAlso CanUserDeletePermission
+                Return (Not IsCancelled) AndAlso (Not IsPosted) AndAlso CanUserDeletePermission AndAlso TransferID > 0
             End Get
         End Property
 
         Public ReadOnly Property CanPrintTransfer As Boolean
             Get
-                Return CanUserPrintPermission
+                Return CanUserPrintPermission AndAlso TransferID > 0
             End Get
         End Property
     End Class

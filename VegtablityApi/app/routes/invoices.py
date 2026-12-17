@@ -100,6 +100,18 @@ async def get_invoice_payment_splits(
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+
+@router.get("/{inv_id}/check-unpost-impact", response_model=dict)
+async def check_invoice_unpost_impact(
+    inv_id: int,
+    user_id: int = Depends(get_current_user_id)
+):
+    service = InvoiceService()
+    try:
+        return service.check_unpost_impact(inv_id)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
 @router.post("/", response_model=InvoiceResponse)
 async def create_invoice(
     invoice: InvoiceCreate,

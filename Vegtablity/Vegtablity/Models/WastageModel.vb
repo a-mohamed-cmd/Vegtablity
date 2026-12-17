@@ -91,6 +91,8 @@ Namespace Models
             Set(value As Boolean)
                 _isPosted = value
                 OnPropertyChanged()
+                OnPropertyChanged(NameOf(CanShowPostCard))
+                OnPropertyChanged(NameOf(CanShowUnpostCard))
             End Set
         End Property
 
@@ -108,6 +110,60 @@ Namespace Models
         ' UI Fields (display only, not persisted)
         Public Property UserName As String
         Public Property WarehouseName As String
+
+        Private _canUserEditPermission As Boolean = True
+        Public Property CanUserEditPermission As Boolean
+            Get
+                Return _canUserEditPermission
+            End Get
+            Set(value As Boolean)
+                _canUserEditPermission = value
+                OnPropertyChanged()
+                OnPropertyChanged(NameOf(CanShowPostCard))
+            End Set
+        End Property
+
+        Private _canUserPrintPermission As Boolean = True
+        Public Property CanUserPrintPermission As Boolean
+            Get
+                Return _canUserPrintPermission
+            End Get
+            Set(value As Boolean)
+                _canUserPrintPermission = value
+                OnPropertyChanged()
+                OnPropertyChanged(NameOf(CanShowPrintCard))
+            End Set
+        End Property
+
+        Private _canUserUnpostPermission As Boolean
+        Public Property CanUserUnpostPermission As Boolean
+            Get
+                Return _canUserUnpostPermission
+            End Get
+            Set(value As Boolean)
+                _canUserUnpostPermission = value
+                OnPropertyChanged()
+                OnPropertyChanged(NameOf(CanShowUnpostCard))
+            End Set
+        End Property
+
+        Public ReadOnly Property CanShowPostCard As Boolean
+            Get
+                Return WastageID > 0 AndAlso Not IsPosted AndAlso CanUserEditPermission
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowUnpostCard As Boolean
+            Get
+                Return WastageID > 0 AndAlso IsPosted AndAlso CanUserUnpostPermission
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowPrintCard As Boolean
+            Get
+                Return WastageID > 0 AndAlso CanUserPrintPermission
+            End Get
+        End Property
 
         Private _details As New ObservableCollection(Of WastageDetails)()
         Public Property Details As ObservableCollection(Of WastageDetails)

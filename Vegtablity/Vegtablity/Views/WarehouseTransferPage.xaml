@@ -58,33 +58,53 @@
                 </StackPanel>
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button Content="← العودة للسجل" Click="BackToDashboardButton_Click"
-                            Style="{DynamicResource ModernButtonStyle}" Background="#475569" Margin="0,0,8,0"/>
-                    <Button Content="🗺️ آلية المصنّعات" Command="{Binding ToggleGuideCardCommand}"
-                            Style="{DynamicResource ModernButtonStyle}" Background="#0F766E" Margin="0,0,8,0"
-                            ToolTip="عرض الرسم الإرشادي لآلية عمل المنتجات المصنّعة في التصنيع والتحويل والبيع"/>
-                    <Button Content="📋" Command="{Binding DownloadTemplateCommand}"
-                            Style="{DynamicResource ModernButtonStyle}" Background="#0891B2" Margin="0,0,6,0" Padding="12,8"
-                            ToolTip="تنزيل قالب Excel للتحويل المخزني"/>
-                    <Button Content="📂" Command="{Binding ImportExcelCommand}"
-                            Style="{DynamicResource ModernButtonStyle}" Background="#059669" Margin="0,0,8,0" Padding="12,8"
-                            Visibility="{Binding IsEditAllowed, Converter={StaticResource BoolToVis}}"
-                            ToolTip="استيراد أصناف التحويل من ملف Excel"/>
-                    <Button Content="➕ سند جديد" Command="{Binding NewCommand}" Click="NewTransferButton_Click"
-                            Style="{DynamicResource ModernButtonStyle}" Background="#3B82F6" Margin="0,0,8,0"/>
-                    <Button Content="💾 حفظ مسودة" Command="{Binding SaveCommand}"
-                            Style="{DynamicResource ModernButtonStyle}" Background="#10B981" Margin="0,0,8,0"
-                            Visibility="{Binding IsEditAllowed, Converter={StaticResource BoolToVis}}"/>
-                    <Button Content="🖨 طـبـاعـة" Command="{Binding PrintCommand}"
-                            Style="{DynamicResource ModernButtonStyle}" Background="#4F46E5" Margin="0,0,8,0"/>
-                    <Button Content="↩️ إلغاء الترحيل" Command="{Binding UnpostCommand}"
-                            Style="{DynamicResource ModernButtonStyle}" Background="#EF4444" Margin="0,0,8,0"
-                            Visibility="{Binding IsTransferPosted, Converter={StaticResource BoolToVis}}"/>
-                    <Button Content="🗑 حذف" Command="{Binding DeleteTransferCommand}"
-                            Style="{DynamicResource ModernButtonStyle}" Background="#DC2626" Margin="0,0,8,0"
+                    <Button Content="←" Tag="العودة لسجل التحويلات المخزنية"
+                            ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                            Click="BackToDashboardButton_Click"
+                            Style="{DynamicResource ModernButtonStyle}" Background="#475569" Margin="0,0,8,0" Padding="12,8" FontSize="15"/>
+                    <Button Content="🗺️" Tag="عرض الرسم الإرشادي لآلية عمل المنتجات المصنّعة في التصنيع والتحويل والبيع"
+                            ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                            Command="{Binding ToggleGuideCardCommand}"
+                            Style="{DynamicResource ModernButtonStyle}" Background="#0F766E" Margin="0,0,8,0" Padding="12,8" FontSize="15"/>
+                    <Button Content="📋" Tag="تنزيل قالب Excel للتحويل المخزني"
+                            ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                            Command="{Binding DownloadTemplateCommand}"
+                            Style="{DynamicResource ModernButtonStyle}" Background="#0891B2" Margin="0,0,6,0" Padding="12,8" FontSize="15"
+                            Visibility="{Binding CanShowDownloadTemplateButton, Converter={StaticResource BoolToVis}}"/>
+                    <Button Content="📂" Tag="استيراد أصناف التحويل من ملف Excel"
+                            ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                            Command="{Binding ImportExcelCommand}"
+                            Style="{DynamicResource ModernButtonStyle}" Background="#059669" Margin="0,0,8,0" Padding="12,8" FontSize="15"
+                            Visibility="{Binding CanShowImportButton, Converter={StaticResource BoolToVis}}"/>
+                    <Button Content="➕" Tag="إنشاء سند تحويل جديد"
+                            ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                            Command="{Binding NewCommand}" Click="NewTransferButton_Click"
+                            Style="{DynamicResource ModernButtonStyle}" Background="#3B82F6" Margin="0,0,8,0" Padding="12,8" FontSize="15"
+                            Visibility="{Binding CanShowAddButton, Converter={StaticResource BoolToVis}}"/>
+                    <Button Content="💾" Tag="حفظ سند التحويل كمسودة"
+                            ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                            Command="{Binding SaveCommand}"
+                            Style="{DynamicResource ModernButtonStyle}" Background="#10B981" Margin="0,0,8,0" Padding="12,8" FontSize="15"
+                            Visibility="{Binding CanShowSaveButton, Converter={StaticResource BoolToVis}}"/>
+                    <Button Content="🖨️" Tag="طباعة سند التحويل"
+                            ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                            Command="{Binding PrintCommand}"
+                            Style="{DynamicResource ModernButtonStyle}" Background="#4F46E5" Margin="0,0,8,0" Padding="12,8" FontSize="15"
+                            Visibility="{Binding CanShowPrintButton, Converter={StaticResource BoolToVis}}"/>
+                    <Button Content="↩️" Tag="إلغاء الترحيل وفتح السند للتعديل"
+                            ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                            Command="{Binding UnpostCommand}"
+                            Style="{DynamicResource ModernButtonStyle}" Background="#EF4444" Margin="0,0,8,0" Padding="12,8" FontSize="15"
+                            Visibility="{Binding CanShowUnpostButton, Converter={StaticResource BoolToVis}}"/>
+                    <Button Content="🗑️" Tag="حذف سند التحويل غير المرحّل"
+                            ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                            Command="{Binding DeleteTransferCommand}"
+                            Style="{DynamicResource ModernButtonStyle}" Background="#DC2626" Margin="0,0,8,0" Padding="12,8" FontSize="15"
                             Visibility="{Binding CanShowDeleteButton, Converter={StaticResource BoolToVis}}"/>
-                    <Button Content="🚀 ترحيل التحويل" Command="{Binding PostCommand}"
-                            Style="{DynamicResource ModernButtonStyle}" Background="#F59E0B"
+                    <Button Content="🚀" Tag="ترحيل واعتماد التحويل المخزني"
+                            ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                            Command="{Binding PostCommand}"
+                            Style="{DynamicResource ModernButtonStyle}" Background="#F59E0B" Padding="12,8" FontSize="15"
                             Visibility="{Binding CanShowPostButton, Converter={StaticResource BoolToVis}}"/>
                 </StackPanel>
             </Grid>
@@ -257,10 +277,12 @@
                     </Grid.ColumnDefinitions>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <TextBlock Text="تفاصيل أصناف التحويل المخزني" FontSize="16.5" FontWeight="SemiBold" Foreground="#334155" VerticalAlignment="Center"/>
-                        <Button Content="➕ إضافة صف صنف" Command="{Binding AddItemCommand}" Click="AddItemButton_Click"
+                        <Button Content="➕" Tag="إضافة صف صنف جديد"
+                                ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                Command="{Binding AddItemCommand}" Click="AddItemButton_Click"
                                 Style="{DynamicResource ModernButtonStyle}" Background="#E0F2FE" Foreground="#0284C7"
                                 Visibility="{Binding IsEditAllowed, Converter={StaticResource BoolToVis}}"
-                                Margin="14,0,0,0" Padding="14,5"/>
+                                Margin="14,0,0,0" Padding="10,5" FontSize="14"/>
                     </StackPanel>
                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                         <TextBox Text="{Binding DetailSearchText, UpdateSourceTrigger=PropertyChanged}"
@@ -268,7 +290,9 @@
                                  VerticalContentAlignment="Center"
                                  Style="{DynamicResource ModernTextBoxStyle}"
                                  helpers:WatermarkHelper.Watermark="🔍 بحث باسم الصنف أو الباركود..."/>
-                        <Button Content="✕" Command="{Binding ClearDetailSearchCommand}"
+                        <Button Content="✕" Tag="مسح نص البحث"
+                                ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                Command="{Binding ClearDetailSearchCommand}"
                                 Visibility="{Binding HasDetailSearch, Converter={StaticResource BoolToVis}}"
                                 Style="{DynamicResource ModernButtonStyle}" Background="#FEE2E2" Foreground="#DC2626"
                                 Height="32" Width="32" Padding="0" Margin="6,0,0,0"/>
@@ -323,11 +347,17 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <Button Grid.Column="0" Content="→ الصفحة السابقة" Command="{Binding PrevDetailsPageCommand}" IsEnabled="{Binding CanGoPrevDetails}"
-                                Style="{StaticResource ModernButtonStyle}" Background="#94A3B8" Padding="14,5"/>
+                        <Button Grid.Column="0" Content="→" Tag="الصفحة السابقة"
+                                ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                Command="{Binding PrevDetailsPageCommand}"
+                                Visibility="{Binding CanGoPrevDetails, Converter={StaticResource BoolToVis}}"
+                                Style="{StaticResource ModernButtonStyle}" Background="#94A3B8" Padding="14,5" FontSize="14"/>
                         <TextBlock Grid.Column="1" Text="{Binding DetailsPageLabel}" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="Bold" Foreground="#475569"/>
-                        <Button Grid.Column="2" Content="الصفحة التالية ←" Command="{Binding NextDetailsPageCommand}" IsEnabled="{Binding CanGoNextDetails}"
-                                Style="{StaticResource ModernButtonStyle}" Background="#3B82F6" Padding="14,5"/>
+                        <Button Grid.Column="2" Content="←" Tag="الصفحة التالية"
+                                ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                Command="{Binding NextDetailsPageCommand}"
+                                Visibility="{Binding CanGoNextDetails, Converter={StaticResource BoolToVis}}"
+                                Style="{StaticResource ModernButtonStyle}" Background="#3B82F6" Padding="14,5" FontSize="14"/>
                     </Grid>
                 </Border>
             </Grid>

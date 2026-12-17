@@ -1,10 +1,7 @@
 Imports System.Windows
 Imports System.Windows.Controls
-Imports System.Windows.Input
 Imports System.Windows.Media
 Imports System.Windows.Media.Animation
-Imports System.Text.RegularExpressions
-Imports System.Globalization
 Imports System.Linq
 Imports Vegtablity.Helpers
 Imports Vegtablity.ViewModels
@@ -99,7 +96,7 @@ Namespace Views
             Dim ease As New CubicEase() With {.EasingMode = EasingMode.EaseInOut}
 
             If _isSidebarCollapsed Then
-                Dim widthAnim As New DoubleAnimation(255, 0, duration) With {.EasingFunction = ease}
+                Dim widthAnim As New DoubleAnimation(270, 0, duration) With {.EasingFunction = ease}
                 Dim opacityAnim As New DoubleAnimation(1, 0, duration) With {.EasingFunction = ease}
                 AddHandler widthAnim.Completed, Sub(s, args)
                                                     SidebarBorder.Visibility = Visibility.Collapsed
@@ -112,7 +109,7 @@ Namespace Views
             Else
                 SidebarBorder.Visibility = Visibility.Visible
                 SidebarBorder.Margin = New Thickness(0, 0, 12, 0)
-                Dim widthAnim As New DoubleAnimation(0, 255, duration) With {.EasingFunction = ease}
+                Dim widthAnim As New DoubleAnimation(0, 270, duration) With {.EasingFunction = ease}
                 Dim opacityAnim As New DoubleAnimation(0, 1, duration) With {.EasingFunction = ease}
                 SidebarBorder.BeginAnimation(FrameworkElement.MaxWidthProperty, widthAnim)
                 SidebarBorder.BeginAnimation(UIElement.OpacityProperty, opacityAnim)
@@ -136,6 +133,11 @@ Namespace Views
             Dim selectedWarehouse = vm.Warehouses.FirstOrDefault(Function(w) w.WarehouseID = vm.SelectedWarehouseID)
             If WarehouseFilterDropdown IsNot Nothing Then
                 WarehouseFilterDropdown.SelectedItem = selectedWarehouse
+            End If
+
+            Dim selectedToWarehouse = vm.ToWarehouses.FirstOrDefault(Function(w) w.WarehouseID = vm.SelectedToWarehouseID)
+            If ToWarehouseFilterDropdown IsNot Nothing Then
+                ToWarehouseFilterDropdown.SelectedItem = selectedToWarehouse
             End If
 
             Dim selectedProduct = vm.Products.FirstOrDefault(Function(p) p.ProductID = vm.SelectedProductID)
@@ -180,6 +182,24 @@ Namespace Views
             End If
         End Sub
 
+        Private Sub ToWarehouseDropdown_SearchChanged(sender As Object, searchText As String)
+            Dim vm = TryCast(Me.DataContext, ReportsViewModel)
+            If vm IsNot Nothing Then
+                vm.ApplyToWarehouseFilter(searchText)
+            End If
+        End Sub
+
+        Private Sub ToWarehouseDropdown_ItemSelected(sender As Object, selectedItem As Object)
+            Dim vm = TryCast(Me.DataContext, ReportsViewModel)
+            Dim wh = TryCast(selectedItem, Warehouse)
+            If vm IsNot Nothing AndAlso wh IsNot Nothing Then
+                vm.SelectedToWarehouseID = wh.WarehouseID
+                vm.ApplyToWarehouseFilter("")
+                If ToWarehouseFilterDropdown IsNot Nothing Then ToWarehouseFilterDropdown.SelectedItem = wh
+                vm.LoadReportCommand.Execute(Nothing)
+            End If
+        End Sub
+
         Private Sub ProductDropdown_SearchChanged(sender As Object, searchText As String)
             Dim vm = TryCast(Me.DataContext, ReportsViewModel)
             If vm IsNot Nothing Then
@@ -219,99 +239,6 @@ Namespace Views
                 Return
             End If
             ReportExporter.ExportReportRowsToPdf(vm.CurrentReportTitle, vm.CurrentReportHeaders, vm.AllFilteredRowsForExport, vm.SummaryMetrics)
-        End Sub
-
-        ' ===================================================
-        ' Smart Date Input Logic
-        ' ===================================================
-        Private _isFormattingDate As Boolean = False
-
-        Private Sub DateTextBox_PreviewTextInput(sender As Object, e As TextCompositionEventArgs)
-            Dim regex As New Regex("[^0-9/]+")
-            e.Handled = regex.IsMatch(e.Text)
-        End Sub
-
-        Private Sub FormatDateTextBox(tb As TextBox)
-            If _isFormattingDate OrElse tb Is Nothing Then Return
-            _isFormattingDate = True
-
-            Try
-                Dim digitsOnly As String = Regex.Replace(tb.Text, "[^\d]", "")
-                If digitsOnly.Length > 8 Then digitsOnly = digitsOnly.Substring(0, 8)
-
-                Dim formatted As String = ""
-                If digitsOnly.Length > 0 Then
-                    formatted = digitsOnly.Substring(0, Math.Min(2, digitsOnly.Length))
-                    If digitsOnly.Length >= 2 Then
-                        Dim dayVal As Integer = Integer.Parse(formatted)
-                        If dayVal > 31 Then formatted = "31"
-                        If dayVal = 0 AndAlso digitsOnly.Length > 2 Then formatted = "01"
-                    End If
-                End If
-
-                If digitsOnly.Length > 2 Then
-                    Dim monthPart As String = digitsOnly.Substring(2, Math.Min(2, digitsOnly.Length - 2))
-                    If monthPart.Length = 2 Then
-                        Dim monthVal As Integer = Integer.Parse(monthPart)
-                        If monthVal > 12 Then monthPart = "12"
-                        If monthVal = 0 Then monthPart = "01"
-                    End If
-                    formatted &= "/" & monthPart
-                End If
-
-                If digitsOnly.Length > 4 Then
-                    Dim yearPart As String = digitsOnly.Substring(4, digitsOnly.Length - 4)
-                    formatted &= "/" & yearPart
-                End If
-
-                If tb.Text <> formatted Then
-                    tb.Text = formatted
-                    tb.CaretIndex = formatted.Length
-                End If
-            Finally
-                _isFormattingDate = False
-            End Try
-        End Sub
-
-        Private Sub ParseAndCommitDate(tb As TextBox, isStartDate As Boolean)
-            Dim vm = TryCast(Me.DataContext, ReportsViewModel)
-            If vm Is Nothing OrElse tb Is Nothing Then Return
-
-            Dim raw As String = tb.Text.Trim()
-            Dim parsedDate As DateTime
-            Dim formats As String() = {"d/M/yyyy", "dd/MM/yyyy", "d/M/yy", "dd/MM/yy", "yyyy/MM/dd", "d-M-yyyy", "dd-MM-yyyy"}
-
-            If DateTime.TryParseExact(raw, formats, CultureInfo.InvariantCulture, DateTimeStyles.None, parsedDate) Then
-                If isStartDate Then
-                    vm.SelectedStartDate = parsedDate
-                    vm.SelectedStartDateText = parsedDate.ToString("dd/MM/yyyy")
-                Else
-                    vm.SelectedEndDate = parsedDate
-                    vm.SelectedEndDateText = parsedDate.ToString("dd/MM/yyyy")
-                End If
-            Else
-                If isStartDate Then
-                    tb.Text = vm.SelectedStartDate.ToString("dd/MM/yyyy")
-                Else
-                    tb.Text = vm.SelectedEndDate.ToString("dd/MM/yyyy")
-                End If
-            End If
-        End Sub
-
-        Private Sub StartDateTextBox_TextChanged(sender As Object, e As TextChangedEventArgs)
-            FormatDateTextBox(TryCast(sender, TextBox))
-        End Sub
-
-        Private Sub StartDateTextBox_LostFocus(sender As Object, e As RoutedEventArgs)
-            ParseAndCommitDate(TryCast(sender, TextBox), True)
-        End Sub
-
-        Private Sub EndDateTextBox_TextChanged(sender As Object, e As TextChangedEventArgs)
-            FormatDateTextBox(TryCast(sender, TextBox))
-        End Sub
-
-        Private Sub EndDateTextBox_LostFocus(sender As Object, e As RoutedEventArgs)
-            ParseAndCommitDate(TryCast(sender, TextBox), False)
         End Sub
 
     End Class

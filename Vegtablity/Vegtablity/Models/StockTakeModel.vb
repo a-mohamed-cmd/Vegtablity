@@ -50,6 +50,31 @@ Namespace Models
             End Set
         End Property
 
+        Private _deviceName As String
+        Public Property DeviceName As String
+            Get
+                Return _deviceName
+            End Get
+            Set(value As String)
+                _deviceName = value
+                OnPropertyChanged()
+                OnPropertyChanged(NameOf(HasDeviceName))
+                OnPropertyChanged(NameOf(DeviceNameDisplay))
+            End Set
+        End Property
+
+        Public ReadOnly Property HasDeviceName As Boolean
+            Get
+                Return Not String.IsNullOrWhiteSpace(_deviceName)
+            End Get
+        End Property
+
+        Public ReadOnly Property DeviceNameDisplay As String
+            Get
+                Return If(HasDeviceName, $"💻 {_deviceName}", String.Empty)
+            End Get
+        End Property
+
         Private _warehouseID As Integer = 1
         Public Property WarehouseID As Integer
             Get
@@ -80,7 +105,44 @@ Namespace Models
             Set(value As String)
                 _status = value
                 OnPropertyChanged()
+                OnPropertyChanged(NameOf(CanShowApproveCard))
             End Set
+        End Property
+
+        Private _canUserEditPermission As Boolean = True
+        Public Property CanUserEditPermission As Boolean
+            Get
+                Return _canUserEditPermission
+            End Get
+            Set(value As Boolean)
+                _canUserEditPermission = value
+                OnPropertyChanged()
+                OnPropertyChanged(NameOf(CanShowApproveCard))
+            End Set
+        End Property
+
+        Private _canUserPrintPermission As Boolean = True
+        Public Property CanUserPrintPermission As Boolean
+            Get
+                Return _canUserPrintPermission
+            End Get
+            Set(value As Boolean)
+                _canUserPrintPermission = value
+                OnPropertyChanged()
+                OnPropertyChanged(NameOf(CanShowPrintCard))
+            End Set
+        End Property
+
+        Public ReadOnly Property CanShowApproveCard As Boolean
+            Get
+                Return StockTakeID > 0 AndAlso Status = "Pending" AndAlso CanUserEditPermission
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowPrintCard As Boolean
+            Get
+                Return StockTakeID > 0 AndAlso CanUserPrintPermission
+            End Get
         End Property
 
         Private _totalDifferenceValue As Decimal
@@ -267,6 +329,20 @@ Namespace Models
             Set(value As Decimal)
                 _differenceValue = value
                 OnPropertyChanged()
+            End Set
+        End Property
+
+        Private _isCounted As Boolean = True
+        ''' <summary>هل تم جرد الصنف وتأكيد كميته أم ما زال بانتظار المراجعة بعد التحميل الجماعي</summary>
+        Public Property IsCounted As Boolean
+            Get
+                Return _isCounted
+            End Get
+            Set(value As Boolean)
+                If _isCounted <> value Then
+                    _isCounted = value
+                    OnPropertyChanged()
+                End If
             End Set
         End Property
 

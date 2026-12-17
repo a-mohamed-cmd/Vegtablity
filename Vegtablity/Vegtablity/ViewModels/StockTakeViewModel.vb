@@ -1,6 +1,8 @@
 Imports System.Collections.ObjectModel
 Imports System.ComponentModel
+Imports System.Globalization
 Imports System.Windows
+Imports System.Windows.Data
 Imports System.Windows.Input
 Imports Vegtablity.Models
 Imports Vegtablity.Services
@@ -13,6 +15,7 @@ Namespace ViewModels
         ' Events
         Public Event RequestSnackbar(message As String)
         Public Event StockTakeLoaded As Action
+        Public Event RequestFocusFirstUncounted As Action
 
         Private ReadOnly _stockTakeService As New StockTakeService()
         Private ReadOnly _productService As New ProductService()
@@ -75,6 +78,7 @@ Namespace ViewModels
             End Get
             Set(value As String)
                 If SetProperty(_historySearchText, value) Then
+                    OnPropertyChanged(NameOf(HasHistoryFilter))
                     FilterHistory()
                 End If
             End Set
@@ -87,9 +91,16 @@ Namespace ViewModels
             End Get
             Set(value As Integer)
                 If SetProperty(_historyStatusFilter, value) Then
+                    OnPropertyChanged(NameOf(HasHistoryFilter))
                     FilterHistory()
                 End If
             End Set
+        End Property
+
+        Public ReadOnly Property HasHistoryFilter As Boolean
+            Get
+                Return Not String.IsNullOrWhiteSpace(HistorySearchText) OrElse HistoryStatusFilter <> 0
+            End Get
         End Property
 
         Private _selectedStockTake As StockTakeHeader
@@ -131,12 +142,177 @@ Namespace ViewModels
                 If _currentStockTake IsNot Nothing Then
                     AddHandler _currentStockTake.PropertyChanged, AddressOf CurrentStockTake_PropertyChanged
                 End If
-                OnPropertyChanged(NameOf(IsStockTakeEditable))
-                OnPropertyChanged(NameOf(IsCurrentStockTakeLocked))
+                _detailSearchText = String.Empty
+                OnPropertyChanged(NameOf(DetailSearchText))
+                OnPropertyChanged(NameOf(HasDetailSearch))
                 LoadProductsForCurrentWarehouse()
-                CommandManager.InvalidateRequerySuggested()
+                RefreshDetailsViewSource()
+                NotifyActionButtonStates()
             End Set
         End Property
+
+        Private _detailsView As ICollectionView
+        Public Property DetailsView As ICollectionView
+            Get
+                Return _detailsView
+            End Get
+            Private Set(value As ICollectionView)
+                SetProperty(_detailsView, value)
+            End Set
+        End Property
+
+        Private _detailSearchText As String = String.Empty
+        Public Property DetailSearchText As String
+            Get
+                Return _detailSearchText
+            End Get
+            Set(value As String)
+                Dim nextVal = If(value, String.Empty)
+                If SetProperty(_detailSearchText, nextVal) Then
+                    OnPropertyChanged(NameOf(HasDetailSearch))
+                    ApplyDetailsSearchFilter()
+                End If
+            End Set
+        End Property
+
+        Public ReadOnly Property HasDetailSearch As Boolean
+            Get
+                Return Not String.IsNullOrWhiteSpace(DetailSearchText)
+            End Get
+        End Property
+
+        Public ReadOnly Property VisibleDetailsCount As Integer
+            Get
+                If DetailsView Is Nothing Then Return 0
+                Dim cnt As Integer = 0
+                For Each item In DetailsView
+                    Dim det = TryCast(item, StockTakeDetails)
+                    If det IsNot Nothing AndAlso det.ProductID > 0 Then
+                        cnt += 1
+                    End If
+                Next
+                Return cnt
+            End Get
+        End Property
+
+        Public ReadOnly Property DetailsFilterSummaryText As String
+            Get
+                If Not HasDetailSearch Then Return String.Empty
+                Return $"عرض {VisibleDetailsCount} من {TotalDetailsCount}"
+            End Get
+        End Property
+
+        Private _isHeaderCardExpanded As Boolean = True
+        Public Property IsHeaderCardExpanded As Boolean
+            Get
+                Return _isHeaderCardExpanded
+            End Get
+            Set(value As Boolean)
+                If SetProperty(_isHeaderCardExpanded, value) Then
+                    OnPropertyChanged(NameOf(HeaderToggleIcon))
+                End If
+            End Set
+        End Property
+
+        Public ReadOnly Property HeaderToggleIcon As String
+            Get
+                Return If(IsHeaderCardExpanded, "▲", "▼")
+            End Get
+        End Property
+
+        Public ReadOnly Property SelectedWarehouseSummary As String
+            Get
+                If CurrentStockTake Is Nothing OrElse CurrentStockTake.WarehouseID <= 0 Then
+                    Return "غير محدد"
+                End If
+                Dim wh = Warehouses?.FirstOrDefault(Function(w) w.WarehouseID = CurrentStockTake.WarehouseID)
+                Return If(wh IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(wh.WarehouseName), wh.WarehouseName, $"#{CurrentStockTake.WarehouseID}")
+            End Get
+        End Property
+
+        Public Sub RefreshDetailsViewSource()
+            If CurrentStockTake IsNot Nothing AndAlso CurrentStockTake.Details IsNot Nothing Then
+                Dim view = CollectionViewSource.GetDefaultView(CurrentStockTake.Details)
+                view.Filter = AddressOf FilterDetailItem
+                DetailsView = view
+            Else
+                DetailsView = Nothing
+            End If
+            ApplyDetailsSearchFilter()
+        End Sub
+
+        Private Sub ApplyDetailsSearchFilter()
+            If DetailsView IsNot Nothing Then
+                DetailsView.Refresh()
+            End If
+            OnPropertyChanged(NameOf(VisibleDetailsCount))
+            OnPropertyChanged(NameOf(DetailsFilterSummaryText))
+            CommandManager.InvalidateRequerySuggested()
+        End Sub
+
+        Private Shared Function NormalizeSearchText(raw As String) As String
+            If String.IsNullOrWhiteSpace(raw) Then Return String.Empty
+            Dim sb As New System.Text.StringBuilder(raw.Length)
+            For Each ch In raw.Trim()
+                Select Case ch
+                    Case "٠"c, "۰"c : sb.Append("0"c)
+                    Case "١"c, "۱"c : sb.Append("1"c)
+                    Case "٢"c, "۲"c : sb.Append("2"c)
+                    Case "٣"c, "۳"c : sb.Append("3"c)
+                    Case "٤"c, "۴"c : sb.Append("4"c)
+                    Case "٥"c, "۵"c : sb.Append("5"c)
+                    Case "٦"c, "۶"c : sb.Append("6"c)
+                    Case "٧"c, "۷"c : sb.Append("7"c)
+                    Case "٨"c, "۸"c : sb.Append("8"c)
+                    Case "٩"c, "۹"c : sb.Append("9"c)
+                    Case "٫"c : sb.Append("."c)
+                    Case Else : sb.Append(ch)
+                End Select
+            Next
+            Return sb.ToString()
+        End Function
+
+        Private Function FilterDetailItem(obj As Object) As Boolean
+            Dim detail = TryCast(obj, StockTakeDetails)
+            If detail Is Nothing Then Return False
+
+            Dim normalizedQuery = NormalizeSearchText(DetailSearchText)
+            If String.IsNullOrWhiteSpace(normalizedQuery) Then Return True
+
+            ' إبقاء الأسطر الفارغة المضافة حديثاً ظاهرة لسهولة الإدخال المباشر
+            If detail.ProductID <= 0 AndAlso
+               String.IsNullOrWhiteSpace(detail.ProductCode) AndAlso
+               String.IsNullOrWhiteSpace(detail.ProductName) Then
+                Return True
+            End If
+
+            Dim terms = normalizedQuery.Split({" "c}, StringSplitOptions.RemoveEmptyEntries)
+            If terms.Length = 0 Then Return True
+
+            Dim statusKeywords = If(detail.IsCounted, "مجرود تم مكتمل", "غير مجرود متبقي معلق")
+            Dim rowIndexText = String.Join(" ",
+                detail.ProductID.ToString(CultureInfo.InvariantCulture),
+                If(detail.ProductCode, String.Empty),
+                If(detail.ProductName, String.Empty),
+                detail.SystemQuantity.ToString("0.###", CultureInfo.InvariantCulture),
+                detail.SystemQuantity.ToString("N3", CultureInfo.InvariantCulture),
+                detail.ActualQuantity.ToString("0.###", CultureInfo.InvariantCulture),
+                detail.ActualQuantity.ToString("N3", CultureInfo.InvariantCulture),
+                detail.DifferenceQuantity.ToString("0.###", CultureInfo.InvariantCulture),
+                detail.DifferenceQuantity.ToString("N3", CultureInfo.InvariantCulture),
+                detail.CostPrice.ToString("0.###", CultureInfo.InvariantCulture),
+                detail.CostPrice.ToString("N3", CultureInfo.InvariantCulture),
+                detail.DifferenceValue.ToString("0.###", CultureInfo.InvariantCulture),
+                detail.DifferenceValue.ToString("N3", CultureInfo.InvariantCulture),
+                statusKeywords)
+
+            For Each term In terms
+                If rowIndexText.IndexOf(term, StringComparison.OrdinalIgnoreCase) < 0 Then
+                    Return False
+                End If
+            Next
+            Return True
+        End Function
 
         Public ReadOnly Property IsStockTakeEditable As Boolean
             Get
@@ -150,22 +326,176 @@ Namespace ViewModels
             End Get
         End Property
 
+        Public ReadOnly Property HasValidDetails As Boolean
+            Get
+                Return CurrentStockTake IsNot Nothing AndAlso
+                       CurrentStockTake.Details IsNot Nothing AndAlso
+                       CurrentStockTake.Details.Any(Function(d) d IsNot Nothing AndAlso d.ProductID > 0)
+            End Get
+        End Property
+
+        Public ReadOnly Property CanChangeWarehouse As Boolean
+            Get
+                If CurrentStockTake Is Nothing OrElse Not IsStockTakeEditable Then Return False
+                If CurrentStockTake.StockTakeID > 0 Then Return False
+                Return Not HasValidDetails
+            End Get
+        End Property
+
+        Public ReadOnly Property IsWarehouseLockedHintVisible As Boolean
+            Get
+                Return IsStockTakeEditable AndAlso Not CanChangeWarehouse
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowClearDetailsButton As Boolean
+            Get
+                Return IsStockTakeEditable AndAlso CurrentStockTake IsNot Nothing AndAlso CurrentStockTake.StockTakeID <= 0 AndAlso HasValidDetails
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowAddNewButton As Boolean
+            Get
+                Return CanAddNew()
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowSaveButton As Boolean
+            Get
+                Return CanSave()
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowApproveButton As Boolean
+            Get
+                Return IsEditing AndAlso CanApprove()
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowPrintButton As Boolean
+            Get
+                Return IsEditing AndAlso CanPrintStockTake()
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowImportButtons As Boolean
+            Get
+                Return CanImport()
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowAddItemButton As Boolean
+            Get
+                Return CanImport()
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowCancelButton As Boolean
+            Get
+                Return IsEditing
+            End Get
+        End Property
+
+        Private Sub NotifyActionButtonStates()
+            IsWarehouseEnabled = CanChangeWarehouse
+            OnPropertyChanged(NameOf(IsStockTakeEditable))
+            OnPropertyChanged(NameOf(IsCurrentStockTakeLocked))
+            OnPropertyChanged(NameOf(HasValidDetails))
+            OnPropertyChanged(NameOf(CanChangeWarehouse))
+            OnPropertyChanged(NameOf(IsWarehouseLockedHintVisible))
+            OnPropertyChanged(NameOf(CanShowClearDetailsButton))
+            OnPropertyChanged(NameOf(CanShowAddNewButton))
+            OnPropertyChanged(NameOf(CanShowSaveButton))
+            OnPropertyChanged(NameOf(CanShowApproveButton))
+            OnPropertyChanged(NameOf(CanShowPrintButton))
+            OnPropertyChanged(NameOf(CanShowImportButtons))
+            OnPropertyChanged(NameOf(CanShowAddItemButton))
+            OnPropertyChanged(NameOf(CanShowCancelButton))
+            CommandManager.InvalidateRequerySuggested()
+        End Sub
+
+        Private _lockedWarehouseId As Integer = 0
+        Private _isRevertingWarehouse As Boolean = False
+
+        Public Sub HandleWarehouseSelection(selectedWarehouse As Warehouse)
+            If CurrentStockTake Is Nothing OrElse Not IsStockTakeEditable Then Return
+            Dim newWhId As Integer = If(selectedWarehouse IsNot Nothing, selectedWarehouse.WarehouseID, 0)
+            If newWhId <= 0 OrElse newWhId = CurrentStockTake.WarehouseID Then Return
+
+            ' 1) ورقة محفوظة مسبقاً: المستودع ثابت للورقة ولا يجوز تغييره نهائياً
+            If CurrentStockTake.StockTakeID > 0 Then
+                Errors.SnapMessageService.ShowWarning("لا يمكن تغيير المستودع بعد حفظ ورقة الجرد؛ كل ورقة جرد مخصصة لمستودع واحد فقط.", "تخصيص المستودع")
+                RaiseEvent StockTakeLoaded()
+                Return
+            End If
+
+            ' 2) ورقة جديدة وتحتوي بالفعل على أصناف: يمنع الخلط بين مخزنين إلا بتفريغ الأصناف السابقة
+            If HasValidDetails Then
+                Dim confirm = MessageBox.Show(
+                    "تغيير المستودع سيؤدي إلى تفريغ كافة الأصناف الحالية المحمّلة للمستودع السابق حتى تبقى ورقة الجرد مخصصة لمستودع واحد فقط." & Environment.NewLine & Environment.NewLine & "هل تريد تفريغ الأصناف الحالية والانتقال للمستودع الجديد؟",
+                    "تأكيد تغيير مستودع الجرد",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Warning,
+                    MessageBoxResult.No,
+                    MessageBoxOptions.RtlReading Or MessageBoxOptions.RightAlign)
+
+                If confirm <> MessageBoxResult.Yes Then
+                    RaiseEvent StockTakeLoaded()
+                    Return
+                End If
+
+                ClearCurrentDetailsInternal()
+            ElseIf CurrentStockTake.Details IsNot Nothing AndAlso CurrentStockTake.Details.Count > 0 Then
+                ' تنظيف أي أسطر فارغة غير مختارة قبل الانتقال للمستودع الجديد
+                CurrentStockTake.Details.Clear()
+            End If
+
+            _lockedWarehouseId = newWhId
+            CurrentStockTake.WarehouseID = newWhId
+        End Sub
+
+        Private Sub ClearCurrentDetailsInternal()
+            If CurrentStockTake Is Nothing Then Return
+            If CurrentStockTake.Details Is Nothing Then
+                CurrentStockTake.Details = New ObservableCollection(Of StockTakeDetails)()
+            Else
+                CurrentStockTake.Details.Clear()
+            End If
+            CurrentStockTake.TotalDifferenceValue = 0D
+            DetailSearchText = String.Empty
+            RefreshDetailsViewSource()
+            SyncUsedProductsDimState()
+            NotifyDetailsCountStats()
+        End Sub
+
         Private Sub CurrentStockTake_PropertyChanged(sender As Object, e As PropertyChangedEventArgs)
             If e.PropertyName = NameOf(StockTakeHeader.Status) Then
-                OnPropertyChanged(NameOf(IsStockTakeEditable))
-                OnPropertyChanged(NameOf(IsCurrentStockTakeLocked))
-                CommandManager.InvalidateRequerySuggested()
+                NotifyActionButtonStates()
                 Return
             End If
             If e.PropertyName = NameOf(StockTakeHeader.WarehouseID) AndAlso CurrentStockTake IsNot Nothing Then
-                LoadProductsForCurrentWarehouse()
-                If CurrentStockTake.Details IsNot Nothing Then
-                    For Each d In CurrentStockTake.Details
-                        If d.ProductID > 0 Then
-                            FetchSystemQuantity(d)
-                        End If
-                    Next
+                If _isRevertingWarehouse Then Return
+
+                ' حراسة إلزامية ضد تغيير المستودع لأي ورقة محفوظة أو تحتوي أصنافاً من مخزن آخر
+                If CurrentStockTake.StockTakeID > 0 AndAlso _lockedWarehouseId > 0 AndAlso CurrentStockTake.WarehouseID <> _lockedWarehouseId Then
+                    _isRevertingWarehouse = True
+                    Try
+                        CurrentStockTake.WarehouseID = _lockedWarehouseId
+                    Finally
+                        _isRevertingWarehouse = False
+                    End Try
+                    RaiseEvent StockTakeLoaded()
+                    Return
                 End If
+
+                If CurrentStockTake.StockTakeID <= 0 AndAlso HasValidDetails AndAlso _lockedWarehouseId > 0 AndAlso CurrentStockTake.WarehouseID <> _lockedWarehouseId Then
+                    ClearCurrentDetailsInternal()
+                End If
+
+                _lockedWarehouseId = CurrentStockTake.WarehouseID
+                OnPropertyChanged(NameOf(SelectedWarehouseSummary))
+                LoadProductsForCurrentWarehouse()
+                NotifyActionButtonStates()
             End If
         End Sub
 
@@ -176,6 +506,7 @@ Namespace ViewModels
             End Get
             Set(value As Boolean)
                 SetProperty(_isEditing, value)
+                NotifyActionButtonStates()
             End Set
         End Property
 
@@ -186,6 +517,7 @@ Namespace ViewModels
             End Get
             Set(value As Boolean)
                 SetProperty(_isNewEntry, value)
+                NotifyActionButtonStates()
             End Set
         End Property
 
@@ -248,6 +580,63 @@ Namespace ViewModels
         End Property
 
         ' Commands
+        Public ReadOnly Property HasDetails As Boolean
+            Get
+                Return CurrentStockTake IsNot Nothing AndAlso CurrentStockTake.Details IsNot Nothing AndAlso CurrentStockTake.Details.Count > 0
+            End Get
+        End Property
+
+        Public ReadOnly Property TotalDetailsCount As Integer
+            Get
+                If CurrentStockTake Is Nothing OrElse CurrentStockTake.Details Is Nothing Then Return 0
+                Return CurrentStockTake.Details.Where(Function(d) d.ProductID > 0).Count()
+            End Get
+        End Property
+
+        Public ReadOnly Property CountedItemsCount As Integer
+            Get
+                If CurrentStockTake Is Nothing OrElse CurrentStockTake.Details Is Nothing Then Return 0
+                Return CurrentStockTake.Details.Where(Function(d) d.ProductID > 0 AndAlso d.IsCounted).Count()
+            End Get
+        End Property
+
+        Public ReadOnly Property UncountedItemsCount As Integer
+            Get
+                Return Math.Max(0, TotalDetailsCount - CountedItemsCount)
+            End Get
+        End Property
+
+        Public ReadOnly Property ProgressSummaryText As String
+            Get
+                Return $"تم جرد: {CountedItemsCount} من {TotalDetailsCount}  •  متبقي: {UncountedItemsCount}"
+            End Get
+        End Property
+
+        Public Sub NotifyDetailsCountStats()
+            OnPropertyChanged(NameOf(HasDetails))
+            OnPropertyChanged(NameOf(TotalDetailsCount))
+            OnPropertyChanged(NameOf(CountedItemsCount))
+            OnPropertyChanged(NameOf(UncountedItemsCount))
+            OnPropertyChanged(NameOf(ProgressSummaryText))
+            OnPropertyChanged(NameOf(VisibleDetailsCount))
+            OnPropertyChanged(NameOf(DetailsFilterSummaryText))
+            OnPropertyChanged(NameOf(SelectedWarehouseSummary))
+            NotifyActionButtonStates()
+        End Sub
+
+        Public Sub SyncUsedProductsDimState()
+            If AvailableProducts Is Nothing Then Return
+            Dim usedIds As New HashSet(Of Integer)()
+            If CurrentStockTake IsNot Nothing AndAlso CurrentStockTake.Details IsNot Nothing Then
+                For Each d In CurrentStockTake.Details
+                    If d.ProductID > 0 Then usedIds.Add(d.ProductID)
+                Next
+            End If
+            For Each p In AvailableProducts
+                p.IsAlreadyInStockTake = usedIds.Contains(p.ProductID)
+            Next
+        End Sub
+
         Public Property AddNewCommand As ICommand
         Public Property SaveCommand As ICommand
         Public Property EditCommand As ICommand
@@ -256,38 +645,64 @@ Namespace ViewModels
         Public Property FetchSystemQuantityCommand As ICommand
         Public Property DownloadTemplateCommand As ICommand
         Public Property ImportExcelCommand As ICommand
+        Public Property ExportCsvCommand As ICommand
+        Public Property LoadAllProductsCommand As ICommand
         Public Property PrintCommand As ICommand
         Public Property ApproveCardCommand As ICommand
         Public Property PrintCardCommand As ICommand
+        Public Property ClearDetailsCommand As ICommand
         Public Property CancelCommand As ICommand
         Public Property ClearHistoryFilterCommand As ICommand
+        Public Property ClearDetailSearchCommand As ICommand
+        Public Property ToggleHeaderCardCommand As ICommand
         Public Property NextPageCommand As ICommand
         Public Property PreviousPageCommand As ICommand
         Public Property FirstPageCommand As ICommand
         Public Property LastPageCommand As ICommand
 
         Public Sub New()
-            AddNewCommand = New RelayCommand(AddressOf AddNew)
+            AddNewCommand = New RelayCommand(AddressOf AddNew, AddressOf CanAddNew)
             SaveCommand = New RelayCommand(AddressOf Save, AddressOf CanSave)
             EditCommand = New RelayCommand(AddressOf EditDraft, AddressOf CanEditDraft)
             ApproveCommand = New RelayCommand(AddressOf Approve, AddressOf CanApprove)
             RefreshCommand = New RelayCommand(AddressOf LoadHistory)
             FetchSystemQuantityCommand = New RelayCommand(AddressOf FetchSystemQuantity)
-            DownloadTemplateCommand = New RelayCommand(AddressOf DownloadTemplate)
+            DownloadTemplateCommand = New RelayCommand(AddressOf DownloadTemplate, AddressOf CanImport)
             ImportExcelCommand = New RelayCommand(AddressOf ImportFromExcel, AddressOf CanImport)
+            ExportCsvCommand = New RelayCommand(AddressOf ExportStockTakeToCsv, AddressOf CanPrintStockTake)
+            LoadAllProductsCommand = New RelayCommand(AddressOf ExecuteLoadAllProducts, AddressOf CanImport)
             PrintCommand = New RelayCommand(AddressOf PrintStockTake, AddressOf CanPrintStockTake)
+            ClearDetailsCommand = New RelayCommand(AddressOf ExecuteClearDetails, Function() CanShowClearDetailsButton)
             ApproveCardCommand = New RelayCommand(AddressOf ExecuteApproveCard, AddressOf CanExecuteApproveCard)
             PrintCardCommand = New RelayCommand(AddressOf ExecutePrintCard, AddressOf CanExecutePrintCard)
-            CancelCommand = New RelayCommand(AddressOf ExecuteCancel)
-            ClearHistoryFilterCommand = New RelayCommand(AddressOf ClearHistoryFilter)
+            CancelCommand = New RelayCommand(AddressOf ExecuteCancel, Function() IsEditing)
+            ClearHistoryFilterCommand = New RelayCommand(AddressOf ClearHistoryFilter, Function() HasHistoryFilter)
+            ClearDetailSearchCommand = New RelayCommand(Sub(o) DetailSearchText = String.Empty, Function(o) HasDetailSearch)
+            ToggleHeaderCardCommand = New RelayCommand(Sub(o) IsHeaderCardExpanded = Not IsHeaderCardExpanded)
             NextPageCommand = New RelayCommand(AddressOf GoToNextPage, Function() HasNextPage)
             PreviousPageCommand = New RelayCommand(AddressOf GoToPreviousPage, Function() HasPreviousPage)
             FirstPageCommand = New RelayCommand(AddressOf GoToFirstPage, Function() HasPreviousPage)
             LastPageCommand = New RelayCommand(AddressOf GoToLastPage, Function() HasNextPage)
             
+            LoadStockTakePermissions()
             LoadWarehouses()
             LoadHistory()
+            NotifyActionButtonStates()
         End Sub
+
+        Private Sub LoadStockTakePermissions()
+            LoadPermissions("StockTaking")
+            If CurrentPermissions IsNot Nothing AndAlso CurrentPermissions.PermID = 0 AndAlso Services.Session.CurrentUser IsNot Nothing Then
+                Dim legacyPerm = New PermissionService().GetPermissionsForForm(Services.Session.CurrentUser.RoleID, "StockTake")
+                If legacyPerm IsNot Nothing AndAlso legacyPerm.PermID > 0 Then
+                    CurrentPermissions = legacyPerm
+                End If
+            End If
+        End Sub
+
+        Private Function CanAddNew() As Boolean
+            Return CurrentPermissions Is Nothing OrElse CurrentPermissions.CanAdd
+        End Function
 
         Private Sub LoadProductsForCurrentWarehouse()
             Try
@@ -298,6 +713,7 @@ Namespace ViewModels
                         onlyPositiveStock:=Not IncludeZeroStock,
                         forStockTake:=True)
                     AvailableProducts = New ObservableCollection(Of Product)(If(prods, New List(Of Product)()))
+                    SyncUsedProductsDimState()
                 Else
                     AvailableProducts = New ObservableCollection(Of Product)()
                 End If
@@ -326,6 +742,14 @@ Namespace ViewModels
         Private Sub LoadHistory()
             Try
                 Dim result = _stockTakeService.GetStockTakeHistory(_currentPage, PageSize)
+                Dim canEditPerm = (CurrentPermissions Is Nothing OrElse CurrentPermissions.CanEdit)
+                Dim canPrintPerm = (CurrentPermissions Is Nothing OrElse CurrentPermissions.CanPrint)
+                If result IsNot Nothing AndAlso result.Data IsNot Nothing Then
+                    For Each item In result.Data
+                        item.CanUserEditPermission = canEditPerm
+                        item.CanUserPrintPermission = canPrintPerm
+                    Next
+                End If
                 If StockTakeHistory Is Nothing Then
                     StockTakeHistory = New ObservableCollection(Of StockTakeHeader)(result.Data)
                 Else
@@ -402,6 +826,7 @@ Namespace ViewModels
                                            item.StockTakeID.ToString().Contains(query) OrElse
                                            (item.WarehouseName IsNot Nothing AndAlso item.WarehouseName.ToLower().Contains(query)) OrElse
                                            (item.UserName IsNot Nothing AndAlso item.UserName.ToLower().Contains(query)) OrElse
+                                           (item.DeviceName IsNot Nothing AndAlso item.DeviceName.ToLower().Contains(query)) OrElse
                                            (item.Notes IsNot Nothing AndAlso item.Notes.ToLower().Contains(query)) OrElse
                                            item.StockTakeDate.ToString("dd/MM/yyyy").Contains(query)
 
@@ -416,6 +841,7 @@ Namespace ViewModels
             _historyStatusFilter = 0
             OnPropertyChanged(NameOf(HistorySearchText))
             OnPropertyChanged(NameOf(HistoryStatusFilter))
+            OnPropertyChanged(NameOf(HasHistoryFilter))
             FilterHistory()
         End Sub
 
@@ -430,9 +856,12 @@ Namespace ViewModels
                     Next
                 End If
                 IsNewEntry = False
+                _lockedWarehouseId = header.WarehouseID
                 CurrentStockTake = header
-                IsWarehouseEnabled = (header.Status <> "Approved")
+                IsWarehouseEnabled = CanChangeWarehouse
                 IsEditing = True
+                SyncUsedProductsDimState()
+                NotifyDetailsCountStats()
                 RaiseEvent StockTakeLoaded()
             Catch ex As Exception
                 Helpers.SnackbarService.ShowError(ex, "تعذر تحميل تفاصيل ورقة الجرد")
@@ -442,11 +871,44 @@ Namespace ViewModels
         Private Sub ExecuteCancel()
             IsEditing = False
             IsNewEntry = False
+            _lockedWarehouseId = 0
             CurrentStockTake = Nothing
             _selectedStockTake = Nothing
             OnPropertyChanged(NameOf(SelectedStockTake))
             CommandManager.InvalidateRequerySuggested()
         End Sub
+
+        Private Sub ExecuteClearDetails()
+            If Not CanShowClearDetailsButton Then Return
+            If CountedItemsCount > 0 Then
+                Dim confirm = MessageBox.Show(
+                    $"تم إدخال جرد فعلي لـ {CountedItemsCount} صنف. هل تريد تفريغ كافة الأصناف لإعادة فتح اختيار المستودع؟",
+                    "تأكيد تفريغ جدول الجرد",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Warning,
+                    MessageBoxResult.No,
+                    MessageBoxOptions.RtlReading Or MessageBoxOptions.RightAlign)
+                If confirm <> MessageBoxResult.Yes Then Return
+            End If
+            ClearCurrentDetailsInternal()
+            RaiseEvent RequestSnackbar("ℹ️ تم تفريغ جدول الأصناف — يمكنك الآن اختيار المستودع المطلوب")
+        End Sub
+
+        Private Shared Function SafeMachineName() As String
+            Try
+                Return Environment.MachineName
+            Catch
+                Return Nothing
+            End Try
+        End Function
+
+        Private Shared Function ResolveCurrentUserDisplayName() As String
+            If Services.Session.CurrentUser Is Nothing Then Return String.Empty
+            If Not String.IsNullOrWhiteSpace(Services.Session.CurrentUser.FullName) Then
+                Return Services.Session.CurrentUser.FullName.Trim()
+            End If
+            Return If(Services.Session.CurrentUser.Username, String.Empty).Trim()
+        End Function
 
         Private Sub AddNew()
             Dim defaultWarehouseId = If(Warehouses IsNot Nothing AndAlso Warehouses.Any(), Warehouses.First().WarehouseID, 1)
@@ -454,16 +916,21 @@ Namespace ViewModels
             _selectedStockTake = Nothing
             OnPropertyChanged(NameOf(SelectedStockTake))
             IsNewEntry = True
+            _lockedWarehouseId = defaultWarehouseId
             CurrentStockTake = New StockTakeHeader() With {
                 .StockTakeDate = DateTime.Now,
-                .UserID = Services.Session.CurrentUser.UserID,
+                .UserID = If(Services.Session.CurrentUser IsNot Nothing, Services.Session.CurrentUser.UserID, 1),
+                .UserName = ResolveCurrentUserDisplayName(),
+                .DeviceName = SafeMachineName(),
                 .WarehouseID = defaultWarehouseId,
                 .Status = "Pending",
                 .Details = New ObservableCollection(Of StockTakeDetails)()
             }
-            ' فعّل اختيار المستودع عند إنشاء ورقة جديدة
-            IsWarehouseEnabled = True
+            ' فعّل اختيار المستودع عند إنشاء ورقة جديدة طالما لم تُدرج أصناف بعد
+            IsWarehouseEnabled = CanChangeWarehouse
             IsEditing = True
+            SyncUsedProductsDimState()
+            NotifyDetailsCountStats()
             RaiseEvent StockTakeLoaded()
         End Sub
 
@@ -493,6 +960,10 @@ Namespace ViewModels
                     ' Automatically fetch quantity from system when product selected
                     FetchSystemQuantity(detail)
                 End If
+                SyncUsedProductsDimState()
+                NotifyDetailsCountStats()
+            ElseIf e.PropertyName = NameOf(StockTakeDetails.IsCounted) Then
+                NotifyDetailsCountStats()
             ElseIf e.PropertyName = NameOf(StockTakeDetails.ProductCode) Then
                 ' User typed code manually
                 If Not String.IsNullOrEmpty(detail.ProductCode) Then
@@ -509,6 +980,8 @@ Namespace ViewModels
             If e.PropertyName = NameOf(StockTakeDetails.DifferenceValue) Then
                 If CurrentStockTake IsNot Nothing AndAlso CurrentStockTake.Details IsNot Nothing Then
                     CurrentStockTake.TotalDifferenceValue = CurrentStockTake.Details.Sum(Function(d) d.DifferenceValue)
+                SyncUsedProductsDimState()
+                NotifyDetailsCountStats()
                 End If
             End If
         End Sub
@@ -527,13 +1000,167 @@ Namespace ViewModels
         End Sub
 
         Private Function CanSave() As Boolean
-            Return IsEditing AndAlso CurrentStockTake IsNot Nothing AndAlso CurrentStockTake.Details.Count > 0 AndAlso CurrentStockTake.Status = "Pending"
+            If Not IsEditing OrElse CurrentStockTake Is Nothing Then Return False
+            If CurrentStockTake.WarehouseID <= 0 OrElse CurrentStockTake.Status <> "Pending" Then Return False
+            If CurrentPermissions IsNot Nothing Then
+                If CurrentStockTake.StockTakeID = 0 AndAlso Not CurrentPermissions.CanAdd Then Return False
+                If CurrentStockTake.StockTakeID > 0 AndAlso Not CurrentPermissions.CanEdit Then Return False
+            End If
+            Return CurrentStockTake.Details IsNot Nothing AndAlso
+                   CurrentStockTake.Details.Any(Function(d) d IsNot Nothing AndAlso d.ProductID > 0)
         End Function
+
+        Private Sub ExecuteLoadAllProducts()
+            If CurrentStockTake Is Nothing OrElse Not IsStockTakeEditable Then Return
+            If CurrentStockTake.WarehouseID <= 0 Then
+                Errors.SnapMessageService.ShowWarning("يرجى اختيار المستودع أولاً.", "تنبيه")
+                Return
+            End If
+
+            Try
+                LoadProductsForCurrentWarehouse()
+                If AvailableProducts Is Nothing OrElse AvailableProducts.Count = 0 Then
+                    Errors.SnapMessageService.ShowWarning("لا توجد أصناف متاحة لهذا المستودع وفق خيار الرصيد المحدد.", "قائمة الأصناف")
+                    Return
+                End If
+
+                If CurrentStockTake.Details Is Nothing Then
+                    CurrentStockTake.Details = New ObservableCollection(Of StockTakeDetails)()
+                End If
+
+                ' إزالة الأسطر الفارغة قبل التحميل الجماعي
+                Dim empties = CurrentStockTake.Details.Where(Function(d) d.ProductID <= 0).ToList()
+                For Each em In empties
+                    CurrentStockTake.Details.Remove(em)
+                Next
+
+                Dim existingByProductId As New Dictionary(Of Integer, StockTakeDetails)()
+                For Each d In CurrentStockTake.Details
+                    If d.ProductID > 0 AndAlso Not existingByProductId.ContainsKey(d.ProductID) Then
+                        existingByProductId(d.ProductID) = d
+                    End If
+                Next
+
+                Dim addedCount As Integer = 0
+                For Each prod In AvailableProducts
+                    If prod.ProductID <= 0 Then Continue For
+                    If existingByProductId.ContainsKey(prod.ProductID) Then
+                        Dim exDet = existingByProductId(prod.ProductID)
+                        exDet.SystemQuantity = prod.StockQuantity
+                        If exDet.CostPrice <= 0 AndAlso prod.PurchasePrice > 0 Then
+                            exDet.CostPrice = prod.PurchasePrice
+                        End If
+                    Else
+                        Dim newDet As New StockTakeDetails() With {
+                            .ProductID = prod.ProductID,
+                            .ProductCode = If(Not String.IsNullOrEmpty(prod.Barcode), prod.Barcode, prod.ProductID.ToString()),
+                            .ProductName = prod.ProductName,
+                            .SystemQuantity = prod.StockQuantity,
+                            .ActualQuantity = 0D,
+                            .CostPrice = prod.PurchasePrice,
+                            .IsCounted = False
+                        }
+                        AttachDetailHandler(newDet)
+                        CurrentStockTake.Details.Add(newDet)
+                        addedCount += 1
+                    End If
+                Next
+
+                CurrentStockTake.TotalDifferenceValue = CurrentStockTake.Details.Sum(Function(d) d.DifferenceValue)
+                DetailSearchText = String.Empty
+                RefreshDetailsViewSource()
+                SyncUsedProductsDimState()
+                NotifyDetailsCountStats()
+
+                If addedCount > 0 Then
+                    RaiseEvent RequestSnackbar($"✅ تم إدراج {addedCount} صنف متاح في المستودع — أدخل الكميات وتنقّل بالأسهم ↑ ↓")
+                Else
+                    RaiseEvent RequestSnackbar("ℹ️ جميع أصناف المستودع المتاحة مُدرجة بالفعل في ورقة الجرد.")
+                End If
+                RaiseEvent RequestFocusFirstUncounted()
+            Catch ex As Exception
+                Helpers.SnackbarService.ShowError(ex, "تعذر تحميل أصناف المستودع إلى ورقة الجرد")
+            End Try
+        End Sub
 
         Private Sub Save()
             Try
+                If CurrentStockTake Is Nothing OrElse CurrentStockTake.Details Is Nothing Then Return
+
+                ' 1. تنظيف الأسطر الفارغة وحماية عدم تكرار نفس الصنف
+                Dim empties = CurrentStockTake.Details.Where(Function(d) d.ProductID <= 0).ToList()
+                For Each em In empties
+                    CurrentStockTake.Details.Remove(em)
+                Next
+
+                If CurrentStockTake.Details.Count = 0 Then
+                    Errors.SnapMessageService.ShowWarning("لا يمكن حفظ ورقة جرد فارغة بدون أصناف.", "تنبيه")
+                    Return
+                End If
+
+                Dim dupGroups = CurrentStockTake.Details.GroupBy(Function(d) d.ProductID).Where(Function(g) g.Count() > 1).ToList()
+                If dupGroups.Count > 0 Then
+                    Dim dupNames = String.Join("، ", dupGroups.Take(5).Select(Function(g) g.First().ProductName))
+                    Errors.SnapMessageService.ShowWarning($"يوجد تكرار لبعض الأصناف في ورقة الجرد، يرجى مراجعتها وحذف المكرر قبل الحفظ: {dupNames}", "تنبيه التكرار")
+                    Return
+                End If
+
+                ' 2. فحص الأصناف غير المجرودة (سد ثغرة التصفير غير المقصود عند التحميل الجماعي)
+                Dim uncounted = CurrentStockTake.Details.Where(Function(d) Not d.IsCounted).ToList()
+                If uncounted.Count > 0 Then
+                    Dim countedList = CurrentStockTake.Details.Where(Function(d) d.IsCounted).ToList()
+                    Dim uncountedWithStock = uncounted.Where(Function(d) Math.Abs(d.SystemQuantity) > 0.0001D).ToList()
+                    Dim uncountedZeroCount = uncounted.Count - uncountedWithStock.Count
+
+                    Dim msg As New System.Text.StringBuilder()
+                    msg.AppendLine($"يوجد {uncounted.Count} صنف لم يتم جردهم بعد:")
+                    msg.AppendLine($"• أصناف لها رصيد دفتري سيتحول إلى 0 عند الاعتماد: {uncountedWithStock.Count} صنف")
+                    If uncountedWithStock.Count > 0 Then
+                        For Each u In uncountedWithStock.Take(6)
+                            msg.AppendLine($"   - {u.ProductName} (الدفتري: {u.SystemQuantity:0.##} ← سيصبح 0)")
+                        Next
+                        If uncountedWithStock.Count > 6 Then
+                            msg.AppendLine($"   ... و {uncountedWithStock.Count - 6} صنف آخر")
+                        End If
+                    End If
+                    msg.AppendLine($"• أصناف رصيدها الدفتري يساوي 0 بالفعل: {uncountedZeroCount} صنف")
+                    msg.AppendLine()
+                    msg.AppendLine("اختر الإجراء المطلوب:")
+                    msg.AppendLine("• نعم (Yes): حفظ الكل وتصفير الباقي")
+                    msg.AppendLine($"• لا (No): حفظ المجرودة فقط ({countedList.Count} صنف)")
+                    msg.AppendLine("• إلغاء (Cancel): العودة لاستكمال الجرد")
+
+                    Dim res = MessageBox.Show(msg.ToString(), "تنبيه: أصناف لم تُجرد بعد", MessageBoxButton.YesNoCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel, MessageBoxOptions.RtlReading Or MessageBoxOptions.RightAlign)
+                    If res = MessageBoxResult.Cancel Then
+                        RaiseEvent RequestFocusFirstUncounted()
+                        Return
+                    ElseIf res = MessageBoxResult.No Then
+                        If countedList.Count = 0 Then
+                            Errors.SnapMessageService.ShowWarning("لا توجد أصناف مجرودة لحفظها.", "تنبيه")
+                            RaiseEvent RequestFocusFirstUncounted()
+                            Return
+                        End If
+                        For Each u In uncounted
+                            CurrentStockTake.Details.Remove(u)
+                        Next
+                    End If
+                End If
+
+                If CurrentStockTake.UserID <= 0 AndAlso Services.Session.CurrentUser IsNot Nothing Then
+                    CurrentStockTake.UserID = Services.Session.CurrentUser.UserID
+                End If
+                If String.IsNullOrWhiteSpace(CurrentStockTake.UserName) Then
+                    CurrentStockTake.UserName = ResolveCurrentUserDisplayName()
+                End If
+                If String.IsNullOrWhiteSpace(CurrentStockTake.DeviceName) Then
+                    CurrentStockTake.DeviceName = SafeMachineName()
+                End If
                 CurrentStockTake.TotalDifferenceValue = CurrentStockTake.Details.Sum(Function(d) d.DifferenceValue)
+                SyncUsedProductsDimState()
+                NotifyDetailsCountStats()
                 Dim newId = _stockTakeService.SaveStockTake(CurrentStockTake, CurrentStockTake.Details.ToList())
+                SyncUsedProductsDimState()
+                NotifyDetailsCountStats()
                 RaiseEvent RequestSnackbar("✅ تم حفظ مسودة الجرد بنجاح")
                 IsEditing = False
                 LoadHistory()
@@ -544,7 +1171,8 @@ Namespace ViewModels
 
         Private Function CanApprove() As Boolean
             Dim target = If(CurrentStockTake, SelectedStockTake)
-            Return target IsNot Nothing AndAlso target.StockTakeID > 0 AndAlso target.Status = "Pending"
+            If target Is Nothing OrElse target.StockTakeID <= 0 OrElse target.WarehouseID <= 0 OrElse target.Status <> "Pending" Then Return False
+            Return CurrentPermissions Is Nothing OrElse CurrentPermissions.CanEdit
         End Function
 
         Private Sub Approve()
@@ -553,7 +1181,7 @@ Namespace ViewModels
 
         Private Function CanExecuteApproveCard(parameter As Object) As Boolean
             Dim header = TryCast(parameter, StockTakeHeader)
-            Return header IsNot Nothing AndAlso header.StockTakeID > 0 AndAlso header.Status = "Pending"
+            Return header IsNot Nothing AndAlso header.CanShowApproveCard
         End Function
 
         Private Sub ExecuteApproveCard(parameter As Object)
@@ -562,6 +1190,7 @@ Namespace ViewModels
 
         Private Sub ExecuteApproveStockTake(target As StockTakeHeader)
             If target Is Nothing OrElse target.StockTakeID <= 0 OrElse target.Status <> "Pending" Then Return
+            If CurrentPermissions IsNot Nothing AndAlso Not CurrentPermissions.CanEdit Then Return
             If Errors.SnapMessageService.Confirm(Errors.SystemMessages.StockTake.ConfirmApproveMessage, Errors.SystemMessages.StockTake.ConfirmApproveTitle, Errors.SnapConfirmIntent.WarningAction, Errors.SystemMessages.StockTake.ConfirmApproveBtn, Errors.SystemMessages.Common.BtnCancel) Then
                 Try
                     _stockTakeService.ApproveStockTake(target.StockTakeID, Services.Session.CurrentUser.UserID)
@@ -570,6 +1199,7 @@ Namespace ViewModels
                         CurrentStockTake.Status = "Approved"
                         IsWarehouseEnabled = False
                     End If
+                    NotifyActionButtonStates()
                     RaiseEvent RequestSnackbar(Errors.SystemMessages.StockTake.ApprovedSuccess)
                     LoadHistory()
                 Catch ex As Exception
@@ -582,7 +1212,12 @@ Namespace ViewModels
         ' استيراد وتنزيل قالب Excel
         ' ─────────────────────────────────────────────
         Private Function CanImport() As Boolean
-            Return IsEditing AndAlso CurrentStockTake IsNot Nothing AndAlso CurrentStockTake.Status = "Pending"
+            If Not IsEditing OrElse CurrentStockTake Is Nothing OrElse CurrentStockTake.Status <> "Pending" OrElse CurrentStockTake.WarehouseID <= 0 Then Return False
+            If CurrentPermissions IsNot Nothing Then
+                If CurrentStockTake.StockTakeID = 0 AndAlso Not CurrentPermissions.CanAdd Then Return False
+                If CurrentStockTake.StockTakeID > 0 AndAlso Not CurrentPermissions.CanEdit Then Return False
+            End If
+            Return True
         End Function
 
         Private Sub DownloadTemplate()
@@ -672,7 +1307,7 @@ Namespace ViewModels
         ' ─────────────────────────────────────────────
         Private Function CanPrintStockTake() As Boolean
             Dim target = If(CurrentStockTake, SelectedStockTake)
-            Return target IsNot Nothing AndAlso target.StockTakeID > 0
+            Return target IsNot Nothing AndAlso target.StockTakeID > 0 AndAlso (CurrentPermissions Is Nothing OrElse CurrentPermissions.CanPrint)
         End Function
 
         Private Sub PrintStockTake()
@@ -681,35 +1316,50 @@ Namespace ViewModels
 
         Private Function CanExecutePrintCard(parameter As Object) As Boolean
             Dim header = TryCast(parameter, StockTakeHeader)
-            Return header IsNot Nothing AndAlso header.StockTakeID > 0
+            Return header IsNot Nothing AndAlso header.CanShowPrintCard
         End Function
 
         Private Sub ExecutePrintCard(parameter As Object)
             ExecutePrintStockTake(TryCast(parameter, StockTakeHeader))
         End Sub
 
+        Private Function PrepareStockTakeForExport(target As StockTakeHeader) As Boolean
+            If target Is Nothing OrElse target.StockTakeID = 0 Then
+                RaiseEvent RequestSnackbar(Errors.SystemMessages.StockTake.SelectSavedDocFirst)
+                Return False
+            End If
+
+            ' Ensure details are loaded for export/print
+            If target.Details Is Nothing OrElse target.Details.Count = 0 Then
+                Dim details = _stockTakeService.GetStockTakeDetails(target.StockTakeID)
+                target.Details = New ObservableCollection(Of StockTakeDetails)(details)
+            End If
+
+            ' Attach warehouse name
+            If Warehouses IsNot Nothing Then
+                Dim wh = Warehouses.FirstOrDefault(Function(w) w.WarehouseID = target.WarehouseID)
+                If wh IsNot Nothing Then target.WarehouseName = wh.WarehouseName
+            End If
+
+            Return True
+        End Function
+
         Private Sub ExecutePrintStockTake(target As StockTakeHeader)
             Try
-                If target Is Nothing OrElse target.StockTakeID = 0 Then
-                    RaiseEvent RequestSnackbar(Errors.SystemMessages.StockTake.SelectSavedDocFirst)
-                    Return
-                End If
-
-                ' Ensure details are loaded for printing
-                If target.Details Is Nothing OrElse target.Details.Count = 0 Then
-                    Dim details = _stockTakeService.GetStockTakeDetails(target.StockTakeID)
-                    target.Details = New ObservableCollection(Of StockTakeDetails)(details)
-                End If
-
-                ' Attach warehouse name for print
-                If Warehouses IsNot Nothing Then
-                    Dim wh = Warehouses.FirstOrDefault(Function(w) w.WarehouseID = target.WarehouseID)
-                    If wh IsNot Nothing Then target.WarehouseName = wh.WarehouseName
-                End If
-
+                If Not PrepareStockTakeForExport(target) Then Return
                 Helpers.ReportExporter.ExportStockTakeVoucherToPdf(target)
             Catch ex As Exception
                 Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.StockTake.PrintError)
+            End Try
+        End Sub
+
+        Private Sub ExportStockTakeToCsv()
+            Try
+                Dim target = If(CurrentStockTake, SelectedStockTake)
+                If Not PrepareStockTakeForExport(target) Then Return
+                Helpers.ReportExporter.ExportStockTakeVoucherToCsv(target)
+            Catch ex As Exception
+                Helpers.SnackbarService.ShowError(ex, "تعذر تصدير ورقة الجرد إلى CSV")
             End Try
         End Sub
 
@@ -722,12 +1372,7 @@ Namespace ViewModels
                 }
                 If dlg.ShowDialog() <> True Then Return
 
-                If CurrentStockTake.Details Is Nothing Then
-                    CurrentStockTake.Details = New System.Collections.ObjectModel.ObservableCollection(Of StockTakeDetails)()
-                End If
-
-                Dim matchedCount As Integer = 0
-                Dim unmatchedList As New System.Text.StringBuilder()
+                Dim parsedEntries As New List(Of Helpers.ImportedRow)()
 
                 Using doc As DocumentFormat.OpenXml.Packaging.SpreadsheetDocument =
                           DocumentFormat.OpenXml.Packaging.SpreadsheetDocument.Open(dlg.FileName, False)
@@ -762,61 +1407,108 @@ Namespace ViewModels
                         Dim cells = allRows(rowIdx).Elements(Of DocumentFormat.OpenXml.Spreadsheet.Cell)().ToList()
                         If cells.Count = 0 Then Continue For
 
-                        Dim codeVal = GetCellStringValue(cells, "A", sst).Trim()
+                        Dim codeVal = Helpers.ExcelImporter.NormalizeBarcode(GetCellStringValue(cells, "A", sst))
                         Dim qtyStr  = GetCellStringValue(cells, "B", sst).Trim()
                         If String.IsNullOrEmpty(codeVal) Then Continue For
 
-                        Dim qty As Decimal = 0
-                        Decimal.TryParse(qtyStr, System.Globalization.NumberStyles.Any,
-                                         System.Globalization.CultureInfo.InvariantCulture, qty)
-
-                        Dim prod = AvailableProducts.FirstOrDefault(
-                            Function(p) (Not String.IsNullOrEmpty(p.Barcode) AndAlso p.Barcode = codeVal) OrElse
-                                        p.ProductID.ToString() = codeVal OrElse
-                                        (Not String.IsNullOrEmpty(p.ProductName) AndAlso
-                                         p.ProductName.ToLower() = codeVal.ToLower()))
-
-                        If prod IsNot Nothing Then
-                            Dim newDetail As New StockTakeDetails() With {
-                                .ProductID   = prod.ProductID,
-                                .ProductCode = If(Not String.IsNullOrEmpty(prod.Barcode), prod.Barcode, prod.ProductID.ToString()),
-                                .ProductName = prod.ProductName,
-                                .ActualQuantity = qty
-                            }
-                            Try
-                                Dim costRes = _inventoryService.GetProductCostByPolicy(prod.ProductID, CurrentStockTake.WarehouseID, "StockTake")
-                                Dim policyCost = If(costRes IsNot Nothing, costRes.ResolvedCost, 0D)
-                                newDetail.CostPrice = If(policyCost > 0, policyCost, prod.PurchasePrice)
-                            Catch
-                                newDetail.CostPrice = prod.PurchasePrice
-                            End Try
-                            Try
-                                newDetail.SystemQuantity = _inventoryService.GetStockByProduct(prod.ProductID, CurrentStockTake.WarehouseID)
-                            Catch
-                                newDetail.SystemQuantity = 0
-                            End Try
-                            
-                            AttachDetailHandler(newDetail)
-                            CurrentStockTake.Details.Add(newDetail)
-                            matchedCount += 1
-                        Else
-                            unmatchedList.AppendLine($"  • {codeVal}")
-                        End If
+                        parsedEntries.Add(New Helpers.ImportedRow() With {
+                            .Barcode = codeVal,
+                            .Quantity = Helpers.CsvImporter.ParseQuantity(qtyStr)
+                        })
                     Next
                 End Using
 
-                CurrentStockTake.TotalDifferenceValue = CurrentStockTake.Details.Sum(Function(d) d.DifferenceValue)
-
-                Dim msg = $"✅ تم استيراد {matchedCount} صنف بنجاح."
-                If unmatchedList.Length > 0 Then
-                    Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.StockTake.ImportPartialSummary(matchedCount), Errors.SystemMessages.StockTake.ImportResultTitle, Errors.SystemMessages.StockTake.ImportPartialDetails(unmatchedList.ToString()))
-                Else
-                    RaiseEvent RequestSnackbar(msg)
-                End If
+                ApplyImportedStockTakeEntries(parsedEntries)
 
             Catch ex As Exception
                 Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.StockTake.ImportExcelError)
             End Try
+        End Sub
+
+        Private Sub ApplyImportedStockTakeEntries(entries As List(Of Helpers.ImportedRow))
+            If CurrentStockTake Is Nothing Then Return
+            If entries Is Nothing OrElse entries.Count = 0 Then
+                RaiseEvent RequestSnackbar(Errors.SystemMessages.StockTake.EmptyImportFile)
+                Return
+            End If
+
+            If CurrentStockTake.Details Is Nothing Then
+                CurrentStockTake.Details = New ObservableCollection(Of StockTakeDetails)()
+            End If
+
+            Dim empties = CurrentStockTake.Details.Where(Function(d) d.ProductID <= 0).ToList()
+            For Each em In empties
+                CurrentStockTake.Details.Remove(em)
+            Next
+
+            Dim existingByProductId As New Dictionary(Of Integer, StockTakeDetails)()
+            For Each d In CurrentStockTake.Details
+                If d.ProductID > 0 AndAlso Not existingByProductId.ContainsKey(d.ProductID) Then
+                    existingByProductId(d.ProductID) = d
+                End If
+            Next
+
+            Dim matchedCount As Integer = 0
+            Dim unmatchedList As New System.Text.StringBuilder()
+
+            For Each entry In entries
+                Dim codeVal = If(entry.Barcode, String.Empty).Trim()
+                If String.IsNullOrEmpty(codeVal) Then Continue For
+                Dim qty = entry.Quantity
+
+                Dim prod = AvailableProducts.FirstOrDefault(
+                    Function(p) (Not String.IsNullOrEmpty(p.Barcode) AndAlso String.Equals(p.Barcode.Trim(), codeVal, StringComparison.OrdinalIgnoreCase)) OrElse
+                                p.ProductID.ToString() = codeVal OrElse
+                                (Not String.IsNullOrEmpty(p.ProductName) AndAlso
+                                 String.Equals(p.ProductName.Trim(), codeVal, StringComparison.OrdinalIgnoreCase)))
+
+                If prod IsNot Nothing Then
+                    If existingByProductId.ContainsKey(prod.ProductID) Then
+                        Dim existingDetail = existingByProductId(prod.ProductID)
+                        existingDetail.ActualQuantity = qty
+                        existingDetail.IsCounted = True
+                    Else
+                        Dim newDetail As New StockTakeDetails() With {
+                            .ProductID = prod.ProductID,
+                            .ProductCode = If(Not String.IsNullOrEmpty(prod.Barcode), prod.Barcode, prod.ProductID.ToString()),
+                            .ProductName = prod.ProductName,
+                            .ActualQuantity = qty,
+                            .IsCounted = True
+                        }
+                        Try
+                            Dim costRes = _inventoryService.GetProductCostByPolicy(prod.ProductID, CurrentStockTake.WarehouseID, "StockTake")
+                            Dim policyCost = If(costRes IsNot Nothing, costRes.ResolvedCost, 0D)
+                            newDetail.CostPrice = If(policyCost > 0, policyCost, prod.PurchasePrice)
+                        Catch
+                            newDetail.CostPrice = prod.PurchasePrice
+                        End Try
+                        Try
+                            newDetail.SystemQuantity = _inventoryService.GetStockByProduct(prod.ProductID, CurrentStockTake.WarehouseID)
+                        Catch
+                            newDetail.SystemQuantity = 0
+                        End Try
+
+                        AttachDetailHandler(newDetail)
+                        CurrentStockTake.Details.Add(newDetail)
+                        existingByProductId(prod.ProductID) = newDetail
+                    End If
+                    matchedCount += 1
+                Else
+                    unmatchedList.AppendLine($"  • {codeVal}")
+                End If
+            Next
+
+            CurrentStockTake.TotalDifferenceValue = CurrentStockTake.Details.Sum(Function(d) d.DifferenceValue)
+            DetailSearchText = String.Empty
+            RefreshDetailsViewSource()
+            SyncUsedProductsDimState()
+            NotifyDetailsCountStats()
+
+            If unmatchedList.Length > 0 Then
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.StockTake.ImportPartialSummary(matchedCount), Errors.SystemMessages.StockTake.ImportResultTitle, Errors.SystemMessages.StockTake.ImportPartialDetails(unmatchedList.ToString()))
+            Else
+                RaiseEvent RequestSnackbar($"✅ تم استيراد {matchedCount} صنف بنجاح.")
+            End If
         End Sub
 
         ' ── OpenXml Helpers ──────────────────

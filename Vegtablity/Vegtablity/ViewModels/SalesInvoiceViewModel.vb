@@ -103,12 +103,7 @@ Namespace ViewModels
                     AddHandler _currentInvoice.PropertyChanged, AddressOf OnInvoicePropertyChanged
                 End If
                 ' Notify all derived UI state properties when invoice is replaced (e.g. New Invoice)
-                OnPropertyChanged(NameOf(IsInvoicePosted))
-                OnPropertyChanged(NameOf(IsEditAllowed))
-                OnPropertyChanged(NameOf(IsPaymentAccountEnabled))
-                OnPropertyChanged(NameOf(IsPaymentGatewaySelected))
-                OnPropertyChanged(NameOf(IsPaymentGatewayAvailable))
-                OnPropertyChanged(NameOf(CanShowDeleteButton))
+                NotifyActionButtonStates()
             End Set
         End Property
 
@@ -130,6 +125,74 @@ Namespace ViewModels
                 Return HasDeleteInvoicePermission AndAlso CurrentInvoice IsNot Nothing AndAlso CurrentInvoice.InvID > 0 AndAlso Not IsInvoicePosted
             End Get
         End Property
+
+        Public ReadOnly Property CanShowAddButton As Boolean
+            Get
+                Return CurrentPermissions IsNot Nothing AndAlso CurrentPermissions.CanAdd
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowSaveButton As Boolean
+            Get
+                Return CanExecuteSave(Nothing)
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowPostButton As Boolean
+            Get
+                Return CanExecutePost(Nothing)
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowUnpostButton As Boolean
+            Get
+                Return CanExecuteUnpostInvoice(Nothing)
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowPrintButton As Boolean
+            Get
+                Return CanExecutePrint(Nothing)
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowImportButton As Boolean
+            Get
+                Return CanExecuteImportExcel(Nothing) AndAlso CurrentPermissions IsNot Nothing AndAlso (CurrentPermissions.CanAdd OrElse CurrentPermissions.CanEdit)
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowDownloadTemplateButton As Boolean
+            Get
+                Return IsEditAllowed AndAlso CurrentInvoice IsNot Nothing AndAlso CurrentPermissions IsNot Nothing AndAlso (CurrentPermissions.CanAdd OrElse CurrentPermissions.CanEdit)
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowSendPaymentLinkButton As Boolean
+            Get
+                Return IsPaymentGatewaySelected AndAlso CurrentInvoice IsNot Nothing AndAlso CurrentInvoice.InvID > 0 AndAlso CurrentInvoice.NetAmount > 0D
+            End Get
+        End Property
+
+        Private Sub NotifyActionButtonStates()
+            OnPropertyChanged(NameOf(IsInvoicePosted))
+            OnPropertyChanged(NameOf(IsEditAllowed))
+            OnPropertyChanged(NameOf(IsDataGridReadOnly))
+            OnPropertyChanged(NameOf(IsPaymentAccountEnabled))
+            OnPropertyChanged(NameOf(IsPaymentGatewaySelected))
+            OnPropertyChanged(NameOf(IsPaymentGatewayAvailable))
+            OnPropertyChanged(NameOf(HasDeleteInvoicePermission))
+            OnPropertyChanged(NameOf(CanShowDeleteButton))
+            OnPropertyChanged(NameOf(CanShowAddButton))
+            OnPropertyChanged(NameOf(CanShowSaveButton))
+            OnPropertyChanged(NameOf(CanShowPostButton))
+            OnPropertyChanged(NameOf(CanShowUnpostButton))
+            OnPropertyChanged(NameOf(CanShowPrintButton))
+            OnPropertyChanged(NameOf(CanShowImportButton))
+            OnPropertyChanged(NameOf(CanShowDownloadTemplateButton))
+            OnPropertyChanged(NameOf(CanShowSendPaymentLinkButton))
+            System.Windows.Input.CommandManager.InvalidateRequerySuggested()
+        End Sub
 
         Public ReadOnly Property IsInvoicePosted As Boolean
             Get
@@ -487,8 +550,7 @@ Namespace ViewModels
                 End If
             Catch
             End Try
-            OnPropertyChanged(NameOf(HasDeleteInvoicePermission))
-            OnPropertyChanged(NameOf(CanShowDeleteButton))
+            NotifyActionButtonStates()
             ExecuteNew(Nothing)
         End Sub
 
@@ -536,6 +598,7 @@ Namespace ViewModels
                 End Try
                 OnPropertyChanged(NameOf(IsPaymentGatewaySelected))
                 OnPropertyChanged(NameOf(IsPaymentGatewayAvailable))
+                NotifyActionButtonStates()
             Catch ex As Exception
                 ' Log
             End Try
@@ -543,29 +606,19 @@ Namespace ViewModels
 
         Private Sub OnInvoicePropertyChanged(sender As Object, e As PropertyChangedEventArgs)
             If e.PropertyName = NameOf(InvoiceHeader.IsPosted) Then
-                OnPropertyChanged(NameOf(IsInvoicePosted))
-                OnPropertyChanged(NameOf(IsEditAllowed))
-                OnPropertyChanged(NameOf(IsPaymentAccountEnabled))
                 OnPropertyChanged(NameOf(IsCanChangeHistoryPage))
             End If
             If e.PropertyName = NameOf(InvoiceHeader.PaidAmount) Then
-                OnPropertyChanged(NameOf(IsPaymentAccountEnabled))
                 ' Clear payment account if amount becomes 0 (unless resetting PaidAmount during gateway save)
                 If Not _isResettingGatewayPaidAmount AndAlso CurrentInvoice IsNot Nothing AndAlso CurrentInvoice.PaidAmount = 0 Then
                     CurrentInvoice.PaymentAccountID = Nothing
                 End If
             End If
-            If e.PropertyName = NameOf(InvoiceHeader.PaymentAccountID) Then
-                OnPropertyChanged(NameOf(IsPaymentGatewaySelected))
-                OnPropertyChanged(NameOf(IsPaymentGatewayAvailable))
-                OnPropertyChanged(NameOf(IsPaymentAccountEnabled))
-            End If
             If e.PropertyName = NameOf(InvoiceHeader.WarehouseID) Then
                 ' Revalidate stock for all items if warehouse changes
                 ValidateStockForAllItems()
             End If
-            ' Command re-evaluations
-            System.Windows.Input.CommandManager.InvalidateRequerySuggested()
+            NotifyActionButtonStates()
         End Sub
 
 
@@ -713,7 +766,7 @@ Namespace ViewModels
             If _isSaving Then Return
             _isSaving = True
             OnPropertyChanged(NameOf(IsSaving))
-            System.Windows.Input.CommandManager.InvalidateRequerySuggested()
+            NotifyActionButtonStates()
             Try
                 ' Identify valid rows (those with a ProductID) and empty rows to be ignored
                 Dim validDetails = _allInvoiceDetails.Where(Function(d) d.ProductID > 0).ToList()
@@ -826,9 +879,7 @@ Namespace ViewModels
                 _lastSavedUtc = DateTime.UtcNow
 
                 UpdateDetailsPagination()
-                OnPropertyChanged(NameOf(IsPaymentGatewaySelected))
-                OnPropertyChanged(NameOf(IsPaymentGatewayAvailable))
-                OnPropertyChanged(NameOf(CanShowDeleteButton))
+                NotifyActionButtonStates()
                 RaiseEvent RequestSnackbar(Errors.SystemMessages.Invoices.SaveSuccess)
 
                 ' فحص تلقائي لبوابات الدفع الإلكتروني فقط عند اختيار المستخدم لإحدى بوابات الدفع المضافة
@@ -838,12 +889,12 @@ Namespace ViewModels
             Finally
                 _isSaving = False
                 OnPropertyChanged(NameOf(IsSaving))
-                System.Windows.Input.CommandManager.InvalidateRequerySuggested()
+                NotifyActionButtonStates()
             End Try
         End Sub
 
         Private Function CanExecuteSendPaymentLink(parameter As Object) As Boolean
-            Return IsPaymentGatewaySelected AndAlso CurrentInvoice IsNot Nothing AndAlso CurrentInvoice.NetAmount > 0
+            Return IsPaymentGatewaySelected AndAlso CurrentInvoice IsNot Nothing AndAlso CurrentInvoice.InvID > 0 AndAlso CurrentInvoice.NetAmount > 0D
         End Function
 
         Private Sub ExecuteSendPaymentLink(parameter As Object)
@@ -995,7 +1046,7 @@ Namespace ViewModels
                 _invoiceService.UnpostInvoice(CurrentInvoice.InvID, userID)
                 ' أعد تحميل الفاتورة كمسودة قابلة للتعديل
                 LoadInvoice(CurrentInvoice.InvID)
-                OnPropertyChanged(NameOf(CanShowDeleteButton))
+                NotifyActionButtonStates()
                 RaiseEvent RequestSnackbar(Errors.SystemMessages.Invoices.UnpostSuccess)
             Catch ex As Exception
                 Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.Invoices.UnpostError)
@@ -1350,7 +1401,7 @@ Namespace ViewModels
                 End If
             End If
 
-            System.Windows.Input.CommandManager.InvalidateRequerySuggested()
+            NotifyActionButtonStates()
         End Sub
 
         Private Sub RecalculateTotals()
@@ -1361,6 +1412,7 @@ Namespace ViewModels
                 total += item.TotalPrice
             Next
             CurrentInvoice.TotalAmount = total
+            NotifyActionButtonStates()
         End Sub
 
         Private Sub ExecuteLoadHistory(parameter As Object)

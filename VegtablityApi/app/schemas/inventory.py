@@ -41,6 +41,8 @@ class StockTakeSaveRequest(BaseModel):
     WarehouseID: int = 1
     TotalDifferenceValue: float
     Notes: Optional[str] = ""
+    UserName: Optional[str] = None
+    DeviceName: Optional[str] = None
     Details: List[StockTakeDetailRequest]
 
 class StockTakeResponse(BaseModel):

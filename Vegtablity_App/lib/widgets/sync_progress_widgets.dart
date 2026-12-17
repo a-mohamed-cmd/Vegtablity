@@ -394,7 +394,8 @@ class HomeSyncBannerWidget extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // مراقبة تغير طوابير الأوفلاين في الـ Providers لتحديث SyncViewModel تلقائياً
-    final posCount = context.watch<PosProvider>().offlineInvoicesCount;
+    final posCount =
+        context.select<PosProvider, int>((p) => p.offlineInvoicesCount);
     final voucherCount = context.watch<VoucherProvider>().offlineVouchersCount;
     context.watch<WastageProvider>();
     context.watch<StockTakeProvider>();

@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from app.schemas.inventory import WastageSaveRequest, WastageResponse, StockTakeSaveRequest, StockTakeResponse
 from app.services.inventory_service import InventoryService
-from app.core.security import get_current_user_id
+from app.core.security import get_current_user_id, get_current_user_claims
 
 router = APIRouter()
 
@@ -26,11 +26,15 @@ async def create_wastage(
 @router.post("/stocktake", response_model=StockTakeResponse)
 async def create_stocktake(
     stocktake: StockTakeSaveRequest,
-    user_id: int = Depends(get_current_user_id)
+    claims: dict = Depends(get_current_user_claims)
 ):
     service = InventoryService()
     try:
-        stocktake_id = service.save_stocktake(stocktake, user_id)
+        stocktake_id = service.save_stocktake(
+            stocktake,
+            claims["user_id"],
+            username=claims.get("username"),
+        )
         return {
             "StockTakeID": stocktake_id,
             "message": "Stocktake draft saved successfully"

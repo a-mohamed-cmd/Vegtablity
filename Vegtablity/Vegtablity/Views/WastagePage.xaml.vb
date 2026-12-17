@@ -27,8 +27,34 @@ Namespace Views
                 AddHandler vm.RequestSnackbar, AddressOf ShowSnackbar
                 RemoveHandler vm.WastageLoaded, AddressOf OnWastageLoaded
                 AddHandler vm.WastageLoaded, AddressOf OnWastageLoaded
+                RemoveHandler vm.HistoryFilterCleared, AddressOf SyncStatusFilterDropdown
+                AddHandler vm.HistoryFilterCleared, AddressOf SyncStatusFilterDropdown
             End If
             SyncWarehouseDropdown()
+            SyncStatusFilterDropdown()
+        End Sub
+
+        Private Sub SyncStatusFilterDropdown()
+            Dim vm = TryCast(Me.DataContext, WastageViewModel)
+            If vm Is Nothing OrElse StatusFilterDropdown Is Nothing Then Return
+            Dispatcher.BeginInvoke(New Action(Sub()
+                Dim opt = vm.GetCurrentStatusFilterOption()
+                If opt IsNot Nothing Then
+                    StatusFilterDropdown.SelectedItem = opt
+                End If
+            End Sub), DispatcherPriority.Loaded)
+        End Sub
+
+        Private Sub StatusFilterDropdown_SearchChanged(sender As Object, searchText As String)
+            Dim vm = TryCast(Me.DataContext, WastageViewModel)
+            If vm IsNot Nothing Then vm.ApplyStatusFilterSearch(searchText)
+        End Sub
+
+        Private Sub StatusFilterDropdown_ItemSelected(sender As Object, item As Object)
+            Dim opt = TryCast(item, WastageStatusFilterOption)
+            Dim vm = TryCast(Me.DataContext, WastageViewModel)
+            If vm Is Nothing Then Return
+            vm.HistoryStatusFilter = If(opt IsNot Nothing, opt.Value, 0)
         End Sub
 
         Private Sub OnWastageLoaded()
@@ -75,19 +101,47 @@ Namespace Views
         ' Sidebar & Filter Toggle with Animations
         ' =====================================================
         Private Sub btnToggleHistory_Click(sender As Object, e As RoutedEventArgs)
-            _isSidebarVisible = Not _isSidebarVisible
+            SetHistorySidebarVisible(Not _isSidebarVisible)
+        End Sub
 
-            Dim targetWidth As Double = If(_isSidebarVisible, 370, 0)
+        Private Sub btnToggleTableFocus_Click(sender As Object, e As RoutedEventArgs)
+            Dim vm = TryCast(Me.DataContext, WastageViewModel)
+            If vm Is Nothing Then Return
+            Dim enterFocusMode = _isSidebarVisible OrElse vm.IsHeaderCardExpanded
+            If enterFocusMode Then
+                SetHistorySidebarVisible(False)
+                vm.IsHeaderCardExpanded = False
+                If btnToggleTableFocus IsNot Nothing Then
+                    btnToggleTableFocus.Content = "🗗"
+                    btnToggleTableFocus.Tag = "إرجاع عرض السجل وبيانات المستودع"
+                End If
+            Else
+                SetHistorySidebarVisible(True)
+                vm.IsHeaderCardExpanded = True
+                If btnToggleTableFocus IsNot Nothing Then
+                    btnToggleTableFocus.Content = "⛶"
+                    btnToggleTableFocus.Tag = "توسيع مساحة جدول الأصناف (إخفاء السجل والرأس)"
+                End If
+            End If
+        End Sub
+
+        Private Sub SetHistorySidebarVisible(visible As Boolean)
+            If _isSidebarVisible = visible Then Return
+            _isSidebarVisible = visible
+
+            Dim targetWidth As Double = If(_isSidebarVisible, 320, 0)
+            HistoryCardBorder.Margin = If(_isSidebarVisible, New Thickness(0, 0, 10, 0), New Thickness(0))
+
             Dim widthAnim As New DoubleAnimation() With {
                 .To = targetWidth,
-                .Duration = New Duration(TimeSpan.FromMilliseconds(300)),
+                .Duration = New Duration(TimeSpan.FromMilliseconds(260)),
                 .EasingFunction = New CubicEase() With {.EasingMode = If(_isSidebarVisible, EasingMode.EaseOut, EasingMode.EaseIn)}
             }
             HistoryCardBorder.BeginAnimation(Border.MaxWidthProperty, widthAnim)
 
             Dim opacityAnim As New DoubleAnimation() With {
                 .To = If(_isSidebarVisible, 1.0, 0.0),
-                .Duration = New Duration(TimeSpan.FromMilliseconds(250)),
+                .Duration = New Duration(TimeSpan.FromMilliseconds(220)),
                 .EasingFunction = New CubicEase() With {.EasingMode = EasingMode.EaseInOut}
             }
             HistoryCardBorder.BeginAnimation(UIElement.OpacityProperty, opacityAnim)
@@ -107,7 +161,7 @@ Namespace Views
                     .EasingFunction = New CubicEase() With {.EasingMode = EasingMode.EaseOut}
                 }
                 FilterCardBorder.BeginAnimation(UIElement.OpacityProperty, fadeIn)
-                btnToggleFilter.Content = "🔍 تصفية ▼"
+                btnToggleFilter.Tag = "إخفاء أدوات تصفية السجل"
             Else
                 Dim fadeOut As New DoubleAnimation() With {
                     .From = 1.0,
@@ -119,7 +173,7 @@ Namespace Views
                                                   FilterCardBorder.Visibility = Visibility.Collapsed
                                               End Sub
                 FilterCardBorder.BeginAnimation(UIElement.OpacityProperty, fadeOut)
-                btnToggleFilter.Content = "🔍 تصفية ◀"
+                btnToggleFilter.Tag = "إظهار أدوات تصفية السجل"
             End If
         End Sub
 

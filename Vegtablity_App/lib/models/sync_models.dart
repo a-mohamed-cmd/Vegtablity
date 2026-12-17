@@ -1,5 +1,6 @@
 enum SyncCategoryType {
   invoice,
+  warehouseTransfer,
   voucher,
   wastage,
   stocktake,
@@ -10,6 +11,8 @@ extension SyncCategoryTypeExtension on SyncCategoryType {
     switch (this) {
       case SyncCategoryType.invoice:
         return 'الفواتير (مبيعات / مشتريات / عروض أسعار)';
+      case SyncCategoryType.warehouseTransfer:
+        return 'التحويلات المخزنية';
       case SyncCategoryType.voucher:
         return 'السندات (قبض / صرف / سندات مباشرة)';
       case SyncCategoryType.wastage:
@@ -24,6 +27,8 @@ extension SyncCategoryTypeExtension on SyncCategoryType {
     switch (this) {
       case SyncCategoryType.invoice:
         return 'Invoices (Sales / Purchase / Quotations)';
+      case SyncCategoryType.warehouseTransfer:
+        return 'Warehouse Transfers';
       case SyncCategoryType.voucher:
         return 'Vouchers (Receipt / Payment / General)';
       case SyncCategoryType.wastage:
@@ -37,6 +42,8 @@ extension SyncCategoryTypeExtension on SyncCategoryType {
     switch (this) {
       case SyncCategoryType.invoice:
         return 'فاتورة';
+      case SyncCategoryType.warehouseTransfer:
+        return 'تحويل مخزني';
       case SyncCategoryType.voucher:
         return 'سند';
       case SyncCategoryType.wastage:
@@ -51,6 +58,8 @@ extension SyncCategoryTypeExtension on SyncCategoryType {
     switch (this) {
       case SyncCategoryType.invoice:
         return 'Invoice';
+      case SyncCategoryType.warehouseTransfer:
+        return 'Transfer';
       case SyncCategoryType.voucher:
         return 'Voucher';
       case SyncCategoryType.wastage:

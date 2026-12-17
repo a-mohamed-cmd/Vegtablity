@@ -30,6 +30,7 @@ class _GeneralSettingsScreenState extends State<GeneralSettingsScreen> with Widg
   bool _showStockTake = true;
   bool _showWastage = true;
   bool _showWarehouseTransfers = true;
+  bool _showNewWarehouseTransfer = true;
   bool _showDailyOrders = true;
   bool _showRecipes = true;
   bool _showBarcodePrinting = true;
@@ -90,6 +91,8 @@ class _GeneralSettingsScreenState extends State<GeneralSettingsScreen> with Widg
         _showStockTake = prefs.getBool('show_stocktake') ?? true;
         _showWastage = prefs.getBool('show_wastage') ?? true;
         _showWarehouseTransfers = prefs.getBool('show_warehouse_transfers') ?? true;
+        _showNewWarehouseTransfer =
+            prefs.getBool('show_new_warehouse_transfer') ?? true;
         _showDailyOrders = prefs.getBool('show_daily_orders') ?? true;
         _showRecipes = prefs.getBool('show_recipes') ?? true;
         _showBarcodePrinting = prefs.getBool('show_barcode_printing') ?? true;
@@ -143,6 +146,9 @@ class _GeneralSettingsScreenState extends State<GeneralSettingsScreen> with Widg
             break;
           case 'show_warehouse_transfers':
             _showWarehouseTransfers = value;
+            break;
+          case 'show_new_warehouse_transfer':
+            _showNewWarehouseTransfer = value;
             break;
           case 'show_daily_orders':
             _showDailyOrders = value;
@@ -321,11 +327,20 @@ class _GeneralSettingsScreenState extends State<GeneralSettingsScreen> with Widg
                     onChanged: (val) => _saveBoolSetting('show_wastage', val),
                     activeColor: Colors.teal,
                   ),
-                  if (Provider.of<AuthProvider>(context).canViewWarehouseTransfers)
+                  if (Provider.of<AuthProvider>(context).isAdmin ||
+                      Provider.of<AuthProvider>(context).canViewWarehouseTransfers)
                     SwitchListTile(
                       title: Text(context.tr('settings_show_warehouse_transfers')),
                       value: _showWarehouseTransfers,
                       onChanged: (val) => _saveBoolSetting('show_warehouse_transfers', val),
+                      activeColor: Colors.teal,
+                    ),
+                  if (Provider.of<AuthProvider>(context).isAdmin ||
+                      Provider.of<AuthProvider>(context).canAddWarehouseTransfer)
+                    SwitchListTile(
+                      title: Text(context.tr('settings_show_new_warehouse_transfer')),
+                      value: _showNewWarehouseTransfer,
+                      onChanged: (val) => _saveBoolSetting('show_new_warehouse_transfer', val),
                       activeColor: Colors.teal,
                     ),
                   if (Provider.of<SettingsProvider>(context).enableDailyOrders)

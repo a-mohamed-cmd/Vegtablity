@@ -1,12 +1,19 @@
 Imports System.Collections.ObjectModel
 Imports System.ComponentModel
+Imports System.Globalization
 Imports System.Windows
+Imports System.Windows.Data
 Imports System.Windows.Input
 Imports Vegtablity.Models
 Imports Vegtablity.Services
 Imports Vegtablity.Helpers
 
 Namespace ViewModels
+    Public Class WastageStatusFilterOption
+        Public Property Value As Integer
+        Public Property Title As String
+    End Class
+
     Public Class WastageViewModel
         Inherits BaseViewModel
 
@@ -18,9 +25,17 @@ Namespace ViewModels
 
         Public Event RequestSnackbar As Action(Of String)
         Public Event WastageLoaded As Action
+        Public Event HistoryFilterCleared As Action
 
         Public Property Warehouses As New ObservableCollection(Of Warehouse)()
         Public Property FilteredWarehouses As New ObservableCollection(Of Warehouse)()
+
+        Private ReadOnly _allStatusFilterOptions As New List(Of WastageStatusFilterOption) From {
+            New WastageStatusFilterOption With {.Value = 0, .Title = "الكل (جميع الحالات)"},
+            New WastageStatusFilterOption With {.Value = 1, .Title = "📝 مسودة فقط"},
+            New WastageStatusFilterOption With {.Value = 2, .Title = "✔ مرحل ومعتمد فقط"}
+        }
+        Public Property FilteredStatusFilterOptions As New ObservableCollection(Of WastageStatusFilterOption)()
 
         ' Products for Autocomplete (filtered by selected warehouse positive stock)
         Private _availableProducts As New ObservableCollection(Of Product)()
@@ -53,6 +68,7 @@ Namespace ViewModels
             End Get
             Set(value As String)
                 If SetProperty(_historySearchText, value) Then
+                    OnPropertyChanged(NameOf(HasHistoryFilter))
                     FilterHistory()
                 End If
             End Set
@@ -65,9 +81,16 @@ Namespace ViewModels
             End Get
             Set(value As Integer)
                 If SetProperty(_historyStatusFilter, value) Then
+                    OnPropertyChanged(NameOf(HasHistoryFilter))
                     FilterHistory()
                 End If
             End Set
+        End Property
+
+        Public ReadOnly Property HasHistoryFilter As Boolean
+            Get
+                Return Not String.IsNullOrWhiteSpace(HistorySearchText) OrElse HistoryStatusFilter <> 0
+            End Get
         End Property
 
         Private _selectedWastage As WastageHeader
@@ -97,10 +120,185 @@ Namespace ViewModels
                 If _currentWastage IsNot Nothing Then
                     AddHandler _currentWastage.PropertyChanged, AddressOf CurrentWastage_PropertyChanged
                 End If
-                OnPropertyChanged(NameOf(IsWastageEditable))
+                _detailSearchText = String.Empty
+                OnPropertyChanged(NameOf(DetailSearchText))
+                OnPropertyChanged(NameOf(HasDetailSearch))
                 LoadProductsForCurrentWarehouse()
+                RefreshDetailsViewSource()
+                NotifyActionButtonStates()
             End Set
         End Property
+
+        Private _detailsView As ICollectionView
+        Public Property DetailsView As ICollectionView
+            Get
+                Return _detailsView
+            End Get
+            Private Set(value As ICollectionView)
+                SetProperty(_detailsView, value)
+            End Set
+        End Property
+
+        Private _detailSearchText As String = String.Empty
+        Public Property DetailSearchText As String
+            Get
+                Return _detailSearchText
+            End Get
+            Set(value As String)
+                Dim nextVal = If(value, String.Empty)
+                If SetProperty(_detailSearchText, nextVal) Then
+                    OnPropertyChanged(NameOf(HasDetailSearch))
+                    ApplyDetailsSearchFilter()
+                End If
+            End Set
+        End Property
+
+        Public ReadOnly Property HasDetailSearch As Boolean
+            Get
+                Return Not String.IsNullOrWhiteSpace(DetailSearchText)
+            End Get
+        End Property
+
+        Public ReadOnly Property TotalDetailsCount As Integer
+            Get
+                If CurrentWastage Is Nothing OrElse CurrentWastage.Details Is Nothing Then Return 0
+                Return CurrentWastage.Details.Where(Function(d) d IsNot Nothing AndAlso d.ProductID > 0).Count()
+            End Get
+        End Property
+
+        Public ReadOnly Property VisibleDetailsCount As Integer
+            Get
+                If DetailsView Is Nothing Then Return 0
+                Dim cnt As Integer = 0
+                For Each item In DetailsView
+                    Dim det = TryCast(item, WastageDetails)
+                    If det IsNot Nothing AndAlso det.ProductID > 0 Then
+                        cnt += 1
+                    End If
+                Next
+                Return cnt
+            End Get
+        End Property
+
+        Public ReadOnly Property DetailsFilterSummaryText As String
+            Get
+                If Not HasDetailSearch Then Return String.Empty
+                Return $"عرض {VisibleDetailsCount} من {TotalDetailsCount}"
+            End Get
+        End Property
+
+        Private _isHeaderCardExpanded As Boolean = True
+        Public Property IsHeaderCardExpanded As Boolean
+            Get
+                Return _isHeaderCardExpanded
+            End Get
+            Set(value As Boolean)
+                If SetProperty(_isHeaderCardExpanded, value) Then
+                    OnPropertyChanged(NameOf(HeaderToggleIcon))
+                End If
+            End Set
+        End Property
+
+        Public ReadOnly Property HeaderToggleIcon As String
+            Get
+                Return If(IsHeaderCardExpanded, "▲", "▼")
+            End Get
+        End Property
+
+        Public ReadOnly Property SelectedWarehouseSummary As String
+            Get
+                If CurrentWastage Is Nothing OrElse CurrentWastage.WarehouseID <= 0 Then
+                    Return "غير محدد"
+                End If
+                Dim wh = Warehouses?.FirstOrDefault(Function(w) w.WarehouseID = CurrentWastage.WarehouseID)
+                Return If(wh IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(wh.WarehouseName), wh.WarehouseName, $"#{CurrentWastage.WarehouseID}")
+            End Get
+        End Property
+
+        Public Sub RefreshDetailsViewSource()
+            If CurrentWastage IsNot Nothing AndAlso CurrentWastage.Details IsNot Nothing Then
+                Dim view = CollectionViewSource.GetDefaultView(CurrentWastage.Details)
+                view.Filter = AddressOf FilterDetailItem
+                DetailsView = view
+            Else
+                DetailsView = Nothing
+            End If
+            ApplyDetailsSearchFilter()
+        End Sub
+
+        Private Sub ApplyDetailsSearchFilter()
+            If DetailsView IsNot Nothing Then
+                DetailsView.Refresh()
+            End If
+            OnPropertyChanged(NameOf(TotalDetailsCount))
+            OnPropertyChanged(NameOf(VisibleDetailsCount))
+            OnPropertyChanged(NameOf(DetailsFilterSummaryText))
+            CommandManager.InvalidateRequerySuggested()
+        End Sub
+
+        Private Shared Function NormalizeSearchText(raw As String) As String
+            If String.IsNullOrWhiteSpace(raw) Then Return String.Empty
+            Dim sb As New System.Text.StringBuilder(raw.Length)
+            For Each ch In raw.Trim()
+                Select Case ch
+                    Case "٠"c, "۰"c : sb.Append("0"c)
+                    Case "١"c, "۱"c : sb.Append("1"c)
+                    Case "٢"c, "۲"c : sb.Append("2"c)
+                    Case "٣"c, "۳"c : sb.Append("3"c)
+                    Case "٤"c, "۴"c : sb.Append("4"c)
+                    Case "٥"c, "۵"c : sb.Append("5"c)
+                    Case "٦"c, "۶"c : sb.Append("6"c)
+                    Case "٧"c, "۷"c : sb.Append("7"c)
+                    Case "٨"c, "۸"c : sb.Append("8"c)
+                    Case "٩"c, "۹"c : sb.Append("9"c)
+                    Case "٫"c : sb.Append("."c)
+                    Case Else : sb.Append(ch)
+                End Select
+            Next
+            Return sb.ToString()
+        End Function
+
+        Private Function FilterDetailItem(obj As Object) As Boolean
+            Dim detail = TryCast(obj, WastageDetails)
+            If detail Is Nothing Then Return False
+
+            Dim normalizedQuery = NormalizeSearchText(DetailSearchText)
+            If String.IsNullOrWhiteSpace(normalizedQuery) Then Return True
+
+            ' إبقاء الأسطر الجديدة الفارغة ظاهرة لسهولة الإدخال المباشر
+            If detail.ProductID <= 0 AndAlso
+               String.IsNullOrWhiteSpace(detail.ProductCode) AndAlso
+               String.IsNullOrWhiteSpace(detail.ProductName) Then
+                Return True
+            End If
+
+            Dim terms = normalizedQuery.Split({" "c}, StringSplitOptions.RemoveEmptyEntries)
+            If terms.Length = 0 Then Return True
+
+            Dim stockStatusKeywords = If(detail.Quantity > detail.AvailableQuantity, "تجاوز عجز سالب", "متاح سليم")
+            Dim rowIndexText = String.Join(" ",
+                detail.ProductID.ToString(CultureInfo.InvariantCulture),
+                If(detail.ProductCode, String.Empty),
+                If(detail.ProductName, String.Empty),
+                detail.Quantity.ToString("0.###", CultureInfo.InvariantCulture),
+                detail.Quantity.ToString("N3", CultureInfo.InvariantCulture),
+                detail.AvailableQuantity.ToString("0.###", CultureInfo.InvariantCulture),
+                detail.AvailableQuantity.ToString("N3", CultureInfo.InvariantCulture),
+                detail.CostPrice.ToString("0.###", CultureInfo.InvariantCulture),
+                detail.CostPrice.ToString("N3", CultureInfo.InvariantCulture),
+                detail.TotalCost.ToString("0.###", CultureInfo.InvariantCulture),
+                detail.TotalCost.ToString("N3", CultureInfo.InvariantCulture),
+                detail.BalanceAfter.ToString("0.###", CultureInfo.InvariantCulture),
+                detail.BalanceAfter.ToString("N3", CultureInfo.InvariantCulture),
+                stockStatusKeywords)
+
+            For Each term In terms
+                If rowIndexText.IndexOf(term, StringComparison.OrdinalIgnoreCase) < 0 Then
+                    Return False
+                End If
+            Next
+            Return True
+        End Function
 
         Public ReadOnly Property IsWastageEditable As Boolean
             Get
@@ -108,12 +306,78 @@ Namespace ViewModels
             End Get
         End Property
 
+        Public ReadOnly Property CanShowAddNewButton As Boolean
+            Get
+                Return CanAddNew()
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowSaveButton As Boolean
+            Get
+                Return CanSave()
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowPostButton As Boolean
+            Get
+                Return IsEditing AndAlso CanPost()
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowUnpostButton As Boolean
+            Get
+                Return IsEditing AndAlso CanUnpost()
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowPrintButton As Boolean
+            Get
+                Return IsEditing AndAlso CanPrint()
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowImportButtons As Boolean
+            Get
+                Return CanImport()
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowAddItemButton As Boolean
+            Get
+                Return CanImport()
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowCancelButton As Boolean
+            Get
+                Return IsEditing
+            End Get
+        End Property
+
+        Private Sub NotifyActionButtonStates()
+            OnPropertyChanged(NameOf(IsWastageEditable))
+            OnPropertyChanged(NameOf(CanShowAddNewButton))
+            OnPropertyChanged(NameOf(CanShowSaveButton))
+            OnPropertyChanged(NameOf(CanShowPostButton))
+            OnPropertyChanged(NameOf(CanShowUnpostButton))
+            OnPropertyChanged(NameOf(CanShowPrintButton))
+            OnPropertyChanged(NameOf(CanShowImportButtons))
+            OnPropertyChanged(NameOf(CanShowAddItemButton))
+            OnPropertyChanged(NameOf(CanShowCancelButton))
+            OnPropertyChanged(NameOf(TotalDetailsCount))
+            OnPropertyChanged(NameOf(VisibleDetailsCount))
+            OnPropertyChanged(NameOf(DetailsFilterSummaryText))
+            OnPropertyChanged(NameOf(SelectedWarehouseSummary))
+            CommandManager.InvalidateRequerySuggested()
+        End Sub
+
         Private Sub CurrentWastage_PropertyChanged(sender As Object, e As PropertyChangedEventArgs)
             If e.PropertyName = "IsPosted" Then
-                OnPropertyChanged(NameOf(IsWastageEditable))
+                NotifyActionButtonStates()
                 Return
             End If
             If e.PropertyName = "WarehouseID" AndAlso CurrentWastage IsNot Nothing Then
+                OnPropertyChanged(NameOf(SelectedWarehouseSummary))
                 LoadProductsForCurrentWarehouse()
                 If CurrentWastage.Details IsNot Nothing Then
                     ' Re-evaluate available stock when warehouse changes
@@ -124,6 +388,7 @@ Namespace ViewModels
                     Next
                 End If
             End If
+            NotifyActionButtonStates()
         End Sub
 
         Private _isEditing As Boolean
@@ -133,6 +398,7 @@ Namespace ViewModels
             End Get
             Set(value As Boolean)
                 SetProperty(_isEditing, value)
+                NotifyActionButtonStates()
             End Set
         End Property
 
@@ -143,6 +409,7 @@ Namespace ViewModels
             End Get
             Set(value As Boolean)
                 SetProperty(_isNewEntry, value)
+                NotifyActionButtonStates()
             End Set
         End Property
 
@@ -154,6 +421,12 @@ Namespace ViewModels
             End Get
             Set(value As Boolean)
                 SetProperty(_canUnpostAllowed, value)
+                If WastageHistory IsNot Nothing Then
+                    For Each h In WastageHistory
+                        h.CanUserUnpostPermission = value
+                    Next
+                End If
+                NotifyActionButtonStates()
             End Set
         End Property
 
@@ -214,18 +487,23 @@ Namespace ViewModels
         Public Property RemoveItemCommand As ICommand
         Public Property PrintCommand As ICommand
         Public Property PostCardCommand As ICommand
+        Public Property UnpostCardCommand As ICommand
         Public Property PrintCardCommand As ICommand
         Public Property ImportFromExcelCommand As ICommand
+        Public Property ExportCsvCommand As ICommand
         Public Property DownloadTemplateCommand As ICommand
         Public Property ClearHistoryFilterCommand As ICommand
+        Public Property ClearDetailSearchCommand As ICommand
+        Public Property ToggleHeaderCardCommand As ICommand
+        Public Property CancelCommand As ICommand
         Public Property NextPageCommand As ICommand
         Public Property PreviousPageCommand As ICommand
         Public Property FirstPageCommand As ICommand
         Public Property LastPageCommand As ICommand
 
         Public Sub New()
-            AddNewCommand = New RelayCommand(AddressOf AddNew)
-            AddItemCommand = New RelayCommand(AddressOf AddItem)
+            AddNewCommand = New RelayCommand(AddressOf AddNew, AddressOf CanAddNew)
+            AddItemCommand = New RelayCommand(AddressOf AddItem, AddressOf CanImport)
             SaveCommand = New RelayCommand(AddressOf Save, AddressOf CanSave)
             PostCommand = New RelayCommand(AddressOf Post, AddressOf CanPost)
             UnpostCommand = New RelayCommand(AddressOf Unpost, AddressOf CanUnpost)
@@ -233,25 +511,58 @@ Namespace ViewModels
             RemoveItemCommand = New RelayCommand(AddressOf RemoveItem)
             PrintCommand = New RelayCommand(AddressOf PrintWastage, AddressOf CanPrint)
             PostCardCommand = New RelayCommand(AddressOf ExecutePostCard, AddressOf CanExecutePostCard)
+            UnpostCardCommand = New RelayCommand(AddressOf ExecuteUnpostCard, AddressOf CanExecuteUnpostCard)
             PrintCardCommand = New RelayCommand(AddressOf ExecutePrintCard, AddressOf CanExecutePrintCard)
             ImportFromExcelCommand = New RelayCommand(AddressOf ImportFromExcel, AddressOf CanImport)
+            ExportCsvCommand = New RelayCommand(AddressOf ExportWastageToCsv, AddressOf CanPrint)
             DownloadTemplateCommand = New RelayCommand(AddressOf DownloadTemplate, AddressOf CanImport)
-            ClearHistoryFilterCommand = New RelayCommand(AddressOf ClearHistoryFilter)
+            ClearHistoryFilterCommand = New RelayCommand(AddressOf ClearHistoryFilter, Function() HasHistoryFilter)
+            ClearDetailSearchCommand = New RelayCommand(Sub(o) DetailSearchText = String.Empty, Function(o) HasDetailSearch)
+            ToggleHeaderCardCommand = New RelayCommand(Sub(o) IsHeaderCardExpanded = Not IsHeaderCardExpanded)
+            CancelCommand = New RelayCommand(AddressOf ExecuteCancel, Function() IsEditing)
             NextPageCommand = New RelayCommand(AddressOf GoToNextPage, Function() HasNextPage)
             PreviousPageCommand = New RelayCommand(AddressOf GoToPreviousPage, Function() HasPreviousPage)
             FirstPageCommand = New RelayCommand(AddressOf GoToFirstPage, Function() HasPreviousPage)
             LastPageCommand = New RelayCommand(AddressOf GoToLastPage, Function() HasNextPage)
             
+            ApplyStatusFilterSearch(String.Empty)
             LoadWarehouses()
-            LoadHistory()
             LoadPermissions()
+            LoadHistory()
+            NotifyActionButtonStates()
         End Sub
+
+        Private Function CanAddNew() As Boolean
+            Return CurrentPermissions Is Nothing OrElse CurrentPermissions.CanAdd
+        End Function
+
+        Private Sub ExecuteCancel()
+            IsEditing = False
+            IsNewEntry = False
+            CurrentWastage = Nothing
+            _selectedWastage = Nothing
+            OnPropertyChanged(NameOf(SelectedWastage))
+            NotifyActionButtonStates()
+        End Sub
+
+        Public Sub ApplyStatusFilterSearch(searchText As String)
+            FilteredStatusFilterOptions.Clear()
+            Dim query = If(searchText, String.Empty).Trim()
+            For Each opt In _allStatusFilterOptions
+                If String.IsNullOrEmpty(query) OrElse opt.Title.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 Then
+                    FilteredStatusFilterOptions.Add(opt)
+                End If
+            Next
+        End Sub
+
+        Public Function GetCurrentStatusFilterOption() As WastageStatusFilterOption
+            Return _allStatusFilterOptions.FirstOrDefault(Function(o) o.Value = HistoryStatusFilter)
+        End Function
 
         Private Overloads Sub LoadPermissions()
             Try
-                If Services.Session.CurrentUser Is Nothing Then Return
-                Dim perm = _permissionService.GetPermissionsForForm(Services.Session.CurrentUser.RoleID, "Wastage")
-                CanUnpostAllowed = perm.CanDelete
+                MyBase.LoadPermissions("Wastage")
+                CanUnpostAllowed = If(CurrentPermissions IsNot Nothing, CurrentPermissions.CanDelete, False)
             Catch
                 CanUnpostAllowed = False
             End Try
@@ -296,6 +607,19 @@ Namespace ViewModels
         Private Sub LoadHistory()
             Try
                 Dim result = _wastageService.GetWastageHistory(_currentPage, PageSize)
+                Dim canEditPerm = (CurrentPermissions Is Nothing OrElse CurrentPermissions.CanEdit)
+                Dim canPrintPerm = (CurrentPermissions Is Nothing OrElse CurrentPermissions.CanPrint)
+                If result IsNot Nothing AndAlso result.Data IsNot Nothing Then
+                    For Each item In result.Data
+                        item.CanUserEditPermission = canEditPerm
+                        item.CanUserPrintPermission = canPrintPerm
+                        item.CanUserUnpostPermission = CanUnpostAllowed
+                        If String.IsNullOrWhiteSpace(item.WarehouseName) AndAlso Warehouses IsNot Nothing Then
+                            Dim wh = Warehouses.FirstOrDefault(Function(w) w.WarehouseID = item.WarehouseID)
+                            If wh IsNot Nothing Then item.WarehouseName = wh.WarehouseName
+                        End If
+                    Next
+                End If
                 WastageHistory = New ObservableCollection(Of WastageHeader)(result.Data)
                 _totalRecords = result.TotalCount
                 NotifyPaginationChanged()
@@ -363,6 +687,7 @@ Namespace ViewModels
                 ' Text match
                 Dim textMatch As Boolean = String.IsNullOrWhiteSpace(query) OrElse
                                            item.WastageID.ToString().Contains(query) OrElse
+                                           (item.WarehouseName IsNot Nothing AndAlso item.WarehouseName.ToLower().Contains(query)) OrElse
                                            (item.UserName IsNot Nothing AndAlso item.UserName.ToLower().Contains(query)) OrElse
                                            (item.Notes IsNot Nothing AndAlso item.Notes.ToLower().Contains(query)) OrElse
                                            item.WastageDate.ToString("dd/MM/yyyy").Contains(query) OrElse
@@ -379,7 +704,10 @@ Namespace ViewModels
             _historyStatusFilter = 0
             OnPropertyChanged(NameOf(HistorySearchText))
             OnPropertyChanged(NameOf(HistoryStatusFilter))
+            OnPropertyChanged(NameOf(HasHistoryFilter))
+            ApplyStatusFilterSearch(String.Empty)
             FilterHistory()
+            RaiseEvent HistoryFilterCleared()
         End Sub
 
         Private Sub LoadWastageDetails(header As WastageHeader)
@@ -440,6 +768,7 @@ Namespace ViewModels
                     RemoveHandler item.PropertyChanged, AddressOf OnDetailPropertyChanged
                 Next
             End If
+            NotifyActionButtonStates()
         End Sub
 
         Private _isUpdatingDetail As Boolean = False
@@ -509,6 +838,7 @@ Namespace ViewModels
                     RaiseEvent RequestSnackbar($"⚠️ تنبيه: الكمية المدخلة ({detail.Quantity}) تتجاوز الرصيد المتاح ({detail.AvailableQuantity}) للصنف: {detail.ProductName}")
                 End If
             End If
+            NotifyActionButtonStates()
         End Sub
 
         Private Sub RemoveItem(parameter As Object)
@@ -516,13 +846,18 @@ Namespace ViewModels
             If item IsNot Nothing AndAlso CurrentWastage IsNot Nothing AndAlso CurrentWastage.Details IsNot Nothing Then
                 CurrentWastage.Details.Remove(item)
                 CurrentWastage.TotalValue = CurrentWastage.Details.Sum(Function(d) d.TotalCost)
+                NotifyActionButtonStates()
             End If
         End Sub
 
         Private Function CanSave() As Boolean
-            Return IsEditing AndAlso CurrentWastage IsNot Nothing AndAlso
-                   CurrentWastage.Details IsNot Nothing AndAlso
-                   CurrentWastage.Details.Count > 0 AndAlso Not CurrentWastage.IsPosted
+            If Not IsEditing OrElse CurrentWastage Is Nothing OrElse CurrentWastage.IsPosted OrElse CurrentWastage.WarehouseID <= 0 Then Return False
+            If CurrentPermissions IsNot Nothing Then
+                If CurrentWastage.WastageID = 0 AndAlso Not CurrentPermissions.CanAdd Then Return False
+                If CurrentWastage.WastageID > 0 AndAlso Not CurrentPermissions.CanEdit Then Return False
+            End If
+            Return CurrentWastage.Details IsNot Nothing AndAlso
+                   CurrentWastage.Details.Any(Function(d) d IsNot Nothing AndAlso d.ProductID > 0 AndAlso d.Quantity > 0D)
         End Function
 
         Private Sub Save()
@@ -549,7 +884,10 @@ Namespace ViewModels
         End Sub
 
         Private Function CanPost() As Boolean
-            Return CurrentWastage IsNot Nothing AndAlso Not CurrentWastage.IsPosted AndAlso CurrentWastage.WastageID > 0
+            If CurrentWastage Is Nothing OrElse CurrentWastage.IsPosted OrElse CurrentWastage.WastageID <= 0 OrElse CurrentWastage.WarehouseID <= 0 Then Return False
+            If CurrentPermissions IsNot Nothing AndAlso Not CurrentPermissions.CanEdit Then Return False
+            Return CurrentWastage.Details IsNot Nothing AndAlso
+                   CurrentWastage.Details.Any(Function(d) d IsNot Nothing AndAlso d.ProductID > 0 AndAlso d.Quantity > 0D)
         End Function
 
         Private Sub Post()
@@ -558,7 +896,7 @@ Namespace ViewModels
 
         Private Function CanExecutePostCard(parameter As Object) As Boolean
             Dim header = TryCast(parameter, WastageHeader)
-            Return header IsNot Nothing AndAlso Not header.IsPosted AndAlso header.WastageID > 0
+            Return header IsNot Nothing AndAlso header.CanShowPostCard
         End Function
 
         Private Sub ExecutePostCard(parameter As Object)
@@ -575,6 +913,7 @@ Namespace ViewModels
                     If CurrentWastage IsNot Nothing AndAlso CurrentWastage.WastageID = target.WastageID Then
                         CurrentWastage.IsPosted = True
                     End If
+                    NotifyActionButtonStates()
                     Errors.SnapMessageService.ShowSuccess(Errors.SystemMessages.Wastage.PostedSuccess, "نجاح")
                     LoadHistory()
                 Catch ex As Exception
@@ -590,11 +929,29 @@ Namespace ViewModels
         End Function
 
         Private Sub Unpost()
+            ExecuteUnpostWastage(CurrentWastage)
+        End Sub
+
+        Private Function CanExecuteUnpostCard(parameter As Object) As Boolean
+            Dim header = TryCast(parameter, WastageHeader)
+            Return CanUnpostAllowed AndAlso header IsNot Nothing AndAlso header.IsPosted AndAlso header.WastageID > 0
+        End Function
+
+        Private Sub ExecuteUnpostCard(parameter As Object)
+            ExecuteUnpostWastage(TryCast(parameter, WastageHeader))
+        End Sub
+
+        Private Sub ExecuteUnpostWastage(target As WastageHeader)
+            If Not CanUnpostAllowed OrElse target Is Nothing OrElse Not target.IsPosted OrElse target.WastageID <= 0 Then Return
             If Errors.SnapMessageService.Confirm(Errors.SystemMessages.Wastage.ConfirmUnpostMessage,
                                                  Errors.SystemMessages.Wastage.ConfirmUnpostTitle, Errors.SnapConfirmIntent.WarningAction, Errors.SystemMessages.Wastage.ConfirmUnpostBtn, Errors.SystemMessages.Common.BtnBack) Then
                 Try
-                    _wastageService.UnpostWastage(CurrentWastage.WastageID)
-                    CurrentWastage.IsPosted = False
+                    _wastageService.UnpostWastage(target.WastageID)
+                    target.IsPosted = False
+                    If CurrentWastage IsNot Nothing AndAlso CurrentWastage.WastageID = target.WastageID Then
+                        CurrentWastage.IsPosted = False
+                    End If
+                    NotifyActionButtonStates()
                     RaiseEvent RequestSnackbar(Errors.SystemMessages.Wastage.UnpostedSuccess)
                     LoadHistory()
                 Catch ex As Exception
@@ -607,7 +964,7 @@ Namespace ViewModels
         ' طباعة مستند الهالك (PDF)
         ' ─────────────────────────────────────────────
         Private Function CanPrint() As Boolean
-            Return CurrentWastage IsNot Nothing AndAlso CurrentWastage.WastageID > 0
+            Return CurrentWastage IsNot Nothing AndAlso CurrentWastage.WastageID > 0 AndAlso (CurrentPermissions Is Nothing OrElse CurrentPermissions.CanPrint)
         End Function
 
         Private Sub PrintWastage()
@@ -616,31 +973,44 @@ Namespace ViewModels
 
         Private Function CanExecutePrintCard(parameter As Object) As Boolean
             Dim header = TryCast(parameter, WastageHeader)
-            Return header IsNot Nothing AndAlso header.WastageID > 0
+            Return header IsNot Nothing AndAlso header.CanShowPrintCard
         End Function
 
         Private Sub ExecutePrintCard(parameter As Object)
             ExecutePrintWastage(TryCast(parameter, WastageHeader))
         End Sub
 
+        Private Function PrepareWastageForExport(target As WastageHeader) As Boolean
+            If target Is Nothing OrElse target.WastageID = 0 Then
+                RaiseEvent RequestSnackbar(Errors.SystemMessages.Wastage.SaveBeforePrint)
+                Return False
+            End If
+            ' Ensure details are loaded for export/print
+            If target.Details Is Nothing OrElse target.Details.Count = 0 Then
+                Dim details = _wastageService.GetWastageDetails(target.WastageID)
+                target.Details = New System.Collections.ObjectModel.ObservableCollection(Of WastageDetails)(details)
+            End If
+            ' Attach warehouse name
+            Dim wh = Warehouses.FirstOrDefault(Function(w) w.WarehouseID = target.WarehouseID)
+            If wh IsNot Nothing Then target.WarehouseName = wh.WarehouseName
+            Return True
+        End Function
+
         Private Sub ExecutePrintWastage(target As WastageHeader)
             Try
-                If target Is Nothing OrElse target.WastageID = 0 Then
-                    RaiseEvent RequestSnackbar(Errors.SystemMessages.Wastage.SaveBeforePrint)
-                    Return
-                End If
-                ' Ensure details are loaded for printing
-                If target.Details Is Nothing OrElse target.Details.Count = 0 Then
-                    Dim details = _wastageService.GetWastageDetails(target.WastageID)
-                    target.Details = New System.Collections.ObjectModel.ObservableCollection(Of WastageDetails)(details)
-                End If
-                ' Attach warehouse name for print
-                Dim wh = Warehouses.FirstOrDefault(Function(w) w.WarehouseID = target.WarehouseID)
-                If wh IsNot Nothing Then target.WarehouseName = wh.WarehouseName
-
+                If Not PrepareWastageForExport(target) Then Return
                 Helpers.ReportExporter.ExportWastageVoucherToPdf(target)
             Catch ex As Exception
                 Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.Wastage.PrintError)
+            End Try
+        End Sub
+
+        Private Sub ExportWastageToCsv()
+            Try
+                If Not PrepareWastageForExport(CurrentWastage) Then Return
+                Helpers.ReportExporter.ExportWastageVoucherToCsv(CurrentWastage)
+            Catch ex As Exception
+                Helpers.SnackbarService.ShowError(ex, "تعذر تصدير ورقة الهالك إلى CSV")
             End Try
         End Sub
 
@@ -648,7 +1018,12 @@ Namespace ViewModels
         ' استيراد من Excel
         ' ─────────────────────────────────────────────
         Private Function CanImport() As Boolean
-            Return IsEditing AndAlso CurrentWastage IsNot Nothing AndAlso Not CurrentWastage.IsPosted
+            If Not IsEditing OrElse CurrentWastage Is Nothing OrElse CurrentWastage.IsPosted OrElse CurrentWastage.WarehouseID <= 0 Then Return False
+            If CurrentPermissions IsNot Nothing Then
+                If CurrentWastage.WastageID = 0 AndAlso Not CurrentPermissions.CanAdd Then Return False
+                If CurrentWastage.WastageID > 0 AndAlso Not CurrentPermissions.CanEdit Then Return False
+            End If
+            Return True
         End Function
 
         Private Sub ImportFromExcel()
@@ -660,12 +1035,7 @@ Namespace ViewModels
                 }
                 If dlg.ShowDialog() <> True Then Return
 
-                If CurrentWastage.Details Is Nothing Then
-                    CurrentWastage.Details = New System.Collections.ObjectModel.ObservableCollection(Of WastageDetails)()
-                End If
-
-                Dim matchedCount As Integer = 0
-                Dim unmatchedList As New System.Text.StringBuilder()
+                Dim parsedEntries As New List(Of Helpers.ImportedRow)()
 
                 ' ── Read using DocumentFormat.OpenXml (same as ExcelImporter pattern) ──
                 Using doc As DocumentFormat.OpenXml.Packaging.SpreadsheetDocument =
@@ -702,62 +1072,105 @@ Namespace ViewModels
                         Dim cells = allRows(rowIdx).Elements(Of DocumentFormat.OpenXml.Spreadsheet.Cell)().ToList()
                         If cells.Count = 0 Then Continue For
 
-                        Dim codeVal = GetCellStringValue(cells, "A", sst).Trim()
+                        Dim codeVal = Helpers.ExcelImporter.NormalizeBarcode(GetCellStringValue(cells, "A", sst))
                         Dim qtyStr  = GetCellStringValue(cells, "B", sst).Trim()
                         If String.IsNullOrEmpty(codeVal) Then Continue For
 
-                        Dim qty As Decimal = 1
-                        Decimal.TryParse(qtyStr, System.Globalization.NumberStyles.Any,
-                                         System.Globalization.CultureInfo.InvariantCulture, qty)
-                        If qty <= 0 Then qty = 1
-
-                        ' Match by Barcode, ProductID, or ProductName
-                        Dim prod = AvailableProducts.FirstOrDefault(
-                            Function(p) (Not String.IsNullOrEmpty(p.Barcode) AndAlso p.Barcode = codeVal) OrElse
-                                        p.ProductID.ToString() = codeVal OrElse
-                                        (Not String.IsNullOrEmpty(p.ProductName) AndAlso
-                                         p.ProductName.ToLower() = codeVal.ToLower()))
-
-                        If prod IsNot Nothing Then
-                            Dim newDetail As New WastageDetails() With {
-                                .ProductID   = prod.ProductID,
-                                .ProductCode = If(Not String.IsNullOrEmpty(prod.Barcode), prod.Barcode, prod.ProductID.ToString()),
-                                .ProductName = prod.ProductName,
-                                .Quantity    = qty
-                            }
-                            Try
-                                Dim costRes = _inventoryService.GetProductCostByPolicy(prod.ProductID, CurrentWastage.WarehouseID, "Wastage")
-                                Dim policyCost = If(costRes IsNot Nothing, costRes.ResolvedCost, 0D)
-                                newDetail.CostPrice = If(policyCost > 0, policyCost, prod.PurchasePrice)
-                            Catch
-                                newDetail.CostPrice = prod.PurchasePrice
-                            End Try
-                            Try
-                                newDetail.AvailableQuantity = _inventoryService.GetStockByProduct(prod.ProductID, CurrentWastage.WarehouseID)
-                            Catch
-                                newDetail.AvailableQuantity = 0
-                            End Try
-                            AttachDetailHandler(newDetail)
-                            CurrentWastage.Details.Add(newDetail)
-                            matchedCount += 1
-                        Else
-                            unmatchedList.AppendLine($"  • {codeVal}")
-                        End If
+                        parsedEntries.Add(New Helpers.ImportedRow() With {
+                            .Barcode = codeVal,
+                            .Quantity = Helpers.CsvImporter.ParseQuantity(qtyStr)
+                        })
                     Next
                 End Using
 
-                CurrentWastage.TotalValue = CurrentWastage.Details.Sum(Function(d) d.TotalCost)
-
-                Dim msg = $"✅ تم استيراد {matchedCount} صنف بنجاح."
-                If unmatchedList.Length > 0 Then
-                    Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.StockTake.ImportPartialSummary(matchedCount), Errors.SystemMessages.Wastage.ImportResultTitle, Errors.SystemMessages.StockTake.ImportPartialDetails(unmatchedList.ToString()))
-                Else
-                    RaiseEvent RequestSnackbar(msg)
-                End If
+                ApplyImportedWastageEntries(parsedEntries)
 
             Catch ex As Exception
                 Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.Wastage.ImportExcelError)
             End Try
+        End Sub
+
+        Private Sub ApplyImportedWastageEntries(entries As List(Of Helpers.ImportedRow))
+            If CurrentWastage Is Nothing Then Return
+            If entries Is Nothing OrElse entries.Count = 0 Then
+                RaiseEvent RequestSnackbar(Errors.SystemMessages.StockTake.EmptyImportFile)
+                Return
+            End If
+
+            If CurrentWastage.Details Is Nothing Then
+                CurrentWastage.Details = New System.Collections.ObjectModel.ObservableCollection(Of WastageDetails)()
+            End If
+
+            Dim empties = CurrentWastage.Details.Where(Function(d) d.ProductID <= 0).ToList()
+            For Each em In empties
+                CurrentWastage.Details.Remove(em)
+            Next
+
+            Dim existingByProductId As New Dictionary(Of Integer, WastageDetails)()
+            For Each d In CurrentWastage.Details
+                If d.ProductID > 0 AndAlso Not existingByProductId.ContainsKey(d.ProductID) Then
+                    existingByProductId(d.ProductID) = d
+                End If
+            Next
+
+            Dim matchedCount As Integer = 0
+            Dim unmatchedList As New System.Text.StringBuilder()
+
+            For Each entry In entries
+                Dim codeVal = If(entry.Barcode, String.Empty).Trim()
+                If String.IsNullOrEmpty(codeVal) Then Continue For
+                Dim qty As Decimal = If(entry.Quantity > 0D, entry.Quantity, 1D)
+
+                ' Match by Barcode, ProductID, or ProductName
+                Dim prod = AvailableProducts.FirstOrDefault(
+                    Function(p) (Not String.IsNullOrEmpty(p.Barcode) AndAlso String.Equals(p.Barcode.Trim(), codeVal, StringComparison.OrdinalIgnoreCase)) OrElse
+                                p.ProductID.ToString() = codeVal OrElse
+                                (Not String.IsNullOrEmpty(p.ProductName) AndAlso
+                                 String.Equals(p.ProductName.Trim(), codeVal, StringComparison.OrdinalIgnoreCase)))
+
+                If prod IsNot Nothing Then
+                    If existingByProductId.ContainsKey(prod.ProductID) Then
+                        existingByProductId(prod.ProductID).Quantity = qty
+                    Else
+                        Dim newDetail As New WastageDetails() With {
+                            .ProductID   = prod.ProductID,
+                            .ProductCode = If(Not String.IsNullOrEmpty(prod.Barcode), prod.Barcode, prod.ProductID.ToString()),
+                            .ProductName = prod.ProductName,
+                            .Quantity    = qty
+                        }
+                        Try
+                            Dim costRes = _inventoryService.GetProductCostByPolicy(prod.ProductID, CurrentWastage.WarehouseID, "Wastage")
+                            Dim policyCost = If(costRes IsNot Nothing, costRes.ResolvedCost, 0D)
+                            newDetail.CostPrice = If(policyCost > 0, policyCost, prod.PurchasePrice)
+                        Catch
+                            newDetail.CostPrice = prod.PurchasePrice
+                        End Try
+                        Try
+                            newDetail.AvailableQuantity = _inventoryService.GetStockByProduct(prod.ProductID, CurrentWastage.WarehouseID)
+                        Catch
+                            newDetail.AvailableQuantity = 0
+                        End Try
+                        AttachDetailHandler(newDetail)
+                        CurrentWastage.Details.Add(newDetail)
+                        existingByProductId(prod.ProductID) = newDetail
+                    End If
+                    matchedCount += 1
+                Else
+                    unmatchedList.AppendLine($"  • {codeVal}")
+                End If
+            Next
+
+            CurrentWastage.TotalValue = CurrentWastage.Details.Sum(Function(d) d.TotalCost)
+            DetailSearchText = String.Empty
+            RefreshDetailsViewSource()
+            NotifyActionButtonStates()
+
+            Dim msg = $"✅ تم استيراد {matchedCount} صنف بنجاح."
+            If unmatchedList.Length > 0 Then
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.StockTake.ImportPartialSummary(matchedCount), Errors.SystemMessages.Wastage.ImportResultTitle, Errors.SystemMessages.StockTake.ImportPartialDetails(unmatchedList.ToString()))
+            Else
+                RaiseEvent RequestSnackbar(msg)
+            End If
         End Sub
 
         ' ─────────────────────────────────────────────

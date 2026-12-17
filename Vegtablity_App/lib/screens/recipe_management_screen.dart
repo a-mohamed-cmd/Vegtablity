@@ -2,12 +2,13 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../providers/auth_provider.dart';
 import '../providers/recipe_provider.dart';
 import '../providers/settings_provider.dart';
 import '../models/recipe_model.dart';
 import '../services/printer_service.dart';
-import '../services/receipt_designer.dart';
 import '../services/api_service.dart';
+import '../controls/numeric_math_box.dart';
 import '../core/utils/app_snackbar.dart';
 import '../errors/snap_message_service.dart';
 import '../widgets/product_entry_scanner.dart';
@@ -293,9 +294,10 @@ class _RecipeManagementScreenState extends State<RecipeManagementScreen> {
                     ),
                     const SizedBox(height: 10),
 
-                    TextFormField(
+                    NumericMathBox(
                       controller: purchasePriceController,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decimalPlaces: 3,
+                      textAlign: TextAlign.right,
                       style: const TextStyle(color: Colors.white),
                       decoration: const InputDecoration(
                         labelText: 'سعر التكلفة المبدئي',
@@ -307,9 +309,10 @@ class _RecipeManagementScreenState extends State<RecipeManagementScreen> {
                     ),
                     const SizedBox(height: 10),
 
-                    TextFormField(
+                    NumericMathBox(
                       controller: salePriceController,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decimalPlaces: 3,
+                      textAlign: TextAlign.right,
                       style: const TextStyle(color: Colors.white),
                       decoration: const InputDecoration(
                         labelText: 'سعر البيع',
@@ -339,8 +342,8 @@ class _RecipeManagementScreenState extends State<RecipeManagementScreen> {
                             : _generateUniqueBarcode(recipeProvider.targetProducts))
                         : scannedBarcode.trim();
 
-                    final double purchasePrice = double.tryParse(purchasePriceController.text.trim()) ?? 0.0;
-                    final double salePrice = double.tryParse(salePriceController.text.trim()) ?? 0.0;
+                    final double purchasePrice = NumericMathBox.tryEvaluateExpression(purchasePriceController.text.trim()) ?? 0.0;
+                    final double salePrice = NumericMathBox.tryEvaluateExpression(salePriceController.text.trim()) ?? 0.0;
 
                     if (name.isEmpty) {
                       SnapMessageService.showWarning(
@@ -394,15 +397,42 @@ class _RecipeManagementScreenState extends State<RecipeManagementScreen> {
     );
   }
 
+  String _formatDateLabel(String? rawDate) {
+    final s = (rawDate ?? '').trim();
+    if (s.isEmpty) return '';
+    final parsed = DateTime.tryParse(s);
+    if (parsed != null) {
+      final d = parsed.day.toString().padLeft(2, '0');
+      final m = parsed.month.toString().padLeft(2, '0');
+      final y = parsed.year.toString();
+      return '$d/$m/$y';
+    }
+    return s.split('T').first.split(' ').first;
+  }
+
+  String _formatNumClean(double val) {
+    if ((val - val.roundToDouble()).abs() < 0.0001) {
+      return val.toInt().toString();
+    }
+    return val
+        .toStringAsFixed(2)
+        .replaceFirst(RegExp(r'0+$'), '')
+        .replaceFirst(RegExp(r'\.$'), '');
+  }
+
   @override
   Widget build(BuildContext context) {
     final recipeProvider = Provider.of<RecipeProvider>(context);
+    final currencySymbol =
+        Provider.of<SettingsProvider>(context).currencySymbol;
 
     return Scaffold(
+      backgroundColor: const Color(0xFFF4F7FA),
       appBar: AppBar(
         title: Column(
           children: [
-            const Text('إدارة وصفات المنتجات', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+            const Text('إدارة وصفات المنتجات',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
             if (_activeWarehouseName != null && _activeWarehouseName!.isNotEmpty)
               Text(
                 'المستودع النشط: $_activeWarehouseName',
@@ -411,6 +441,7 @@ class _RecipeManagementScreenState extends State<RecipeManagementScreen> {
           ],
         ),
         backgroundColor: const Color(0xFF2C3E50),
+        foregroundColor: Colors.white,
         centerTitle: true,
         actions: [
           IconButton(
@@ -425,11 +456,16 @@ class _RecipeManagementScreenState extends State<RecipeManagementScreen> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _navigateToCreateRecipe(),
-        backgroundColor: const Color(0xFF2ECC71),
-        icon: const Icon(Icons.add, color: Colors.white),
-        label: const Text('إضافة وصفة جديدة', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+      floatingActionButton: Semantics(
+        label: 'إضافة وصفة جديدة',
+        button: true,
+        child: FloatingActionButton(
+          onPressed: () => _navigateToCreateRecipe(),
+          backgroundColor: const Color(0xFF2ECC71),
+          foregroundColor: Colors.white,
+          tooltip: 'إضافة وصفة جديدة',
+          child: const Icon(Icons.add_rounded, size: 30),
+        ),
       ),
       body: recipeProvider.isLoading
           ? const Center(child: CircularProgressIndicator())
@@ -438,89 +474,310 @@ class _RecipeManagementScreenState extends State<RecipeManagementScreen> {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const Icon(Icons.receipt_long, size: 64, color: Colors.grey),
+                      const Icon(Icons.receipt_long,
+                          size: 64, color: Colors.grey),
                       const SizedBox(height: 16),
                       const Text(
                         'لا توجد وصفات منتجات مسجلة',
                         style: TextStyle(fontSize: 16, color: Colors.grey),
                       ),
                       const SizedBox(height: 16),
-                      ElevatedButton.icon(
-                        onPressed: () => _navigateToCreateRecipe(),
-                        icon: const Icon(Icons.add),
-                        label: const Text('إضافة وصفة جديدة الآن'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF2ECC71),
-                          foregroundColor: Colors.white,
+                      Tooltip(
+                        message: 'إضافة وصفة جديدة',
+                        child: Semantics(
+                          label: 'إضافة وصفة جديدة',
+                          button: true,
+                          child: IconButton.filled(
+                            onPressed: () => _navigateToCreateRecipe(),
+                            icon: const Icon(Icons.add_rounded, size: 28),
+                            style: IconButton.styleFrom(
+                              backgroundColor: const Color(0xFF2ECC71),
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.all(14),
+                            ),
+                          ),
                         ),
-                      )
+                      ),
                     ],
                   ),
                 )
-              : ListView.builder(
-                  padding: const EdgeInsets.all(12),
-                  itemCount: recipeProvider.recipes.length,
-                  itemBuilder: (context, index) {
-                    final recipe = recipeProvider.recipes[index];
-                    return Card(
-                      elevation: 2,
-                      margin: const EdgeInsets.symmetric(vertical: 6),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: ListTile(
-                        leading: const CircleAvatar(
-                          backgroundColor: Color(0xFF2ECC71),
-                          child: Icon(Icons.restaurant_menu, color: Colors.white),
+              : RefreshIndicator(
+                  onRefresh: _loadActiveWarehouseAndData,
+                  child: ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),
+                    itemCount: recipeProvider.recipes.length,
+                    itemBuilder: (context, index) {
+                      final recipe = recipeProvider.recipes[index];
+                      final String barcodeStr =
+                          (recipe.barcode ?? '').trim();
+                      final String dateStr =
+                          _formatDateLabel(recipe.createdDate);
+                      final String userStr =
+                          (recipe.userName ?? '').trim();
+                      final String warehouseStr =
+                          (recipe.warehouseName ?? '').trim();
+                      final String notesStr = (recipe.notes ?? '').trim();
+
+                      return Card(
+                        elevation: 0,
+                        margin: const EdgeInsets.only(bottom: 10),
+                        color: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          side: const BorderSide(color: Color(0xFFE2E8F0)),
                         ),
-                        title: Text(
-                          recipe.productName,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16,
-                          ),
-                        ),
-                        subtitle: Text(
-                          'الكمية المنتجة: ${recipe.yieldQty.toStringAsFixed(recipe.yieldQty == recipe.yieldQty.roundToDouble() ? 0 : 2)} | المكونات: ${recipe.ingredientsCount}${recipe.notes != null && recipe.notes!.isNotEmpty ? ' | ${recipe.notes}' : ''}',
-                          style: const TextStyle(fontSize: 12, color: Colors.grey),
-                        ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              crossAxisAlignment: CrossAxisAlignment.end,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: () => _navigateToCreateRecipe(
+                              recipe.productID, recipe.productName),
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                Text(
-                                  '${recipe.totalCost.toStringAsFixed(2)} د.أ / وحدة',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 13,
-                                    color: Colors.green,
-                                  ),
+                                // Top Row (Standard History Card Layout - Rule 7.8):
+                                // Start: #ID + Barcode + Date, Recipe Name, UserName
+                                // End: Action Icon Buttons at top
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Wrap(
+                                            spacing: 8,
+                                            runSpacing: 2,
+                                            crossAxisAlignment:
+                                                WrapCrossAlignment.center,
+                                            children: [
+                                              Text(
+                                                '#${recipe.recipeID}',
+                                                style: const TextStyle(
+                                                  fontWeight: FontWeight.bold,
+                                                  fontSize: 12.5,
+                                                  color: Color(0xFF0284C7),
+                                                ),
+                                              ),
+                                              if (barcodeStr.isNotEmpty)
+                                                Text(
+                                                  'كود: $barcodeStr',
+                                                  style: const TextStyle(
+                                                    fontSize: 11.5,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: Color(0xFF475569),
+                                                  ),
+                                                ),
+                                              if (dateStr.isNotEmpty)
+                                                Text(
+                                                  dateStr,
+                                                  style: const TextStyle(
+                                                    fontSize: 11,
+                                                    color: Color(0xFF64748B),
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            recipe.productName,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 15,
+                                              color: Color(0xFF0F172A),
+                                            ),
+                                          ),
+                                          if (userStr.isNotEmpty) ...[
+                                            const SizedBox(height: 4),
+                                            Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                const Icon(
+                                                  Icons.person_outline_rounded,
+                                                  size: 14,
+                                                  color: Color(0xFF64748B),
+                                                ),
+                                                const SizedBox(width: 4),
+                                                Flexible(
+                                                  child: Text(
+                                                    userStr,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: const TextStyle(
+                                                      fontSize: 11.5,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                      color: Color(0xFF64748B),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    // Top-End Action Icons ONLY (No status text badges)
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Tooltip(
+                                          message: 'تعديل الوصفة',
+                                          child: Material(
+                                            color: const Color(0xFFE0F2FE),
+                                            borderRadius:
+                                                BorderRadius.circular(8),
+                                            child: InkWell(
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                              onTap: () =>
+                                                  _navigateToCreateRecipe(
+                                                      recipe.productID,
+                                                      recipe.productName),
+                                              child: const Padding(
+                                                padding: EdgeInsets.all(7),
+                                                child: Icon(
+                                                  Icons.edit_outlined,
+                                                  size: 18,
+                                                  color: Color(0xFF0284C7),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Tooltip(
+                                          message: 'طباعة الإيصال الحراري للوصفة',
+                                          child: Material(
+                                            color: const Color(0xFFF3E8FF),
+                                            borderRadius:
+                                                BorderRadius.circular(8),
+                                            child: InkWell(
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                              onTap: () => _printRecipeReceipt(
+                                                  context, recipe),
+                                              child: const Padding(
+                                                padding: EdgeInsets.all(7),
+                                                child: Icon(
+                                                  Icons.print_rounded,
+                                                  size: 18,
+                                                  color: Color(0xFF7E22CE),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
                                 ),
-                                if (recipe.yieldQty != 1.0)
-                                  Text(
-                                    'الخلطة: ${recipe.batchTotalCost.toStringAsFixed(2)}',
-                                    style: const TextStyle(fontSize: 11, color: Colors.blueGrey),
+                                const SizedBox(height: 8),
+                                const Divider(
+                                    height: 1, color: Color(0xFFF1F5F9)),
+                                const SizedBox(height: 8),
+                                // Bottom Details: Warehouse, Ingredients & Yield, Notes, Dedicated Cost Row
+                                if (warehouseStr.isNotEmpty) ...[
+                                  Row(
+                                    children: [
+                                      const Icon(
+                                        Icons.warehouse_outlined,
+                                        size: 14.5,
+                                        color: Color(0xFF475569),
+                                      ),
+                                      const SizedBox(width: 5),
+                                      Expanded(
+                                        child: Text(
+                                          warehouseStr,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                            color: Color(0xFF475569),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
+                                  const SizedBox(height: 5),
+                                ],
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      '🧪 المكونات: ${recipe.ingredientsCount}',
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: Color(0xFF475569),
+                                      ),
+                                    ),
+                                    Text(
+                                      '⚖ المنتجة: ${_formatNumClean(recipe.yieldQty)}',
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.bold,
+                                        color: Color(0xFF0369A1),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                if (notesStr.isNotEmpty) ...[
+                                  const SizedBox(height: 5),
+                                  Text(
+                                    '📝 $notesStr',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      color: Color(0xFF64748B),
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(height: 6),
+                                Row(
+                                  children: [
+                                    const Text(
+                                      'تكلفة الوصفة: ',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: Color(0xFF64748B),
+                                      ),
+                                    ),
+                                    Text(
+                                      '${recipe.totalCost.toStringAsFixed(3)} $currencySymbol',
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.bold,
+                                        color: Color(0xFF16A34A),
+                                      ),
+                                    ),
+                                    if ((recipe.yieldQty - 1.0).abs() > 0.0001) ...[
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        '• الخلطة: ${recipe.batchTotalCost.toStringAsFixed(3)} $currencySymbol',
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: Color(0xFF475569),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
                               ],
                             ),
-                            IconButton(
-                              icon: const Icon(Icons.print, color: Color(0xFF2980B9)),
-                              tooltip: 'طباعة الإيصال الحراري للوصفة',
-                              onPressed: () {
-                                _printRecipeReceipt(context, recipe);
-                              },
-                            ),
-                          ],
+                          ),
                         ),
-                        onTap: () {
-                          _navigateToCreateRecipe(recipe.productID, recipe.productName);
-                        },
-                      ),
-                    );
-                  },
+                      );
+                    },
+                  ),
                 ),
     );
   }
@@ -528,20 +785,34 @@ class _RecipeManagementScreenState extends State<RecipeManagementScreen> {
   void _printRecipeReceipt(BuildContext context, RecipeHeader recipe) async {
     final recipeProvider = Provider.of<RecipeProvider>(context, listen: false);
     final printerService = Provider.of<PrinterService>(context, listen: false);
-    final settingsProvider = Provider.of<SettingsProvider>(context, listen: false);
+    final settingsProvider =
+        Provider.of<SettingsProvider>(context, listen: false);
+    final String? authUsername =
+        Provider.of<AuthProvider>(context, listen: false).username;
 
     RecipeHeader current = recipe;
     if (recipe.details.isEmpty) {
-      await recipeProvider.fetchRecipeByProduct(recipe.productID, warehouseId: _activeWarehouseId);
+      await recipeProvider.fetchRecipeByProduct(
+        recipe.productID,
+        warehouseId: recipe.warehouseId ?? _activeWarehouseId,
+      );
       if (recipeProvider.currentRecipe != null) {
         current = recipeProvider.currentRecipe!;
       }
     }
 
     try {
+      final String effectiveWarehouse =
+          (current.warehouseName?.trim().isNotEmpty == true)
+              ? current.warehouseName!.trim()
+              : (recipe.warehouseName?.trim().isNotEmpty == true
+                  ? recipe.warehouseName!.trim()
+                  : (_activeWarehouseName ?? ''));
       final Map<String, dynamic> recipeMap = {
         'ProductName': current.productName,
-        'WarehouseName': _activeWarehouseName ?? '',
+        'Barcode': current.barcode ?? recipe.barcode ?? '',
+        'WarehouseName': effectiveWarehouse,
+        'UserName': authUsername ?? current.userName ?? recipe.userName ?? '',
         'Notes': current.notes ?? '',
         'YieldQty': current.yieldQty,
         'produced_quantity': current.yieldQty,
@@ -550,6 +821,7 @@ class _RecipeManagementScreenState extends State<RecipeManagementScreen> {
         'Details': current.details.map((d) => {
           'IngredientBarcode': d.ingredientBarcode,
           'IngredientName': d.ingredientName,
+          'ProductName': d.ingredientName,
           'UnitName': d.unitName,
           'Qty': d.qty,
           'PerUnitQty': d.perUnitQty,

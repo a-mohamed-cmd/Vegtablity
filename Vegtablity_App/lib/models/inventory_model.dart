@@ -49,18 +49,24 @@ class StockTakeItem {
   final String productName;
   final String barcode;
   final String unitName;
+  final String catName;
   double systemQty;
   double actualQty;
   double costPrice;
+  bool isCounted;
+  DateTime? countedAt;
 
   StockTakeItem({
     required this.productID,
     required this.productName,
     required this.barcode,
     required this.unitName,
+    this.catName = '',
     required this.systemQty,
     required this.actualQty,
     required this.costPrice,
+    this.isCounted = false,
+    this.countedAt,
   });
 
   double get diffQty => actualQty - systemQty;
@@ -78,15 +84,29 @@ class StockTakeItem {
     };
   }
 
+  Map<String, dynamic> toDraftJson() {
+    return {
+      ...toJson(),
+      'CatName': catName,
+      'IsCounted': isCounted,
+      'CountedAt': countedAt?.toIso8601String(),
+    };
+  }
+
   factory StockTakeItem.fromJson(Map<String, dynamic> json) {
     return StockTakeItem(
-      productID: json['product_id'] ?? json['ProductID'] as int,
-      productName: json['product_name'] ?? json['ProductName'] ?? '',
-      barcode: json['barcode'] ?? json['Barcode'] ?? '',
-      unitName: json['unit_name'] ?? json['UnitName'] ?? '',
-      systemQty: (json['system_qty'] ?? json['SystemQuantity'] as num).toDouble(),
-      actualQty: (json['actual_qty'] ?? json['ActualQuantity'] as num).toDouble(),
-      costPrice: (json['cost_price'] ?? json['CostPrice'] as num).toDouble(),
+      productID: (json['product_id'] ?? json['ProductID'] as num).toInt(),
+      productName: (json['product_name'] ?? json['ProductName'] ?? '').toString(),
+      barcode: (json['barcode'] ?? json['Barcode'] ?? '').toString(),
+      unitName: (json['unit_name'] ?? json['UnitName'] ?? '').toString(),
+      catName: (json['cat_name'] ?? json['CatName'] ?? '').toString(),
+      systemQty: ((json['system_qty'] ?? json['SystemQuantity']) as num?)?.toDouble() ?? 0.0,
+      actualQty: ((json['actual_qty'] ?? json['ActualQuantity']) as num?)?.toDouble() ?? 0.0,
+      costPrice: ((json['cost_price'] ?? json['CostPrice']) as num?)?.toDouble() ?? 0.0,
+      isCounted: json['IsCounted'] == true || json['is_counted'] == true,
+      countedAt: json['CountedAt'] != null
+          ? DateTime.tryParse(json['CountedAt'].toString())
+          : null,
     );
   }
 }

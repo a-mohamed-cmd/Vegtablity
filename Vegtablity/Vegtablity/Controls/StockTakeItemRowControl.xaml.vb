@@ -6,6 +6,23 @@ Imports Vegtablity.Models
 Imports Vegtablity.Services
 
 Namespace Controls
+    Public Enum StockTakeRowFocusTarget
+        ProductCode = 0
+        ActualQty = 1
+        CostPrice = 2
+    End Enum
+
+    Public Class StockTakeRowNavEventArgs
+        Inherits EventArgs
+        Public ReadOnly Property Direction As Integer
+        Public ReadOnly Property Target As StockTakeRowFocusTarget
+
+        Public Sub New(direction As Integer, target As StockTakeRowFocusTarget)
+            Me.Direction = direction
+            Me.Target = target
+        End Sub
+    End Class
+
     Public Class StockTakeItemRowControl
         Inherits UserControl
 
@@ -64,6 +81,7 @@ Namespace Controls
         Public Event RequestAddNewRow As EventHandler
         Public Event RequestDeleteRow As EventHandler
         Public Event AmountChanged As EventHandler
+        Public Event RequestNavigateRow As EventHandler(Of StockTakeRowNavEventArgs)
 
         ' ══════════════════════════════════════════════════════
         '  Initialization & DataContext Sync
@@ -92,7 +110,7 @@ Namespace Controls
 
         Private Shared Sub OnWarehouseIDChanged(d As DependencyObject, e As DependencyPropertyChangedEventArgs)
             Dim ctrl = TryCast(d, StockTakeItemRowControl)
-            If ctrl Is Nothing Then Return
+            If ctrl Is Nothing OrElse Not ctrl.IsLoaded Then Return
             ctrl.RefreshSystemStock()
         End Sub
 
@@ -153,6 +171,7 @@ Namespace Controls
             If detail.ActualQuantity = 0 Then
                 detail.ActualQuantity = detail.SystemQuantity
             End If
+            detail.IsCounted = True
 
             RaiseEvent AmountChanged(Me, EventArgs.Empty)
         End Sub
@@ -208,6 +227,16 @@ Namespace Controls
         ' ══════════════════════════════════════════════════════
 
         Private Sub ProductCodeBox_PreviewKeyDown(sender As Object, e As KeyEventArgs)
+            If e.Key = Key.Down Then
+                e.Handled = True
+                RaiseEvent RequestNavigateRow(Me, New StockTakeRowNavEventArgs(1, StockTakeRowFocusTarget.ProductCode))
+                Return
+            ElseIf e.Key = Key.Up Then
+                e.Handled = True
+                RaiseEvent RequestNavigateRow(Me, New StockTakeRowNavEventArgs(-1, StockTakeRowFocusTarget.ProductCode))
+                Return
+            End If
+
             If e.Key = Key.Enter Then
                 Dim code = ProductCodeBox.Text.Trim()
                 If Not String.IsNullOrEmpty(code) AndAlso ProductsList IsNot Nothing Then
@@ -215,6 +244,14 @@ Namespace Controls
                     Dim matched = ProductsList.FirstOrDefault(Function(p) (p.Barcode IsNot Nothing AndAlso p.Barcode.ToLower() = lower) OrElse
                                                                           p.ProductID.ToString() = lower)
                     If matched IsNot Nothing Then
+                        If matched.IsAlreadyInStockTake Then
+                            Dim curDetail = TryCast(Me.DataContext, StockTakeDetails)
+                            If curDetail Is Nothing OrElse curDetail.ProductID <> matched.ProductID Then
+                                Errors.SnapMessageService.ShowWarning($"الصنف «{matched.ProductName}» مُدرج مسبقاً في ورقة الجرد.", "تنبيه التكرار")
+                                e.Handled = True
+                                Return
+                            End If
+                        End If
                         Dim detail = TryCast(Me.DataContext, StockTakeDetails)
                         ApplySelectedProduct(matched, detail)
                         ProductDropdown.SelectedItem = matched
@@ -238,12 +275,47 @@ Namespace Controls
             RefreshSystemStock()
         End Sub
 
+        Private Sub ConfirmMatchBtn_Click(sender As Object, e As RoutedEventArgs)
+            Dim detail = TryCast(Me.DataContext, StockTakeDetails)
+            If detail Is Nothing Then Return
+            detail.ActualQuantity = detail.SystemQuantity
+            detail.IsCounted = True
+            RaiseEvent AmountChanged(Me, EventArgs.Empty)
+            RaiseEvent RequestNavigateRow(Me, New StockTakeRowNavEventArgs(1, StockTakeRowFocusTarget.ActualQty))
+        End Sub
+
         Private Sub AmountBox_ValueChanged(sender As Object, e As EventArgs)
+            If sender Is ActualQtyBox Then
+                Dim detail = TryCast(Me.DataContext, StockTakeDetails)
+                If detail IsNot Nothing Then
+                    detail.IsCounted = True
+                End If
+            End If
             RaiseEvent AmountChanged(Me, EventArgs.Empty)
         End Sub
 
+        Private Sub ActualQtyBox_PreviewKeyDown(sender As Object, e As KeyEventArgs)
+            If e.Key = Key.Down OrElse e.Key = Key.Up Then
+                ActualQtyBox.CommitPendingInput()
+                Dim detail = TryCast(Me.DataContext, StockTakeDetails)
+                If detail IsNot Nothing Then detail.IsCounted = True
+                e.Handled = True
+                RaiseEvent RequestNavigateRow(Me, New StockTakeRowNavEventArgs(If(e.Key = Key.Down, 1, -1), StockTakeRowFocusTarget.ActualQty))
+            End If
+        End Sub
+
+        Private Sub CostPriceBox_PreviewKeyDown(sender As Object, e As KeyEventArgs)
+            If e.Key = Key.Down OrElse e.Key = Key.Up Then
+                CostPriceBox.CommitPendingInput()
+                e.Handled = True
+                RaiseEvent RequestNavigateRow(Me, New StockTakeRowNavEventArgs(If(e.Key = Key.Down, 1, -1), StockTakeRowFocusTarget.CostPrice))
+            End If
+        End Sub
+
         Private Sub ActualQtyBox_EnterCommitted(sender As Object, e As EventArgs)
-            FocusCostPrice()
+            Dim detail = TryCast(Me.DataContext, StockTakeDetails)
+            If detail IsNot Nothing Then detail.IsCounted = True
+            RaiseEvent RequestNavigateRow(Me, New StockTakeRowNavEventArgs(1, StockTakeRowFocusTarget.ActualQty))
         End Sub
 
         Private Sub CostPriceBox_EnterCommitted(sender As Object, e As EventArgs)

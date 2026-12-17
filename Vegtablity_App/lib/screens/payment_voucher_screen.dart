@@ -9,6 +9,7 @@ import '../providers/shift_provider.dart';
 import '../services/printer_service.dart';
 import '../core/localization/app_localizations.dart';
 import '../core/utils/app_snackbar.dart';
+import '../controls/numeric_math_box.dart';
 
 /// شاشة سند الصرف - سداد مستحقات للموردين
 class PaymentVoucherScreen extends StatefulWidget {
@@ -716,15 +717,14 @@ class _PaymentVoucherScreenState extends State<PaymentVoucherScreen> {
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: TextField(
+            child: NumericMathBox(
               controller: _freePaymentCtrl,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
+              decimalPlaces: 3,
               style: const TextStyle(
                   color: Color(0xFFBE123C),
                   fontWeight: FontWeight.bold,
                   fontSize: 18),
-              onChanged: (v) => setState(() {}),
+              onValueChanged: (_) => setState(() {}),
               decoration: InputDecoration(
                 labelText: context.tr('pv_free_payment_label'),
                 labelStyle: const TextStyle(color: Color(0xFF64748B)),
@@ -858,14 +858,11 @@ class _PaymentVoucherScreenState extends State<PaymentVoucherScreen> {
                               fontWeight: FontWeight.w600)),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: TextFormField(
-                          initialValue: (_payAmountMap[id] ?? remainder)
-                              .toStringAsFixed(3),
-                          keyboardType: const TextInputType.numberWithOptions(
-                              decimal: true),
-                          inputFormatters: [
-                            FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))
-                          ],
+                        child: NumericMathBox(
+                          key: ValueKey('pv_amt_$id'),
+                          value: _payAmountMap[id] ?? remainder,
+                          decimalPlaces: 3,
+                          maxValue: remainder,
                           style: const TextStyle(
                               color: Color(0xFFBE123C),
                               fontWeight: FontWeight.bold,
@@ -891,10 +888,9 @@ class _PaymentVoucherScreenState extends State<PaymentVoucherScreen> {
                                 borderSide: const BorderSide(
                                     color: Color(0xFFE11D48), width: 1.5)),
                           ),
-                          onChanged: (v) {
-                            final parsed = double.tryParse(v) ?? 0;
+                          onValueChanged: (v) {
                             setState(() =>
-                                _payAmountMap[id] = parsed.clamp(0, remainder));
+                                _payAmountMap[id] = v.clamp(0, remainder));
                           },
                         ),
                       ),

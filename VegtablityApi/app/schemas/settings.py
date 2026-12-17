@@ -24,3 +24,13 @@ class PrinterSettingsSaveRequest(BaseModel):
     IPAddress: Optional[str] = None
     Port: Optional[int] = 9100
     BluetoothDevice: Optional[str] = None
+
+
+class InventoryCostingSettingsModel(BaseModel):
+    RecipeCostCalculationMode: Optional[str] = "AvgCostPrice"
+    TransferRawNormalCostMode: Optional[str] = "AvgCostPrice"
+    TransferManufacturedCostMode: Optional[str] = "AvgCostThenCatalog"
+    WastageCostMode: Optional[str] = "AvgCostPrice"
+    StockTakeCostMode: Optional[str] = "AvgCostPrice"
+    ManufacturedCostPriorityMode: Optional[str] = "AvgCostThenCatalog"
+    FilterTransferProductsByWarehouseStock: Optional[bool] = True

@@ -1,7 +1,10 @@
 Imports System.Collections.ObjectModel
+Imports System.ComponentModel
 Imports System.Linq
+Imports System.Windows.Data
 Imports System.Windows.Input
 Imports Vegtablity.Models
+Imports Vegtablity.Reports
 Imports Vegtablity.Services
 Imports Vegtablity.Helpers
 Imports System.Windows
@@ -22,6 +25,12 @@ Namespace ViewModels
 
         ' ViewModel مستقل لتقرير أعمار الديون للعملاء من واقع القيود المحاسبية (MVVM)
         Public ReadOnly Property JournalDebtAgingVM As New CustomerJournalDebtAgingViewModel()
+
+        ' كلاسات التقارير المستقلة للمشتريات والتحويلات المخزنية
+        Private ReadOnly _rawPurchasesDetailedReport As New RawPurchasesDetailedReport()
+        Private ReadOnly _rawPurchasesSummaryReport As New RawPurchasesSummaryReport()
+        Private ReadOnly _transfersDetailedReport As New WarehouseTransfersDetailedReport()
+        Private ReadOnly _transfersByProductReport As New WarehouseTransfersByProductReport()
 
         Public Sub New()
             ' Default Dates to current month
@@ -71,14 +80,22 @@ Namespace ViewModels
             SetMonthRangeCommand = New RelayCommand(Sub() SetQuickDateRange("Month"))
             SetYearRangeCommand = New RelayCommand(Sub() SetQuickDateRange("Year"))
             ClearQuickSearchCommand = New RelayCommand(Sub() ReportQuickSearch = "")
+            ClearSidebarSearchCommand = New RelayCommand(Sub() SidebarSearchText = "")
             SetDeliveryStatusCommand = New RelayCommand(Sub(param)
                                                             Dim parsed As Integer
                                                             If param IsNot Nothing AndAlso Integer.TryParse(param.ToString(), parsed) Then
                                                                 DeliveryStatusFilter = parsed
                                                             End If
                                                         End Sub)
+            SetTransferStatusCommand = New RelayCommand(Sub(param)
+                                                            Dim parsed As Integer
+                                                            If param IsNot Nothing AndAlso Integer.TryParse(param.ToString(), parsed) Then
+                                                                TransferStatusFilter = parsed
+                                                            End If
+                                                        End Sub)
 
             ' Filter options
+            InitializeReportNavigation()
             Dim warehouseList = _warehouseService.GetAllWarehouses()
             _allWarehouses.Clear()
             _allWarehouses.Add(New Warehouse() With {.WarehouseID = 0, .WarehouseName = "الكل (جميع الفروع والمخازن)"})
@@ -88,8 +105,10 @@ Namespace ViewModels
                 Next
             End If
             Warehouses = New ObservableCollection(Of Warehouse)(_allWarehouses)
+            ToWarehouses = New ObservableCollection(Of Warehouse)(_allWarehouses)
 
             SelectedWarehouseID = 0
+            SelectedToWarehouseID = 0
             Dim productList = _productService.GetAllProducts()
             _allProducts.Clear()
             If productList IsNot Nothing Then
@@ -124,7 +143,9 @@ Namespace ViewModels
         Public Property SetMonthRangeCommand As ICommand
         Public Property SetYearRangeCommand As ICommand
         Public Property ClearQuickSearchCommand As ICommand
+        Public Property ClearSidebarSearchCommand As ICommand
         Public Property SetDeliveryStatusCommand As ICommand
+        Public Property SetTransferStatusCommand As ICommand
 
         Private _isTempOrderEnabled As Boolean
         Public Property IsTempOrderEnabled As Boolean
@@ -134,6 +155,7 @@ Namespace ViewModels
             Set(value As Boolean)
                 If SetProperty(_isTempOrderEnabled, value) Then
                     OnPropertyChanged(NameOf(ReportsCountSubtitle))
+                    _reportNavItemsView?.Refresh()
                     If Not _isTempOrderEnabled AndAlso (SelectedReportTab = 17 OrElse SelectedReportTab = 18) Then
                         SelectedReportTab = 0
                     End If
@@ -143,8 +165,100 @@ Namespace ViewModels
 
         Public ReadOnly Property ReportsCountSubtitle As String
             Get
-                Return If(IsTempOrderEnabled, "19 تقرير تحليلي متكامل", "17 تقرير تحليلي متكامل")
+                Return If(IsTempOrderEnabled, "23 تقرير تحليلي مصنّف", "21 تقرير تحليلي مصنّف")
             End Get
+        End Property
+
+        Private ReadOnly _allReportNavItems As New ObservableCollection(Of ReportNavItem)()
+        Private _reportNavItemsView As ICollectionView
+        Public ReadOnly Property ReportNavItemsView As ICollectionView
+            Get
+                Return _reportNavItemsView
+            End Get
+        End Property
+
+        Private _sidebarSearchText As String = ""
+        Public Property SidebarSearchText As String
+            Get
+                Return _sidebarSearchText
+            End Get
+            Set(value As String)
+                If SetProperty(_sidebarSearchText, If(value, "")) Then
+                    _reportNavItemsView?.Refresh()
+                End If
+            End Set
+        End Property
+
+        Private Sub InitializeReportNavigation()
+            _allReportNavItems.Clear()
+
+            ' 1. المبيعات والأرباح
+            Const catSales As String = "📈 المبيعات والأرباح"
+            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 2, .DisplayText = "📅 المبيعات اليومية / الشهرية", .Category = catSales, .CategoryAccent = "#2563EB"})
+            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 14, .DisplayText = "🏬 مبيعات الفروع والمخازن", .Category = catSales, .CategoryAccent = "#2563EB"})
+            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 0, .DisplayText = "📦 أرباح الأصناف والمنتجات", .Category = catSales, .CategoryAccent = "#2563EB"})
+            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 1, .DisplayText = "🧾 أرباح الفواتير التفصيلي", .Category = catSales, .CategoryAccent = "#2563EB"})
+            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 9, .DisplayText = "📜 عروض الأسعار", .Category = catSales, .CategoryAccent = "#2563EB"})
+
+            ' 2. العملاء والربحية
+            Const catCust As String = "👥 العملاء والربحية"
+            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 3, .DisplayText = "🏆 مبيعات العملاء - أقوى شركاء", .Category = catCust, .CategoryAccent = "#7C3AED"})
+            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 10, .DisplayText = "📊 ملخص ربحية العملاء", .Category = catCust, .CategoryAccent = "#7C3AED"})
+            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 11, .DisplayText = "📑 تفاصيل أرباح فواتير العميل", .Category = catCust, .CategoryAccent = "#7C3AED"})
+            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 12, .DisplayText = "🛒 ربحية أصناف العميل", .Category = catCust, .CategoryAccent = "#7C3AED"})
+
+            ' 3. المشتريات والتكلفة
+            Const catPurch As String = "🛒 المشتريات والتكلفة"
+            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 15, .DisplayText = "📥 تقرير فواتير المشتريات", .Category = catPurch, .CategoryAccent = "#0284C7"})
+            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 19, .DisplayText = "🛒 مشتريات الخام والعادية (تفصيلي)", .Category = catPurch, .CategoryAccent = "#0284C7"})
+            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 20, .DisplayText = "📦 مشتريات الخام والعادية (مجمع)", .Category = catPurch, .CategoryAccent = "#0284C7"})
+
+            ' 4. المخازن والتحويلات والتوالف
+            Const catInv As String = "🏭 المخازن والتحويلات"
+            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 5, .DisplayText = "🏢 جرد وتقييم المخزون", .Category = catInv, .CategoryAccent = "#0F766E"})
+            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 7, .DisplayText = "🔄 حركة صنف في مستودع", .Category = catInv, .CategoryAccent = "#0F766E"})
+            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 21, .DisplayText = "🚚 سندات التحويلات المخزنية", .Category = catInv, .CategoryAccent = "#0F766E"})
+            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 22, .DisplayText = "📊 التحويلات المخزنية (مجمع بالأصناف)", .Category = catInv, .CategoryAccent = "#0F766E"})
+            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 6, .DisplayText = "🕸️ الأصناف الراكدة", .Category = catInv, .CategoryAccent = "#0F766E"})
+            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 13, .DisplayText = "🗑️ تقرير الهالك والتوالف", .Category = catInv, .CategoryAccent = "#0F766E"})
+
+            ' 5. المالية والذمم والمصروفات
+            Const catFin As String = "💰 المالية والذمم"
+            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 4, .DisplayText = "⏳ أعمار الديون - فواتير متأخرة", .Category = catFin, .CategoryAccent = "#D97706"})
+            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 16, .DisplayText = "⏳ أعمار ديون العملاء (القيود)", .Category = catFin, .CategoryAccent = "#D97706"})
+            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 8, .DisplayText = "💸 تحليل المصروفات", .Category = catFin, .CategoryAccent = "#D97706"})
+
+            ' 6. طلبات التوصيل
+            Const catDel As String = "🚚 طلبات التوصيل"
+            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 17, .DisplayText = "🚚 طلبات التوصيل (تاريخ التوصيل)", .Category = catDel, .CategoryAccent = "#059669", .RequiresTempOrder = True})
+            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 18, .DisplayText = "📦 طلبات التوصيل (تاريخ الطلب)", .Category = catDel, .CategoryAccent = "#059669", .RequiresTempOrder = True})
+
+            _reportNavItemsView = CollectionViewSource.GetDefaultView(_allReportNavItems)
+            _reportNavItemsView.GroupDescriptions.Clear()
+            _reportNavItemsView.GroupDescriptions.Add(New PropertyGroupDescription(NameOf(ReportNavItem.Category)))
+            _reportNavItemsView.Filter = Function(obj)
+                                             Dim nav = TryCast(obj, ReportNavItem)
+                                             If nav Is Nothing Then Return False
+                                             If nav.RequiresTempOrder AndAlso Not IsTempOrderEnabled Then Return False
+                                             If String.IsNullOrWhiteSpace(_sidebarSearchText) Then Return True
+                                             Dim q = _sidebarSearchText.Trim().ToLower()
+                                             Return nav.DisplayText.ToLower().Contains(q) OrElse nav.Category.ToLower().Contains(q)
+                                         End Function
+            OnPropertyChanged(NameOf(ReportNavItemsView))
+        End Sub
+
+        Private _transferStatusFilter As Integer = -1
+        Public Property TransferStatusFilter As Integer
+            Get
+                Return _transferStatusFilter
+            End Get
+            Set(value As Integer)
+                If SetProperty(_transferStatusFilter, value) Then
+                    If ShowTransferStatusFilter Then
+                        ExecuteLoadReport(Nothing)
+                    End If
+                End If
+            End Set
         End Property
 
         Private _deliveryStatusFilter As Integer = -1
@@ -207,7 +321,10 @@ Namespace ViewModels
                 Return _selectedStartDate
             End Get
             Set(value As DateTime)
-                SetProperty(_selectedStartDate, value)
+                If SetProperty(_selectedStartDate, value) Then
+                    _selectedStartDateText = value.ToString("dd/MM/yyyy")
+                    OnPropertyChanged(NameOf(SelectedStartDateText))
+                End If
             End Set
         End Property
 
@@ -227,7 +344,10 @@ Namespace ViewModels
                 Return _selectedEndDate
             End Get
             Set(value As DateTime)
-                SetProperty(_selectedEndDate, value)
+                If SetProperty(_selectedEndDate, value) Then
+                    _selectedEndDateText = value.ToString("dd/MM/yyyy")
+                    OnPropertyChanged(NameOf(SelectedEndDateText))
+                End If
             End Set
         End Property
 
@@ -251,9 +371,12 @@ Namespace ViewModels
                 If SetProperty(_selectedReportTab, value) Then
                     _reportQuickSearch = ""
                     OnPropertyChanged(NameOf(ReportQuickSearch))
-                    If (prevTab = 15 OrElse value = 15 OrElse prevTab = 16 OrElse value = 16 OrElse prevTab = 17 OrElse value = 17 OrElse prevTab = 18 OrElse value = 18) Then
+                    If (prevTab = 15 OrElse value = 15 OrElse prevTab = 16 OrElse value = 16 OrElse prevTab = 17 OrElse value = 17 OrElse prevTab = 18 OrElse value = 18 OrElse prevTab = 19 OrElse value = 19 OrElse prevTab = 20 OrElse value = 20) Then
                         SelectedPartnerID = 0
                         ApplyPartnerFilter("")
+                    End If
+                    If (prevTab = 7 OrElse value = 7 OrElse value = 19 OrElse value = 20 OrElse value = 22) Then
+                        SelectedProductID = 0
                     End If
                     If value = 16 AndAlso (SelectedEndDate.Date - SelectedStartDate.Date).TotalDays < 95 Then
                         SelectedStartDate = DateTime.Now.Date.AddMonths(-6)
@@ -263,10 +386,14 @@ Namespace ViewModels
                     OnPropertyChanged(NameOf(PartnerFilterLabel))
                     OnPropertyChanged(NameOf(PartnerFilterWatermark))
                     OnPropertyChanged(NameOf(ShowWarehouseFilter))
+                    OnPropertyChanged(NameOf(WarehouseFilterLabel))
+                    OnPropertyChanged(NameOf(ShowToWarehouseFilter))
                     OnPropertyChanged(NameOf(ShowProductFilter))
                     OnPropertyChanged(NameOf(ShowDeliveryStatusFilter))
+                    OnPropertyChanged(NameOf(ShowTransferStatusFilter))
                     OnPropertyChanged(NameOf(IsJournalDebtAgingTabSelected))
                     OnPropertyChanged(NameOf(IsStandardReportTableVisible))
+                    ApplyProductFilter("")
                     ExecuteLoadReport(Nothing) ' Auto load when switching tabs
                 End If
             End Set
@@ -286,37 +413,55 @@ Namespace ViewModels
 
         Public ReadOnly Property ShowPartnerFilter As Boolean
             Get
-                Return SelectedReportTab = 4 OrElse SelectedReportTab = 10 OrElse SelectedReportTab = 11 OrElse SelectedReportTab = 12 OrElse SelectedReportTab = 15 OrElse SelectedReportTab = 16 OrElse SelectedReportTab = 17 OrElse SelectedReportTab = 18
+                Return SelectedReportTab = 4 OrElse SelectedReportTab = 10 OrElse SelectedReportTab = 11 OrElse SelectedReportTab = 12 OrElse SelectedReportTab = 15 OrElse SelectedReportTab = 16 OrElse SelectedReportTab = 17 OrElse SelectedReportTab = 18 OrElse SelectedReportTab = 19 OrElse SelectedReportTab = 20
             End Get
         End Property
 
         Public ReadOnly Property PartnerFilterLabel As String
             Get
-                Return If(SelectedReportTab = 15, "المورد:", "العميل / الشريك:")
+                Return If(SelectedReportTab = 15 OrElse SelectedReportTab = 19 OrElse SelectedReportTab = 20, "المورد:", "العميل / الشريك:")
             End Get
         End Property
 
         Public ReadOnly Property PartnerFilterWatermark As String
             Get
-                Return If(SelectedReportTab = 15, "ابحث عن المورد...", "ابحث عن العميل...")
+                Return If(SelectedReportTab = 15 OrElse SelectedReportTab = 19 OrElse SelectedReportTab = 20, "ابحث عن المورد...", "ابحث عن العميل...")
             End Get
         End Property
 
         Public ReadOnly Property ShowWarehouseFilter As Boolean
             Get
-                Return SelectedReportTab = 5 OrElse SelectedReportTab = 7 OrElse SelectedReportTab = 13 OrElse SelectedReportTab = 14 OrElse SelectedReportTab = 15 OrElse SelectedReportTab = 17 OrElse SelectedReportTab = 18
+                Return SelectedReportTab = 5 OrElse SelectedReportTab = 7 OrElse SelectedReportTab = 13 OrElse SelectedReportTab = 14 OrElse SelectedReportTab = 15 OrElse SelectedReportTab = 17 OrElse SelectedReportTab = 18 OrElse SelectedReportTab = 19 OrElse SelectedReportTab = 20 OrElse SelectedReportTab = 21 OrElse SelectedReportTab = 22
+            End Get
+        End Property
+
+        Public ReadOnly Property WarehouseFilterLabel As String
+            Get
+                Return If(SelectedReportTab = 21 OrElse SelectedReportTab = 22, "من مخزن (الصادر):", "الفرع / المخزن:")
+            End Get
+        End Property
+
+        Public ReadOnly Property ShowToWarehouseFilter As Boolean
+            Get
+                Return SelectedReportTab = 21 OrElse SelectedReportTab = 22
             End Get
         End Property
 
         Public ReadOnly Property ShowProductFilter As Boolean
             Get
-                Return SelectedReportTab = 7
+                Return SelectedReportTab = 7 OrElse SelectedReportTab = 19 OrElse SelectedReportTab = 20 OrElse SelectedReportTab = 22
             End Get
         End Property
 
         Public ReadOnly Property ShowDeliveryStatusFilter As Boolean
             Get
                 Return SelectedReportTab = 17 OrElse SelectedReportTab = 18
+            End Get
+        End Property
+
+        Public ReadOnly Property ShowTransferStatusFilter As Boolean
+            Get
+                Return SelectedReportTab = 21 OrElse SelectedReportTab = 22
             End Get
         End Property
 
@@ -352,6 +497,26 @@ Namespace ViewModels
             End Get
             Set(value As Integer)
                 SetProperty(_selectedWarehouseID, value)
+            End Set
+        End Property
+
+        Private _toWarehouses As ObservableCollection(Of Warehouse)
+        Public Property ToWarehouses As ObservableCollection(Of Warehouse)
+            Get
+                Return _toWarehouses
+            End Get
+            Set(value As ObservableCollection(Of Warehouse))
+                SetProperty(_toWarehouses, value)
+            End Set
+        End Property
+
+        Private _selectedToWarehouseID As Integer = 0
+        Public Property SelectedToWarehouseID As Integer
+            Get
+                Return _selectedToWarehouseID
+            End Get
+            Set(value As Integer)
+                SetProperty(_selectedToWarehouseID, value)
             End Set
         End Property
 
@@ -402,7 +567,7 @@ Namespace ViewModels
         ' =======================================================
         Public Sub ApplyPartnerFilter(Optional searchText As String = "")
             Dim baseList As IEnumerable(Of Partner) = _allPartners
-            If SelectedReportTab = 15 Then
+            If SelectedReportTab = 15 OrElse SelectedReportTab = 19 OrElse SelectedReportTab = 20 Then
                 baseList = _allPartners.Where(Function(p) p.PartnerID = 0 OrElse
                                                           String.Equals(p.PartnerType, "Supplier", StringComparison.OrdinalIgnoreCase) OrElse
                                                           String.Equals(p.PartnerType, "Both", StringComparison.OrdinalIgnoreCase) OrElse
@@ -427,15 +592,32 @@ Namespace ViewModels
         End Sub
 
         Public Sub ApplyProductFilter(Optional searchText As String = "")
+            Dim includeAllOption As Boolean = (SelectedReportTab = 19 OrElse SelectedReportTab = 20 OrElse SelectedReportTab = 22)
+            Dim onlyRawAndNormal As Boolean = (SelectedReportTab = 19 OrElse SelectedReportTab = 20)
+
+            Dim baseList As IEnumerable(Of Product) = _allProducts
+            If onlyRawAndNormal Then
+                baseList = baseList.Where(Function(p) p.ProductType = 0 OrElse p.ProductType = 1)
+            End If
+
+            Dim resultList As New List(Of Product)()
+            If includeAllOption AndAlso String.IsNullOrWhiteSpace(searchText) Then
+                resultList.Add(New Product() With {
+                    .ProductID = 0,
+                    .ProductName = If(onlyRawAndNormal, "الكل (جميع الأصناف الخام والعادية)", "الكل (جميع الأصناف)")
+                })
+            End If
+
             If String.IsNullOrWhiteSpace(searchText) Then
-                Products = New ObservableCollection(Of Product)(_allProducts)
+                resultList.AddRange(baseList)
             Else
                 Dim lower = searchText.Trim().ToLower()
-                Dim filtered = _allProducts.Where(Function(p) (p.ProductName IsNot Nothing AndAlso p.ProductName.ToLower().Contains(lower)) OrElse
-                                                             (p.ProductNameEn IsNot Nothing AndAlso p.ProductNameEn.ToLower().Contains(lower)) OrElse
-                                                             (p.Barcode IsNot Nothing AndAlso p.Barcode.ToLower().Contains(lower))).ToList()
-                Products = New ObservableCollection(Of Product)(filtered)
+                resultList.AddRange(baseList.Where(Function(p) (p.ProductName IsNot Nothing AndAlso p.ProductName.ToLower().Contains(lower)) OrElse
+                                                               (p.ProductNameEn IsNot Nothing AndAlso p.ProductNameEn.ToLower().Contains(lower)) OrElse
+                                                               (p.Barcode IsNot Nothing AndAlso p.Barcode.ToLower().Contains(lower))))
             End If
+
+            Products = New ObservableCollection(Of Product)(resultList)
             OnPropertyChanged(NameOf(Products))
         End Sub
 
@@ -448,6 +630,17 @@ Namespace ViewModels
                 Warehouses = New ObservableCollection(Of Warehouse)(filtered)
             End If
             OnPropertyChanged(NameOf(Warehouses))
+        End Sub
+
+        Public Sub ApplyToWarehouseFilter(Optional searchText As String = "")
+            If String.IsNullOrWhiteSpace(searchText) Then
+                ToWarehouses = New ObservableCollection(Of Warehouse)(_allWarehouses)
+            Else
+                Dim lower = searchText.Trim().ToLower()
+                Dim filtered = _allWarehouses.Where(Function(w) w.WarehouseName IsNot Nothing AndAlso w.WarehouseName.ToLower().Contains(lower)).ToList()
+                ToWarehouses = New ObservableCollection(Of Warehouse)(filtered)
+            End If
+            OnPropertyChanged(NameOf(ToWarehouses))
         End Sub
 
         ' =======================================================
@@ -1119,6 +1312,34 @@ Namespace ViewModels
                             title:="📦 تقرير طلبات التوصيل (حسب تاريخ الطلب)",
                             subtitlePrefix:="عرض الطلبات المرتبطة بالتوصيل المؤقت حسب تاريخ إنشاء الفاتورة"
                         )
+
+                    Case 19 ' تفاصيل مشتريات المواد الخام والعادية
+                        CurrentReportTitle = "🛒 تفاصيل مشتريات المواد الخام والعادية"
+                        CurrentReportSubtitle = $"تفاصيل الكميات وأرقام فواتير المشتريات وأسعار الوحدة من {SelectedStartDate:yyyy/MM/dd} إلى {SelectedEndDate:yyyy/MM/dd}"
+                        For Each item In _rawPurchasesDetailedReport.Load(SelectedStartDate, SelectedEndDate, SelectedProductID, SelectedPartnerID, SelectedWarehouseID)
+                            _allReportData.Add(item)
+                        Next
+
+                    Case 20 ' ملخص مشتريات المواد الخام والعادية (مجمع)
+                        CurrentReportTitle = "📦 ملخص مشتريات الخام والعادية (مجمّع حسب الصنف)"
+                        CurrentReportSubtitle = $"إجمالي الكميات ومتوسط سعر الوحدة وإجمالي الشراء لكل صنف من {SelectedStartDate:yyyy/MM/dd} إلى {SelectedEndDate:yyyy/MM/dd}"
+                        For Each item In _rawPurchasesSummaryReport.Load(SelectedStartDate, SelectedEndDate, SelectedProductID, SelectedPartnerID, SelectedWarehouseID)
+                            _allReportData.Add(item)
+                        Next
+
+                    Case 21 ' تقرير سندات التحويلات المخزنية التفصيلي
+                        CurrentReportTitle = "🚚 تقرير سندات التحويلات المخزنية"
+                        CurrentReportSubtitle = $"عرض السندات حسب الرقم والجهة الصادرة/الواردة والتكلفة والملاحظات من {SelectedStartDate:yyyy/MM/dd} إلى {SelectedEndDate:yyyy/MM/dd}"
+                        For Each item In _transfersDetailedReport.Load(SelectedStartDate, SelectedEndDate, SelectedWarehouseID, SelectedToWarehouseID, TransferStatusFilter)
+                            _allReportData.Add(item)
+                        Next
+
+                    Case 22 ' تقرير التحويلات المخزنية مجمّع بالأصناف
+                        CurrentReportTitle = "📊 تقرير التحويلات المخزنية (مجمّع حسب الأصناف)"
+                        CurrentReportSubtitle = $"إجمالي الكميات وتكاليف الأصناف المحوّلة من {SelectedStartDate:yyyy/MM/dd} إلى {SelectedEndDate:yyyy/MM/dd}"
+                        For Each item In _transfersByProductReport.Load(SelectedStartDate, SelectedEndDate, SelectedWarehouseID, SelectedToWarehouseID, SelectedProductID, TransferStatusFilter)
+                            _allReportData.Add(item)
+                        Next
                 End Select
 
                 BuildHeadersAndRowsForActiveReport()
@@ -1336,6 +1557,26 @@ Namespace ViewModels
                     SummaryMetrics.Add(CreateMetric("قيمة الطلبات الموصّلة", $"{deliveredValue:N2}", If(totalNet <> deliveredValue, $"إجمالي كل الطلبات: {totalNet:N2}", $"الخصومات: {list.Sum(Function(x) x.Discount):N2}"), "💰", "#0284C7", "#F0F9FF", "#BAE6FD"))
                     SummaryMetrics.Add(CreateMetric("إجمالي قيمة الطلبات", $"{totalNet:N2}", $"{list.Count:N0} فاتورة توصيل | {uniqueCustomers:N0} عميل", "🧾", "#2563EB", "#EFF6FF", "#BFDBFE"))
                     SummaryMetrics.Add(CreateMetric("المحصل / المتبقي", $"{totalPaid:N2}", $"المتبقي الآجل: {totalRem:N2}", "💳", If(totalRem > 0, "#E11D48", "#7C3AED"), If(totalRem > 0, "#FFF1F2", "#F5F3FF"), If(totalRem > 0, "#FECDD3", "#DDD6FE")))
+
+                Case 19
+                    For Each m In _rawPurchasesDetailedReport.BuildSummaryMetrics(items.OfType(Of RawPurchaseDetailedItem)())
+                        SummaryMetrics.Add(m)
+                    Next
+
+                Case 20
+                    For Each m In _rawPurchasesSummaryReport.BuildSummaryMetrics(items.OfType(Of RawPurchaseSummaryItem)())
+                        SummaryMetrics.Add(m)
+                    Next
+
+                Case 21
+                    For Each m In _transfersDetailedReport.BuildSummaryMetrics(items.OfType(Of WarehouseTransferDetailedItem)())
+                        SummaryMetrics.Add(m)
+                    Next
+
+                Case 22
+                    For Each m In _transfersByProductReport.BuildSummaryMetrics(items.OfType(Of WarehouseTransferByProductItem)())
+                        SummaryMetrics.Add(m)
+                    Next
             End Select
         End Sub
 
@@ -1810,6 +2051,38 @@ Namespace ViewModels
                         row.Cells.Add(CreateBadgeCell(item.StatusText, 1.05, If(item.IsPosted, "#047857", "#B45309"), If(item.IsPosted, "#ECFDF5", "#FFFBEB"), If(item.IsPosted, "#A7F3D0", "#FDE68A")))
                         _allConvertedRows.Add(row)
                         idx += 1
+                    Next
+
+                Case 19
+                    For Each h In _rawPurchasesDetailedReport.BuildHeaders()
+                        CurrentReportHeaders.Add(h)
+                    Next
+                    For Each r In _rawPurchasesDetailedReport.BuildRows(_allReportData.OfType(Of RawPurchaseDetailedItem)())
+                        _allConvertedRows.Add(r)
+                    Next
+
+                Case 20
+                    For Each h In _rawPurchasesSummaryReport.BuildHeaders()
+                        CurrentReportHeaders.Add(h)
+                    Next
+                    For Each r In _rawPurchasesSummaryReport.BuildRows(_allReportData.OfType(Of RawPurchaseSummaryItem)())
+                        _allConvertedRows.Add(r)
+                    Next
+
+                Case 21
+                    For Each h In _transfersDetailedReport.BuildHeaders()
+                        CurrentReportHeaders.Add(h)
+                    Next
+                    For Each r In _transfersDetailedReport.BuildRows(_allReportData.OfType(Of WarehouseTransferDetailedItem)())
+                        _allConvertedRows.Add(r)
+                    Next
+
+                Case 22
+                    For Each h In _transfersByProductReport.BuildHeaders()
+                        CurrentReportHeaders.Add(h)
+                    Next
+                    For Each r In _transfersByProductReport.BuildRows(_allReportData.OfType(Of WarehouseTransferByProductItem)())
+                        _allConvertedRows.Add(r)
                     Next
             End Select
         End Sub

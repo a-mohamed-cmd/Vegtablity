@@ -4235,5 +4235,130 @@ Namespace Helpers
             End Try
         End Sub
 
+        ' ===================================================
+        ' Export Single StockTake / Wastage Voucher to CSV
+        ' ===================================================
+        Private Shared Sub ExportVoucherCsv(dialogTitle As String, defaultFileName As String, writeBody As Action(Of StreamWriter))
+            Dim dlg As New SaveFileDialog() With {
+                .Title = dialogTitle,
+                .Filter = "CSV Files (*.csv)|*.csv",
+                .FileName = defaultFileName
+            }
+            If dlg.ShowDialog() <> True Then Return
+
+            Using sw As New Global.System.IO.StreamWriter(dlg.FileName, False, New UTF8Encoding(True))
+                writeBody(sw)
+            End Using
+
+            If Global.System.IO.File.Exists(dlg.FileName) Then
+                Process.Start(New Diagnostics.ProcessStartInfo(dlg.FileName) With {.UseShellExecute = True})
+            End If
+        End Sub
+
+        Public Shared Sub ExportStockTakeVoucherToCsv(header As StockTakeHeader)
+            Try
+                If header Is Nothing OrElse header.StockTakeID <= 0 Then
+                    MessageBox.Show("يرجى حفظ أو اختيار ورقة جرد أولاً.", "تنبيه", MessageBoxButton.OK, MessageBoxImage.Warning)
+                    Return
+                End If
+                If header.Details Is Nothing OrElse header.Details.Count = 0 Then
+                    MessageBox.Show("لا توجد أصناف لتصديرها في ورقة الجرد.", "تنبيه", MessageBoxButton.OK, MessageBoxImage.Warning)
+                    Return
+                End If
+
+                ExportVoucherCsv(
+                    "تصدير ورقة الجرد - CSV",
+                    "جرد_" & header.StockTakeID & "_" & header.StockTakeDate.ToString("yyyyMMdd"),
+                    Sub(sw)
+                        sw.WriteLine(EscapeCsv("سند جرد وتسوية مخزون"))
+                        sw.WriteLine("رقم الجرد:," & EscapeCsv(header.StockTakeID))
+                        sw.WriteLine("التاريخ:," & EscapeCsv(header.StockTakeDate.ToString("yyyy/MM/dd HH:mm")))
+                        sw.WriteLine("المستودع:," & EscapeCsv(If(header.WarehouseName, "")))
+                        sw.WriteLine("الحالة:," & EscapeCsv(If(header.Status = "Approved", "معتمد", "مسودة")))
+                        If Not String.IsNullOrWhiteSpace(header.UserName) Then
+                            sw.WriteLine("المستخدم:," & EscapeCsv(header.UserName))
+                        End If
+                        If Not String.IsNullOrWhiteSpace(header.Notes) Then
+                            sw.WriteLine("ملاحظات:," & EscapeCsv(header.Notes))
+                        End If
+                        sw.WriteLine()
+                        sw.WriteLine("م,كود الصنف,اسم الصنف,الكمية الدفترية,الكمية الفعلية,فرق الكمية,تكلفة الوحدة,قيمة الفرق,حالة الجرد")
+
+                        Dim totalDiffVal As Decimal = 0D
+                        For i As Integer = 0 To header.Details.Count - 1
+                            Dim d = header.Details(i)
+                            totalDiffVal += d.DifferenceValue
+                            sw.WriteLine(String.Join(",", {
+                                (i + 1).ToString(),
+                                EscapeCsv(d.ProductCode),
+                                EscapeCsv(d.ProductName),
+                                d.SystemQuantity.ToString("0.###", Globalization.CultureInfo.InvariantCulture),
+                                d.ActualQuantity.ToString("0.###", Globalization.CultureInfo.InvariantCulture),
+                                d.DifferenceQuantity.ToString("0.###", Globalization.CultureInfo.InvariantCulture),
+                                d.CostPrice.ToString("0.###", Globalization.CultureInfo.InvariantCulture),
+                                d.DifferenceValue.ToString("0.###", Globalization.CultureInfo.InvariantCulture),
+                                EscapeCsv(If(d.IsCounted, "مجرود", "غير مجرود"))
+                            }))
+                        Next
+
+                        sw.WriteLine($",,,,,,إجمالي الفروقات المالية,{totalDiffVal.ToString("0.###", Globalization.CultureInfo.InvariantCulture)},")
+                    End Sub)
+            Catch ex As Exception
+                MessageBox.Show("خطأ أثناء تصدير ورقة الجرد إلى CSV: " & ex.Message, "خطأ", MessageBoxButton.OK, MessageBoxImage.Error)
+            End Try
+        End Sub
+
+        Public Shared Sub ExportWastageVoucherToCsv(header As WastageHeader)
+            Try
+                If header Is Nothing OrElse header.WastageID <= 0 Then
+                    MessageBox.Show("يرجى حفظ أو اختيار ورقة الهالك أولاً.", "تنبيه", MessageBoxButton.OK, MessageBoxImage.Warning)
+                    Return
+                End If
+                If header.Details Is Nothing OrElse header.Details.Count = 0 Then
+                    MessageBox.Show("لا توجد أصناف لتصديرها في ورقة الهالك.", "تنبيه", MessageBoxButton.OK, MessageBoxImage.Warning)
+                    Return
+                End If
+
+                ExportVoucherCsv(
+                    "تصدير ورقة الهالك - CSV",
+                    "هالك_" & header.WastageID & "_" & header.WastageDate.ToString("yyyyMMdd"),
+                    Sub(sw)
+                        sw.WriteLine(EscapeCsv("مستند هوالك وتوالف بضاعة"))
+                        sw.WriteLine("رقم المستند:," & EscapeCsv(header.WastageID))
+                        sw.WriteLine("التاريخ:," & EscapeCsv(header.WastageDate.ToString("yyyy/MM/dd HH:mm")))
+                        sw.WriteLine("المستودع:," & EscapeCsv(If(header.WarehouseName, "")))
+                        sw.WriteLine("الحالة:," & EscapeCsv(If(header.IsPosted, "مرحل", "مسودة")))
+                        If Not String.IsNullOrWhiteSpace(header.UserName) Then
+                            sw.WriteLine("المستخدم:," & EscapeCsv(header.UserName))
+                        End If
+                        If Not String.IsNullOrWhiteSpace(header.Notes) Then
+                            sw.WriteLine("ملاحظات:," & EscapeCsv(header.Notes))
+                        End If
+                        sw.WriteLine()
+                        sw.WriteLine("م,كود الصنف,اسم الصنف,الكمية التالفة,الرصيد المتاح,تكلفة الوحدة,الإجمالي,الرصيد بعد الخصم")
+
+                        Dim totalVal As Decimal = 0D
+                        For i As Integer = 0 To header.Details.Count - 1
+                            Dim d = header.Details(i)
+                            totalVal += d.TotalCost
+                            sw.WriteLine(String.Join(",", {
+                                (i + 1).ToString(),
+                                EscapeCsv(d.ProductCode),
+                                EscapeCsv(d.ProductName),
+                                d.Quantity.ToString("0.###", Globalization.CultureInfo.InvariantCulture),
+                                d.AvailableQuantity.ToString("0.###", Globalization.CultureInfo.InvariantCulture),
+                                d.CostPrice.ToString("0.###", Globalization.CultureInfo.InvariantCulture),
+                                d.TotalCost.ToString("0.###", Globalization.CultureInfo.InvariantCulture),
+                                d.BalanceAfter.ToString("0.###", Globalization.CultureInfo.InvariantCulture)
+                            }))
+                        Next
+
+                        sw.WriteLine($",,,,,إجمالي تكلفة الهالك,{totalVal.ToString("0.###", Globalization.CultureInfo.InvariantCulture)},")
+                    End Sub)
+            Catch ex As Exception
+                MessageBox.Show("خطأ أثناء تصدير ورقة الهالك إلى CSV: " & ex.Message, "خطأ", MessageBoxButton.OK, MessageBoxImage.Error)
+            End Try
+        End Sub
+
     End Class
 End Namespace

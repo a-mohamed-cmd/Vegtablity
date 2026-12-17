@@ -67,8 +67,41 @@ Namespace ViewModels
                 If _currentQuote IsNot Nothing Then
                     AddHandler _currentQuote.PropertyChanged, AddressOf OnQuotePropertyChanged
                 End If
+                NotifyActionButtonStates()
             End Set
         End Property
+
+        Public ReadOnly Property CanShowAddButton As Boolean
+            Get
+                Return CurrentPermissions IsNot Nothing AndAlso CurrentPermissions.CanAdd
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowSaveButton As Boolean
+            Get
+                Return CanExecuteSave(Nothing)
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowExportButtons As Boolean
+            Get
+                Return CanExport(Nothing)
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowImportButtons As Boolean
+            Get
+                Return CurrentPermissions IsNot Nothing AndAlso CurrentPermissions.CanAdd
+            End Get
+        End Property
+
+        Private Sub NotifyActionButtonStates()
+            OnPropertyChanged(NameOf(CanShowAddButton))
+            OnPropertyChanged(NameOf(CanShowSaveButton))
+            OnPropertyChanged(NameOf(CanShowExportButtons))
+            OnPropertyChanged(NameOf(CanShowImportButtons))
+            System.Windows.Input.CommandManager.InvalidateRequerySuggested()
+        End Sub
 
         Private _quoteDateText As String
         Public Property QuoteDateText As String
@@ -277,8 +310,9 @@ Namespace ViewModels
             PrevDetailsPageCommand = New RelayCommand(Sub() DetailsPage -= 1, Function() CanGoPrevDetails)
 
             LoadLookups()
-            ExecuteNew(Nothing)
             LoadPermissions("Quotes")
+            NotifyActionButtonStates()
+            ExecuteNew(Nothing)
         End Sub
 
         Private Sub LoadLookups()
@@ -458,6 +492,7 @@ Namespace ViewModels
                 OnPropertyChanged(NameOf(CanGoNextDetails))
                 OnPropertyChanged(NameOf(CanGoPrevDetails))
                 OnPropertyChanged(NameOf(DetailsTotalCount))
+                NotifyActionButtonStates()
             Catch ex As Exception
                 Errors.SnapMessageService.ShowError(ex, "خطأ في تحديث صفحات العرض", "QuoteViewModel")
             End Try
@@ -522,13 +557,16 @@ Namespace ViewModels
         End Sub
 
         Private Sub OnQuotePropertyChanged(sender As Object, e As PropertyChangedEventArgs)
-            System.Windows.Input.CommandManager.InvalidateRequerySuggested()
+            NotifyActionButtonStates()
         End Sub
 
         Private Function CanExecuteSave(parameter As Object) As Boolean
             If CurrentQuote Is Nothing Then Return False
-            If CurrentQuote.PartnerID = 0 Then Return False
-            If CurrentQuote.Details Is Nothing OrElse CurrentQuote.Details.Count = 0 Then Return False
+            If CurrentPermissions Is Nothing Then Return False
+            If CurrentQuote.QuoteID = 0 AndAlso Not CurrentPermissions.CanAdd Then Return False
+            If CurrentQuote.QuoteID > 0 AndAlso Not CurrentPermissions.CanEdit Then Return False
+            If CurrentQuote.PartnerID <= 0 Then Return False
+            If _allQuoteDetails Is Nothing OrElse Not _allQuoteDetails.Any(Function(d) d.ProductID > 0) Then Return False
             Return True
         End Function
 
@@ -555,9 +593,10 @@ Namespace ViewModels
         End Sub
 
         Private Function CanExport(parameter As Object) As Boolean
+            If CurrentPermissions Is Nothing OrElse Not CurrentPermissions.CanPrint Then Return False
             Return CurrentQuote IsNot Nothing AndAlso
                    _allQuoteDetails IsNot Nothing AndAlso
-                   _allQuoteDetails.Count > 0
+                   _allQuoteDetails.Any(Function(d) d.ProductID > 0)
         End Function
 
         Private Function GetCurrentCustomerName() As String
@@ -734,7 +773,7 @@ Namespace ViewModels
                 ApplyQuoteItemFilter("")
             End If
 
-            System.Windows.Input.CommandManager.InvalidateRequerySuggested()
+            NotifyActionButtonStates()
         End Sub
 
 

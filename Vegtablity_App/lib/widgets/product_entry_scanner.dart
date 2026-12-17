@@ -8,6 +8,7 @@ import '../errors/snap_message_service.dart';
 import '../providers/recipe_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:dio/dio.dart';
+import '../controls/numeric_math_box.dart';
 
 enum CatalogSearchMode {
   ingredients,    // مواد الوصفات (0, 1, 3) - sp_Product_GetForRecipeIngredients - "اختيار المواد من القائمة"
@@ -21,12 +22,20 @@ class ProductEntryScanner extends StatefulWidget {
   final Function(String) onBarcodeSubmitted;
   final Function(Map<String, dynamic>) onProductSelected;
   final CatalogSearchMode searchMode;
+  final int? warehouseId;
+  final bool includeManufactured;
+  final bool onlyPositiveStock;
+  final bool forStockTake;
 
   const ProductEntryScanner({
     super.key,
     required this.onBarcodeSubmitted,
     required this.onProductSelected,
     this.searchMode = CatalogSearchMode.ingredients,
+    this.warehouseId,
+    this.includeManufactured = false,
+    this.onlyPositiveStock = false,
+    this.forStockTake = false,
   });
 
   @override
@@ -288,9 +297,10 @@ class _ProductEntryScannerState extends State<ProductEntryScanner> {
                     const SizedBox(height: 10),
 
                     // Purchase Cost field
-                    TextFormField(
+                    NumericMathBox(
                       controller: purchasePriceController,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decimalPlaces: 3,
+                      textAlign: TextAlign.right,
                       style: const TextStyle(color: Colors.white),
                       decoration: const InputDecoration(
                         labelText: 'سعر التكلفة (الشراء)',
@@ -303,9 +313,10 @@ class _ProductEntryScannerState extends State<ProductEntryScanner> {
                     const SizedBox(height: 10),
 
                     // Sale Price field
-                    TextFormField(
+                    NumericMathBox(
                       controller: salePriceController,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decimalPlaces: 3,
+                      textAlign: TextAlign.right,
                       style: const TextStyle(color: Colors.white),
                       decoration: const InputDecoration(
                         labelText: 'سعر البيع (إن وجد)',
@@ -338,8 +349,8 @@ class _ProductEntryScannerState extends State<ProductEntryScanner> {
                             : _generateUniqueBarcode(recipeProvider.targetProducts))
                         : scannedBarcode.trim();
 
-                    final double purchasePrice = double.tryParse(purchasePriceController.text.trim()) ?? 0.0;
-                    final double salePrice = double.tryParse(salePriceController.text.trim()) ?? 0.0;
+                    final double purchasePrice = NumericMathBox.tryEvaluateExpression(purchasePriceController.text.trim()) ?? 0.0;
+                    final double salePrice = NumericMathBox.tryEvaluateExpression(salePriceController.text.trim()) ?? 0.0;
 
                     if (name.isEmpty) {
                       SnapMessageService.showWarning(
@@ -368,8 +379,12 @@ class _ProductEntryScannerState extends State<ProductEntryScanner> {
                             : 0;
 
                         try {
-                          await recipeProvider.loadRecipeIngredients();
-                          await recipeProvider.loadTargetProducts();
+                          await recipeProvider.loadRecipeIngredients(
+                            warehouseId: widget.warehouseId,
+                          );
+                          await recipeProvider.loadTargetProducts(
+                            warehouseId: widget.warehouseId,
+                          );
                         } catch (_) {}
 
                         if (widget.searchMode == CatalogSearchMode.targetProducts && newProdId > 0) {
@@ -427,6 +442,10 @@ class _ProductEntryScannerState extends State<ProductEntryScanner> {
           child: _CatalogSelector(
             apiService: apiService,
             searchMode: widget.searchMode,
+            warehouseId: widget.warehouseId,
+            includeManufactured: widget.includeManufactured,
+            onlyPositiveStock: widget.onlyPositiveStock,
+            forStockTake: widget.forStockTake,
             onSelected: (product) {
               Navigator.pop(context);
               widget.onProductSelected(product);
@@ -594,12 +613,20 @@ class _CatalogSelector extends StatefulWidget {
   final Function(Map<String, dynamic>) onSelected;
   final Function(String)? onQuickAddRequested;
   final CatalogSearchMode searchMode;
+  final int? warehouseId;
+  final bool includeManufactured;
+  final bool onlyPositiveStock;
+  final bool forStockTake;
 
   const _CatalogSelector({
     required this.apiService,
     required this.onSelected,
     this.onQuickAddRequested,
     this.searchMode = CatalogSearchMode.ingredients,
+    this.warehouseId,
+    this.includeManufactured = false,
+    this.onlyPositiveStock = false,
+    this.forStockTake = false,
   });
 
   @override
@@ -623,10 +650,18 @@ class _CatalogSelectorState extends State<_CatalogSelector> {
       final Response response;
       switch (widget.searchMode) {
         case CatalogSearchMode.ingredients:
-          response = await widget.apiService.getProductsForRecipeIngredients();
+          response = await widget.apiService.getProductsForRecipeIngredients(
+            warehouseId: widget.warehouseId,
+            includeManufactured: widget.includeManufactured,
+            onlyPositiveStock: widget.onlyPositiveStock,
+            forStockTake: widget.forStockTake,
+          );
           break;
         case CatalogSearchMode.targetProducts:
-          response = await widget.apiService.getProductsForRecipeTarget(includeAll: true);
+          response = await widget.apiService.getProductsForRecipeTarget(
+            warehouseId: widget.warehouseId,
+            includeAll: true,
+          );
           break;
         case CatalogSearchMode.purchase:
           response = await widget.apiService.getProductsForPurchase();
@@ -635,7 +670,17 @@ class _CatalogSelectorState extends State<_CatalogSelector> {
           response = await widget.apiService.getProductsForSales();
           break;
         case CatalogSearchMode.all:
-          response = await widget.apiService.getProducts();
+          if (widget.warehouseId != null &&
+              (widget.onlyPositiveStock || widget.includeManufactured || widget.forStockTake)) {
+            response = await widget.apiService.getProductsForRecipeIngredients(
+              warehouseId: widget.warehouseId,
+              includeManufactured: widget.includeManufactured,
+              onlyPositiveStock: widget.onlyPositiveStock,
+              forStockTake: widget.forStockTake,
+            );
+          } else {
+            response = await widget.apiService.getProducts();
+          }
           break;
       }
 

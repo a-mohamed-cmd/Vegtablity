@@ -5,6 +5,7 @@ import '../services/printer_service.dart';
 import '../providers/auth_provider.dart';
 import '../core/localization/app_localizations.dart';
 import '../errors/snap_message_service.dart';
+import '../controls/numeric_math_box.dart';
 
 class PrinterSettingsScreen extends StatefulWidget {
   const PrinterSettingsScreen({super.key});
@@ -268,11 +269,14 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
                       const SizedBox(height: 16),
                       Text(context.tr('ps_port_label'), textAlign: TextAlign.right),
                       const SizedBox(height: 8),
-                      TextField(
+                      NumericMathBox(
                         controller: _portController,
-                        keyboardType: TextInputType.number,
+                        decimalPlaces: 0,
+                        showCalcBadge: false,
+                        showMathToolbar: false,
                         textAlign: TextAlign.right,
-                        decoration: const InputDecoration(border: OutlineInputBorder(), hintText: '9100'),
+                        decoration: const InputDecoration(
+                            border: OutlineInputBorder(), hintText: '9100'),
                       ),
                       const SizedBox(height: 16),
                       Text(context.tr('ps_network_mode_label'), textAlign: TextAlign.right, style: const TextStyle(fontSize: 16, color: Colors.grey)),

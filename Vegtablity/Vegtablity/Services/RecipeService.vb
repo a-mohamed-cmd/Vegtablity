@@ -1,4 +1,5 @@
 Imports System.Data
+Imports System.Data.SqlClient
 Imports System.Xml.Linq
 Imports Dapper
 Imports Vegtablity.Models
@@ -70,11 +71,28 @@ Namespace Services
                 p.Add("@DetailsXML", xmlDoc.ToString())
                 p.Add("@WarehouseID", warehouseID)
                 p.Add("@YieldQty", yieldQty)
+                Dim currentUserId = If(Services.Session.CurrentUser IsNot Nothing AndAlso Services.Session.CurrentUser.UserID > 0, CType(Services.Session.CurrentUser.UserID, Integer?), Nothing)
+                If currentUserId.HasValue Then
+                    p.Add("@UserID", currentUserId.Value)
+                End If
 
-                Return conn.ExecuteScalar(Of Integer)(
-                    Helpers.StoredProcedures.SP_RECIPE_SAVE_XML,
-                    p,
-                    commandType:=CommandType.StoredProcedure)
+                Try
+                    Return conn.ExecuteScalar(Of Integer)(
+                        Helpers.StoredProcedures.SP_RECIPE_SAVE_XML,
+                        p,
+                        commandType:=CommandType.StoredProcedure)
+                Catch ex As SqlException When ex.Number = 8145 AndAlso currentUserId.HasValue
+                    Dim legacyParams As New DynamicParameters()
+                    legacyParams.Add("@ProductID", productID)
+                    legacyParams.Add("@Notes", notes)
+                    legacyParams.Add("@DetailsXML", xmlDoc.ToString())
+                    legacyParams.Add("@WarehouseID", warehouseID)
+                    legacyParams.Add("@YieldQty", yieldQty)
+                    Return conn.ExecuteScalar(Of Integer)(
+                        Helpers.StoredProcedures.SP_RECIPE_SAVE_XML,
+                        legacyParams,
+                        commandType:=CommandType.StoredProcedure)
+                End Try
             End Using
         End Function
 

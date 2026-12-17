@@ -4,6 +4,7 @@ import '../providers/shift_provider.dart';
 import '../providers/auth_provider.dart';
 import '../core/localization/app_localizations.dart';
 import '../errors/snap_message_service.dart';
+import '../controls/numeric_math_box.dart';
 import 'home_screen.dart';
 import 'login_screen.dart';
 
@@ -203,12 +204,12 @@ class _ShiftScreenState extends State<ShiftScreen> {
                 ),
                 const SizedBox(height: 20),
                 
-                TextField(
+                NumericMathBox(
                   controller: _cashController,
-                  keyboardType: TextInputType.number,
+                  decimalPlaces: 3,
                   textAlign: TextAlign.right,
                   decoration: InputDecoration(
-                    labelText: context.tr('shift_cash_label'), 
+                    labelText: context.tr('shift_cash_label'),
                     border: const OutlineInputBorder(),
                     prefixText: 'Kwd ',
                   ),

@@ -575,3 +575,37 @@ class InvoiceService:
         finally:
             conn.close()
 
+    def check_unpost_impact(self, inv_id: int) -> dict:
+        safe_default = {
+            "HasImpact": False,
+            "DownstreamSalesCount": 0,
+            "DownstreamOtherCount": 0,
+            "NegativeStockItemsCount": 0,
+            "AffectedProductNames": "",
+        }
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        try:
+            try:
+                cursor.execute(SP.INVOICE_CHECK_UNPOST_IMPACT, (inv_id,))
+                while cursor.description is None:
+                    if not cursor.nextset():
+                        break
+                if cursor.description is not None:
+                    cols = [c[0] for c in cursor.description]
+                    row = cursor.fetchone()
+                    if row:
+                        data = dict(zip(cols, row))
+                        return {
+                            "HasImpact": bool(data.get("HasImpact", False)),
+                            "DownstreamSalesCount": int(data.get("DownstreamSalesCount") or 0),
+                            "DownstreamOtherCount": int(data.get("DownstreamOtherCount") or 0),
+                            "NegativeStockItemsCount": int(data.get("NegativeStockItemsCount") or 0),
+                            "AffectedProductNames": str(data.get("AffectedProductNames") or ""),
+                        }
+            except Exception:
+                pass
+            return safe_default
+        finally:
+            conn.close()
+

@@ -746,4 +746,12 @@ Namespace Models
         Public Property Cells As New List(Of ReportCellInfo)()
     End Class
 
+    Public Class ReportNavItem
+        Public Property TabIndex As Integer
+        Public Property DisplayText As String = ""
+        Public Property Category As String = ""
+        Public Property CategoryAccent As String = "#2563EB"
+        Public Property RequiresTempOrder As Boolean = False
+    End Class
+
 End Namespace

@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/localization/app_localizations.dart';
+import '../../errors/snap_message_service.dart';
+import '../../models/warehouse_transfer_model.dart';
 import '../../providers/auth_provider.dart';
+import '../../services/printer_service.dart';
 import '../../viewmodels/warehouse_transfer_viewmodel.dart';
 import 'warehouse_transfer_screen.dart';
 
@@ -61,10 +64,434 @@ class _WarehouseTransfersListScreenState
     }
   }
 
+  Future<void> _confirmDirectPost(
+    WarehouseTransferViewModel vm,
+    int transferId,
+    String displayNumber,
+  ) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('ترحيل سند التحويل المخزني'),
+        content: Text(
+          'هل تريد ترحيل سند التحويل ($displayNumber) مباشرة الآن وتحديث الأرصدة والقيود المحاسبية؟',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('إلغاء'),
+          ),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF0F766E),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            icon: const Icon(Icons.check_circle_outline_rounded, size: 18),
+            label: Text(context.tr('trf_post')),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !mounted) return;
+
+    final ok = await vm.postTransferById(transferId);
+    if (!mounted) return;
+    if (ok) {
+      SnapMessageService.showSuccess(
+        context,
+        'تم ترحيل سند التحويل ($displayNumber) بنجاح.',
+      );
+      await _refresh();
+    } else if (vm.errorMessage != null) {
+      SnapMessageService.showErrorMessage(context, vm.errorMessage!);
+    }
+  }
+
+  Future<void> _printLoadedTransfer(WarehouseTransferViewModel vm) async {
+    final printer = context.read<PrinterService>();
+    final ok = await printer.printWarehouseTransfer(vm.buildPrintPayload());
+    if (!mounted) return;
+    if (ok) {
+      SnapMessageService.showSuccess(
+        context,
+        'تم إرسال السند للطابعة بنجاح.',
+      );
+    } else {
+      SnapMessageService.showWarning(
+        context,
+        'تعذر طباعة السند، يرجى التحقق من إعدادات الطابعة.',
+      );
+    }
+  }
+
+  Future<void> _printTransferDirect(
+    WarehouseTransferViewModel vm,
+    int transferId,
+  ) async {
+    final loaded = await vm.loadTransferById(transferId);
+    if (!mounted) return;
+    if (!loaded) {
+      if (vm.errorMessage != null) {
+        SnapMessageService.showErrorMessage(context, vm.errorMessage!);
+      }
+      return;
+    }
+    await _printLoadedTransfer(vm);
+  }
+
+  Future<void> _openTransferDetails(WarehouseTransferHeader summaryDoc) async {
+    final vm = context.read<WarehouseTransferViewModel>();
+    final loaded = await vm.loadTransferById(summaryDoc.transferID);
+    if (!mounted) return;
+    if (!loaded) {
+      if (vm.errorMessage != null) {
+        SnapMessageService.showErrorMessage(context, vm.errorMessage!);
+      }
+      return;
+    }
+
+    final auth = context.read<AuthProvider>();
+    final String displayNo = vm.transferNumber.isNotEmpty
+        ? vm.transferNumber
+        : '#${vm.transferID}';
+    final bool canEdit =
+        !vm.isPosted && (auth.isAdmin || auth.canEditWarehouseTransfer);
+    final bool canPrint = auth.isAdmin || auth.canPrintWarehouseTransfer;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) {
+        return DraggableScrollableSheet(
+          initialChildSize: 0.78,
+          minChildSize: 0.45,
+          maxChildSize: 0.94,
+          expand: false,
+          builder: (_, scrollController) {
+            return Container(
+              decoration: const BoxDecoration(
+                color: Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+              ),
+              child: Column(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [Color(0xFF0F766E), Color(0xFF0D9488)],
+                        begin: Alignment.topRight,
+                        end: Alignment.bottomLeft,
+                      ),
+                      borderRadius:
+                          BorderRadius.vertical(top: Radius.circular(22)),
+                    ),
+                    child: Column(
+                      children: [
+                        Container(
+                          width: 42,
+                          height: 4,
+                          margin: const EdgeInsets.only(bottom: 10),
+                          decoration: BoxDecoration(
+                            color: Colors.white54,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'تفاصيل التحويل المخزني $displayNo',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 16,
+                                ),
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: vm.isPosted
+                                    ? const Color(0xFFD1FAE5)
+                                    : const Color(0xFFFEF3C7),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Text(
+                                vm.isPosted
+                                    ? context.tr('trf_posted')
+                                    : context.tr('trf_draft'),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                  color: vm.isPosted
+                                      ? const Color(0xFF065F46)
+                                      : const Color(0xFF92400E),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    child: ListView(
+                      controller: scrollController,
+                      padding: const EdgeInsets.all(14),
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: const Color(0xFFE2E8F0)),
+                          ),
+                          child: Column(
+                            children: [
+                              _detailRow(
+                                Icons.calendar_today_rounded,
+                                'تاريخ التحويل',
+                                vm.transferDate
+                                    .toIso8601String()
+                                    .split('T')
+                                    .first,
+                              ),
+                              const Divider(height: 16),
+                              _detailRow(
+                                Icons.outbox_rounded,
+                                'من مستودع',
+                                vm.fromWarehouseName,
+                              ),
+                              const Divider(height: 16),
+                              _detailRow(
+                                Icons.move_to_inbox_rounded,
+                                'إلى مستودع',
+                                vm.toWarehouseName,
+                              ),
+                              if ((vm.createdByName ?? '').isNotEmpty) ...[
+                                const Divider(height: 16),
+                                _detailRow(
+                                  Icons.person_outline_rounded,
+                                  'بواسطة',
+                                  vm.createdByName!,
+                                ),
+                              ],
+                              if (vm.shiftID != null && vm.shiftID! > 0) ...[
+                                const Divider(height: 16),
+                                _detailRow(
+                                  Icons.schedule_rounded,
+                                  'رقم الوردية',
+                                  '#${vm.shiftID}',
+                                ),
+                              ],
+                              if ((vm.deviceName ?? '').isNotEmpty) ...[
+                                const Divider(height: 16),
+                                _detailRow(
+                                  Icons.devices_rounded,
+                                  'الجهاز القائم بالحفظ',
+                                  vm.deviceName!,
+                                ),
+                              ],
+                              if (vm.notes.trim().isNotEmpty) ...[
+                                const Divider(height: 16),
+                                _detailRow(
+                                  Icons.notes_rounded,
+                                  'الملاحظات',
+                                  vm.notes.trim(),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: const Color(0xFFE2E8F0)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text(
+                                    'الأصناف المحوّلة (${vm.items.length})',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 15,
+                                      color: Color(0xFF0F172A),
+                                    ),
+                                  ),
+                                  Text(
+                                    'الكمية: ${vm.totalQty.toStringAsFixed(2)} | التكلفة: ${vm.totalCost.toStringAsFixed(3)}',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 12.5,
+                                      color: Color(0xFF0F766E),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              ...vm.items.map((item) {
+                                return Container(
+                                  margin: const EdgeInsets.only(bottom: 8),
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFF8FAFC),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                        color: const Color(0xFFE2E8F0)),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              item.productName,
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 14,
+                                                color: Color(0xFF0F172A),
+                                              ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              '${item.barcode.isNotEmpty ? '${item.barcode} | ' : ''}${item.unitName} × ${item.quantity.toStringAsFixed(2)} @ ${item.unitCost.toStringAsFixed(3)}',
+                                              style: const TextStyle(
+                                                fontSize: 12,
+                                                color: Color(0xFF64748B),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      Text(
+                                        item.totalCost.toStringAsFixed(3),
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          color: Color(0xFF0F766E),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              }),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.06),
+                          blurRadius: 8,
+                          offset: const Offset(0, -2),
+                        ),
+                      ],
+                    ),
+                    child: SafeArea(
+                      top: false,
+                      child: Row(
+                        children: [
+                          if (canEdit)
+                            Expanded(
+                              child: ElevatedButton.icon(
+                                onPressed: () async {
+                                  Navigator.pop(sheetCtx);
+                                  await _confirmDirectPost(
+                                      vm, vm.transferID, displayNo);
+                                },
+                                icon: const Icon(
+                                    Icons.check_circle_outline_rounded),
+                                label: Text(context.tr('trf_post')),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF0F766E),
+                                  foregroundColor: Colors.white,
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 12),
+                                ),
+                              ),
+                            ),
+                          if (canEdit && canPrint) const SizedBox(width: 10),
+                          if (canPrint)
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: () => _printLoadedTransfer(vm),
+                                icon: const Icon(Icons.print_rounded),
+                                label: Text(context.tr('trf_print')),
+                                style: OutlinedButton.styleFrom(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 12),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _detailRow(IconData icon, String label, String value) {
+    return Row(
+      children: [
+        Icon(icon, size: 17, color: const Color(0xFF0F766E)),
+        const SizedBox(width: 8),
+        Text(
+          '$label:',
+          style: const TextStyle(
+            fontSize: 13,
+            color: Color(0xFF64748B),
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            style: const TextStyle(
+              fontSize: 13.5,
+              color: Color(0xFF0F172A),
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
     final vm = context.watch<WarehouseTransferViewModel>();
+    final bool hasSearch = _searchController.text.trim().isNotEmpty;
+    final bool canDirectPost = auth.isAdmin || auth.canEditWarehouseTransfer;
+    final bool canPrintCard = auth.isAdmin || auth.canPrintWarehouseTransfer;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF4F7FA),
@@ -85,19 +512,21 @@ class _WarehouseTransfersListScreenState
         foregroundColor: Colors.white,
         elevation: 0,
         actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            onPressed: _refresh,
-          ),
+          if (!vm.isLoadingList)
+            IconButton(
+              tooltip: 'تحديث السجل',
+              icon: const Icon(Icons.refresh),
+              onPressed: _refresh,
+            ),
         ],
       ),
-      floatingActionButton: auth.canAddWarehouseTransfer
-          ? FloatingActionButton.extended(
+      floatingActionButton: (auth.isAdmin || auth.canAddWarehouseTransfer)
+          ? FloatingActionButton(
+              tooltip: context.tr('trf_new'),
               onPressed: () => _openEditor(),
               backgroundColor: const Color(0xFF0F766E),
               foregroundColor: Colors.white,
-              icon: const Icon(Icons.add),
-              label: Text(context.tr('trf_new')),
+              child: const Icon(Icons.add),
             )
           : null,
       body: Column(
@@ -109,18 +538,30 @@ class _WarehouseTransfersListScreenState
               children: [
                 TextField(
                   controller: _searchController,
+                  onChanged: (_) => setState(() {}),
                   decoration: InputDecoration(
-                    hintText: 'ابحث برقم السند أو المستودع أو الملاحظات...',
+                    hintText: 'ابحث برقم التحويل لأي مدة (مثال: 15 أو #15)...',
                     prefixIcon: const Icon(Icons.search, color: Color(0xFF0F766E)),
-                    suffixIcon: _searchController.text.isNotEmpty
-                        ? IconButton(
+                    suffixIcon: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (hasSearch)
+                          IconButton(
                             icon: const Icon(Icons.clear),
                             onPressed: () {
                               _searchController.clear();
+                              setState(() {});
                               _refresh();
                             },
-                          )
-                        : null,
+                          ),
+                        IconButton(
+                          tooltip: 'بحث',
+                          icon: const Icon(Icons.arrow_circle_left_outlined,
+                              color: Color(0xFF0F766E)),
+                          onPressed: _refresh,
+                        ),
+                      ],
+                    ),
                     filled: true,
                     fillColor: const Color(0xFFF8FAFC),
                     contentPadding: const EdgeInsets.symmetric(
@@ -132,7 +573,7 @@ class _WarehouseTransfersListScreenState
                   ),
                   onSubmitted: (_) => _refresh(),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 Row(
                   children: [
                     _buildFilterChip('الكل', null),
@@ -140,6 +581,27 @@ class _WarehouseTransfersListScreenState
                     _buildFilterChip(context.tr('trf_posted'), 1),
                     const SizedBox(width: 8),
                     _buildFilterChip(context.tr('trf_draft'), 0),
+                    const Spacer(),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: hasSearch
+                            ? const Color(0xFFEFF6FF)
+                            : const Color(0xFFF0FDFA),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        hasSearch ? 'كل الفترات' : 'الشهر الحالي',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: hasSearch
+                              ? const Color(0xFF1D4ED8)
+                              : const Color(0xFF0F766E),
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ],
@@ -175,23 +637,33 @@ class _WarehouseTransfersListScreenState
                               return Padding(
                                 padding: const EdgeInsets.symmetric(vertical: 12),
                                 child: Center(
-                                  child: OutlinedButton(
-                                    onPressed: vm.isLoadingList
-                                        ? null
-                                        : () => vm.fetchTransfers(
-                                              page: vm.pageNumber + 1,
-                                              append: true,
-                                              statusFilter: _statusFilter,
-                                              searchText: _searchController.text
-                                                  .trim(),
-                                            ),
-                                    child: const Text('تحميل المزيد'),
-                                  ),
+                                  child: vm.isLoadingList
+                                      ? const SizedBox(
+                                          width: 24,
+                                          height: 24,
+                                          child: CircularProgressIndicator(
+                                              strokeWidth: 2.2),
+                                        )
+                                      : IconButton.outlined(
+                                          tooltip: 'تحميل المزيد من التحويلات',
+                                          onPressed: () => vm.fetchTransfers(
+                                            page: vm.pageNumber + 1,
+                                            append: true,
+                                            statusFilter: _statusFilter,
+                                            searchText:
+                                                _searchController.text.trim(),
+                                          ),
+                                          icon: const Icon(
+                                              Icons.expand_more_rounded),
+                                        ),
                                 ),
                               );
                             }
 
                             final doc = vm.transfers[index];
+                            final String displayNo = doc.transferNumber.isNotEmpty
+                                ? doc.transferNumber
+                                : '#${doc.transferID}';
                             return Card(
                               margin: const EdgeInsets.only(bottom: 10),
                               elevation: 1.5,
@@ -205,8 +677,7 @@ class _WarehouseTransfersListScreenState
                               ),
                               child: InkWell(
                                 borderRadius: BorderRadius.circular(14),
-                                onTap: () =>
-                                    _openEditor(transferId: doc.transferID),
+                                onTap: () => _openTransferDetails(doc),
                                 child: Padding(
                                   padding: const EdgeInsets.all(14),
                                   child: Column(
@@ -214,19 +685,79 @@ class _WarehouseTransfersListScreenState
                                         CrossAxisAlignment.start,
                                     children: [
                                       Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.spaceBetween,
                                         children: [
-                                          Text(
-                                            doc.transferNumber.isNotEmpty
-                                                ? doc.transferNumber
-                                                : '#${doc.transferID}',
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.bold,
-                                              fontSize: 16,
-                                              color: Color(0xFF0F172A),
+                                          Expanded(
+                                            child: Text(
+                                              displayNo,
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 16,
+                                                color: Color(0xFF0F172A),
+                                              ),
                                             ),
                                           ),
+                                          if (canPrintCard)
+                                            IconButton(
+                                              tooltip: context.tr('trf_print'),
+                                              padding: EdgeInsets.zero,
+                                              constraints: const BoxConstraints(
+                                                minWidth: 34,
+                                                minHeight: 34,
+                                              ),
+                                              icon: const Icon(
+                                                Icons.print_rounded,
+                                                color: Color(0xFF475569),
+                                                size: 21,
+                                              ),
+                                              onPressed: vm.isSaving
+                                                  ? null
+                                                  : () => _printTransferDirect(
+                                                        vm,
+                                                        doc.transferID,
+                                                      ),
+                                            ),
+                                          if (!doc.isPosted && canDirectPost) ...[
+                                            IconButton(
+                                              tooltip: 'تعديل السند',
+                                              padding: EdgeInsets.zero,
+                                              constraints: const BoxConstraints(
+                                                minWidth: 34,
+                                                minHeight: 34,
+                                              ),
+                                              icon: const Icon(
+                                                Icons.edit_outlined,
+                                                color: Color(0xFFD97706),
+                                                size: 22,
+                                              ),
+                                              onPressed: vm.isSaving
+                                                  ? null
+                                                  : () => _openEditor(
+                                                        transferId:
+                                                            doc.transferID,
+                                                      ),
+                                            ),
+                                            IconButton(
+                                              tooltip: 'ترحيل مباشر',
+                                              padding: EdgeInsets.zero,
+                                              constraints: const BoxConstraints(
+                                                minWidth: 34,
+                                                minHeight: 34,
+                                              ),
+                                              icon: const Icon(
+                                                Icons.check_circle_outline_rounded,
+                                                color: Color(0xFF0F766E),
+                                                size: 24,
+                                              ),
+                                              onPressed: vm.isSaving
+                                                  ? null
+                                                  : () => _confirmDirectPost(
+                                                        vm,
+                                                        doc.transferID,
+                                                        displayNo,
+                                                      ),
+                                            ),
+                                          ],
+                                          const SizedBox(width: 4),
                                           Container(
                                             padding: const EdgeInsets.symmetric(
                                                 horizontal: 10, vertical: 4),
@@ -272,9 +803,11 @@ class _WarehouseTransfersListScreenState
                                         ],
                                       ),
                                       const SizedBox(height: 8),
-                                      Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.spaceBetween,
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 4,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
                                         children: [
                                           Text(
                                             doc.transferDate.split(' ').first,
@@ -282,15 +815,101 @@ class _WarehouseTransfersListScreenState
                                                 fontSize: 12,
                                                 color: Color(0xFF64748B)),
                                           ),
-                                          Text(
-                                            'الكمية: ${doc.totalQty.toStringAsFixed(2)}  |  التكلفة: ${doc.totalCost.toStringAsFixed(2)}',
-                                            style: const TextStyle(
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.bold,
-                                              color: Color(0xFF0F766E),
+                                          if (doc.shiftID != null &&
+                                              doc.shiftID! > 0)
+                                            Text(
+                                              '• وردية #${doc.shiftID}',
+                                              style: const TextStyle(
+                                                  fontSize: 11.5,
+                                                  color: Color(0xFF64748B)),
                                             ),
-                                          ),
                                         ],
+                                      ),
+                                      if ((doc.createdByName ?? '')
+                                              .trim()
+                                              .isNotEmpty ||
+                                          (doc.deviceName ?? '')
+                                              .trim()
+                                              .isNotEmpty) ...[
+                                        const SizedBox(height: 6),
+                                        Wrap(
+                                          spacing: 12,
+                                          runSpacing: 4,
+                                          crossAxisAlignment:
+                                              WrapCrossAlignment.center,
+                                          children: [
+                                            if ((doc.createdByName ?? '')
+                                                .trim()
+                                                .isNotEmpty)
+                                              Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  const Icon(
+                                                    Icons
+                                                        .person_outline_rounded,
+                                                    size: 14.5,
+                                                    color: Color(0xFF475569),
+                                                  ),
+                                                  const SizedBox(width: 4),
+                                                  Text(
+                                                    doc.createdByName!.trim(),
+                                                    style: const TextStyle(
+                                                      fontSize: 12,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                      color: Color(0xFF334155),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            if ((doc.deviceName ?? '')
+                                                .trim()
+                                                .isNotEmpty)
+                                              Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  const Icon(
+                                                    Icons.devices_rounded,
+                                                    size: 14.5,
+                                                    color: Color(0xFF0369A1),
+                                                  ),
+                                                  const SizedBox(width: 4),
+                                                  Text(
+                                                    doc.deviceName!.trim(),
+                                                    style: const TextStyle(
+                                                      fontSize: 12,
+                                                      fontWeight:
+                                                          FontWeight.w500,
+                                                      color: Color(0xFF0369A1),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                          ],
+                                        ),
+                                      ],
+                                      if ((doc.notes ?? '')
+                                          .trim()
+                                          .isNotEmpty) ...[
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          doc.notes!.trim(),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 11.5,
+                                            color: Color(0xFF64748B),
+                                          ),
+                                        ),
+                                      ],
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        'الكمية: ${doc.totalQty.toStringAsFixed(2)}  |  التكلفة: ${doc.totalCost.toStringAsFixed(2)}',
+                                        style: const TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.bold,
+                                          color: Color(0xFF0F766E),
+                                        ),
                                       ),
                                     ],
                                   ),

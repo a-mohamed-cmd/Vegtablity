@@ -8,6 +8,7 @@ class SyncViewModel extends ChangeNotifier {
   final OfflineSyncService _syncService;
 
   List<SyncQueueItemModel> _pendingInvoices = [];
+  List<SyncQueueItemModel> _pendingTransfers = [];
   List<SyncQueueItemModel> _pendingVouchers = [];
   List<SyncQueueItemModel> _pendingWastages = [];
   List<SyncQueueItemModel> _pendingStockTakes = [];
@@ -41,24 +42,28 @@ class SyncViewModel extends ChangeNotifier {
   // ===========================================================================
 
   List<SyncQueueItemModel> get pendingInvoices => _pendingInvoices;
+  List<SyncQueueItemModel> get pendingTransfers => _pendingTransfers;
   List<SyncQueueItemModel> get pendingVouchers => _pendingVouchers;
   List<SyncQueueItemModel> get pendingWastages => _pendingWastages;
   List<SyncQueueItemModel> get pendingStockTakes => _pendingStockTakes;
 
   List<SyncQueueItemModel> get allPendingItems => [
         ..._pendingInvoices,
+        ..._pendingTransfers,
         ..._pendingVouchers,
         ..._pendingWastages,
         ..._pendingStockTakes,
       ];
 
   int get invoicesCount => _pendingInvoices.length;
+  int get transfersCount => _pendingTransfers.length;
   int get vouchersCount => _pendingVouchers.length;
   int get wastagesCount => _pendingWastages.length;
   int get stockTakesCount => _pendingStockTakes.length;
 
   int get totalPendingCount =>
       _pendingInvoices.length +
+      _pendingTransfers.length +
       _pendingVouchers.length +
       _pendingWastages.length +
       _pendingStockTakes.length;
@@ -83,6 +88,8 @@ class SyncViewModel extends ChangeNotifier {
     switch (category) {
       case SyncCategoryType.invoice:
         return _pendingInvoices;
+      case SyncCategoryType.warehouseTransfer:
+        return _pendingTransfers;
       case SyncCategoryType.voucher:
         return _pendingVouchers;
       case SyncCategoryType.wastage:
@@ -99,6 +106,9 @@ class SyncViewModel extends ChangeNotifier {
   Future<void> loadAllQueues() async {
     _pendingInvoices = await _syncService.loadQueueItemsByCategory(
         SyncCategoryType.invoice,
+        isAr: _isAr);
+    _pendingTransfers = await _syncService.loadQueueItemsByCategory(
+        SyncCategoryType.warehouseTransfer,
         isAr: _isAr);
     _pendingVouchers = await _syncService.loadQueueItemsByCategory(
         SyncCategoryType.voucher,
@@ -253,6 +263,7 @@ class SyncViewModel extends ChangeNotifier {
 
     for (final category in [
       SyncCategoryType.invoice,
+      SyncCategoryType.warehouseTransfer,
       SyncCategoryType.voucher,
       SyncCategoryType.wastage,
       SyncCategoryType.stocktake,

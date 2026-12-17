@@ -72,4 +72,16 @@ async def get_payment_accounts():
         )
 
 
+@router.get("/inventory-costing", response_model=dict)
+async def get_inventory_costing_settings():
+    service = SettingsService()
+    try:
+        return service.get_inventory_costing_settings()
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"خطأ أثناء جلب إعدادات تكلفة المخزون: {str(e)}"
+        )
+
+
 

@@ -1,5 +1,6 @@
 import json
-from datetime import datetime
+from calendar import monthrange
+from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 from fastapi import HTTPException, status
 
@@ -43,12 +44,25 @@ class TransferService:
         status_filter: Optional[int] = None,
         search_text: Optional[str] = None,
     ) -> Dict[str, Any]:
+        clean_search = (search_text or "").strip() or None
+        if clean_search and clean_search.startswith("#") and clean_search[1:].strip().isdigit():
+            clean_search = clean_search[1:].strip()
+
+        # عند عدم البحث برقم التحويل، تُعرض تحويلات الشهر الحالي فقط؛ وعند البحث يُبحث لأي مدة
+        effective_from = from_date
+        effective_to = to_date
+        if not clean_search and not effective_from and not effective_to:
+            today = date.today()
+            last_day = monthrange(today.year, today.month)[1]
+            effective_from = f"{today.year:04d}-{today.month:02d}-01"
+            effective_to = f"{today.year:04d}-{today.month:02d}-{last_day:02d}"
+
         conn = get_db_connection()
         cursor = conn.cursor()
         try:
             cursor.execute(
                 SP.TRANSFER_GET_PAGED,
-                (page_number, page_size, from_date, to_date, warehouse_id, status_filter, search_text),
+                (page_number, page_size, effective_from, effective_to, warehouse_id, status_filter, clean_search),
             )
             cols = [c[0] for c in cursor.description] if cursor.description else []
             rows = []
@@ -145,13 +159,17 @@ class TransferService:
             if payload.ShiftID is not None and int(payload.ShiftID) > 0
             else None
         )
-        if resolved_shift_id is None and int(payload.TransferID or 0) == 0:
+        if resolved_shift_id is None:
             try:
                 active_shift = ShiftService().get_active_shift(user_id)
                 if active_shift and active_shift.get("Status") == "Open":
                     resolved_shift_id = active_shift.get("ShiftID")
             except Exception:
                 pass
+
+        resolved_device_name = (
+            (getattr(payload, "DeviceName", None) or device_name or "").strip() or None
+        )
 
         details_json = json.dumps(
             [
@@ -179,7 +197,7 @@ class TransferService:
                     resolved_shift_id,
                     payload.Notes,
                     1 if payload.IsPosted else 0,
-                    device_name,
+                    resolved_device_name,
                     payload.ClientRequestId,
                     details_json,
                 ),
@@ -214,6 +232,41 @@ class TransferService:
         except Exception:
             conn.rollback()
             raise
+        finally:
+            conn.close()
+
+    def check_unpost_impact(self, transfer_id: int) -> Dict[str, Any]:
+        safe_default: Dict[str, Any] = {
+            "HasImpact": False,
+            "DownstreamSalesCount": 0,
+            "DownstreamOtherCount": 0,
+            "NegativeStockItemsCount": 0,
+            "AffectedProductNames": "",
+        }
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        try:
+            try:
+                cursor.execute(SP.TRANSFER_CHECK_UNPOST_IMPACT, (transfer_id,))
+                while cursor.description is None:
+                    if not cursor.nextset():
+                        break
+                if cursor.description is not None:
+                    cols = [c[0] for c in cursor.description]
+                    row = cursor.fetchone()
+                    if row:
+                        data = dict(zip(cols, row))
+                        return {
+                            "HasImpact": bool(data.get("HasImpact", False)),
+                            "DownstreamSalesCount": int(data.get("DownstreamSalesCount") or 0),
+                            "DownstreamOtherCount": int(data.get("DownstreamOtherCount") or 0),
+                            "NegativeStockItemsCount": int(data.get("NegativeStockItemsCount") or 0),
+                            "AffectedProductNames": str(data.get("AffectedProductNames") or ""),
+                        }
+            except Exception:
+                # Fallback آمن للنسخ القديمة قبل إضافة sp_Transfer_CheckUnpostImpact
+                pass
+            return safe_default
         finally:
             conn.close()
 
