@@ -72,14 +72,16 @@ class _WarehouseTransfersListScreenState
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('ترحيل سند التحويل المخزني'),
+        title: Text(context.tr('trf_post_dialog_title')),
         content: Text(
-          'هل تريد ترحيل سند التحويل ($displayNumber) مباشرة الآن وتحديث الأرصدة والقيود المحاسبية؟',
+          context
+              .tr('trf_post_dialog_msg')
+              .replaceAll('{no}', displayNumber),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('إلغاء'),
+            child: Text(context.tr('st_cancel')),
           ),
           ElevatedButton.icon(
             style: ElevatedButton.styleFrom(
@@ -100,7 +102,7 @@ class _WarehouseTransfersListScreenState
     if (ok) {
       SnapMessageService.showSuccess(
         context,
-        'تم ترحيل سند التحويل ($displayNumber) بنجاح.',
+        context.tr('trf_post_success').replaceAll('{no}', displayNumber),
       );
       await _refresh();
     } else if (vm.errorMessage != null) {
@@ -115,12 +117,12 @@ class _WarehouseTransfersListScreenState
     if (ok) {
       SnapMessageService.showSuccess(
         context,
-        'تم إرسال السند للطابعة بنجاح.',
+        context.tr('trf_print_sent'),
       );
     } else {
       SnapMessageService.showWarning(
         context,
-        'تعذر طباعة السند، يرجى التحقق من إعدادات الطابعة.',
+        context.tr('trf_print_failed'),
       );
     }
   }
@@ -204,7 +206,9 @@ class _WarehouseTransfersListScreenState
                           children: [
                             Expanded(
                               child: Text(
-                                'تفاصيل التحويل المخزني $displayNo',
+                                context
+                                    .tr('trf_details_title')
+                                    .replaceAll('{no}', displayNo),
                                 style: const TextStyle(
                                   color: Colors.white,
                                   fontWeight: FontWeight.bold,
@@ -255,7 +259,7 @@ class _WarehouseTransfersListScreenState
                             children: [
                               _detailRow(
                                 Icons.calendar_today_rounded,
-                                'تاريخ التحويل',
+                                context.tr('trf_date_label'),
                                 vm.transferDate
                                     .toIso8601String()
                                     .split('T')
@@ -264,20 +268,20 @@ class _WarehouseTransfersListScreenState
                               const Divider(height: 16),
                               _detailRow(
                                 Icons.outbox_rounded,
-                                'من مستودع',
+                                context.tr('trf_from_wh_short'),
                                 vm.fromWarehouseName,
                               ),
                               const Divider(height: 16),
                               _detailRow(
                                 Icons.move_to_inbox_rounded,
-                                'إلى مستودع',
+                                context.tr('trf_to_wh_short'),
                                 vm.toWarehouseName,
                               ),
                               if ((vm.createdByName ?? '').isNotEmpty) ...[
                                 const Divider(height: 16),
                                 _detailRow(
                                   Icons.person_outline_rounded,
-                                  'بواسطة',
+                                  context.tr('trf_created_by'),
                                   vm.createdByName!,
                                 ),
                               ],
@@ -285,7 +289,7 @@ class _WarehouseTransfersListScreenState
                                 const Divider(height: 16),
                                 _detailRow(
                                   Icons.schedule_rounded,
-                                  'رقم الوردية',
+                                  context.tr('trf_shift_no'),
                                   '#${vm.shiftID}',
                                 ),
                               ],
@@ -293,7 +297,7 @@ class _WarehouseTransfersListScreenState
                                 const Divider(height: 16),
                                 _detailRow(
                                   Icons.devices_rounded,
-                                  'الجهاز القائم بالحفظ',
+                                  context.tr('trf_device_name'),
                                   vm.deviceName!,
                                 ),
                               ],
@@ -301,7 +305,7 @@ class _WarehouseTransfersListScreenState
                                 const Divider(height: 16),
                                 _detailRow(
                                   Icons.notes_rounded,
-                                  'الملاحظات',
+                                  context.tr('trf_notes_label'),
                                   vm.notes.trim(),
                                 ),
                               ],
@@ -324,7 +328,10 @@ class _WarehouseTransfersListScreenState
                                     MainAxisAlignment.spaceBetween,
                                 children: [
                                   Text(
-                                    'الأصناف المحوّلة (${vm.items.length})',
+                                    context
+                                        .tr('trf_transferred_items')
+                                        .replaceAll(
+                                            '{count}', '${vm.items.length}'),
                                     style: const TextStyle(
                                       fontWeight: FontWeight.bold,
                                       fontSize: 15,
@@ -332,7 +339,12 @@ class _WarehouseTransfersListScreenState
                                     ),
                                   ),
                                   Text(
-                                    'الكمية: ${vm.totalQty.toStringAsFixed(2)} | التكلفة: ${vm.totalCost.toStringAsFixed(3)}',
+                                    context
+                                        .tr('trf_qty_cost_summary')
+                                        .replaceAll('{qty}',
+                                            vm.totalQty.toStringAsFixed(2))
+                                        .replaceAll('{cost}',
+                                            vm.totalCost.toStringAsFixed(3)),
                                     style: const TextStyle(
                                       fontWeight: FontWeight.bold,
                                       fontSize: 12.5,
@@ -514,7 +526,7 @@ class _WarehouseTransfersListScreenState
         actions: [
           if (!vm.isLoadingList)
             IconButton(
-              tooltip: 'تحديث السجل',
+              tooltip: context.tr('trf_refresh_tooltip'),
               icon: const Icon(Icons.refresh),
               onPressed: _refresh,
             ),
@@ -540,7 +552,7 @@ class _WarehouseTransfersListScreenState
                   controller: _searchController,
                   onChanged: (_) => setState(() {}),
                   decoration: InputDecoration(
-                    hintText: 'ابحث برقم التحويل لأي مدة (مثال: 15 أو #15)...',
+                    hintText: context.tr('trf_search_hint'),
                     prefixIcon: const Icon(Icons.search, color: Color(0xFF0F766E)),
                     suffixIcon: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -555,7 +567,7 @@ class _WarehouseTransfersListScreenState
                             },
                           ),
                         IconButton(
-                          tooltip: 'بحث',
+                          tooltip: context.tr('trf_search_btn'),
                           icon: const Icon(Icons.arrow_circle_left_outlined,
                               color: Color(0xFF0F766E)),
                           onPressed: _refresh,
@@ -576,7 +588,7 @@ class _WarehouseTransfersListScreenState
                 const SizedBox(height: 8),
                 Row(
                   children: [
-                    _buildFilterChip('الكل', null),
+                    _buildFilterChip(context.tr('trf_filter_all'), null),
                     const SizedBox(width: 8),
                     _buildFilterChip(context.tr('trf_posted'), 1),
                     const SizedBox(width: 8),
@@ -592,7 +604,9 @@ class _WarehouseTransfersListScreenState
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Text(
-                        hasSearch ? 'كل الفترات' : 'الشهر الحالي',
+                        hasSearch
+                            ? context.tr('trf_period_all')
+                            : context.tr('trf_period_month'),
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.bold,
@@ -645,7 +659,8 @@ class _WarehouseTransfersListScreenState
                                               strokeWidth: 2.2),
                                         )
                                       : IconButton.outlined(
-                                          tooltip: 'تحميل المزيد من التحويلات',
+                                          tooltip:
+                                              context.tr('trf_load_more'),
                                           onPressed: () => vm.fetchTransfers(
                                             page: vm.pageNumber + 1,
                                             append: true,
@@ -718,7 +733,8 @@ class _WarehouseTransfersListScreenState
                                             ),
                                           if (!doc.isPosted && canDirectPost) ...[
                                             IconButton(
-                                              tooltip: 'تعديل السند',
+                                              tooltip:
+                                                  context.tr('trf_edit_tooltip'),
                                               padding: EdgeInsets.zero,
                                               constraints: const BoxConstraints(
                                                 minWidth: 34,
@@ -737,7 +753,8 @@ class _WarehouseTransfersListScreenState
                                                       ),
                                             ),
                                             IconButton(
-                                              tooltip: 'ترحيل مباشر',
+                                              tooltip: context.tr(
+                                                  'trf_post_direct_tooltip'),
                                               padding: EdgeInsets.zero,
                                               constraints: const BoxConstraints(
                                                 minWidth: 34,
@@ -818,7 +835,10 @@ class _WarehouseTransfersListScreenState
                                           if (doc.shiftID != null &&
                                               doc.shiftID! > 0)
                                             Text(
-                                              '• وردية #${doc.shiftID}',
+                                              context
+                                                  .tr('trf_card_shift')
+                                                  .replaceAll('{id}',
+                                                      '${doc.shiftID}'),
                                               style: const TextStyle(
                                                   fontSize: 11.5,
                                                   color: Color(0xFF64748B)),
@@ -904,7 +924,14 @@ class _WarehouseTransfersListScreenState
                                       ],
                                       const SizedBox(height: 6),
                                       Text(
-                                        'الكمية: ${doc.totalQty.toStringAsFixed(2)}  |  التكلفة: ${doc.totalCost.toStringAsFixed(2)}',
+                                        context
+                                            .tr('trf_card_qty_cost')
+                                            .replaceAll('{qty}',
+                                                doc.totalQty.toStringAsFixed(2))
+                                            .replaceAll(
+                                                '{cost}',
+                                                doc.totalCost
+                                                    .toStringAsFixed(2)),
                                         style: const TextStyle(
                                           fontSize: 13,
                                           fontWeight: FontWeight.bold,

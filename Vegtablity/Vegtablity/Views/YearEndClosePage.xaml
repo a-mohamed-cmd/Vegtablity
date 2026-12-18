@@ -4,6 +4,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
              xmlns:local="clr-namespace:Vegtablity.Views"
+             xmlns:controls="clr-namespace:Vegtablity.Controls"
              xmlns:converters="clr-namespace:Vegtablity.Helpers"
              mc:Ignorable="d" 
              d:DesignHeight="700" d:DesignWidth="1000"
@@ -24,11 +25,26 @@
         </Grid.RowDefinitions>
 
         <!-- Header -->
-        <TextBlock Text="الإقفال السنوي" FontSize="24" Foreground="#2c3e50" FontWeight="Bold" Margin="0,0,0,8" />
+        <Grid Margin="0,0,0,8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="الإقفال السنوي" FontSize="24" Foreground="#2c3e50" FontWeight="Bold" VerticalAlignment="Center" />
+            <Button Grid.Column="1"
+                    Content="🔄"
+                    Tag="تحديث معاينة الإقفال"
+                    ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                    Command="{Binding RefreshPreviewCommand}"
+                    Style="{DynamicResource ModernButtonStyle}"
+                    Background="#3B82F6"
+                    Padding="10,6"
+                    FontSize="15"/>
+        </Grid>
         <Separator Grid.Row="1" Margin="0,0,0,16"/>
 
         <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
-            <StackPanel MaxWidth="700" HorizontalAlignment="Center">
+            <StackPanel MaxWidth="760" HorizontalAlignment="Center">
 
                 <!-- Animation Intro -->
                 <StackPanel.Triggers>
@@ -47,13 +63,13 @@
                 </StackPanel.Triggers>
 
                 <!-- Warning Message -->
-                <Border Background="#fff3cd" BorderBrush="#ffeeba" BorderThickness="1" Padding="16" Margin="0,0,0,24" CornerRadius="8">
+                <Border Background="#fff3cd" BorderBrush="#ffeeba" BorderThickness="1" Padding="16" Margin="0,0,0,20" CornerRadius="8">
                     <StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                             <TextBlock Text="⚠️" FontSize="20" VerticalAlignment="Center" Margin="0,0,8,0"/>
                             <TextBlock Text="هام جداً: عملية إقفال السنة المالية" FontWeight="Bold" Foreground="#856404" FontSize="18" VerticalAlignment="Center"/>
                         </StackPanel>
-                        <TextBlock Text="هذه العملية ستقوم بتصفير جميع أرصدة الإيرادات والمصروفات حتى تاريخ الإقفال المحدد، وسيتم ترحيل صافي الربح أو الخسارة تلقائياً إلى حساب 'أرباح وخسائر مبقاة' في الميزانية العمومية. لا يمكن التراجع عن القيد المحاسبي بعد اعتماده." Foreground="#856404" TextWrapping="Wrap" FontSize="14" LineHeight="22"/>
+                        <TextBlock Text="هذه العملية ستقوم بتصفير جميع أرصدة الإيرادات والمصروفات وتكلفة المبيعات حتى تاريخ الإقفال المحدد، وسيتم ترحيل صافي الربح أو الخسارة تلقائياً إلى حساب 'أرباح وخسائر مرحلة / مبقاة' في الميزانية العمومية." Foreground="#856404" TextWrapping="Wrap" FontSize="14" LineHeight="22"/>
                     </StackPanel>
                 </Border>
 
@@ -63,48 +79,101 @@
                         <DropShadowEffect BlurRadius="10" ShadowDepth="2" Opacity="0.05" Color="Black"/>
                     </Border.Effect>
                     <StackPanel>
-                        <TextBlock Text="إعدادات الإقفال" FontSize="20" FontWeight="SemiBold" Foreground="#2c3e50" Margin="0,0,0,16"/>
+                        <TextBlock Text="إعدادات الإقفال" FontSize="20" FontWeight="SemiBold" Foreground="#2c3e50" Margin="0,0,0,14"/>
 
-                        <!-- Status Alert (If missing account) -->
-                        <TextBlock Text="{Binding StatusMessage}" Foreground="DarkRed" FontWeight="Bold" TextWrapping="Wrap" Margin="0,0,0,16"
-                                   Visibility="{Binding StatusMessage, Converter={StaticResource StringToVisConverter}}"/>
+                        <!-- Status Alert -->
+                        <Border Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="6" Padding="12,8" Margin="0,0,0,16"
+                                Visibility="{Binding StatusMessage, Converter={StaticResource StringToVisConverter}}">
+                            <TextBlock Text="{Binding StatusMessage}" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="#1E293B"/>
+                        </Border>
 
-                        <StackPanel Margin="0,0,0,24">
-                            <TextBlock Text="تاريخ الإقفال (حتى)" Foreground="#7f8c8d" FontSize="12" Margin="0,0,0,4"/>
-                            <TextBox Text="{Binding ClosingDateText, UpdateSourceTrigger=PropertyChanged}"
-                                     LostFocus="Date_LostFocus"
-                                     GotFocus="Date_GotFocus"
-                                     Width="300" HorizontalAlignment="Left" FontSize="16"
-                                     Style="{DynamicResource ModernTextBoxStyle}"
-                                     ToolTip="أدخل التاريخ: dd/MM/yyyy أو ddMMyyyy"/>
+                        <StackPanel Margin="0,0,0,20">
+                            <TextBlock Text="تاريخ الإقفال (حتى)" Foreground="#64748B" FontSize="12.5" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                            <controls:DateBoxControl SelectedDate="{Binding ClosingDate, Mode=TwoWay}"
+                                                     Width="220" Height="36" HorizontalAlignment="Left"
+                                                     ToolTip="أدخل تاريخ الإقفال: dd/MM/yyyy أو ddMMyyyy"/>
                         </StackPanel>
 
-                        <Separator Margin="0,0,0,24"/>
+                        <Separator Margin="0,0,0,18"/>
 
-                        <TextBlock Text="ملخص الإقفال المتوقع:" FontSize="16" Foreground="#7f8c8d" Margin="0,0,0,16"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+                            <TextBlock Text="ملخص الإقفال المتوقع:" FontSize="16" FontWeight="SemiBold" Foreground="#475569" VerticalAlignment="Center"/>
+                            <Border Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="10" Padding="8,2" Margin="10,0,0,0" VerticalAlignment="Center">
+                                <TextBlock FontSize="12" FontWeight="Bold" Foreground="#1D4ED8">
+                                    <Run Text="عدد الحسابات: "/>
+                                    <Run Text="{Binding ClosingAccountsCount, Mode=OneWay}"/>
+                                </TextBlock>
+                            </Border>
+                        </StackPanel>
 
-                        <Grid Margin="0,0,0,32">
+                        <!-- KPI Summary Grid -->
+                        <Grid Margin="0,0,0,18">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="10"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            
-                            <TextBlock Text="{Binding NetProfitLabel}" FontSize="16" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,16,0"/>
-                            <TextBlock Grid.Column="1" Text="{Binding NetProfitPreview, Converter={StaticResource AccountConverter}}" 
-                                       FontSize="24" FontWeight="Bold" VerticalAlignment="Center" 
-                                       Foreground="{DynamicResource PrimaryHueMidBrush}"/>
+
+                            <Border Grid.Column="0" Background="#F0FDF4" BorderBrush="#BBF7D0" BorderThickness="1" CornerRadius="8" Padding="12,10">
+                                <StackPanel>
+                                    <TextBlock Text="📈 إجمالي الإيرادات" FontSize="12" FontWeight="SemiBold" Foreground="#166534"/>
+                                    <TextBlock Text="{Binding TotalRevenues, Converter={StaticResource AccountConverter}}"
+                                               FontSize="17" FontWeight="Bold" Foreground="#15803D" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Grid.Column="2" Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="1" CornerRadius="8" Padding="12,10">
+                                <StackPanel>
+                                    <TextBlock Text="📉 إجمالي المصروفات" FontSize="12" FontWeight="SemiBold" Foreground="#991B1B"/>
+                                    <TextBlock Text="{Binding TotalExpenses, Converter={StaticResource AccountConverter}}"
+                                               FontSize="17" FontWeight="Bold" Foreground="#DC2626" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Grid.Column="4" Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="8" Padding="12,10">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="{Binding NetProfitLabel}" FontSize="12" FontWeight="SemiBold" Foreground="#334155" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                        <TextBlock Text="{Binding NetProfitPreview, Converter={StaticResource AccountConverter}}"
+                                                   FontSize="18" FontWeight="Bold" Foreground="{Binding NetResultBrush}" VerticalAlignment="Center"/>
+                                        <Border Background="{Binding NetResultBrush}" CornerRadius="8" Padding="7,1" Margin="8,0,0,0" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding NetResultBadgeText}" FontSize="11" FontWeight="Bold" Foreground="White"/>
+                                        </Border>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
                         </Grid>
+
+                        <!-- Prior Year / Duplicate Anomaly Alert -->
+                        <Border Background="#FEF3C7" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="6" Padding="12,8" Margin="0,0,0,18"
+                                Visibility="{Binding HasPriorYearAlert, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="{Binding PriorYearAlertMessage}" Foreground="#92400E" FontWeight="SemiBold" FontSize="12.5" TextWrapping="Wrap"/>
+                        </Border>
+
+                        <!-- No open nominal balances message -->
+                        <Border Background="#F1F5F9" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="6" Padding="12,8" Margin="0,0,0,16"
+                                Visibility="{Binding CanShowNoBalancesMessage, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="✅ لا توجد أرصدة إيرادات أو مصروفات مفتوحة تستوجب الإقفال حتى هذا التاريخ."
+                                       Foreground="#334155" FontWeight="SemiBold" FontSize="13"/>
+                        </Border>
 
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                             <ProgressBar IsIndeterminate="True" Width="20" Height="20"
                                          Margin="0,0,16,0" VerticalAlignment="Center"
                                          Visibility="{Binding IsLoading, Converter={StaticResource BoolToVis}}"/>
-                            
-                            <Button Content="إعـتـمـاد وإقـفـال" 
+
+                            <Button Content="🔒 اعتماد وإقفال"
+                                    Tag="اعتماد وترحيل قيد الإقفال السنوي حتى التاريخ المحدد"
+                                    ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
                                     Command="{Binding CloseYearCommand}"
-                                    Style="{StaticResource ModernButtonStyle}" 
+                                    Visibility="{Binding CanShowCloseButton, Converter={StaticResource BoolToVis}}"
+                                    Style="{StaticResource ModernButtonStyle}"
                                     Background="#e74c3c"
-                                    FontSize="16" Height="48" Width="180"/>
+                                    FontSize="15" Height="44" Width="170"/>
                         </StackPanel>
                     </StackPanel>
                 </Border>

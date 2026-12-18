@@ -20,8 +20,19 @@ Namespace ViewModels
         Private ReadOnly _productService As New ProductService()
         Private ReadOnly _inventoryService As New InventoryService()
         Private ReadOnly _permissionService As New PermissionService()
+        Public Class TransferProductTypeFilterOption
+            Public Property Key As String
+            Public Property DisplayName As String
+            Public Property AllowedTypes As HashSet(Of Integer)
+
+            Public Overrides Function ToString() As String
+                Return DisplayName
+            End Function
+        End Class
+
         Private _filterProductsByWarehouseStock As Boolean = True
         Private _allActiveProductsCache As New List(Of Product)()
+        Private _loadedWarehouseProducts As New List(Of Product)()
 
         Private ReadOnly _bridgeHeader As New InvoiceHeader()
 
@@ -34,6 +45,21 @@ Namespace ViewModels
         Public Property AllWarehouses As New List(Of Warehouse)()
         Public Property FilteredFromWarehouses As New ObservableCollection(Of Warehouse)()
         Public Property FilteredToWarehouses As New ObservableCollection(Of Warehouse)()
+
+        Public Property AllProductTypeFilters As New List(Of TransferProductTypeFilterOption)()
+        Public Property FilteredProductTypeFilters As New ObservableCollection(Of TransferProductTypeFilterOption)()
+
+        Private _selectedProductTypeFilter As TransferProductTypeFilterOption
+        Public Property SelectedProductTypeFilter As TransferProductTypeFilterOption
+            Get
+                Return _selectedProductTypeFilter
+            End Get
+            Set(value As TransferProductTypeFilterOption)
+                If SetProperty(_selectedProductTypeFilter, value) Then
+                    ApplyProductTypeFilter()
+                End If
+            End Set
+        End Property
 
         Private _products As New ObservableCollection(Of Product)()
         Public Property Products As ObservableCollection(Of Product)
@@ -278,6 +304,7 @@ Namespace ViewModels
 
         Private Sub LoadReferenceData()
             Try
+                InitializeProductTypeFilters()
                 AllWarehouses = _warehouseService.GetAllWarehouses()
                 ApplyFromWarehouseFilter(String.Empty)
                 ApplyToWarehouseFilter(String.Empty)
@@ -293,6 +320,66 @@ Namespace ViewModels
             End Try
         End Sub
 
+        Private Sub InitializeProductTypeFilters()
+            AllProductTypeFilters = New List(Of TransferProductTypeFilterOption) From {
+                New TransferProductTypeFilterOption With {
+                    .Key = "APPROVED",
+                    .DisplayName = "المعتمد للتحويل (عادي + مصنّع + وسيط)",
+                    .AllowedTypes = New HashSet(Of Integer) From {1, 2, 3}
+                },
+                New TransferProductTypeFilterOption With {
+                    .Key = "ALL",
+                    .DisplayName = "الكل (شامل المواد الخام)",
+                    .AllowedTypes = New HashSet(Of Integer) From {0, 1, 2, 3}
+                },
+                New TransferProductTypeFilterOption With {
+                    .Key = "MANUFACTURED",
+                    .DisplayName = "منتج مصنّع فقط",
+                    .AllowedTypes = New HashSet(Of Integer) From {2}
+                },
+                New TransferProductTypeFilterOption With {
+                    .Key = "INTERMEDIATE",
+                    .DisplayName = "منتج وسيط فقط",
+                    .AllowedTypes = New HashSet(Of Integer) From {3}
+                },
+                New TransferProductTypeFilterOption With {
+                    .Key = "REGULAR",
+                    .DisplayName = "أصناف عادية فقط",
+                    .AllowedTypes = New HashSet(Of Integer) From {1}
+                },
+                New TransferProductTypeFilterOption With {
+                    .Key = "RAW",
+                    .DisplayName = "مواد أولية (خام) فقط",
+                    .AllowedTypes = New HashSet(Of Integer) From {0}
+                }
+            }
+            _selectedProductTypeFilter = AllProductTypeFilters.FirstOrDefault()
+            ApplyProductTypeFilterSearch(String.Empty)
+            OnPropertyChanged(NameOf(SelectedProductTypeFilter))
+        End Sub
+
+        Public Sub ApplyProductTypeFilterSearch(searchText As String)
+            Dim term = If(searchText, String.Empty).Trim()
+            FilteredProductTypeFilters.Clear()
+            For Each opt In AllProductTypeFilters
+                If String.IsNullOrEmpty(term) OrElse
+                   opt.DisplayName.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0 Then
+                    FilteredProductTypeFilters.Add(opt)
+                End If
+            Next
+        End Sub
+
+        Public Sub ApplyProductTypeFilter()
+            Dim source = If(_loadedWarehouseProducts, New List(Of Product)())
+            Dim allowed = _selectedProductTypeFilter?.AllowedTypes
+            If allowed Is Nothing OrElse allowed.Count = 0 Then
+                Products = New ObservableCollection(Of Product)(source)
+            Else
+                Products = New ObservableCollection(Of Product)(
+                    source.Where(Function(p) p IsNot Nothing AndAlso allowed.Contains(p.ProductType)))
+            End If
+        End Sub
+
         Private Sub LoadProductsForCurrentWarehouse()
             Try
                 If _filterProductsByWarehouseStock Then
@@ -302,17 +389,18 @@ Namespace ViewModels
                             fromWh.Value,
                             includeManufactured:=True,
                             onlyPositiveStock:=True)
-                        Products = New ObservableCollection(Of Product)(If(list, New List(Of Product)()))
+                        _loadedWarehouseProducts = If(list, New List(Of Product)())
                     Else
-                        Products = New ObservableCollection(Of Product)()
+                        _loadedWarehouseProducts = New List(Of Product)()
                     End If
                 Else
                     If _allActiveProductsCache.Count = 0 Then
                         _allActiveProductsCache = _productService.GetAllProducts().
                             Where(Function(p) p IsNot Nothing AndAlso p.IsActive).ToList()
                     End If
-                    Products = New ObservableCollection(Of Product)(_allActiveProductsCache)
+                    _loadedWarehouseProducts = _allActiveProductsCache
                 End If
+                ApplyProductTypeFilter()
             Catch ex As Exception
                 SnackbarService.ShowError(ex, "تعذر تحميل قائمة الأصناف للمستودع المحدد")
             End Try

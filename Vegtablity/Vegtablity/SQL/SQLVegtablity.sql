@@ -39069,3 +39069,502 @@ BEGIN
     END
 END
 GO
+
+
+-- ============================================================================================================
+-- إصلاح وتقسيم الإقفال السنوي وفق معمارية SQL MVVM ومنع الازدواجية في ترحيل قيد الإقفال:
+-- 1. تحديث trg_JournalHeader_Post و trg_JournalHeader_Delete لدعم Manual و YearEndClose بدون تكرار القيود
+-- 2. تقسيم sp_Accounting_YearEndClose إلى إجراءات فرعية أحادية المسؤولية + إجراء المعاينة الموحد
+-- ============================================================================================================
+
+IF OBJECT_ID('[Accounting].[trg_JournalHeader_Post]', 'TR') IS NOT NULL
+    DROP TRIGGER [Accounting].[trg_JournalHeader_Post];
+GO
+
+CREATE TRIGGER [Accounting].[trg_JournalHeader_Post]
+ON [Accounting].[JournalHeader]
+AFTER INSERT, UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    -- نقتصر على قيود اليومية اليدوية وقيود الإقفال السنوي فقط
+    IF NOT EXISTS (
+        SELECT 1 FROM inserted WHERE ReferenceType IN ('Manual', 'YearEndClose')
+        UNION ALL
+        SELECT 1 FROM deleted WHERE ReferenceType IN ('Manual', 'YearEndClose')
+    )
+        RETURN;
+
+    -- 1. حالة إلغاء الترحيل (1 -> 0): حذف القيود المرتبطة بنفس المرجع (مع تنظيف أي ازدواجية قديمة إن وجدت)
+    DELETE JE
+    FROM [Accounting].[JournalEntries] JE
+    INNER JOIN deleted del ON JE.ReferenceID = del.JID
+    INNER JOIN inserted ins ON ins.JID = del.JID
+    WHERE del.ReferenceType IN ('Manual', 'YearEndClose')
+      AND JE.ReferenceType IN ('Manual', 'YearEndClose')
+      AND del.IsPosted = 1
+      AND ins.IsPosted = 0;
+
+    -- 2. حالة التعديل على قيد مرحل (1 -> 1 مع تغيّر التاريخ أو الوصف أو الإجمالي): حذف القديم لإعادة التوليد
+    DELETE JE
+    FROM [Accounting].[JournalEntries] JE
+    INNER JOIN deleted del ON JE.ReferenceID = del.JID
+    INNER JOIN inserted ins ON ins.JID = del.JID
+    WHERE del.ReferenceType IN ('Manual', 'YearEndClose')
+      AND JE.ReferenceType IN ('Manual', 'YearEndClose')
+      AND del.IsPosted = 1
+      AND ins.IsPosted = 1
+      AND (
+          del.JDate <> ins.JDate
+          OR ISNULL(del.Description, N'') <> ISNULL(ins.Description, N'')
+          OR del.TotalAmount <> ins.TotalAmount
+      );
+
+    -- 3. حالة الترحيل (0 -> 1 أو Re-Post): إدخال القيود بنوع المرجع الفعلي ومنع التكرار
+    INSERT INTO [Accounting].[JournalEntries] (
+        EntryNo,
+        EntryDate,
+        ReferenceType,
+        ReferenceID,
+        AccountID,
+        DebitAmount,
+        CreditAmount,
+        Description,
+        UserID
+    )
+    SELECT
+        ins.JournalNo,
+        ins.JDate,
+        ins.ReferenceType,
+        ins.JID,
+        jd.AccountID,
+        jd.Debit,
+        jd.Credit,
+        ISNULL(jd.Notes, ins.Description),
+        ins.UserID
+    FROM inserted ins
+    INNER JOIN [Accounting].[JournalDetails] jd ON ins.JID = jd.JID
+    LEFT JOIN deleted del ON del.JID = ins.JID
+    WHERE ins.ReferenceType IN ('Manual', 'YearEndClose')
+      AND ins.IsPosted = 1
+      AND (
+          ISNULL(del.IsPosted, 0) = 0
+          OR (
+              del.IsPosted = 1
+              AND (
+                  del.JDate <> ins.JDate
+                  OR ISNULL(del.Description, N'') <> ISNULL(ins.Description, N'')
+                  OR del.TotalAmount <> ins.TotalAmount
+              )
+          )
+      )
+      AND NOT EXISTS (
+          SELECT 1
+          FROM [Accounting].[JournalEntries] JE
+          WHERE JE.ReferenceID = ins.JID
+            AND JE.ReferenceType = ins.ReferenceType
+      );
+END
+GO
+
+IF OBJECT_ID('[Accounting].[trg_JournalHeader_Delete]', 'TR') IS NOT NULL
+    DROP TRIGGER [Accounting].[trg_JournalHeader_Delete];
+GO
+
+CREATE TRIGGER [Accounting].[trg_JournalHeader_Delete]
+ON [Accounting].[JournalHeader]
+AFTER DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DELETE JE
+    FROM [Accounting].[JournalEntries] JE
+    INNER JOIN deleted del ON JE.ReferenceID = del.JID
+    WHERE del.ReferenceType IN ('Manual', 'YearEndClose')
+      AND JE.ReferenceType IN ('Manual', 'YearEndClose');
+END
+GO
+
+-- ------------------------------------------------------------------------------------------------------------
+-- إجراء فرعي (1): تجميع وتصنيف أرصدة الإيرادات والمصروفات حتى تاريخ الإقفال بنفس منطق sp_Report_ProfitLoss
+-- ------------------------------------------------------------------------------------------------------------
+IF OBJECT_ID('[Accounting].[sp_Accounting_YearEndClose_CollectBalances]', 'P') IS NOT NULL
+    DROP PROCEDURE [Accounting].[sp_Accounting_YearEndClose_CollectBalances];
+GO
+
+CREATE PROCEDURE [Accounting].[sp_Accounting_YearEndClose_CollectBalances]
+    @ClosingDate DATETIME
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF OBJECT_ID('tempdb..#YearEndBalances') IS NULL
+        THROW 50401, N'الجدول المرحلي #YearEndBalances غير مهيأ قبل استدعاء sp_Accounting_YearEndClose_CollectBalances.', 1;
+
+    BEGIN TRY
+        DECLARE @CloseDateOnly DATE = CAST(@ClosingDate AS DATE);
+        DECLARE @ClosingYear   INT  = YEAR(@CloseDateOnly);
+
+        TRUNCATE TABLE #YearEndBalances;
+
+        INSERT INTO #YearEndBalances (
+            AccountID,
+            AccountCode,
+            AccountName,
+            AccountTypeNormalized,
+            Balance,
+            CurrentYearBalance,
+            PriorYearsBalance
+        )
+        SELECT
+            A.AccountID,
+            A.AccountCode,
+            A.AccountName,
+            AccCls.NormType,
+            SUM(
+                CASE
+                    WHEN AccCls.NormType = 'Revenue' THEN ISNULL(JE.CreditAmount, 0) - ISNULL(JE.DebitAmount, 0)
+                    ELSE ISNULL(JE.DebitAmount, 0) - ISNULL(JE.CreditAmount, 0)
+                END
+            ) AS Balance,
+            SUM(
+                CASE
+                    WHEN YEAR(JE.EntryDate) = @ClosingYear THEN
+                        CASE
+                            WHEN AccCls.NormType = 'Revenue' THEN ISNULL(JE.CreditAmount, 0) - ISNULL(JE.DebitAmount, 0)
+                            ELSE ISNULL(JE.DebitAmount, 0) - ISNULL(JE.CreditAmount, 0)
+                        END
+                    ELSE 0
+                END
+            ) AS CurrentYearBalance,
+            SUM(
+                CASE
+                    WHEN YEAR(JE.EntryDate) < @ClosingYear THEN
+                        CASE
+                            WHEN AccCls.NormType = 'Revenue' THEN ISNULL(JE.CreditAmount, 0) - ISNULL(JE.DebitAmount, 0)
+                            ELSE ISNULL(JE.DebitAmount, 0) - ISNULL(JE.CreditAmount, 0)
+                        END
+                    ELSE 0
+                END
+            ) AS PriorYearsBalance
+        FROM [Accounting].[JournalEntries] JE
+        INNER JOIN [Accounting].[ChartOfAccounts] A ON JE.AccountID = A.AccountID
+        CROSS APPLY (
+            SELECT
+                CASE
+                    WHEN A.AccountType IN ('Revenue', N'إيرادات', N'الايرادات') OR A.AccountCode LIKE '4%' THEN 'Revenue'
+                    ELSE 'Expenses'
+                END AS NormType
+        ) AccCls
+        WHERE (
+            A.AccountType IN ('Revenue', 'Expenses', 'COGS', N'إيرادات', N'الايرادات', N'مصروفات', N'المصروفات', N'تكلفة المبيعات')
+            OR A.AccountCode LIKE '4%'
+            OR A.AccountCode LIKE '5%'
+            OR A.AccountCode LIKE '6%'
+        )
+          AND CAST(JE.EntryDate AS DATE) <= @CloseDateOnly
+        GROUP BY A.AccountID, A.AccountCode, A.AccountName, AccCls.NormType
+        HAVING
+            SUM(
+                CASE
+                    WHEN AccCls.NormType = 'Revenue' THEN ISNULL(JE.CreditAmount, 0) - ISNULL(JE.DebitAmount, 0)
+                    ELSE ISNULL(JE.DebitAmount, 0) - ISNULL(JE.CreditAmount, 0)
+                END
+            ) <> 0
+            OR SUM(
+                CASE
+                    WHEN YEAR(JE.EntryDate) = @ClosingYear THEN
+                        CASE
+                            WHEN AccCls.NormType = 'Revenue' THEN ISNULL(JE.CreditAmount, 0) - ISNULL(JE.DebitAmount, 0)
+                            ELSE ISNULL(JE.DebitAmount, 0) - ISNULL(JE.CreditAmount, 0)
+                        END
+                    ELSE 0
+                END
+            ) <> 0
+            OR SUM(
+                CASE
+                    WHEN YEAR(JE.EntryDate) < @ClosingYear THEN
+                        CASE
+                            WHEN AccCls.NormType = 'Revenue' THEN ISNULL(JE.CreditAmount, 0) - ISNULL(JE.DebitAmount, 0)
+                            ELSE ISNULL(JE.DebitAmount, 0) - ISNULL(JE.CreditAmount, 0)
+                        END
+                    ELSE 0
+                END
+            ) <> 0;
+    END TRY
+    BEGIN CATCH
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE(),
+                @ErrSev INT = ERROR_SEVERITY(),
+                @ErrState INT = ERROR_STATE();
+        RAISERROR(@ErrMsg, @ErrSev, @ErrState);
+    END CATCH
+END
+GO
+
+-- ------------------------------------------------------------------------------------------------------------
+-- إجراء فرعي (2): إنشاء رأس وتفاصيل قيد الإقفال السنوي وترحيله عبر التريجر trg_JournalHeader_Post فقط
+-- ------------------------------------------------------------------------------------------------------------
+IF OBJECT_ID('[Accounting].[sp_Accounting_YearEndClose_CreateEntry]', 'P') IS NOT NULL
+    DROP PROCEDURE [Accounting].[sp_Accounting_YearEndClose_CreateEntry];
+GO
+
+CREATE PROCEDURE [Accounting].[sp_Accounting_YearEndClose_CreateEntry]
+    @ClosingDate               DATETIME,
+    @RetainedEarningsAccountID INT,
+    @UserID                    INT,
+    @OutJID                    INT OUTPUT,
+    @OutJournalNo              INT OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF OBJECT_ID('tempdb..#YearEndBalances') IS NULL
+        THROW 50402, N'الجدول المرحلي #YearEndBalances غير مهيأ قبل استدعاء sp_Accounting_YearEndClose_CreateEntry.', 1;
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION SP_YearEndClose_CreateEntry;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        DECLARE @Desc NVARCHAR(255) = N'قيد إقفال السنة المالية حتى تاريخ ' + FORMAT(@ClosingDate, 'yyyy/MM/dd');
+
+        INSERT INTO [Accounting].[JournalHeader] (JDate, Description, UserID, IsPosted, TotalAmount, ReferenceType)
+        VALUES (@ClosingDate, @Desc, @UserID, 0, 0, 'YearEndClose');
+
+        SET @OutJID = SCOPE_IDENTITY();
+        SELECT @OutJournalNo = JournalNo FROM [Accounting].[JournalHeader] WHERE JID = @OutJID;
+
+        -- إقفال الإيرادات (طبيعتها دائنة -> تُقفل مدين؛ وإن كانت سالبة تُقفل دائن)
+        INSERT INTO [Accounting].[JournalDetails] (JID, AccountID, Debit, Credit, Notes)
+        SELECT
+            @OutJID,
+            AccountID,
+            CASE WHEN Balance > 0 THEN Balance ELSE 0 END,
+            CASE WHEN Balance < 0 THEN ABS(Balance) ELSE 0 END,
+            @Desc
+        FROM #YearEndBalances
+        WHERE AccountTypeNormalized = 'Revenue' AND Balance <> 0;
+
+        -- إقفال المصروفات (طبيعتها مدينة -> تُقفل دائن؛ وإن كانت سالبة تُقفل مدين)
+        INSERT INTO [Accounting].[JournalDetails] (JID, AccountID, Debit, Credit, Notes)
+        SELECT
+            @OutJID,
+            AccountID,
+            CASE WHEN Balance < 0 THEN ABS(Balance) ELSE 0 END,
+            CASE WHEN Balance > 0 THEN Balance ELSE 0 END,
+            @Desc
+        FROM #YearEndBalances
+        WHERE AccountTypeNormalized = 'Expenses' AND Balance <> 0;
+
+        -- إقفال صافي الربح / الخسارة في حساب الأرباح والخسائر المبقاة/المرحلة
+        DECLARE @TotalRevenues DECIMAL(18, 3) = ISNULL((SELECT SUM(Balance) FROM #YearEndBalances WHERE AccountTypeNormalized = 'Revenue' AND Balance <> 0), 0);
+        DECLARE @TotalExpenses DECIMAL(18, 3) = ISNULL((SELECT SUM(Balance) FROM #YearEndBalances WHERE AccountTypeNormalized = 'Expenses' AND Balance <> 0), 0);
+        DECLARE @NetProfit     DECIMAL(18, 3) = @TotalRevenues - @TotalExpenses;
+
+        IF @NetProfit <> 0
+        BEGIN
+            INSERT INTO [Accounting].[JournalDetails] (JID, AccountID, Debit, Credit, Notes)
+            VALUES (
+                @OutJID,
+                @RetainedEarningsAccountID,
+                CASE WHEN @NetProfit < 0 THEN ABS(@NetProfit) ELSE 0 END, -- خسارة -> مدين
+                CASE WHEN @NetProfit > 0 THEN @NetProfit ELSE 0 END,      -- ربح -> دائن
+                N'إقفال صافي الربح / الخسارة'
+            );
+        END
+
+        DECLARE @TotalDebit  DECIMAL(18, 3) = ISNULL((SELECT SUM(Debit)  FROM [Accounting].[JournalDetails] WHERE JID = @OutJID), 0);
+        DECLARE @TotalCredit DECIMAL(18, 3) = ISNULL((SELECT SUM(Credit) FROM [Accounting].[JournalDetails] WHERE JID = @OutJID), 0);
+
+        IF @TotalDebit <> @TotalCredit
+            THROW 50403, N'اختل توازن قيد الإقفال السنوي أثناء الاحتساب، تم إلغاء العملية حفاظاً على سلامة القيود.', 1;
+
+        UPDATE [Accounting].[JournalHeader]
+        SET TotalAmount = @TotalDebit
+        WHERE JID = @OutJID;
+
+        -- تفعيل IsPosted يُشغّل التريجر trg_JournalHeader_Post تلقائياً لترحيل السطور إلى JournalEntries مرة واحدة فقط
+        UPDATE [Accounting].[JournalHeader]
+        SET IsPosted = 1
+        WHERE JID = @OutJID;
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() <> -1
+        BEGIN
+            ROLLBACK TRANSACTION SP_YearEndClose_CreateEntry;
+        END
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE(),
+                @ErrSev INT = ERROR_SEVERITY(),
+                @ErrState INT = ERROR_STATE();
+        RAISERROR(@ErrMsg, @ErrSev, @ErrState);
+    END CATCH
+END
+GO
+
+-- ------------------------------------------------------------------------------------------------------------
+-- إجراء المعاينة الموحّد للإقفال السنوي (يعتمد نفس منطق الجمع والتصنيف الفعلي للإقفال والأرباح والخسائر)
+-- ------------------------------------------------------------------------------------------------------------
+IF OBJECT_ID('[Accounting].[sp_Accounting_YearEndClose_Preview]', 'P') IS NOT NULL
+    DROP PROCEDURE [Accounting].[sp_Accounting_YearEndClose_Preview];
+GO
+
+CREATE PROCEDURE [Accounting].[sp_Accounting_YearEndClose_Preview]
+    @ClosingDate DATETIME
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF OBJECT_ID('tempdb..#YearEndBalances') IS NOT NULL
+        DROP TABLE #YearEndBalances;
+
+    CREATE TABLE #YearEndBalances (
+        AccountID             INT             NOT NULL,
+        AccountCode           NVARCHAR(50)    NULL,
+        AccountName           NVARCHAR(200)   NULL,
+        AccountTypeNormalized NVARCHAR(20)    NOT NULL,
+        Balance               DECIMAL(18, 3)  NOT NULL,
+        CurrentYearBalance    DECIMAL(18, 3)  NOT NULL,
+        PriorYearsBalance     DECIMAL(18, 3)  NOT NULL
+    );
+
+    EXEC [Accounting].[sp_Accounting_YearEndClose_CollectBalances]
+        @ClosingDate = @ClosingDate;
+
+    DECLARE @TotalRevenues        DECIMAL(18, 3) = ISNULL((SELECT SUM(Balance) FROM #YearEndBalances WHERE AccountTypeNormalized = 'Revenue'), 0);
+    DECLARE @TotalExpenses        DECIMAL(18, 3) = ISNULL((SELECT SUM(Balance) FROM #YearEndBalances WHERE AccountTypeNormalized = 'Expenses'), 0);
+    DECLARE @CurrentYearRevenues  DECIMAL(18, 3) = ISNULL((SELECT SUM(CurrentYearBalance) FROM #YearEndBalances WHERE AccountTypeNormalized = 'Revenue'), 0);
+    DECLARE @CurrentYearExpenses  DECIMAL(18, 3) = ISNULL((SELECT SUM(CurrentYearBalance) FROM #YearEndBalances WHERE AccountTypeNormalized = 'Expenses'), 0);
+    DECLARE @ClosingAccountsCount INT            = ISNULL((SELECT COUNT(1) FROM #YearEndBalances WHERE Balance <> 0), 0);
+
+    -- اكتشاف وجود ترحيل مزدوج قديم على قيود YearEndClose (للتنبيه فقط إن وجد)
+    DECLARE @DuplicateCloseEntryCount INT = ISNULL((
+        SELECT COUNT(DISTINCT JH.JID)
+        FROM [Accounting].[JournalHeader] JH
+        WHERE JH.ReferenceType = 'YearEndClose'
+          AND JH.IsPosted = 1
+          AND EXISTS (SELECT 1 FROM [Accounting].[JournalEntries] JE1 WHERE JE1.ReferenceID = JH.JID AND JE1.ReferenceType = 'YearEndClose')
+          AND EXISTS (SELECT 1 FROM [Accounting].[JournalEntries] JE2 WHERE JE2.ReferenceID = JH.JID AND JE2.ReferenceType = 'Manual')
+    ), 0);
+
+    -- القاعدة المحاسبية المعتمدة في شاشة الأرباح والخسائر: السالب (< 0) أرباح، والموجب (> 0) خسائر
+    DECLARE @ClosingNetResult     DECIMAL(18, 3) = @TotalExpenses - @TotalRevenues;
+    DECLARE @CurrentYearNetResult DECIMAL(18, 3) = @CurrentYearExpenses - @CurrentYearRevenues;
+    DECLARE @PriorYearsNetResult  DECIMAL(18, 3) = @ClosingNetResult - @CurrentYearNetResult;
+
+    SELECT
+        @TotalRevenues            AS TotalRevenues,
+        @TotalExpenses            AS TotalExpenses,
+        @ClosingNetResult         AS ClosingNetResult,
+        (@TotalRevenues - @TotalExpenses) AS NetProfitAmount,
+        @ClosingAccountsCount     AS ClosingAccountsCount,
+        @CurrentYearRevenues      AS CurrentYearRevenues,
+        @CurrentYearExpenses      AS CurrentYearExpenses,
+        @CurrentYearNetResult     AS CurrentYearNetResult,
+        @PriorYearsNetResult      AS PriorYearsNetResult,
+        @DuplicateCloseEntryCount AS DuplicateCloseEntryCount;
+
+    DROP TABLE #YearEndBalances;
+END
+GO
+
+-- ------------------------------------------------------------------------------------------------------------
+-- الإجراء المنسّق للإقفال السنوي (Coordinator SP) وفق معمارية SQL MVVM
+-- ------------------------------------------------------------------------------------------------------------
+IF OBJECT_ID('[Accounting].[sp_Accounting_YearEndClose]', 'P') IS NOT NULL
+    DROP PROCEDURE [Accounting].[sp_Accounting_YearEndClose];
+GO
+
+CREATE PROCEDURE [Accounting].[sp_Accounting_YearEndClose]
+    @ClosingDate               DATETIME,
+    @RetainedEarningsAccountID INT,
+    @UserID                    INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION SP_YearEndClose_Main;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        IF NOT EXISTS (SELECT 1 FROM [Accounting].[ChartOfAccounts] WHERE AccountID = @RetainedEarningsAccountID)
+            THROW 50001, N'حساب أرباح وخسائر مبقاة غير موجود، يرجى تهيئته.', 1;
+
+        IF EXISTS (SELECT 1 FROM [Accounting].[ChartOfAccounts] WHERE AccountID = @RetainedEarningsAccountID AND ISNULL(IsTransactional, 0) = 0)
+            THROW 50404, N'حساب الأرباح والخسائر المبقاة المحدد غير فرعي ولا يقبل الترحيل.', 1;
+
+        IF OBJECT_ID('tempdb..#YearEndBalances') IS NOT NULL
+            DROP TABLE #YearEndBalances;
+
+        CREATE TABLE #YearEndBalances (
+            AccountID             INT             NOT NULL,
+            AccountCode           NVARCHAR(50)    NULL,
+            AccountName           NVARCHAR(200)   NULL,
+            AccountTypeNormalized NVARCHAR(20)    NOT NULL,
+            Balance               DECIMAL(18, 3)  NOT NULL,
+            CurrentYearBalance    DECIMAL(18, 3)  NOT NULL,
+            PriorYearsBalance     DECIMAL(18, 3)  NOT NULL
+        );
+
+        EXEC [Accounting].[sp_Accounting_YearEndClose_CollectBalances]
+            @ClosingDate = @ClosingDate;
+
+        IF NOT EXISTS (SELECT 1 FROM #YearEndBalances WHERE Balance <> 0)
+        BEGIN
+            DROP TABLE #YearEndBalances;
+            IF @TranCounter = 0
+                COMMIT TRANSACTION;
+            SELECT 0 AS ResultID, 0 AS EntryNo, N'لا توجد حركات إيرادات أو مصروفات لإقفالها حتى هذا التاريخ.' AS ResultMsg;
+            RETURN;
+        END
+
+        DECLARE @JID INT = 0, @JournalNo INT = 0;
+
+        EXEC [Accounting].[sp_Accounting_YearEndClose_CreateEntry]
+            @ClosingDate               = @ClosingDate,
+            @RetainedEarningsAccountID = @RetainedEarningsAccountID,
+            @UserID                    = @UserID,
+            @OutJID                    = @JID OUTPUT,
+            @OutJournalNo              = @JournalNo OUTPUT;
+
+        DROP TABLE #YearEndBalances;
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+
+        SELECT @JID AS ResultID, @JournalNo AS EntryNo, N'تم إقفال السنة المالية وترحيل القيد بنجاح.' AS ResultMsg;
+    END TRY
+    BEGIN CATCH
+        IF OBJECT_ID('tempdb..#YearEndBalances') IS NOT NULL
+            DROP TABLE #YearEndBalances;
+
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() <> -1
+        BEGIN
+            ROLLBACK TRANSACTION SP_YearEndClose_Main;
+        END
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE(),
+                @ErrSev INT = ERROR_SEVERITY(),
+                @ErrState INT = ERROR_STATE();
+        RAISERROR(@ErrMsg, @ErrSev, @ErrState);
+    END CATCH
+END
+GO

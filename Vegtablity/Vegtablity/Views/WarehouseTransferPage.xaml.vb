@@ -54,6 +54,10 @@ Namespace Views
                                            Else
                                                ToWarehouseDropdown.ClearSelection()
                                            End If
+
+                                           If vm.SelectedProductTypeFilter IsNot Nothing Then
+                                               ProductTypeFilterDropdown.SelectedItem = vm.SelectedProductTypeFilter
+                                           End If
                                        End Sub
 
             Dispatcher.BeginInvoke(syncAction, System.Windows.Threading.DispatcherPriority.Loaded)
@@ -92,6 +96,20 @@ Namespace Views
             Else
                 vm.CurrentTransfer.ToWarehouseID = Nothing
                 vm.CurrentTransfer.ToWarehouseName = String.Empty
+            End If
+        End Sub
+
+        Private Sub ProductTypeFilterDropdown_SearchChanged(sender As Object, searchText As String)
+            Dim vm = TryCast(Me.DataContext, WarehouseTransferViewModel)
+            vm?.ApplyProductTypeFilterSearch(searchText)
+        End Sub
+
+        Private Sub ProductTypeFilterDropdown_ItemSelected(sender As Object, item As Object)
+            Dim vm = TryCast(Me.DataContext, WarehouseTransferViewModel)
+            If vm Is Nothing Then Return
+            Dim opt = TryCast(item, WarehouseTransferViewModel.TransferProductTypeFilterOption)
+            If opt IsNot Nothing Then
+                vm.SelectedProductTypeFilter = opt
             End If
         End Sub
 

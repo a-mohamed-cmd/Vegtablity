@@ -6,6 +6,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:provider/provider.dart';
 
 import '../controls/numeric_math_box.dart';
+import '../core/localization/app_localizations.dart';
 import '../core/utils/app_snackbar.dart';
 import '../errors/snap_message_service.dart';
 import '../services/api_service.dart';
@@ -39,12 +40,14 @@ class CatalogScannerPickerPage extends StatefulWidget {
 
   final List<int> allowedQuickAddTypes;
   final int defaultQuickAddType;
-  final String returnButtonLabel;
-  final String cartCountLabel;
-  final String emptyListHint;
+  final String? returnButtonLabel;
+  final String? cartCountLabel;
+  final String? emptyListHint;
   final bool initialPinOpen;
   final bool singleSelectMode;
   final bool preferSalePrice;
+  final bool showProductTypeFilter;
+  final Set<int> initialSelectedProductTypes;
   final Future<List<Map<String, dynamic>>> Function()? customProductLoader;
 
   const CatalogScannerPickerPage({
@@ -68,12 +71,14 @@ class CatalogScannerPickerPage extends StatefulWidget {
     this.onQuickAddSuccess,
     this.allowedQuickAddTypes = const [0, 1, 2, 3],
     this.defaultQuickAddType = 1,
-    this.returnButtonLabel = 'العودة للمستند',
-    this.cartCountLabel = 'بالقائمة',
-    this.emptyListHint = 'لا توجد أصناف مطابقة للبحث في هذا المستودع',
+    this.returnButtonLabel,
+    this.cartCountLabel,
+    this.emptyListHint,
     this.initialPinOpen = true,
     this.singleSelectMode = false,
     this.preferSalePrice = false,
+    this.showProductTypeFilter = false,
+    this.initialSelectedProductTypes = const {0, 1, 2, 3},
     this.customProductLoader,
   });
 
@@ -92,6 +97,8 @@ class _CatalogScannerPickerPageState extends State<CatalogScannerPickerPage> {
   List<Map<String, dynamic>> _filteredProducts = [];
   List<String> _categories = [];
   String _selectedCategory = '';
+  late Set<int> _selectedProductTypes;
+  int _typeFilteredCount = 0;
   bool _isLoading = true;
   late bool _pinCatalogOpen;
   bool _showScanner = false;
@@ -103,6 +110,7 @@ class _CatalogScannerPickerPageState extends State<CatalogScannerPickerPage> {
   void initState() {
     super.initState();
     _pinCatalogOpen = widget.singleSelectMode ? false : widget.initialPinOpen;
+    _selectedProductTypes = Set<int>.from(widget.initialSelectedProductTypes);
     _loadCatalog();
   }
 
@@ -114,12 +122,25 @@ class _CatalogScannerPickerPageState extends State<CatalogScannerPickerPage> {
     super.dispose();
   }
 
+  int _productTypeOf(Map<String, dynamic> p) {
+    return ((p['ProductType'] ?? p['product_type']) as num?)?.toInt() ?? 1;
+  }
+
+  bool _matchesProductType(Map<String, dynamic> p) {
+    if (!widget.showProductTypeFilter) return true;
+    return _selectedProductTypes.contains(_productTypeOf(p));
+  }
+
   void _extractCategoriesAndRefreshFilter() {
     final cats = <String>{};
+    int typeCount = 0;
     for (final p in _allProducts) {
+      if (!_matchesProductType(p)) continue;
+      typeCount++;
       final c = (p['CatName'] ?? p['cat_name'] ?? '').toString().trim();
       if (c.isNotEmpty) cats.add(c);
     }
+    _typeFilteredCount = typeCount;
     _categories = cats.toList()..sort();
     if (_selectedCategory.isNotEmpty && !_categories.contains(_selectedCategory)) {
       _selectedCategory = '';
@@ -194,6 +215,7 @@ class _CatalogScannerPickerPageState extends State<CatalogScannerPickerPage> {
     final activeCat = _selectedCategory.trim();
 
     _filteredProducts = _allProducts.where((p) {
+      if (!_matchesProductType(p)) return false;
       if (activeCat.isNotEmpty) {
         final pCat = (p['CatName'] ?? p['cat_name'] ?? '').toString().trim();
         if (pCat != activeCat) return false;
@@ -254,7 +276,7 @@ class _CatalogScannerPickerPageState extends State<CatalogScannerPickerPage> {
       }
 
       setState(() {
-        _lastAddedBanner = 'تمت إضافة: $name';
+        _lastAddedBanner = '${context.tr('cat_picker_added_prefix')}$name';
       });
       if (viaScanner) {
         SystemSound.play(SystemSoundType.click);
@@ -272,9 +294,10 @@ class _CatalogScannerPickerPageState extends State<CatalogScannerPickerPage> {
     final code = NumericMathBox.normalizeMathExpression(rawBarcode).trim();
     if (code.isEmpty) return;
 
-    // 1. مطابقة فورية من القائمة المحملة بالذاكرة
+    // 1. مطابقة فورية من القائمة المحملة بالذاكرة وفق الفلتر المفعّل للأنواع
     final lower = code.toLowerCase();
     Map<String, dynamic>? localMatch;
+    Map<String, dynamic>? excludedMatch;
     for (final p in _allProducts) {
       final bc =
           (p['Barcode'] ?? p['barcode'] ?? '').toString().trim().toLowerCase();
@@ -283,8 +306,12 @@ class _CatalogScannerPickerPageState extends State<CatalogScannerPickerPage> {
       if ((bc.isNotEmpty && bc == lower) ||
           (itemCode.isNotEmpty && itemCode == lower) ||
           pid == code) {
-        localMatch = p;
-        break;
+        if (_matchesProductType(p)) {
+          localMatch = p;
+          break;
+        } else {
+          excludedMatch ??= p;
+        }
       }
     }
 
@@ -294,6 +321,24 @@ class _CatalogScannerPickerPageState extends State<CatalogScannerPickerPage> {
         _searchController.clear();
         setState(() => _applySearchFilter(''));
         _searchFocusNode.requestFocus();
+      }
+      return;
+    }
+
+    if (excludedMatch != null && widget.showProductTypeFilter) {
+      if (mounted) {
+        final String name = (excludedMatch['ProductName'] ??
+                excludedMatch['name'] ??
+                context.tr('cat_picker_unknown_product'))
+            .toString();
+        final int pType = _productTypeOf(excludedMatch);
+        SnapMessageService.showWarning(
+          context,
+          context
+              .tr('cat_picker_type_excluded_barcode')
+              .replaceAll('{name}', name)
+              .replaceAll('{type}', _productTypeBadge(context, pType)),
+        );
       }
       return;
     }
@@ -309,7 +354,8 @@ class _CatalogScannerPickerPageState extends State<CatalogScannerPickerPage> {
           return;
         }
         setState(() {
-          _lastAddedBanner = 'تمت إضافة الصنف بالباركود: $code';
+          _lastAddedBanner =
+              '${context.tr('cat_picker_added_barcode_prefix')}$code';
         });
         if (!fromCamera) {
           _searchController.clear();
@@ -326,7 +372,7 @@ class _CatalogScannerPickerPageState extends State<CatalogScannerPickerPage> {
     if (mounted) {
       SnapMessageService.showWarning(
         context,
-        'لم يتم العثور على صنف بالباركود ($code) — يمكنك إضافته من زر + في الأعلى.',
+        context.tr('cat_picker_barcode_not_found').replaceAll('{code}', code),
       );
     }
   }
@@ -360,29 +406,29 @@ class _CatalogScannerPickerPageState extends State<CatalogScannerPickerPage> {
     return code;
   }
 
-  String _productTypeFullLabel(int type) {
+  String _productTypeFullLabel(BuildContext context, int type) {
     switch (type) {
       case 0:
-        return '🌾 مادة أولية (خام)';
+        return context.tr('cat_picker_type_full_raw');
       case 2:
-        return '🏭 منتج مصنّع';
+        return context.tr('cat_picker_type_full_mfg');
       case 3:
-        return '🥣 منتج وسيط';
+        return context.tr('cat_picker_type_full_inter');
       default:
-        return '📦 مادة عادية';
+        return context.tr('cat_picker_type_full_reg');
     }
   }
 
-  String _productTypeBadge(int type) {
+  String _productTypeBadge(BuildContext context, int type) {
     switch (type) {
       case 0:
-        return 'مادة خام';
+        return context.tr('cat_picker_type_badge_raw');
       case 2:
-        return 'منتج مصنّع';
+        return context.tr('cat_picker_type_badge_mfg');
       case 3:
-        return 'منتج وسيط';
+        return context.tr('cat_picker_type_badge_inter');
       default:
-        return 'عادي';
+        return context.tr('cat_picker_type_badge_reg');
     }
   }
 
@@ -430,7 +476,7 @@ class _CatalogScannerPickerPageState extends State<CatalogScannerPickerPage> {
         allowedTypes: types,
         initialType: initialType,
         primaryColor: widget.primaryColor,
-        typeLabelBuilder: _productTypeFullLabel,
+        typeLabelBuilder: (t) => _productTypeFullLabel(context, t),
       ),
     );
 
@@ -450,13 +496,19 @@ class _CatalogScannerPickerPageState extends State<CatalogScannerPickerPage> {
   Widget build(BuildContext context) {
     final cartCount = widget.getCartItemsCount();
     final summarySubtitle = widget.getCartSummarySubtitle?.call();
+    final String cartCountLabel =
+        widget.cartCountLabel ?? context.tr('cat_picker_cart_label_default');
+    final String returnButtonLabel =
+        widget.returnButtonLabel ?? context.tr('cat_picker_return_default');
+    final String emptyListHint =
+        widget.emptyListHint ?? context.tr('cat_picker_empty_default');
 
     return Scaffold(
       backgroundColor: const Color(0xFFF4F7FA),
       appBar: AppBar(
         leading: IconButton(
           icon: const Icon(Icons.close_rounded),
-          tooltip: 'إغلاق والعودة',
+          tooltip: context.tr('cat_picker_close_tooltip'),
           onPressed: () => Navigator.of(context).pop(),
         ),
         title: Column(
@@ -472,7 +524,7 @@ class _CatalogScannerPickerPageState extends State<CatalogScannerPickerPage> {
                 if (widget.warehouseLabel != null &&
                     widget.warehouseLabel!.trim().isNotEmpty)
                   widget.warehouseLabel!,
-                '${widget.cartCountLabel}: $cartCount',
+                '$cartCountLabel: $cartCount',
               ].join(' • '),
               style: const TextStyle(fontSize: 11, color: Colors.white70),
             ),
@@ -499,8 +551,8 @@ class _CatalogScannerPickerPageState extends State<CatalogScannerPickerPage> {
                 borderRadius: BorderRadius.circular(20),
                 child: Tooltip(
                   message: _pinCatalogOpen
-                      ? 'مثبتة: تبقى مفتوحة بعد كل إضافة'
-                      : 'غير مثبتة: تغلق تلقائياً بعد الإضافة',
+                      ? context.tr('cat_picker_pin_on_tooltip')
+                      : context.tr('cat_picker_pin_off_tooltip'),
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 180),
                     padding:
@@ -525,7 +577,7 @@ class _CatalogScannerPickerPageState extends State<CatalogScannerPickerPage> {
                         ),
                         const SizedBox(width: 4),
                         Text(
-                          'تثبيت',
+                          context.tr('cat_picker_pin_label'),
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.bold,
@@ -542,7 +594,7 @@ class _CatalogScannerPickerPageState extends State<CatalogScannerPickerPage> {
             ),
           IconButton(
             icon: const Icon(Icons.add_circle_outline_rounded),
-            tooltip: 'إضافة صنف جديد للنظام',
+            tooltip: context.tr('cat_picker_quick_add_tooltip'),
             onPressed: () => _showQuickAddProductDialog(),
           ),
         ],
@@ -566,15 +618,15 @@ class _CatalogScannerPickerPageState extends State<CatalogScannerPickerPage> {
                             setState(() => _applySearchFilter(v)),
                         onSubmitted: (v) => _handleBarcodeInput(v),
                         decoration: InputDecoration(
-                          hintText:
-                              'ابحث بالاسم، الباركود، الكود أو الوحدة (Enter للإضافة)...',
+                          hintText: context.tr('cat_picker_search_hint'),
                           hintStyle: const TextStyle(
                               fontSize: 12.5, color: Color(0xFF94A3B8)),
                           prefixIcon: Icon(Icons.search_rounded,
                               color: widget.primaryColor, size: 20),
                           suffixIcon: _searchController.text.isNotEmpty
                               ? IconButton(
-                                  tooltip: 'مسح البحث',
+                                  tooltip:
+                                      context.tr('cat_picker_clear_search'),
                                   icon: const Icon(Icons.clear_rounded,
                                       size: 18),
                                   onPressed: () {
@@ -605,8 +657,8 @@ class _CatalogScannerPickerPageState extends State<CatalogScannerPickerPage> {
                     IconButton.filled(
                       onPressed: _toggleScanner,
                       tooltip: _showScanner
-                          ? 'إخفاء ماسح الباركود'
-                          : 'فتح ماسح الباركود بالكاميرا',
+                          ? context.tr('cat_picker_hide_scanner')
+                          : context.tr('cat_picker_show_scanner'),
                       style: IconButton.styleFrom(
                         backgroundColor: _showScanner
                             ? const Color(0xFFDC2626)
@@ -621,6 +673,67 @@ class _CatalogScannerPickerPageState extends State<CatalogScannerPickerPage> {
                     ),
                   ],
                 ),
+                if (widget.showProductTypeFilter) ...[
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    height: 36,
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [2, 3, 1, 0].map((typeCode) {
+                          final bool selected =
+                              _selectedProductTypes.contains(typeCode);
+                          final int countForType = _allProducts
+                              .where((p) => _productTypeOf(p) == typeCode)
+                              .length;
+                          final Color badgeBg = _productTypeBadgeBg(typeCode);
+                          final Color badgeFg = _productTypeBadgeFg(typeCode);
+                          return Padding(
+                            padding: const EdgeInsets.only(left: 6),
+                            child: FilterChip(
+                              label: Text(
+                                '${_productTypeBadge(context, typeCode)} ($countForType)',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: selected
+                                      ? FontWeight.bold
+                                      : FontWeight.w500,
+                                  color: selected
+                                      ? badgeFg
+                                      : const Color(0xFF475569),
+                                ),
+                              ),
+                              labelPadding:
+                                  const EdgeInsets.symmetric(horizontal: 4),
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 6),
+                              selected: selected,
+                              selectedColor: badgeBg,
+                              backgroundColor: const Color(0xFFF1F5F9),
+                              checkmarkColor: badgeFg,
+                              side: BorderSide(
+                                color: selected
+                                    ? badgeFg.withValues(alpha: 0.45)
+                                    : const Color(0xFFE2E8F0),
+                              ),
+                              visualDensity: VisualDensity.compact,
+                              onSelected: (isOn) {
+                                setState(() {
+                                  if (isOn) {
+                                    _selectedProductTypes.add(typeCode);
+                                  } else {
+                                    _selectedProductTypes.remove(typeCode);
+                                  }
+                                  _extractCategoriesAndRefreshFilter();
+                                });
+                              },
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                  ),
+                ],
                 if (_categories.isNotEmpty) ...[
                   const SizedBox(height: 8),
                   SizedBox(
@@ -632,7 +745,7 @@ class _CatalogScannerPickerPageState extends State<CatalogScannerPickerPage> {
                           padding: const EdgeInsets.only(left: 6),
                           child: ChoiceChip(
                             label: Text(
-                              'الكل (${_allProducts.length})',
+                              '${context.tr('cat_picker_all_categories')} ($_typeFilteredCount)',
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: _selectedCategory.isEmpty
@@ -706,8 +819,9 @@ class _CatalogScannerPickerPageState extends State<CatalogScannerPickerPage> {
                             child: CircleAvatar(
                               backgroundColor: Colors.black54,
                               child: IconButton(
-                                tooltip:
-                                    _torchOn ? 'إطفاء الفلاش' : 'تشغيل الفلاش',
+                                tooltip: _torchOn
+                                    ? context.tr('cat_picker_torch_off')
+                                    : context.tr('cat_picker_torch_on'),
                                 icon: Icon(
                                   _torchOn ? Icons.flash_on : Icons.flash_off,
                                   color: _torchOn ? Colors.amber : Colors.white,
@@ -767,7 +881,11 @@ class _CatalogScannerPickerPageState extends State<CatalogScannerPickerPage> {
               children: [
                 Expanded(
                   child: Text(
-                    'الأصناف المتاحة (${_filteredProducts.length} من ${_allProducts.length})',
+                    context
+                        .tr('cat_picker_available_count')
+                        .replaceAll(
+                            '{filtered}', _filteredProducts.length.toString())
+                        .replaceAll('{total}', _typeFilteredCount.toString()),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
@@ -789,7 +907,7 @@ class _CatalogScannerPickerPageState extends State<CatalogScannerPickerPage> {
                             size: 16, color: widget.primaryColor),
                         const SizedBox(width: 4),
                         Text(
-                          'تحديث القائمة',
+                          context.tr('cat_picker_refresh_list'),
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.bold,
@@ -820,7 +938,7 @@ class _CatalogScannerPickerPageState extends State<CatalogScannerPickerPage> {
                                 size: 48, color: Colors.grey.shade400),
                             const SizedBox(height: 8),
                             Text(
-                              widget.emptyListHint,
+                              emptyListHint,
                               style:
                                   const TextStyle(color: Color(0xFF64748B)),
                             ),
@@ -837,13 +955,14 @@ class _CatalogScannerPickerPageState extends State<CatalogScannerPickerPage> {
                               (prod['ProductID'] as num?)?.toInt() ?? 0;
                           final String name = (prod['ProductName'] ??
                                   prod['name'] ??
-                                  'صنف غير معروف')
+                                  context.tr('cat_picker_unknown_product'))
                               .toString();
                           final String barcode =
                               (prod['Barcode'] ?? prod['barcode'] ?? '')
                                   .toString();
-                          final String unitName =
-                              (prod['UnitName'] ?? 'حبة').toString();
+                          final String unitName = (prod['UnitName'] ??
+                                  context.tr('cat_picker_default_unit'))
+                              .toString();
                           final int pType =
                               ((prod['ProductType'] ?? prod['product_type'])
                                       as num?)
@@ -895,7 +1014,7 @@ class _CatalogScannerPickerPageState extends State<CatalogScannerPickerPage> {
                                       borderRadius: BorderRadius.circular(6),
                                     ),
                                     child: Text(
-                                      _productTypeBadge(pType),
+                                      _productTypeBadge(context, pType),
                                       style: TextStyle(
                                         fontSize: 10.5,
                                         fontWeight: FontWeight.w600,
@@ -911,12 +1030,12 @@ class _CatalogScannerPickerPageState extends State<CatalogScannerPickerPage> {
                                 children: [
                                   if (barcode.isNotEmpty)
                                     Text(
-                                      'باركود: $barcode',
+                                      '${context.tr('cat_picker_barcode_prefix')}$barcode',
                                       style: const TextStyle(fontSize: 11.5),
                                     ),
                                   if (stockQty != null)
                                     Text(
-                                      'الرصيد: ${stockQty.toStringAsFixed(2)} $unitName',
+                                      '${context.tr('cat_picker_stock_prefix')}${stockQty.toStringAsFixed(2)} $unitName',
                                       style: const TextStyle(
                                         fontSize: 11.5,
                                         color: Color(0xFF0369A1),
@@ -925,8 +1044,8 @@ class _CatalogScannerPickerPageState extends State<CatalogScannerPickerPage> {
                                     ),
                                   Text(
                                     widget.preferSalePrice
-                                        ? 'السعر: ${salePrice.toStringAsFixed(3)}'
-                                        : 'التكلفة: ${cost.toStringAsFixed(2)}',
+                                        ? '${context.tr('cat_picker_price_prefix')}${salePrice.toStringAsFixed(3)}'
+                                        : '${context.tr('cat_picker_cost_prefix')}${cost.toStringAsFixed(2)}',
                                     style: const TextStyle(fontSize: 11.5),
                                   ),
                                 ],
@@ -993,7 +1112,7 @@ class _CatalogScannerPickerPageState extends State<CatalogScannerPickerPage> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          '${widget.cartCountLabel}: $cartCount صنف',
+                          '$cartCountLabel: $cartCount ${context.tr('cat_picker_item_unit')}',
                           style: const TextStyle(
                             fontWeight: FontWeight.bold,
                             fontSize: 13.5,
@@ -1017,7 +1136,7 @@ class _CatalogScannerPickerPageState extends State<CatalogScannerPickerPage> {
                     onPressed: () => Navigator.of(context).pop(),
                     icon: const Icon(Icons.shopping_cart_checkout_rounded),
                     label: Text(
-                      widget.returnButtonLabel,
+                      returnButtonLabel,
                       style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
                     style: ElevatedButton.styleFrom(
@@ -1094,7 +1213,8 @@ class _QuickAddProductDialogState extends State<_QuickAddProductDialog> {
     final name = _nameCtrl.text.trim();
     final barcode = _barcodeCtrl.text.trim();
     if (name.isEmpty) {
-      SnapMessageService.showWarning(context, 'يرجى إدخال اسم الصنف');
+      SnapMessageService.showWarning(
+          context, context.tr('cat_picker_qa_name_required'));
       return;
     }
     setState(() => _isSubmitting = true);
@@ -1130,7 +1250,8 @@ class _QuickAddProductDialogState extends State<_QuickAddProductDialog> {
       }
     } catch (e) {
       if (mounted) {
-        AppSnackBar.showError(context, e, prefix: 'تعذر إضافة الصنف');
+        AppSnackBar.showError(context, e,
+            prefix: context.tr('cat_picker_qa_add_error'));
       }
     }
     if (mounted) {
@@ -1146,9 +1267,9 @@ class _QuickAddProductDialogState extends State<_QuickAddProductDialog> {
         children: [
           Icon(Icons.add_box_rounded, color: widget.primaryColor),
           const SizedBox(width: 8),
-          const Text(
-            'إضافة صنف جديد',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+          Text(
+            context.tr('cat_picker_qa_title'),
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
           ),
         ],
       ),
@@ -1159,12 +1280,12 @@ class _QuickAddProductDialogState extends State<_QuickAddProductDialog> {
             TextField(
               controller: _barcodeCtrl,
               decoration: InputDecoration(
-                labelText: 'الباركود *',
+                labelText: context.tr('cat_picker_qa_barcode_label'),
                 isDense: true,
                 border:
                     OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                 suffixIcon: IconButton(
-                  tooltip: 'توليد باركود تلقائي',
+                  tooltip: context.tr('cat_picker_qa_gen_barcode'),
                   icon: Icon(Icons.autorenew_rounded,
                       color: widget.primaryColor),
                   onPressed: () =>
@@ -1177,7 +1298,7 @@ class _QuickAddProductDialogState extends State<_QuickAddProductDialog> {
               controller: _nameCtrl,
               autofocus: true,
               decoration: InputDecoration(
-                labelText: 'اسم الصنف *',
+                labelText: context.tr('cat_picker_qa_name_label'),
                 isDense: true,
                 border:
                     OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
@@ -1188,7 +1309,7 @@ class _QuickAddProductDialogState extends State<_QuickAddProductDialog> {
               isExpanded: true,
               value: _selectedType,
               decoration: InputDecoration(
-                labelText: 'نوع الصنف',
+                labelText: context.tr('cat_picker_qa_type_label'),
                 isDense: true,
                 border:
                     OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
@@ -1216,7 +1337,7 @@ class _QuickAddProductDialogState extends State<_QuickAddProductDialog> {
                     minValue: 0,
                     showMathToolbar: false,
                     showCalcBadge: false,
-                    labelText: 'سعر الشراء',
+                    labelText: context.tr('cat_picker_qa_purchase_price'),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -1228,7 +1349,7 @@ class _QuickAddProductDialogState extends State<_QuickAddProductDialog> {
                     minValue: 0,
                     showMathToolbar: false,
                     showCalcBadge: false,
-                    labelText: 'سعر البيع',
+                    labelText: context.tr('cat_picker_qa_sale_price'),
                   ),
                 ),
               ],
@@ -1239,7 +1360,7 @@ class _QuickAddProductDialogState extends State<_QuickAddProductDialog> {
       actions: [
         TextButton(
           onPressed: _isSubmitting ? null : () => Navigator.of(context).pop(),
-          child: const Text('إلغاء'),
+          child: Text(context.tr('cat_picker_qa_cancel')),
         ),
         ElevatedButton.icon(
           style: ElevatedButton.styleFrom(
@@ -1254,7 +1375,7 @@ class _QuickAddProductDialogState extends State<_QuickAddProductDialog> {
                       strokeWidth: 2, color: Colors.white),
                 )
               : const Icon(Icons.check_rounded, size: 18),
-          label: const Text('حفظ وإضافة'),
+          label: Text(context.tr('cat_picker_qa_save_add')),
           onPressed: _isSubmitting ? null : _submit,
         ),
       ],

@@ -91,6 +91,20 @@ class WarehouseTransferViewModel extends ChangeNotifier {
     return null;
   }
 
+  String? get validationMessageKey {
+    if (!isEditable) return null;
+    if (!hasSourceWarehouse) return 'trf_val_select_from';
+    if (_toWarehouseID == null || _toWarehouseID! <= 0) {
+      return 'trf_val_select_to';
+    }
+    if (_fromWarehouseID == _toWarehouseID) return 'trf_val_diff_wh';
+    if (_items.isEmpty) return 'trf_val_add_item';
+    if (_items.any((i) => i.productID <= 0 || i.quantity <= 0)) {
+      return 'trf_val_qty_gt_zero';
+    }
+    return null;
+  }
+
   double quantityInCartForProduct(int productId) {
     for (final item in _items) {
       if (item.productID == productId) return item.quantity;

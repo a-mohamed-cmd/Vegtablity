@@ -275,7 +275,7 @@
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                         <TextBlock Text="تفاصيل أصناف التحويل المخزني" FontSize="16.5" FontWeight="SemiBold" Foreground="#334155" VerticalAlignment="Center"/>
                         <Button Content="➕" Tag="إضافة صف صنف جديد"
                                 ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
@@ -283,6 +283,16 @@
                                 Style="{DynamicResource ModernButtonStyle}" Background="#E0F2FE" Foreground="#0284C7"
                                 Visibility="{Binding IsEditAllowed, Converter={StaticResource BoolToVis}}"
                                 Margin="14,0,0,0" Padding="10,5" FontSize="14"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0">
+                        <TextBlock Text="نوع الصنف:" FontSize="12" FontWeight="SemiBold" Foreground="#475569" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <controls:SearchableDropdown x:Name="ProductTypeFilterDropdown"
+                                                     ItemsSource="{Binding FilteredProductTypeFilters}"
+                                                     DisplayMemberPath="DisplayName"
+                                                     Watermark="تصفية حسب نوع الصنف..."
+                                                     Width="260" Height="34"
+                                                     SearchChanged="ProductTypeFilterDropdown_SearchChanged"
+                                                     ItemSelected="ProductTypeFilterDropdown_ItemSelected"/>
                     </StackPanel>
                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                         <TextBox Text="{Binding DetailSearchText, UpdateSourceTrigger=PropertyChanged}"

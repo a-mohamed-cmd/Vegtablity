@@ -156,6 +156,10 @@ Namespace Views
             ExecuteRowCommand(sender, VM?.PrintInvoiceCommand)
         End Sub
 
+        Private Sub PrintStockIssueBtn_Click(sender As Object, e As RoutedEventArgs)
+            ExecuteRowCommand(sender, VM?.PrintStockIssueCommand)
+        End Sub
+
         Private Sub NewSalesInvoice_Click(sender As Object, e As RoutedEventArgs)
             Dim parent = FindParentWindow()
             If parent IsNot Nothing Then

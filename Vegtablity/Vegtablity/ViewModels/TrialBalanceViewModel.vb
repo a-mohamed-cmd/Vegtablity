@@ -107,11 +107,69 @@ Namespace ViewModels
                 End If
                 Dim totalCount = ReportData.Items.Count
                 Dim visibleCount = If(_filteredItems Is Nothing, 0, _filteredItems.Count)
-                If HasResultSearch Then
+                If HasResultSearch OrElse HideZeroBalances OrElse visibleCount <> totalCount Then
                     Return $"{visibleCount} من {totalCount} حساب"
                 End If
                 Return $"{totalCount} حساب"
             End Get
+        End Property
+
+        Public ReadOnly Property CanExportReport As Boolean
+            Get
+                Return _filteredItems IsNot Nothing AndAlso _filteredItems.Count > 0
+            End Get
+        End Property
+
+        Private _displayTotalOpeningBalance As Decimal
+        Public Property DisplayTotalOpeningBalance As Decimal
+            Get
+                Return _displayTotalOpeningBalance
+            End Get
+            Set(value As Decimal)
+                If _displayTotalOpeningBalance <> value Then
+                    _displayTotalOpeningBalance = value
+                    OnPropertyChanged()
+                End If
+            End Set
+        End Property
+
+        Private _displayTotalPeriodDebit As Decimal
+        Public Property DisplayTotalPeriodDebit As Decimal
+            Get
+                Return _displayTotalPeriodDebit
+            End Get
+            Set(value As Decimal)
+                If _displayTotalPeriodDebit <> value Then
+                    _displayTotalPeriodDebit = value
+                    OnPropertyChanged()
+                End If
+            End Set
+        End Property
+
+        Private _displayTotalPeriodCredit As Decimal
+        Public Property DisplayTotalPeriodCredit As Decimal
+            Get
+                Return _displayTotalPeriodCredit
+            End Get
+            Set(value As Decimal)
+                If _displayTotalPeriodCredit <> value Then
+                    _displayTotalPeriodCredit = value
+                    OnPropertyChanged()
+                End If
+            End Set
+        End Property
+
+        Private _displayTotalEndingBalance As Decimal
+        Public Property DisplayTotalEndingBalance As Decimal
+            Get
+                Return _displayTotalEndingBalance
+            End Get
+            Set(value As Decimal)
+                If _displayTotalEndingBalance <> value Then
+                    _displayTotalEndingBalance = value
+                    OnPropertyChanged()
+                End If
+            End Set
         End Property
 
 
@@ -150,6 +208,20 @@ Namespace ViewModels
             End Set
         End Property
 
+        Private _hideZeroBalances As Boolean = False
+        Public Property HideZeroBalances As Boolean
+            Get
+                Return _hideZeroBalances
+            End Get
+            Set(value As Boolean)
+                If _hideZeroBalances <> value Then
+                    _hideZeroBalances = value
+                    OnPropertyChanged()
+                    ApplyResultFilter()
+                End If
+            End Set
+        End Property
+
         ' === Commands ===
         Public Property SearchCommand As RelayCommand
         Public Property ClearResultSearchCommand As RelayCommand
@@ -173,20 +245,46 @@ Namespace ViewModels
         Private Sub ApplyResultFilter()
             If ReportData Is Nothing OrElse ReportData.Items Is Nothing Then
                 FilteredItems = New ObservableCollection(Of TrialBalanceItem)()
+                UpdateDisplayedTotals(FilteredItems)
                 Return
             End If
 
-            Dim source = ReportData.Items
+            Dim query As IEnumerable(Of TrialBalanceItem) = ReportData.Items.Where(Function(item) item IsNot Nothing)
+            If _hideZeroBalances Then
+                query = query.Where(Function(item) item.EndingBalance <> 0D)
+            End If
+
             Dim terms = SearchFilterHelper.ParseSearchTerms(_resultSearchText)
-            If terms.Length = 0 Then
-                FilteredItems = New ObservableCollection(Of TrialBalanceItem)(source)
-                Return
+            If terms.Length > 0 Then
+                query = query.Where(Function(item) MatchesTrialBalanceFilter(item, terms, _isDetailedReport))
             End If
 
-            FilteredItems = New ObservableCollection(Of TrialBalanceItem)(
-                source.Where(Function(item) MatchesTrialBalanceFilter(item, terms, _isDetailedReport))
-            )
+            FilteredItems = New ObservableCollection(Of TrialBalanceItem)(query)
+            UpdateDisplayedTotals(FilteredItems)
         End Sub
+
+        Private Sub UpdateDisplayedTotals(items As IEnumerable(Of TrialBalanceItem))
+            Dim list = If(items, Enumerable.Empty(Of TrialBalanceItem)()).ToList()
+            DisplayTotalOpeningBalance = list.Sum(Function(i) i.OpeningBalance)
+            DisplayTotalPeriodDebit = list.Sum(Function(i) i.PeriodDebit)
+            DisplayTotalPeriodCredit = list.Sum(Function(i) i.PeriodCredit)
+            DisplayTotalEndingBalance = list.Sum(Function(i) i.EndingBalance)
+            OnPropertyChanged(NameOf(CanExportReport))
+            System.Windows.Input.CommandManager.InvalidateRequerySuggested()
+        End Sub
+
+        Private Function BuildFilteredReportForExport() As TrialBalanceReport
+            Dim visibleItems = If(_filteredItems, New ObservableCollection(Of TrialBalanceItem)()).ToList()
+            Return New TrialBalanceReport With {
+                .StartDate = StartDate,
+                .EndDate = EndDate,
+                .Items = visibleItems,
+                .TotalOpeningBalance = visibleItems.Sum(Function(i) i.OpeningBalance),
+                .TotalPeriodDebit = visibleItems.Sum(Function(i) i.PeriodDebit),
+                .TotalPeriodCredit = visibleItems.Sum(Function(i) i.PeriodCredit),
+                .TotalEndingBalance = visibleItems.Sum(Function(i) i.EndingBalance)
+            }
+        End Function
 
         Private Shared Function MatchesTrialBalanceFilter(item As TrialBalanceItem, terms As String(), includeMovements As Boolean) As Boolean
             If item Is Nothing Then Return False
@@ -216,12 +314,14 @@ Namespace ViewModels
 
 
         Private Function CanExport(obj As Object) As Boolean
-            Return ReportData IsNot Nothing AndAlso ReportData.Items.Count > 0
+            Return FilteredItems IsNot Nothing AndAlso FilteredItems.Count > 0
         End Function
 
         Private Sub ExecuteExportCsv(obj As Object)
             Try
-                ReportExporter.ExportTrialBalanceToCsv(ReportData, StartDate, EndDate, IsDetailedReport)
+                Dim filteredReport = BuildFilteredReportForExport()
+                If filteredReport Is Nothing OrElse filteredReport.Items.Count = 0 Then Return
+                ReportExporter.ExportTrialBalanceToCsv(filteredReport, StartDate, EndDate, IsDetailedReport)
             Catch ex As Exception
                 ' MessageBox.Show("Error: " & ex.Message)
             End Try
@@ -229,7 +329,9 @@ Namespace ViewModels
 
         Private Sub ExecuteExportPdf(obj As Object)
             Try
-                ReportExporter.ExportTrialBalanceToPdf(ReportData, StartDate, EndDate, IsDetailedReport)
+                Dim filteredReport = BuildFilteredReportForExport()
+                If filteredReport Is Nothing OrElse filteredReport.Items.Count = 0 Then Return
+                ReportExporter.ExportTrialBalanceToPdf(filteredReport, StartDate, EndDate, IsDetailedReport)
             Catch ex As Exception
                 ' MessageBox.Show("Error: " & ex.Message)
             End Try

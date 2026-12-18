@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../controls/numeric_math_box.dart';
 import '../controls/save_print_action_icon.dart';
+import '../core/localization/app_localizations.dart';
 import '../errors/snap_message_service.dart';
 import '../providers/auth_provider.dart';
 import '../providers/recipe_provider.dart';
@@ -377,13 +378,13 @@ class _AddRecipeScreenState extends State<AddRecipeScreen> {
   void _openIngredientCatalogPage() {
     final provider = Provider.of<RecipeProvider>(context, listen: false);
     final whLabel = (_activeWarehouseName != null && _activeWarehouseName!.isNotEmpty)
-        ? 'المستودع: $_activeWarehouseName'
+        ? '${context.tr('cat_picker_wh_prefix')}$_activeWarehouseName'
         : null;
 
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => CatalogScannerPickerPage(
-          title: 'اختيار مكونات الوصفة',
+        builder: (ctx) => CatalogScannerPickerPage(
+          title: ctx.tr('cat_picker_rcp_ing_title'),
           warehouseLabel: whLabel,
           searchMode: CatalogSearchMode.ingredients,
           warehouseId: _activeWarehouseId,
@@ -393,12 +394,12 @@ class _AddRecipeScreenState extends State<AddRecipeScreen> {
           gradientColors: const [_primaryTeal, _accentTeal],
           allowedQuickAddTypes: const [0, 1, 3],
           defaultQuickAddType: 0,
-          cartCountLabel: 'في الوصفة',
-          returnButtonLabel: 'العودة للوصفة',
+          cartCountLabel: ctx.tr('cat_picker_rcp_ing_cart_label'),
+          returnButtonLabel: ctx.tr('cat_picker_rcp_return_btn'),
           getQuantityInCart: _quantityInRecipeForProduct,
           getCartItemsCount: () => _ingredientItems.length,
           getCartSummarySubtitle: () =>
-              'تكلفة الخلطة: ${_batchTotalCost.toStringAsFixed(2)} • للوحدة: ${_totalRecipeCost.toStringAsFixed(3)}',
+              '${ctx.tr('cat_picker_rcp_batch_cost')}: ${_batchTotalCost.toStringAsFixed(2)} • ${ctx.tr('cat_picker_rcp_unit_cost')}: ${_totalRecipeCost.toStringAsFixed(3)}',
           onProductPicked: (prod) async {
             _addIngredient(prod);
             return true;
@@ -415,13 +416,13 @@ class _AddRecipeScreenState extends State<AddRecipeScreen> {
 
   void _openTargetProductPickerPage() {
     final whLabel = (_activeWarehouseName != null && _activeWarehouseName!.isNotEmpty)
-        ? 'المستودع: $_activeWarehouseName'
+        ? '${context.tr('cat_picker_wh_prefix')}$_activeWarehouseName'
         : null;
 
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => CatalogScannerPickerPage(
-          title: 'اختيار المنتج المصنع / الوسيط',
+        builder: (ctx) => CatalogScannerPickerPage(
+          title: ctx.tr('cat_picker_rcp_target_title'),
           warehouseLabel: whLabel,
           searchMode: CatalogSearchMode.targetProducts,
           warehouseId: _activeWarehouseId,
@@ -431,8 +432,8 @@ class _AddRecipeScreenState extends State<AddRecipeScreen> {
           gradientColors: const [Color(0xFF1E293B), Color(0xFF334155)],
           allowedQuickAddTypes: const [2, 3],
           defaultQuickAddType: 2,
-          cartCountLabel: 'المكوّنات',
-          returnButtonLabel: 'العودة للوصفة',
+          cartCountLabel: ctx.tr('cat_picker_rcp_target_cart_label'),
+          returnButtonLabel: ctx.tr('cat_picker_rcp_return_btn'),
           singleSelectMode: true,
           getQuantityInCart: (pid) => _selectedProductID == pid ? 1.0 : 0.0,
           getCartItemsCount: () => _ingredientItems.length,

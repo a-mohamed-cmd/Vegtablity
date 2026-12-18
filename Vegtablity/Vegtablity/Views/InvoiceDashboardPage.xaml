@@ -582,7 +582,7 @@
                         </DataGridTextColumn>
 
                         <!-- Actions (Borderless Expressive Icons Only) -->
-                        <DataGridTemplateColumn Header="إجراءات" Width="205">
+                        <DataGridTemplateColumn Header="إجراءات" Width="235">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="10,0,0,0">
@@ -602,6 +602,17 @@
                                                 Margin="0,0,4,0">
                                             <Button.Visibility>
                                                 <Binding Path="CanPrintInvoice" Converter="{StaticResource BoolToVis}"/>
+                                            </Button.Visibility>
+                                        </Button>
+                                        <!-- Direct Stock Issue Note Print icon (same 📦 icon as SalesInvoicePage) -->
+                                        <Button Content="📦" Tag="{Binding}"
+                                                Click="PrintStockIssueBtn_Click"
+                                                Style="{StaticResource RowIconButtonStyle}"
+                                                Foreground="#0EA5E9"
+                                                ToolTip="طباعة إذن صرف مخزني (بدون أسعار)"
+                                                Margin="0,0,4,0">
+                                            <Button.Visibility>
+                                                <Binding Path="CanPrintStockIssue" Converter="{StaticResource BoolToVis}"/>
                                             </Button.Visibility>
                                         </Button>
                                         <!-- Post invoice icon (only when unposted) -->

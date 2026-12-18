@@ -453,6 +453,7 @@ Namespace ViewModels
         Public Property AddItemCommand As ICommand
         Public Property RemoveItemCommand As ICommand
         Public Property PrintCommand As ICommand
+        Public Property PrintStockIssueCommand As ICommand
         Public Property UnpostInvoiceCommand As ICommand
         Public Property DeleteInvoiceCommand As ICommand
         Public Property ImportExcelCommand As ICommand
@@ -522,6 +523,7 @@ Namespace ViewModels
             AddItemCommand = New RelayCommand(AddressOf ExecuteAddItem, AddressOf CanExecuteAddItem)
             RemoveItemCommand = New RelayCommand(AddressOf ExecuteRemoveItem, AddressOf CanExecuteRemoveItem)
             PrintCommand = New RelayCommand(AddressOf ExecutePrint, AddressOf CanExecutePrint)
+            PrintStockIssueCommand = New RelayCommand(AddressOf ExecutePrintStockIssue, AddressOf CanExecutePrint)
             UnpostInvoiceCommand = New RelayCommand(AddressOf ExecuteUnpostInvoice, AddressOf CanExecuteUnpostInvoice)
             DeleteInvoiceCommand = New RelayCommand(AddressOf ExecuteDeleteInvoice, AddressOf CanExecuteDeleteInvoice)
             ImportExcelCommand = New RelayCommand(AddressOf ExecuteImportExcel, AddressOf CanExecuteImportExcel)
@@ -1234,8 +1236,20 @@ Namespace ViewModels
         End Sub
 
         Private Sub ExecutePrint(parameter As Object)
+            PrintCurrentInvoice(isStockIssue:=False)
+        End Sub
+
+        Private Sub ExecutePrintStockIssue(parameter As Object)
+            PrintCurrentInvoice(isStockIssue:=True)
+        End Sub
+
+        Private Sub PrintCurrentInvoice(isStockIssue As Boolean)
             Try
-                If Not InvoicePrinter.PrintInvoiceById(CurrentInvoice.InvID, _invoiceService) Then
+                Dim printed As Boolean = If(isStockIssue,
+                    StockIssuePrinter.PrintByInvoiceId(CurrentInvoice.InvID, _invoiceService),
+                    InvoicePrinter.PrintInvoiceById(CurrentInvoice.InvID, _invoiceService))
+
+                If Not printed Then
                     RaiseEvent RequestSnackbar(Errors.SystemMessages.Invoices.SaveBeforePrint)
                 End If
             Catch ex As Exception

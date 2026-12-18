@@ -69,6 +69,13 @@ Namespace Models
             End Get
         End Property
 
+        ''' <summary>Visible only for active sales invoices when user has print permission</summary>
+        Public ReadOnly Property CanPrintStockIssue As Boolean
+            Get
+                Return CanPrintInvoice AndAlso String.Equals(InvType, "Sales", StringComparison.OrdinalIgnoreCase)
+            End Get
+        End Property
+
         Private _canUserEditPermission As Boolean = False
         Public Property CanUserEditPermission As Boolean
             Get

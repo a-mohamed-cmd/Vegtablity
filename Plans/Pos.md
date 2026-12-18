@@ -3498,3 +3498,62 @@
   - تحديث `NumericMathBox.didUpdateWidget` ([numeric_math_box.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/controls/numeric_math_box.dart)) لمزامنة `value` بصمت دائماً عندما لا يملك الحقل التركيز دون استدعاء `notifyListeners` أثناء البناء.
 - **عزل `HomeScreen` و`HomeSyncBannerWidget` عن تحديثات السلة:**
   - استخدام `context.select<PosProvider, int>((p) => p.offlineInvoicesCount)` في [home_screen.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/screens/home_screen.dart) و[sync_progress_widgets.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/widgets/sync_progress_widgets.dart) حتى لا يُعاد بناء الشاشة الرئيسية مع كل تعديل أو حذف في المبيعات أو المشتريات.
+
+
+## 167. إضافة زر طباعة فاتورة المبيعات كإذن صرف مخزني (بدون أسعار) في WPF
+- **إضافة زر أيقوني جديد بجانب زر الطباعة في شاشة فاتورة المبيعات:**
+  - تحديث [SalesInvoicePage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/SalesInvoicePage.xaml) بإضافة زر `📦` مع `Tag="طباعة إذن صرف مخزني (بدون أسعار)"` و`ToolTip` مرتبط بالـ `Tag` وبنفس شرط الظهور الديناميكي (`CanShowPrintButton`) المرتبط بالـ `PrintStockIssueCommand`.
+- **عزل طباعة إذن الصرف المخزني في فئة مستقلة دون المساس بقوالب طباعة الفواتير:**
+  - الإبقاء على [InvoicePrinter.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Helpers/InvoicePrinter.vb) و[InvoicePrinterCustom.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Helpers/InvoicePrinterCustom.vb) دون أي تعديل نهائياً لضمان استمرار طباعة الفواتير كما هي.
+  - إنشاء الفئة المستقلة [StockIssuePrinter.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Helpers/StockIssuePrinter.vb) وتسجيلها في [Vegtablity.vbproj](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Vegtablity.vbproj)، وتوجيه `PrintCurrentInvoice(isStockIssue)` في [SalesInvoiceViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/SalesInvoiceViewModel.vb) ديناميكياً بين الفئتين؛ مع الحفاظ على نفس المواضع والأبعاد والحدود دون تحريك، وإخفاء الأسعار والإجماليات والتفقيط واستبدال نوع/عنوان المستند بـ `إذن صرف مخزني`.
+
+## 168. إصلاح احتساب الإقفال السنوي وتقسيم إجراءاته وفق SQL MVVM (WPF & SQL)
+- **معالجة خطأ احتساب وعرض النتيجة المتوقعة في [YearEndCloseViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/YearEndCloseViewModel.vb):**
+  - استبدال المعادلة الخاطئة (`totalRev + totalExp`) بالربط مع الإجراء المخزن الموحّد `[Accounting].[sp_Accounting_YearEndClose_Preview]` عبر [AccountingService.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Services/AccountingService.vb) و[YearEndClosePreviewResult](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Models/JournalEntryModels.vb) لمطابقة نتيجة قائمة الأرباح والخسائر الفعلية (`السالب = ربح`، `الموجب = خسارة`، `0 = متوازن`).
+  - عرض ملخص الإيرادات والمصروفات وصافي النتيجة المتوقعة وعدد الحسابات المستهدفة للإقفال وتنبيه فوري عند وجود أرصدة غير مقفلة من سنوات سابقة أو ترحيل مزدوج قديم، مع استبدال حقل التاريخ بأداة النظام `DateBoxControl` في [YearEndClosePage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/YearEndClosePage.xaml) والظهور الديناميكي لزر الإقفال وزر التحديث الأيقوني.
+- **إصلاح وتقسيم منطق SQL وفق معمارية MVVM في [SQLVegtablity.sql](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/SQL/SQLVegtablity.sql) و[StoredProcedures.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Helpers/StoredProcedures.vb):**
+  - إصلاح التريجرين `[Accounting].[trg_JournalHeader_Post]` و`[Accounting].[trg_JournalHeader_Delete]` لاحترام نوع المرجع (`Manual` و`YearEndClose`) ومنع الترحيل المزدوج عند تفعيل `IsPosted = 1`.
+  - تقسيم `[Accounting].[sp_Accounting_YearEndClose]` إلى `[Accounting].[sp_Accounting_YearEndClose_CollectBalances]` و`[Accounting].[sp_Accounting_YearEndClose_CreateEntry]` و`[Accounting].[sp_Accounting_YearEndClose_Preview]` والمنسّق `[Accounting].[sp_Accounting_YearEndClose]` بحماية `Transaction / Savepoint`.
+
+## 169. تعريب وتوطين نصوص صفحة اختيار الأصناف الموحدة في Flutter
+- **إضافة مفاتيح الترجمة (`ar` و`en`) في [app_localizations.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/core/localization/app_localizations.dart):**
+  - إدراج كافة نصوص شريط العنوان، التثبيت، البحث، ماسح الباركود، تصنيفات الشرائح، بطاقات الأصناف وشارات النوع، الشريط السفلي، ونافذة الإضافة السريعة (`cat_picker_*`).
+- **تحديث [catalog_scanner_picker_page.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/widgets/catalog_scanner_picker_page.dart) وشاشات الاستدعاء:**
+  - ربط كافة النصوص بـ `context.tr(...)` داخل صفحة الاختيار الموحدة وجميع مواضع استدعائها في [pos_screen.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/screens/pos_screen.dart)، [warehouse_transfer_screen.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/screens/inventory/warehouse_transfer_screen.dart)، [wastage_screen.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/screens/inventory/wastage_screen.dart)، و[add_recipe_screen.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/screens/add_recipe_screen.dart).
+
+## 170. استكمال ترجمة شاشات الهوالك والجرد والتحويلات المخزنية في Flutter
+- **ملف الترجمة ([app_localizations.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/core/localization/app_localizations.dart)):** إضافة مفاتيح `wt_*` و`st_*` و`trf_*` بالكامل (`ar` و`en`).
+- **إهلاك البضاعة ([wastage_screen.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/screens/inventory/wastage_screen.dart)):** ترجمة `الأصناف التالفة ({count})`، `اختر المستودع وأضف الملاحظات`، تلميحات الكمية والحذف والأزرار.
+- **جرد المخزون ([stocktake_screen.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/screens/inventory/stocktake_screen.dart)):** ترجمة شريط التقدم، التبويبات (`لم يتم جردها`/`تم جردها`)، نافذة الإدخال المنبثقة، نافذة تنبيه الأصناف غير المجرودة، وخيار تضمين الأرصدة الصفرية وبطاقات الأصناف.
+- **التحويلات المخزنية وسند التحويل ([warehouse_transfers_list_screen.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/screens/inventory/warehouse_transfers_list_screen.dart) و[warehouse_transfer_screen.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/screens/inventory/warehouse_transfer_screen.dart) و[warehouse_transfer_viewmodel.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/viewmodels/warehouse_transfer_viewmodel.dart)):** ترجمة بيانات بطاقة التحويل بالسجل (`وردية`، `الكمية`، `التكلفة`، الفلاتر، وتفاصيل السند)، وعربة التحويل ورسالة التوجيه (`validationMessageKey`) وبطاقة الدليل وبطاقات الأصناف المحولة.
+
+## 171. توحيد تصميم طباعة سند الصرف المخزني ([StockIssuePrinter.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Helpers/StockIssuePrinter.vb))
+- **اعتماد التصميم المخطط الموحّد في كافة الأوضاع:**
+  - إزالة التفرع الخاص بوضع الورق المطبوع مسبقاً (`UseDetailedInvoiceDesign` / `UseCustomInvoiceDesign`) من [StockIssuePrinter.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Helpers/StockIssuePrinter.vb) بحيث تُطبع كافة سندات الصرف المخزني دائماً بالتصميم المخطط الذي يتضمن بيانات وشعار الشركة، وجدول الأصناف بحدوده وأعمدته، وصناديق المستند والتوقيعات، وتذييل الشركة، بدون أسعار أو إجماليات أو تفقيط وبغض النظر عن وضع طباعة الفواتير المفعّل في `CompanySettings`.
+
+## 172. إضافة أيقونة طباعة سند الصرف المخزني في عمود الإجراءات بلوحة الفواتير (WPF)
+- **توسيع النموذج والمنطق العرضي:**
+  - إضافة الخاصية المحسوبة `CanPrintStockIssue` في [InvoiceListItem.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Models/InvoiceListItem.vb) لإظهار الزر ديناميكياً لفواتير المبيعات الفعالة عند توفر صلاحية الطباعة.
+  - إضافة الأمر `PrintStockIssueCommand` وتوحيد منطق الطباعة عبر `PrintInvoiceRow(parameter, isStockIssue)` في [InvoiceDashboardViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/InvoiceDashboardViewModel.vb) لاستدعاء [StockIssuePrinter.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Helpers/StockIssuePrinter.vb).
+- **الواجهة ([InvoiceDashboardPage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/InvoiceDashboardPage.xaml) و[InvoiceDashboardPage.xaml.vb](file:///d:\VB.NET\backup\Vegtablity_V2/Vegtablity/Vegtablity/Views/InvoiceDashboardPage.xaml.vb)):**
+  - إضافة زر أيقوني `📦` بلون `#0EA5E9` بجوار أيقونة الطباعة `🖨️` مع `ToolTip="طباعة إذن صرف مخزني (بدون أسعار)"` و`Tag="{Binding}"` والمعالج `PrintStockIssueBtn_Click`.
+
+## 173. فلتر نوع الصنف متعدد الاختيار للتحويلات المخزنية دون تعديل الإجراءات المخزنة (Flutter & WPF)
+- **الحفاظ الكامل على قاعدة البيانات والسندات السابقة دون تغيير:**
+  - عدم تعديل الإجراء `[Inventory].[sp_Product_GetForRecipeIngredients]` لضمان عدم تأثر شاشات الوصفات والجرد والهوالك.
+  - تطبيق التصفية في الذاكرة فقط على قائمة الأصناف القابلة للاختيار، مع الإبقاء التام على الأصناف المحفوظة مسبقاً (بما فيها المواد الخام القديمة) داخل تفاصيل السند دون حذف أو تعديل.
+- **في تطبيق Flutter ([catalog_scanner_picker_page.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/widgets/catalog_scanner_picker_page.dart)، [warehouse_transfer_screen.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/screens/inventory/warehouse_transfer_screen.dart)، و[app_localizations.dart](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity_App/lib/core/localization/app_localizations.dart)):**
+  - إضافة الخاصيتين الاختياريتين `showProductTypeFilter` و`initialSelectedProductTypes` داخل `CatalogScannerPickerPage`.
+  - إضافة شريط شرائح متعددة الاختيار (`FilterChip`) للأنواع (`مصنّع` `2` | `وسيط` `3` | `عادي` `1` | `خام` `0`) يسمح بدمج نوع أو نوعين أو ثلاثة أو الكل، ويعمل بتكامل مع شرائح الفئات والبحث النصي ومسح الباركود، مع إظهار تنبيه عند مسح باركود لصنف مستبعد حسب فلتر النوع المفعّل حالياً.
+  - تفعيل الفلتر في شاشة سند التحويل المخزني بإخفاء المواد الخام افتراضياً (`initialSelectedProductTypes: const {1, 2, 3}`).
+- **في تطبيق سطح المكتب WPF ([WarehouseTransferViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/WarehouseTransferViewModel.vb)، [WarehouseTransferPage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/WarehouseTransferPage.xaml)، و[WarehouseTransferPage.xaml.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/WarehouseTransferPage.xaml.vb)):**
+  - إضافة `TransferProductTypeFilterOption` وأداة النظام `SearchableDropdown` (`ProductTypeFilterDropdown`) بجانب شريط أدوات تفاصيل التحويل، مع القيمة الافتراضية `المعتمد للتحويل (عادي + مصنّع + وسيط)` وخيارات: `الكل (شامل المواد الخام)`، `منتج مصنّع فقط`، `منتج وسيط فقط`، `أصناف عادية فقط`، و`مواد أولية (خام) فقط`.
+  - تصفية `Products` انطلاقاً من `_loadedWarehouseProducts` دون المساس بمجموعة بنود السند المحفوظة (`_allInvoiceDetails`).
+
+## 174. ميزة حذف الأصفار الاختيارية وتصدير المعروض المفلتر في ميزان المراجعة (WPF)
+- **منطق العرض والفلترة والتصدير ([TrialBalanceViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/TrialBalanceViewModel.vb)):**
+  - إضافة الخاصية الاختيارية `HideZeroBalances` بقيمة افتراضية `False` لاستبعاد الحسابات التي رصيدها الختامي (`EndingBalance`) يساوي `0` على واجهة العرض فورياً عند تفعيلها دون إعادة استعلام SQL.
+  - إضافة خصائص الإجماليات المعروضة (`DisplayTotalOpeningBalance`, `DisplayTotalPeriodDebit`, `DisplayTotalPeriodCredit`, `DisplayTotalEndingBalance`) و`CanExportReport` وتحديثها تلقائياً مع كل تصفية (`ApplyResultFilter`).
+  - تحديث أوامر التصدير (`ExecuteExportCsv` و`ExecuteExportPdf`) لاستدعاء `BuildFilteredReportForExport()` وتمرير `FilteredItems` وإجمالياتها الفعلية المعروضة على الواجهة فقط إلى [ReportExporter.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Helpers/ReportExporter.vb) بدلاً من كامل `ReportData`.
+- **الواجهة ([TrialBalancePage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/TrialBalancePage.xaml)):**
+  - إضافة خيار `حذف الأصفار` (`CheckBox` مرتبط بـ `HideZeroBalances`)، وربط تذييل الإجماليات بخصائص `DisplayTotal...` المعروضة بعد التصفية، مع إظهار أزرار تصدير PDF وCSV ديناميكياً عند وجود صفوف معروضة (`CanExportReport`).

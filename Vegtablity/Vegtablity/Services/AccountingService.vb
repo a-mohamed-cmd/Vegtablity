@@ -387,6 +387,16 @@ Namespace Services
         ' =============================================
         ' Year-End Closing
         ' =============================================
+        Public Function GetYearEndClosePreview(closingDate As Date) As YearEndClosePreviewResult
+            Using conn As IDbConnection = _dbHelper.GetConnection()
+                Dim res = conn.QueryFirstOrDefault(Of YearEndClosePreviewResult)(
+                    Helpers.StoredProcedures.SP_ACCOUNTING_YEARENDCLOSE_PREVIEW,
+                    New With {.ClosingDate = closingDate.Date},
+                    commandType:=CommandType.StoredProcedure)
+                Return If(res, New YearEndClosePreviewResult())
+            End Using
+        End Function
+
         Public Function CloseFiscalYear(closingDate As Date, retainedEarningsAccountID As Integer, userID As Integer) As (ResultID As Integer, EntryNo As Integer, ResultMsg As String)
             Using conn As IDbConnection = _dbHelper.GetConnection()
                 ' Ensure QuerySingleOrDefault is from Dapper

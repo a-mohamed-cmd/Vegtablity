@@ -193,12 +193,14 @@ class _StockTakeScreenState extends State<StockTakeScreen>
       setState(() => _isHeaderExpanded = false);
       SnapMessageService.showSuccess(
         context,
-        'تم تحميل $added صنف جديد من المستودع إلى قائمة الجرد.',
+        context
+            .tr('st_bulk_loaded_success')
+            .replaceAll('{count}', added.toString()),
       );
     } else {
       SnapMessageService.showWarning(
         context,
-        'جميع أصناف هذا المستودع محمّلة بالفعل في قائمة الجرد.',
+        context.tr('st_bulk_all_loaded'),
       );
     }
   }
@@ -218,7 +220,10 @@ class _StockTakeScreenState extends State<StockTakeScreen>
     if (item == null) {
       SnapMessageService.showWarning(
         context,
-        provider.errorMessage ?? 'لم يتم العثور على صنف بهذا الباركود ($barcode)',
+        provider.errorMessage ??
+            context
+                .tr('st_barcode_not_found')
+                .replaceAll('{code}', barcode),
       );
       if (!fromScanner) {
         _barcodeFocusNode.requestFocus();
@@ -265,10 +270,10 @@ class _StockTakeScreenState extends State<StockTakeScreen>
                         const Icon(Icons.qr_code_scanner_rounded,
                             color: Color(0xFF0F766E)),
                         const SizedBox(width: 8),
-                        const Expanded(
+                        Expanded(
                           child: Text(
-                            'مسح باركود أو اختيار صنف للجرد',
-                            style: TextStyle(
+                            context.tr('st_scanner_sheet_title'),
+                            style: const TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.bold,
                               color: Color(0xFF0F172A),
@@ -403,13 +408,17 @@ class _StockTakeScreenState extends State<StockTakeScreen>
                                   children: [
                                     if (item.barcode.isNotEmpty)
                                       Text(
-                                        'باركود: ${item.barcode}',
+                                        context
+                                            .tr('st_popup_barcode')
+                                            .replaceAll('{code}', item.barcode),
                                         style: const TextStyle(
                                             fontSize: 11,
                                             color: Color(0xFF64748B)),
                                       ),
                                     Text(
-                                      'الوحدة: ${item.unitName}',
+                                      context
+                                          .tr('st_popup_unit')
+                                          .replaceAll('{unit}', item.unitName),
                                       style: const TextStyle(
                                           fontSize: 11,
                                           color: Color(0xFF64748B)),
@@ -484,9 +493,9 @@ class _StockTakeScreenState extends State<StockTakeScreen>
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text(
-                            'الكمية الفعلية الحالية:',
-                            style: TextStyle(
+                          Text(
+                            context.tr('st_popup_actual_label'),
+                            style: const TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.bold,
                               color: Color(0xFF334155),
@@ -497,7 +506,9 @@ class _StockTakeScreenState extends State<StockTakeScreen>
                             icon: const Icon(Icons.check_circle_outline_rounded,
                                 size: 17),
                             label: Text(
-                              'مطابق للدفتر (${_formatQty(item.systemQty)})',
+                              context
+                                  .tr('st_popup_match_book')
+                                  .replaceAll('{qty}', _formatQty(item.systemQty)),
                               style: const TextStyle(
                                   fontSize: 12, fontWeight: FontWeight.bold),
                             ),
@@ -581,9 +592,9 @@ class _StockTakeScreenState extends State<StockTakeScreen>
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            const Text(
-                              'أثر الفرق المالي:',
-                              style: TextStyle(
+                            Text(
+                              context.tr('st_popup_diff_impact'),
+                              style: const TextStyle(
                                   fontSize: 12, color: Color(0xFF475569)),
                             ),
                             Text(
@@ -614,7 +625,10 @@ class _StockTakeScreenState extends State<StockTakeScreen>
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
-                                  'تنبيه: الرصيد الدفتري ${_formatQty(item.systemQty)}، حفظ القيمة 0 سيُصفّر مخزون هذا الصنف عند الاعتماد.',
+                                  context
+                                      .tr('st_popup_zero_book_warn')
+                                      .replaceAll('{qty}',
+                                          _formatQty(item.systemQty)),
                                   style: const TextStyle(
                                     fontSize: 11.5,
                                     color: Color(0xFF92400E),
@@ -635,11 +649,11 @@ class _StockTakeScreenState extends State<StockTakeScreen>
                           onPressed: () =>
                               Navigator.of(dialogCtx).pop('save_scan'),
                           icon: const Icon(Icons.qr_code_scanner_rounded),
-                          label: const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 11),
+                          label: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 11),
                             child: Text(
-                              'حفظ ومتابعة المسح',
-                              style: TextStyle(
+                              context.tr('st_popup_save_continue_scan'),
+                              style: const TextStyle(
                                   fontSize: 15, fontWeight: FontWeight.bold),
                             ),
                           ),
@@ -663,7 +677,7 @@ class _StockTakeScreenState extends State<StockTakeScreen>
                                 shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(12)),
                               ),
-                              child: const Text('إلغاء'),
+                              child: Text(context.tr('st_cancel')),
                             ),
                           ),
                           const SizedBox(width: 10),
@@ -673,9 +687,10 @@ class _StockTakeScreenState extends State<StockTakeScreen>
                               onPressed: () =>
                                   Navigator.of(dialogCtx).pop('save'),
                               icon: const Icon(Icons.check_rounded),
-                              label: const Text(
-                                'حفظ الكمية',
-                                style: TextStyle(fontWeight: FontWeight.bold),
+                              label: Text(
+                                context.tr('st_popup_save_qty'),
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold),
                               ),
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: fromScanner
@@ -746,7 +761,9 @@ class _StockTakeScreenState extends State<StockTakeScreen>
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'تنبيه: يوجد $uncountedCount صنف لم يُجرد بعد',
+                    context
+                        .tr('st_uncounted_warn_title')
+                        .replaceAll('{count}', '$uncountedCount'),
                     style: const TextStyle(
                         fontSize: 16, fontWeight: FontWeight.bold),
                   ),
@@ -771,7 +788,9 @@ class _StockTakeScreenState extends State<StockTakeScreen>
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '• إجمالي الأصناف غير المجرودة: $uncountedCount صنف',
+                            context
+                                .tr('st_uncounted_total_line')
+                                .replaceAll('{count}', '$uncountedCount'),
                             style: const TextStyle(
                                 fontWeight: FontWeight.bold,
                                 fontSize: 13,
@@ -779,7 +798,10 @@ class _StockTakeScreenState extends State<StockTakeScreen>
                           ),
                           const SizedBox(height: 6),
                           Text(
-                            '• أصناف غير مجرودة لها رصيد دفتري سيتحول إلى 0 عند الاعتماد: ${uncountedWithStock.length} صنف',
+                            context
+                                .tr('st_uncounted_with_stock_line')
+                                .replaceAll('{count}',
+                                    '${uncountedWithStock.length}'),
                             style: const TextStyle(
                                 fontWeight: FontWeight.bold,
                                 fontSize: 13,
@@ -787,7 +809,9 @@ class _StockTakeScreenState extends State<StockTakeScreen>
                           ),
                           const SizedBox(height: 6),
                           Text(
-                            '• أصناف غير مجرودة رصيدها الدفتري يساوي 0 بالفعل: $uncountedZeroCount صنف',
+                            context
+                                .tr('st_uncounted_zero_line')
+                                .replaceAll('{count}', '$uncountedZeroCount'),
                             style: const TextStyle(
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w600,
@@ -798,9 +822,9 @@ class _StockTakeScreenState extends State<StockTakeScreen>
                     ),
                     if (uncountedWithStock.isNotEmpty) ...[
                       const SizedBox(height: 12),
-                      const Text(
-                        'عينة من الأصناف التي ستُصفَّر كميتها (عند حفظ الكل):',
-                        style: TextStyle(
+                      Text(
+                        context.tr('st_uncounted_sample_title'),
+                        style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.bold,
                             color: Color(0xFF334155)),
@@ -823,7 +847,10 @@ class _StockTakeScreenState extends State<StockTakeScreen>
                           itemBuilder: (_, idx) {
                             if (idx == 10) {
                               return Text(
-                                '... و ${uncountedWithStock.length - 10} صنف آخر سيتحول رصيده إلى 0',
+                                context
+                                    .tr('st_uncounted_more_line')
+                                    .replaceAll('{count}',
+                                        '${uncountedWithStock.length - 10}'),
                                 style: const TextStyle(
                                     fontSize: 11.5,
                                     color: Color(0xFFB91C1C),
@@ -867,9 +894,9 @@ class _StockTakeScreenState extends State<StockTakeScreen>
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(ctx).pop('resume'),
-                child: const Text(
-                  'استكمال الجرد',
-                  style: TextStyle(fontWeight: FontWeight.bold),
+                child: Text(
+                  context.tr('st_resume_counting'),
+                  style: const TextStyle(fontWeight: FontWeight.bold),
                 ),
               ),
               if (countedCount > 0)
@@ -879,7 +906,9 @@ class _StockTakeScreenState extends State<StockTakeScreen>
                     foregroundColor: const Color(0xFF0F766E),
                     side: const BorderSide(color: Color(0xFF0F766E)),
                   ),
-                  child: Text('حفظ المجرودة فقط ($countedCount)'),
+                  child: Text(context
+                      .tr('st_save_counted_only')
+                      .replaceAll('{count}', '$countedCount')),
                 ),
               ElevatedButton(
                 onPressed: () => Navigator.of(ctx).pop('save_all'),
@@ -887,7 +916,7 @@ class _StockTakeScreenState extends State<StockTakeScreen>
                   backgroundColor: const Color(0xFFD97706),
                   foregroundColor: Colors.white,
                 ),
-                child: const Text('حفظ الكل وتصفير الباقي'),
+                child: Text(context.tr('st_save_all_zero_rest')),
               ),
             ],
           );
@@ -907,7 +936,7 @@ class _StockTakeScreenState extends State<StockTakeScreen>
     if (targetItems.isEmpty) {
       SnapMessageService.showWarning(
         context,
-        'لا توجد أصناف مجرودة لحفظها.',
+        context.tr('st_no_counted_items'),
       );
       return;
     }
@@ -950,7 +979,7 @@ class _StockTakeScreenState extends State<StockTakeScreen>
           _notesController.clear();
           SnapMessageService.showSuccess(
             context,
-            'تم حفظ مسودة الجرد محلياً (وضع عدم الاتصال) وإضافتها لطابور المزامنة.',
+            context.tr('st_offline_saved'),
           );
         }
         return;
@@ -1010,20 +1039,19 @@ class _StockTakeScreenState extends State<StockTakeScreen>
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('مسح قائمة الجرد'),
-        content: const Text(
-            'هل تريد مسح جميع الأصناف المحمّلة والمسودة المؤقتة لهذا المستودع؟'),
+        title: Text(context.tr('st_clear_dialog_title')),
+        content: Text(context.tr('st_clear_dialog_msg')),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('إلغاء'),
+            child: Text(context.tr('st_cancel')),
           ),
           ElevatedButton(
             onPressed: () => Navigator.of(ctx).pop(true),
             style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFFE11D48),
                 foregroundColor: Colors.white),
-            child: const Text('مسح الكل'),
+            child: Text(context.tr('st_clear_all_btn')),
           ),
         ],
       ),
@@ -1272,16 +1300,16 @@ class _StockTakeScreenState extends State<StockTakeScreen>
                                       dense: true,
                                       contentPadding: EdgeInsets.zero,
                                       activeColor: const Color(0xFF0D9488),
-                                      title: const Text(
-                                        'تضمين الأصناف ذات الرصيد صفر',
-                                        style: TextStyle(
+                                      title: Text(
+                                        context.tr('st_include_zero_title'),
+                                        style: const TextStyle(
                                             fontSize: 12.5,
                                             fontWeight: FontWeight.w600,
                                             color: Color(0xFF334155)),
                                       ),
-                                      subtitle: const Text(
-                                        'عند الإلغاء يتجاهل الأصناف ذات الرصيد 0 مع إظهار المنتجات الوسيطة بمخزن التصنيع',
-                                        style: TextStyle(
+                                      subtitle: Text(
+                                        context.tr('st_include_zero_sub'),
+                                        style: const TextStyle(
                                             fontSize: 10.5,
                                             color: Color(0xFF64748B)),
                                       ),
@@ -1299,9 +1327,9 @@ class _StockTakeScreenState extends State<StockTakeScreen>
                                           border: Border.all(
                                               color: const Color(0xFFA7F3D0)),
                                         ),
-                                        child: const Text(
-                                          'ℹ️ مخزن تصنيع معتمد: تُستبعد المنتجات النهائية ذات الوصفات في هذا المخزن أثناء الجرد وتظهر المواد الأولية والوسيطة.',
-                                          style: TextStyle(
+                                        child: Text(
+                                          context.tr('st_mfg_warehouse_note'),
+                                          style: const TextStyle(
                                             fontSize: 11,
                                             color: Color(0xFF065F46),
                                             fontWeight: FontWeight.w600,
@@ -1330,8 +1358,8 @@ class _StockTakeScreenState extends State<StockTakeScreen>
                                                 .playlist_add_check_rounded),
                                         label: Text(
                                           provider.isBulkLoading
-                                              ? 'جاري تحميل أصناف المستودع...'
-                                              : 'تحميل جميع أصناف المستودع للجرد',
+                                              ? context.tr('st_bulk_loading')
+                                              : context.tr('st_bulk_load_btn'),
                                           style: const TextStyle(
                                               fontWeight: FontWeight.bold),
                                         ),
@@ -1367,7 +1395,7 @@ class _StockTakeScreenState extends State<StockTakeScreen>
                                         _onBarcodeSubmitted(provider, bc),
                                     decoration: InputDecoration(
                                       hintText:
-                                          'امسح الباركود أو أدخله هنا ثم Enter...',
+                                          context.tr('st_barcode_scan_hint'),
                                       hintStyle: const TextStyle(
                                           fontSize: 12.5,
                                           color: Color(0xFF94A3B8)),
@@ -1406,9 +1434,9 @@ class _StockTakeScreenState extends State<StockTakeScreen>
                                   icon: const Icon(
                                       Icons.qr_code_scanner_rounded,
                                       size: 20),
-                                  label: const Text(
-                                    'الماسح / الكتالوج',
-                                    style: TextStyle(
+                                  label: Text(
+                                    context.tr('st_scanner_catalog_btn'),
+                                    style: const TextStyle(
                                         fontSize: 12.5,
                                         fontWeight: FontWeight.bold),
                                   ),
@@ -1446,7 +1474,12 @@ class _StockTakeScreenState extends State<StockTakeScreen>
                                           MainAxisAlignment.spaceBetween,
                                       children: [
                                         Text(
-                                          'تم جرد ${provider.countedCount} من ${items.length}',
+                                          context
+                                              .tr('st_progress_counted')
+                                              .replaceAll('{counted}',
+                                                  '${provider.countedCount}')
+                                              .replaceAll(
+                                                  '{total}', '${items.length}'),
                                           style: const TextStyle(
                                             fontSize: 12,
                                             fontWeight: FontWeight.bold,
@@ -1456,7 +1489,10 @@ class _StockTakeScreenState extends State<StockTakeScreen>
                                         Row(
                                           children: [
                                             Text(
-                                              'متبقي: ${provider.uncountedCount}',
+                                              context
+                                                  .tr('st_progress_remaining')
+                                                  .replaceAll('{count}',
+                                                      '${provider.uncountedCount}'),
                                               style: TextStyle(
                                                 fontSize: 12,
                                                 fontWeight: FontWeight.bold,
@@ -1474,9 +1510,9 @@ class _StockTakeScreenState extends State<StockTakeScreen>
                                                 size: 14,
                                                 color: Color(0xFF64748B)),
                                             const SizedBox(width: 3),
-                                            const Text(
-                                              'مسودة تلقائية',
-                                              style: TextStyle(
+                                            Text(
+                                              context.tr('st_auto_draft'),
+                                              style: const TextStyle(
                                                   fontSize: 10.5,
                                                   color: Color(0xFF64748B)),
                                             ),
@@ -1506,8 +1542,8 @@ class _StockTakeScreenState extends State<StockTakeScreen>
                                       onChanged: (v) =>
                                           setState(() => _searchQuery = v),
                                       decoration: InputDecoration(
-                                        hintText:
-                                            'ابحث بالاسم أو الباركود داخل القائمة...',
+                                        hintText: context
+                                            .tr('st_search_in_list_hint'),
                                         hintStyle: const TextStyle(
                                             fontSize: 12,
                                             color: Color(0xFF94A3B8)),
@@ -1558,8 +1594,10 @@ class _StockTakeScreenState extends State<StockTakeScreen>
                                               padding: const EdgeInsets.only(
                                                   left: 6),
                                               child: ChoiceChip(
-                                                label: const Text('الكل',
-                                                    style: TextStyle(
+                                                label: Text(
+                                                    context.tr(
+                                                        'st_all_categories'),
+                                                    style: const TextStyle(
                                                         fontSize: 11)),
                                                 selected:
                                                     _selectedCategory.isEmpty,
@@ -1643,8 +1681,10 @@ class _StockTakeScreenState extends State<StockTakeScreen>
                                             size: 16,
                                             color: Color(0xFFD97706)),
                                         const SizedBox(width: 6),
-                                        Text(
-                                            'لم يتم جردها (${uncounted.length})'),
+                                        Text(context
+                                            .tr('st_tab_uncounted')
+                                            .replaceAll('{count}',
+                                                '${uncounted.length}')),
                                       ],
                                     ),
                                   ),
@@ -1657,7 +1697,10 @@ class _StockTakeScreenState extends State<StockTakeScreen>
                                             size: 16,
                                             color: Color(0xFF059669)),
                                         const SizedBox(width: 6),
-                                        Text('تم جردها (${counted.length})'),
+                                        Text(context
+                                            .tr('st_tab_counted')
+                                            .replaceAll(
+                                                '{count}', '${counted.length}')),
                                       ],
                                     ),
                                   ),
@@ -1679,7 +1722,7 @@ class _StockTakeScreenState extends State<StockTakeScreen>
                                     size: 64, color: Colors.grey.shade400),
                                 const SizedBox(height: 12),
                                 Text(
-                                  'ابدأ بتحميل جميع أصناف المستودع أو امسح الباركود لبدء الجرد',
+                                  context.tr('st_empty_start_hint'),
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
                                     fontSize: 14,
@@ -1809,8 +1852,8 @@ class _StockTakeScreenState extends State<StockTakeScreen>
       return Center(
         child: Text(
           isCountedTab
-              ? 'لم يتم جرد أي صنف بعد. ابدأ بمسح الباركود أو تعديل كمية.'
-              : 'ممتاز! جميع الأصناف في هذا العرض تم جردها.',
+              ? context.tr('st_empty_counted_tab')
+              : context.tr('st_empty_uncounted_tab'),
           style: TextStyle(fontSize: 13.5, color: Colors.grey.shade600),
           textAlign: TextAlign.center,
         ),
@@ -1895,14 +1938,14 @@ class _StockTakeScreenState extends State<StockTakeScreen>
                               runSpacing: 2,
                               children: [
                                 Text(
-                                  'دفتري: ${_formatQty(item.systemQty)} ${item.unitName}',
+                                  '${context.tr('st_card_book_line')}${_formatQty(item.systemQty)} ${item.unitName}',
                                   style: const TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w600,
                                       color: Color(0xFF475569)),
                                 ),
                                 Text(
-                                  'التكلفة: ${item.costPrice.toStringAsFixed(3)} $currencySymbol',
+                                  '${context.tr('st_card_cost_line')}${item.costPrice.toStringAsFixed(3)} $currencySymbol',
                                   style: const TextStyle(
                                       fontSize: 11.5, color: Color(0xFF64748B)),
                                 ),
@@ -1919,7 +1962,7 @@ class _StockTakeScreenState extends State<StockTakeScreen>
                       ),
                       if (isCountedTab)
                         IconButton(
-                          tooltip: 'إعادة إلى غير المجرودة',
+                          tooltip: context.tr('st_unmark_counted_tooltip'),
                           visualDensity: VisualDensity.compact,
                           onPressed: () {
                             provider.unmarkItemAsCounted(item.productID);
@@ -1929,7 +1972,7 @@ class _StockTakeScreenState extends State<StockTakeScreen>
                               size: 18, color: Color(0xFF64748B)),
                         ),
                       IconButton(
-                        tooltip: 'حذف من القائمة',
+                        tooltip: context.tr('st_remove_item_tooltip'),
                         visualDensity: VisualDensity.compact,
                         onPressed: () {
                           provider.removeItem(item.productID);
@@ -1963,15 +2006,15 @@ class _StockTakeScreenState extends State<StockTakeScreen>
                                 border:
                                     Border.all(color: const Color(0xFF99F6E4)),
                               ),
-                              child: const Row(
+                              child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Icon(Icons.check_rounded,
+                                  const Icon(Icons.check_rounded,
                                       size: 15, color: Color(0xFF0F766E)),
-                                  SizedBox(width: 4),
+                                  const SizedBox(width: 4),
                                   Text(
-                                    'مطابق',
-                                    style: TextStyle(
+                                    context.tr('st_match_btn'),
+                                    style: const TextStyle(
                                       fontSize: 11.5,
                                       fontWeight: FontWeight.bold,
                                       color: Color(0xFF0F766E),

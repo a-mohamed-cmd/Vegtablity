@@ -35,8 +35,14 @@
                 <TextBlock Grid.Column="0" Text="📊 ميزان المراجعة" FontSize="20" FontWeight="Bold" Foreground="#2c3e50" VerticalAlignment="Center"/>
                 
                 <StackPanel Grid.Column="2" Orientation="Horizontal">
-                    <Button Content="📄 PDF" Command="{Binding ExportPdfCommand}" Style="{StaticResource ModernButtonStyle}" Background="#e74c3c" Width="90" Margin="5,0"/>
-                    <Button Content="csv" Command="{Binding ExportCsvCommand}" Style="{StaticResource ModernButtonStyle}" Background="#27ae60" Width="90" Margin="5,0"/>
+                    <Button Content="📄 PDF" Tag="تصدير المعروض حالياً إلى PDF" ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                            Command="{Binding ExportPdfCommand}"
+                            Visibility="{Binding CanExportReport, Converter={StaticResource BoolToVisConverter}}"
+                            Style="{StaticResource ModernButtonStyle}" Background="#e74c3c" Width="90" Margin="5,0"/>
+                    <Button Content="csv" Tag="تصدير المعروض حالياً إلى CSV" ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                            Command="{Binding ExportCsvCommand}"
+                            Visibility="{Binding CanExportReport, Converter={StaticResource BoolToVisConverter}}"
+                            Style="{StaticResource ModernButtonStyle}" Background="#27ae60" Width="90" Margin="5,0"/>
                 </StackPanel>
             </Grid>
         </Border>
@@ -74,6 +80,12 @@
 
                     <StackPanel Orientation="Horizontal" Margin="0,0,20,5">
                         <CheckBox Content="عرض الحركات" IsChecked="{Binding IsDetailedReport}" VerticalAlignment="Center"/>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" Margin="0,0,20,5">
+                        <CheckBox Content="حذف الأصفار" IsChecked="{Binding HideZeroBalances}" VerticalAlignment="Center"
+                                  FontWeight="SemiBold" Foreground="#475569"
+                                  ToolTip="إخفاء الحسابات التي رصيدها الختامي يساوي 0"/>
                     </StackPanel>
                     
                     <Button Content="🔍 عرض التقرير" Command="{Binding SearchCommand}" Style="{StaticResource ModernButtonStyle}" Width="120" Height="32" Margin="0,0,20,5"/>
@@ -185,22 +197,22 @@
                 
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                     <TextBlock Text="أول:" Foreground="#bdc3c7" Margin="0,0,5,0"/>
-                    <TextBlock Text="{Binding ReportData.TotalOpeningBalance, Converter={StaticResource AccountConverter}}" Foreground="White" FontWeight="Bold"/>
+                    <TextBlock Text="{Binding DisplayTotalOpeningBalance, Converter={StaticResource AccountConverter}}" Foreground="White" FontWeight="Bold"/>
                 </StackPanel>
 
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Visibility="{Binding IsDetailedReport, Converter={StaticResource BoolToVisConverter}}">
                     <TextBlock Text="حركة مدين:" Foreground="#bdc3c7" Margin="0,0,5,0"/>
-                    <TextBlock Text="{Binding ReportData.TotalPeriodDebit, Converter={StaticResource AccountConverter}}" Foreground="White" FontWeight="Bold"/>
+                    <TextBlock Text="{Binding DisplayTotalPeriodDebit, Converter={StaticResource AccountConverter}}" Foreground="White" FontWeight="Bold"/>
                 </StackPanel>
 
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Visibility="{Binding IsDetailedReport, Converter={StaticResource BoolToVisConverter}}">
                     <TextBlock Text="حركة دائن:" Foreground="#bdc3c7" Margin="0,0,5,0"/>
-                    <TextBlock Text="{Binding ReportData.TotalPeriodCredit, Converter={StaticResource AccountConverter}}" Foreground="White" FontWeight="Bold"/>
+                    <TextBlock Text="{Binding DisplayTotalPeriodCredit, Converter={StaticResource AccountConverter}}" Foreground="White" FontWeight="Bold"/>
                 </StackPanel>
 
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                     <TextBlock Text="ختامي:" Foreground="#bdc3c7" Margin="0,0,5,0"/>
-                    <TextBlock Text="{Binding ReportData.TotalEndingBalance, Converter={StaticResource AccountConverter}}" Foreground="#55efc4" FontWeight="Bold"/>
+                    <TextBlock Text="{Binding DisplayTotalEndingBalance, Converter={StaticResource AccountConverter}}" Foreground="#55efc4" FontWeight="Bold"/>
                 </StackPanel>
             </UniformGrid>
         </Border>

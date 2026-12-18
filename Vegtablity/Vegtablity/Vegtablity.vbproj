@@ -384,6 +384,7 @@
     <Compile Include="Helpers\ProfitColorConverter.vb" />
     <Compile Include="Helpers\InvoicePrinter.vb" />
     <Compile Include="Helpers\InvoicePrinterCustom.vb" />
+    <Compile Include="Helpers\StockIssuePrinter.vb" />
     <Compile Include="Helpers\JournalPrinter.vb" />
     <Compile Include="Helpers\DailyOrdersReportPrinter.vb" />
     <Compile Include="Helpers\ExcelImporter.vb" />

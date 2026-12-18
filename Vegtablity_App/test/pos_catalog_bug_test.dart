@@ -883,9 +883,15 @@ void main() {
     await tester.tap(find.byIcon(Icons.add_rounded));
     await tester.pumpAndSettle();
 
-    expect(find.text('مادة خام'), findsOneWidget);
     expect(find.text('عادي'), findsWidgets);
     expect(find.text('منتج مصنّع'), findsOneWidget);
+    expect(find.text('مادة خام'), findsNothing);
+
+    final rawChip = find.widgetWithText(FilterChip, 'مادة خام (1)');
+    await tester.ensureVisible(rawChip);
+    await tester.tap(rawChip);
+    await tester.pumpAndSettle();
+    expect(find.text('مادة خام'), findsOneWidget);
   });
 
   testWidgets(
@@ -1120,5 +1126,72 @@ void main() {
     await tester.tap(find.byIcon(Icons.delete_outline_rounded).first);
     await tester.pumpAndSettle();
     expect(find.text('خيار'), findsNothing);
+  });
+
+  testWidgets(
+      'Warehouse Transfer: CatalogScannerPickerPage multi-select product type chips hide raw by default and preserve multi-type filtering',
+      (tester) async {
+    tester.view.physicalSize = const Size(430, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+    SharedPreferences.setMockInitialValues({
+      'selected_warehouse_id': 1,
+      'active_shift_id': 1,
+      'token': 'test-token',
+      'username': 'admin',
+      'role_name': 'admin',
+      'can_add_warehouse_transfer': true,
+    });
+    final api = ApiService();
+    api.dio.httpClientAdapter = _MockAdapter();
+
+    await tester.pumpWidget(_wrapWithProviders(const WarehouseTransferScreen(), api));
+    await tester.pumpAndSettle();
+    final ctx = tester.element(find.byType(WarehouseTransferScreen));
+    await tester.runAsync(
+        () => ctx.read<WarehouseTransferViewModel>().loadWarehouses());
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pumpAndSettle();
+
+    // Open CatalogScannerPickerPage
+    await tester.tap(find.byIcon(Icons.add_rounded));
+    await tester.pumpAndSettle();
+
+    // Default {1, 2, 3}: regular (1) and manufactured (2) visible, raw (0) hidden
+    expect(find.text('منتج مصنّع (1)'), findsOneWidget);
+    expect(find.text('منتج وسيط (0)'), findsOneWidget);
+    expect(find.text('عادي (2)'), findsOneWidget);
+    expect(find.text('مادة خام (1)'), findsOneWidget);
+    expect(find.text('طماطم'), findsOneWidget);
+    expect(find.text('تفاح'), findsOneWidget);
+    expect(find.text('دقيق خام'), findsNothing);
+    expect(find.widgetWithText(ChoiceChip, 'مواد خام (1)'), findsNothing);
+
+    // Toggle 'مادة خام (1)' on -> raw item appears alongside others
+    final rawChip = find.widgetWithText(FilterChip, 'مادة خام (1)');
+    await tester.ensureVisible(rawChip);
+    await tester.tap(rawChip);
+    await tester.pumpAndSettle();
+    expect(find.text('دقيق خام'), findsOneWidget);
+    expect(find.text('طماطم'), findsOneWidget);
+    expect(find.text('تفاح'), findsOneWidget);
+
+    // Deselect 'عادي (2)' -> leaves {0, 2, 3}: طماطم & خيار disappear, تفاح & دقيق خام remain
+    final regChip = find.widgetWithText(FilterChip, 'عادي (2)');
+    await tester.ensureVisible(regChip);
+    await tester.tap(regChip);
+    await tester.pumpAndSettle();
+    expect(find.text('طماطم'), findsNothing);
+    expect(find.text('خيار'), findsNothing);
+    expect(find.text('تفاح'), findsOneWidget);
+    expect(find.text('دقيق خام'), findsOneWidget);
+
+    // Select an item and return to transfer cart
+    await tester.tap(find.text('تفاح'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.shopping_cart_checkout_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('تفاح'), findsOneWidget);
   });
 }

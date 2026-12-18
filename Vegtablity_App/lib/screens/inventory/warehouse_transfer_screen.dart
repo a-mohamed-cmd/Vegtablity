@@ -104,7 +104,7 @@ class _WarehouseTransferScreenState extends State<WarehouseTransferScreen> {
     if (!vm.hasSourceWarehouse) {
       SnapMessageService.showWarning(
         context,
-        'يرجى اختيار المستودع المُرسل (المصدر) أولاً قبل إضافة الأصناف.',
+        context.tr('trf_select_from_first_warn'),
       );
       return;
     }
@@ -112,24 +112,26 @@ class _WarehouseTransferScreenState extends State<WarehouseTransferScreen> {
       MaterialPageRoute<void>(
         builder: (_) => Consumer<WarehouseTransferViewModel>(
           builder: (ctx, liveVm, _) => CatalogScannerPickerPage(
-            title: 'اختيار أصناف التحويل',
+            title: ctx.tr('cat_picker_trf_title'),
             warehouseLabel:
-                'من: ${liveVm.fromWarehouseName.isEmpty ? '#${liveVm.fromWarehouseID}' : liveVm.fromWarehouseName}',
+                '${ctx.tr('cat_picker_trf_from_prefix')}${liveVm.fromWarehouseName.isEmpty ? '#${liveVm.fromWarehouseID}' : liveVm.fromWarehouseName}',
             searchMode: CatalogSearchMode.all,
             warehouseId: liveVm.fromWarehouseID,
             includeManufactured: true,
             onlyPositiveStock: true,
             useWarehouseStockFilter: liveVm.filterProductsByWarehouseStock,
+            showProductTypeFilter: true,
+            initialSelectedProductTypes: const {1, 2, 3},
             primaryColor: const Color(0xFF0F766E),
             gradientColors: const [Color(0xFF0F766E), Color(0xFF0D9488)],
             allowedQuickAddTypes: const [0, 1, 2, 3],
             defaultQuickAddType: 1,
-            cartCountLabel: 'في عربة التحويل',
-            returnButtonLabel: 'العودة للعربة',
+            cartCountLabel: ctx.tr('cat_picker_trf_cart_label'),
+            returnButtonLabel: ctx.tr('cat_picker_trf_return_btn'),
             getQuantityInCart: (pid) => liveVm.quantityInCartForProduct(pid),
             getCartItemsCount: () => liveVm.items.length,
             getCartSummarySubtitle: () =>
-                'إجمالي التكلفة: ${liveVm.totalCost.toStringAsFixed(2)}',
+                '${ctx.tr('cat_picker_trf_total_cost')}${liveVm.totalCost.toStringAsFixed(2)}',
             onProductPicked: (prod) async {
               await liveVm.addProductDirectly(prod);
               return true;
@@ -159,7 +161,7 @@ class _WarehouseTransferScreenState extends State<WarehouseTransferScreen> {
     if (activeShiftId == null && (vm.shiftID == null || vm.shiftID! <= 0)) {
       SnapMessageService.showWarning(
         context,
-        'لا توجد وردية مفتوحة؛ يرجى فتح وردية أولاً ليتم ربط سند التحويل وترحيله عند إغلاق الوردية.',
+        context.tr('trf_no_shift_warn'),
       );
       return;
     }
@@ -201,15 +203,15 @@ class _WarehouseTransferScreenState extends State<WarehouseTransferScreen> {
         SnapMessageService.showWarning(
           context,
           wasOffline
-              ? 'تم الحفظ محلياً في المزامنة، لكن تعذرت الطباعة.'
-              : 'تم حفظ سند التحويل، لكن تعذرت الطباعة.',
+              ? context.tr('trf_saved_offline_print_fail')
+              : context.tr('trf_saved_print_fail'),
         );
       } else {
         SnapMessageService.showSuccess(
           context,
           wasOffline
-              ? 'تم حفظ سند التحويل محلياً (وضع عدم الاتصال) وإضافته إلى مركز المزامنة.'
-              : 'تم حفظ سند التحويل بنجاح (سيُرحَّل تلقائياً عند إغلاق الوردية).',
+              ? context.tr('trf_saved_offline_success')
+              : context.tr('trf_saved_success'),
         );
       }
 
@@ -243,7 +245,9 @@ class _WarehouseTransferScreenState extends State<WarehouseTransferScreen> {
     final String displayNo =
         vm.transferNumber.isNotEmpty ? vm.transferNumber : '#${vm.transferID}';
     final bool canOpenCatalog = canEditDoc && vm.hasSourceWarehouse;
-    final String? validationMsg = canEditDoc ? vm.validationMessage : null;
+    final String? validationKey = canEditDoc ? vm.validationMessageKey : null;
+    final String? validationMsg =
+        validationKey != null ? context.tr(validationKey) : null;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF4F7FA),
@@ -271,15 +275,15 @@ class _WarehouseTransferScreenState extends State<WarehouseTransferScreen> {
               _showGuideCard ? Icons.info : Icons.info_outline,
               color: Colors.amberAccent,
             ),
-            tooltip: 'دليل آلية تحويل المنتجات المصنّعة والخام',
+            tooltip: context.tr('trf_guide_tooltip'),
             onPressed: () => setState(() => _showGuideCard = !_showGuideCard),
           ),
           if (canEditDoc && vm.canSave)
             Semantics(
               label: canPrintDoc
-                  ? 'حفظ وطباعة سند التحويل'
+                  ? context.tr('trf_save_print')
                   : (vm.transferID > 0
-                      ? 'حفظ التعديلات'
+                      ? context.tr('trf_save_changes')
                       : context.tr('trf_save_draft')),
               button: true,
               child: IconButton(
@@ -299,9 +303,9 @@ class _WarehouseTransferScreenState extends State<WarehouseTransferScreen> {
                           )
                         : const Icon(Icons.save_rounded)),
                 tooltip: canPrintDoc
-                    ? 'حفظ وطباعة سند التحويل'
+                    ? context.tr('trf_save_print')
                     : (vm.transferID > 0
-                        ? 'حفظ التعديلات'
+                        ? context.tr('trf_save_changes')
                         : context.tr('trf_save_draft')),
                 onPressed: vm.isSaving
                     ? null
@@ -316,7 +320,7 @@ class _WarehouseTransferScreenState extends State<WarehouseTransferScreen> {
               onPressed: vm.isSaving ? null : () => _openCatalogPicker(vm),
               backgroundColor: const Color(0xFF0F766E),
               foregroundColor: Colors.white,
-              tooltip: 'إضافة أو مسح أصناف للتحويل',
+              tooltip: context.tr('trf_fab_add_tooltip'),
               child: const Icon(Icons.add_rounded, size: 30),
             )
           : null,
@@ -384,7 +388,18 @@ class _WarehouseTransferScreenState extends State<WarehouseTransferScreen> {
                           Expanded(
                             child: !_isHeaderExpanded
                                 ? Text(
-                                    'من: ${vm.fromWarehouseName.isEmpty ? '؟' : vm.fromWarehouseName} ➔ إلى: ${vm.toWarehouseName.isEmpty ? '؟' : vm.toWarehouseName}',
+                                    context
+                                        .tr('trf_route_summary')
+                                        .replaceAll(
+                                            '{from}',
+                                            vm.fromWarehouseName.isEmpty
+                                                ? '؟'
+                                                : vm.fromWarehouseName)
+                                        .replaceAll(
+                                            '{to}',
+                                            vm.toWarehouseName.isEmpty
+                                                ? '؟'
+                                                : vm.toWarehouseName),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
@@ -421,8 +436,8 @@ class _WarehouseTransferScreenState extends State<WarehouseTransferScreen> {
                           IconButton(
                             visualDensity: VisualDensity.compact,
                             tooltip: _isHeaderExpanded
-                                ? 'طيّ بيانات المستودعات'
-                                : 'عرض بيانات المستودعات',
+                                ? context.tr('trf_collapse_header')
+                                : context.tr('trf_expand_header'),
                             icon: Icon(
                               _isHeaderExpanded
                                   ? Icons.expand_less_rounded
@@ -554,12 +569,14 @@ class _WarehouseTransferScreenState extends State<WarehouseTransferScreen> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            const Text(
-                              '💡 دليل تحويل المنتجات المصنّعة والمواد الخام',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 13,
-                                color: Color(0xFF92400E),
+                            Expanded(
+                              child: Text(
+                                context.tr('trf_guide_title'),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13,
+                                  color: Color(0xFF92400E),
+                                ),
                               ),
                             ),
                             InkWell(
@@ -571,10 +588,9 @@ class _WarehouseTransferScreenState extends State<WarehouseTransferScreen> {
                           ],
                         ),
                         const SizedBox(height: 6),
-                        const Text(
-                          '• عند التحويل من مخزن التصنيع المعتمد لوصفة منتج مصنّع: تُخصم مكوناته من المواد الخام والوسيطة تلقائياً من مخزن التصنيع ويُزاد رصيد المنتج المصنّع في المخزن المستلم.\n'
-                          '• عند البيع في فروع البيع: يُخصم من رصيد المنتج الجاهز المحوَّل للفرع دون المساس بالمواد الخام.',
-                          style: TextStyle(
+                        Text(
+                          context.tr('trf_guide_body'),
+                          style: const TextStyle(
                             fontSize: 12,
                             color: Color(0xFF78350F),
                             height: 1.45,
@@ -627,7 +643,9 @@ class _WarehouseTransferScreenState extends State<WarehouseTransferScreen> {
                         children: [
                           Flexible(
                             child: Text(
-                              'عربة التحويل (${vm.items.length})',
+                              context
+                                  .tr('trf_cart_title')
+                                  .replaceAll('{count}', '${vm.items.length}'),
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                   fontWeight: FontWeight.bold, fontSize: 15.5),
@@ -643,7 +661,9 @@ class _WarehouseTransferScreenState extends State<WarehouseTransferScreen> {
                                 borderRadius: BorderRadius.circular(10),
                               ),
                               child: Text(
-                                'الكمية: ${_formatQty(vm.totalQty)}',
+                                context
+                                    .tr('trf_cart_qty_badge')
+                                    .replaceAll('{qty}', _formatQty(vm.totalQty)),
                                 style: const TextStyle(
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.bold,
@@ -687,9 +707,9 @@ class _WarehouseTransferScreenState extends State<WarehouseTransferScreen> {
                         Icon(Icons.shopping_cart_outlined,
                             size: 52, color: Colors.grey.shade400),
                         const SizedBox(height: 10),
-                        const Text(
-                          'عربة التحويل فارغة',
-                          style: TextStyle(
+                        Text(
+                          context.tr('trf_cart_empty_title'),
+                          style: const TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.bold,
                             color: Color(0xFF334155),
@@ -698,8 +718,8 @@ class _WarehouseTransferScreenState extends State<WarehouseTransferScreen> {
                         const SizedBox(height: 4),
                         Text(
                           canOpenCatalog
-                              ? 'اضغط على زر + المعلق بالأسفل لاختيار الأصناف أو مسح الباركود بسرعة'
-                              : 'اختر المستودع المُرسل ثم اضغط على زر + لإضافة الأصناف',
+                              ? context.tr('trf_cart_empty_with_wh')
+                              : context.tr('trf_cart_empty_no_wh'),
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 12.5,
@@ -771,11 +791,12 @@ class _WarehouseTransferScreenState extends State<WarehouseTransferScreen> {
                                         ),
                                       ),
                                       if (item.wasExploded)
-                                        const Padding(
-                                          padding: EdgeInsets.only(top: 3),
+                                        Padding(
+                                          padding:
+                                              const EdgeInsets.only(top: 3),
                                           child: Text(
-                                            'تفكيك تلقائي عبر الوصفة',
-                                            style: TextStyle(
+                                            context.tr('trf_auto_exploded'),
+                                            style: const TextStyle(
                                               fontSize: 11,
                                               color: Colors.deepOrange,
                                               fontWeight: FontWeight.w600,
@@ -787,9 +808,9 @@ class _WarehouseTransferScreenState extends State<WarehouseTransferScreen> {
                                 ),
                                 if (canEditDoc)
                                   Tooltip(
-                                    message: 'حذف الصنف',
+                                    message: context.tr('trf_delete_item'),
                                     child: Semantics(
-                                      label: 'حذف الصنف',
+                                      label: context.tr('trf_delete_item'),
                                       button: true,
                                       child: InkWell(
                                         onTap: () {
@@ -824,8 +845,11 @@ class _WarehouseTransferScreenState extends State<WarehouseTransferScreen> {
                                 Expanded(
                                   child: Text(
                                     item.unitName.isNotEmpty
-                                        ? 'الكمية (${item.unitName})'
-                                        : 'الكمية',
+                                        ? context
+                                            .tr('trf_qty_with_unit')
+                                            .replaceAll(
+                                                '{unit}', item.unitName)
+                                        : context.tr('trf_qty_label'),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
@@ -867,11 +891,11 @@ class _WarehouseTransferScreenState extends State<WarehouseTransferScreen> {
                             ),
 
                             if (qtyInvalid)
-                              const Padding(
-                                padding: EdgeInsets.only(top: 4),
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
                                 child: Text(
-                                  'يجب أن تكون الكمية أكبر من صفر',
-                                  style: TextStyle(
+                                  context.tr('trf_qty_gt_zero'),
+                                  style: const TextStyle(
                                     fontSize: 10.5,
                                     color: Color(0xFFDC2626),
                                     fontWeight: FontWeight.w600,

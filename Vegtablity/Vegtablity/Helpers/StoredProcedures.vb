@@ -155,6 +155,7 @@ Namespace Helpers
         Public Const SP_DASHBOARD_GETSUPPLIERDEBTS As String = "[Reports].[sp_Dashboard_GetSupplierDebts]"
         
         Public Const SP_ACCOUNTING_YEARENDCLOSE As String = "[Accounting].[sp_Accounting_YearEndClose]"
+        Public Const SP_ACCOUNTING_YEARENDCLOSE_PREVIEW As String = "[Accounting].[sp_Accounting_YearEndClose_Preview]"
 
         ' =============================================
         ' Settings Schema - Company Settings

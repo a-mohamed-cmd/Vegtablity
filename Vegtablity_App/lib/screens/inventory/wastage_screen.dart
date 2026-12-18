@@ -105,12 +105,12 @@ class _WastageScreenState extends State<WastageScreen> {
         provider.items.every((i) => i.quantity > 0);
   }
 
-  String? _validationMessage(WastageProvider provider) {
+  String? _validationMessage(BuildContext context, WastageProvider provider) {
     if (provider.items.isEmpty) {
-      return 'أضف الأصناف التالفة من زر (+) بالأسفل للبدء';
+      return context.tr('wt_val_add_items');
     }
     if (provider.items.any((i) => i.quantity <= 0)) {
-      return 'بعض الأصناف كميتها صفر — يرجى تعديل الكمية أو حذف الصنف';
+      return context.tr('wt_val_zero_qty');
     }
     return null;
   }
@@ -162,8 +162,9 @@ class _WastageScreenState extends State<WastageScreen> {
       MaterialPageRoute<void>(
         builder: (_) => Consumer<WastageProvider>(
           builder: (ctx, liveProvider, _) => CatalogScannerPickerPage(
-            title: 'اختيار أصناف الهوالك',
-            warehouseLabel: 'المستودع: ${liveProvider.selectedWarehouseName}',
+            title: ctx.tr('cat_picker_wt_title'),
+            warehouseLabel:
+                '${ctx.tr('cat_picker_wh_prefix')}${liveProvider.selectedWarehouseName}',
             searchMode: CatalogSearchMode.ingredients,
             warehouseId: liveProvider.selectedWarehouseId,
             includeManufactured: true,
@@ -172,12 +173,12 @@ class _WastageScreenState extends State<WastageScreen> {
             gradientColors: const [_primaryAmber, _accentAmber],
             allowedQuickAddTypes: const [0, 1, 2, 3],
             defaultQuickAddType: 1,
-            cartCountLabel: 'في قائمة الهوالك',
-            returnButtonLabel: 'العودة للهوالك',
+            cartCountLabel: ctx.tr('cat_picker_wt_cart_label'),
+            returnButtonLabel: ctx.tr('cat_picker_wt_return_btn'),
             getQuantityInCart: liveProvider.quantityForProduct,
             getCartItemsCount: () => liveProvider.items.length,
             getCartSummarySubtitle: () =>
-                'إجمالي قيمة الهوالك: ${liveProvider.totalCost.toStringAsFixed(3)}',
+                '${ctx.tr('cat_picker_wt_total_cost')}${liveProvider.totalCost.toStringAsFixed(3)}',
             onProductPicked: (prod) => _handlePickedProduct(liveProvider, prod),
             onBarcodeFallback: (code) =>
                 liveProvider.searchAndAddProductByBarcode(code),
@@ -202,7 +203,7 @@ class _WastageScreenState extends State<WastageScreen> {
     if (provider.items.any((i) => i.quantity <= 0)) {
       SnapMessageService.showWarning(
         context,
-        'يجب أن تكون الكمية أكبر من صفر لجميع الأصناف',
+        context.tr('wt_qty_gt_zero_all'),
       );
       return;
     }
@@ -277,7 +278,7 @@ class _WastageScreenState extends State<WastageScreen> {
       } else {
         SnapMessageService.showSuccess(
           context,
-          'تم حفظ مسودة الهالك #$id بنجاح 👌',
+          context.tr('wt_save_draft_success').replaceAll('{id}', id.toString()),
         );
         _notesController.clear();
         _pruneStaleControllers(provider.items);
@@ -301,7 +302,7 @@ class _WastageScreenState extends State<WastageScreen> {
 
     final isLocked = items.isNotEmpty;
     final canSubmit = _canSubmit(provider);
-    final validationMsg = _validationMessage(provider);
+    final validationMsg = _validationMessage(context, provider);
 
     return Scaffold(
       backgroundColor: const Color(0xFFF4F7FA),
@@ -329,7 +330,10 @@ class _WastageScreenState extends State<WastageScreen> {
                   fontSize: 16.5),
             ),
             Text(
-              'المستودع: ${provider.selectedWarehouseName} • الأصناف: ${items.length}',
+              context
+                  .tr('wt_appbar_subtitle')
+                  .replaceAll('{wh}', provider.selectedWarehouseName)
+                  .replaceAll('{count}', items.length.toString()),
               style: const TextStyle(fontSize: 11, color: Colors.white70),
             ),
           ],
@@ -368,13 +372,13 @@ class _WastageScreenState extends State<WastageScreen> {
       ),
       floatingActionButton: !provider.isLoading
           ? Semantics(
-              label: 'إضافة أصناف تالفة',
+              label: context.tr('wt_fab_label'),
               button: true,
               child: FloatingActionButton(
                 onPressed: () => _openWastageCatalogPage(provider),
                 backgroundColor: _primaryAmber,
                 foregroundColor: Colors.white,
-                tooltip: 'تصفح أصناف المستودع ومسح الباركود',
+                tooltip: context.tr('wt_fab_tooltip'),
                 child: const Icon(Icons.add_rounded, size: 30),
               ),
             )
@@ -413,7 +417,9 @@ class _WastageScreenState extends State<WastageScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      'الأصناف التالفة (${items.length})',
+                      context
+                          .tr('wt_items_title')
+                          .replaceAll('{count}', items.length.toString()),
                       style: const TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 15.5,
@@ -421,7 +427,7 @@ class _WastageScreenState extends State<WastageScreen> {
                       ),
                     ),
                     Text(
-                      'اضغط Enter في الكمية للانتقال للصنف التالي',
+                      context.tr('wt_enter_next_hint'),
                       style: TextStyle(
                         fontSize: 11,
                         color: Colors.grey.shade600,
@@ -505,8 +511,8 @@ class _WastageScreenState extends State<WastageScreen> {
                         ),
                         Text(
                           isLocked
-                              ? 'المستودع مقفل لوجود أصناف • يمكنك إضافة ملاحظات'
-                              : 'اختر المستودع وأضف الملاحظات',
+                              ? context.tr('wt_header_locked_sub')
+                              : context.tr('wt_header_unlocked_sub'),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
@@ -712,10 +718,10 @@ class _WastageScreenState extends State<WastageScreen> {
                 fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 4),
-          const Text(
-            'اضغط على زر (+) العائم بالأسفل لتصفح أصناف المستودع أو مسح الباركود.',
+          Text(
+            context.tr('wt_empty_fab_hint'),
             textAlign: TextAlign.center,
-            style: TextStyle(color: Color(0xFF64748B), fontSize: 12),
+            style: const TextStyle(color: Color(0xFF64748B), fontSize: 12),
           ),
         ],
       ),
@@ -789,7 +795,7 @@ class _WastageScreenState extends State<WastageScreen> {
                           ),
                           if (item.stockBefore > 0)
                             Text(
-                              'المتاح: ${NumericMathBox.formatValueText(item.stockBefore, decimalPlaces: 3)}',
+                              '${context.tr('wt_available_prefix')}${NumericMathBox.formatValueText(item.stockBefore, decimalPlaces: 3)}',
                               style: const TextStyle(
                                 color: Color(0xFF0369A1),
                                 fontSize: 11.5,
@@ -802,23 +808,23 @@ class _WastageScreenState extends State<WastageScreen> {
                   ),
                 ),
                 Semantics(
-                  label: 'حذف الصنف',
+                  label: context.tr('wt_delete_item'),
                   button: true,
                   child: IconButton(
                     icon: const Icon(Icons.delete_outline_rounded,
                         color: Color(0xFFE11D48)),
-                    tooltip: 'حذف الصنف',
+                    tooltip: context.tr('wt_delete_item'),
                     onPressed: () => provider.removeItem(item.productID),
                   ),
                 ),
               ],
             ),
             if (qtyInvalid)
-              const Padding(
-                padding: EdgeInsets.only(top: 4),
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
                 child: Text(
-                  'يجب أن تكون الكمية أكبر من صفر',
-                  style: TextStyle(
+                  context.tr('wt_qty_gt_zero'),
+                  style: const TextStyle(
                     fontSize: 11,
                     color: Color(0xFFDC2626),
                     fontWeight: FontWeight.w600,
@@ -854,7 +860,7 @@ class _WastageScreenState extends State<WastageScreen> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           IconButton(
-                            tooltip: 'إنقاص الكمية',
+                            tooltip: context.tr('wt_decrease_qty'),
                             icon: const Icon(Icons.remove_rounded,
                                 color: _primaryAmber, size: 18),
                             onPressed: () {
@@ -905,7 +911,7 @@ class _WastageScreenState extends State<WastageScreen> {
                             ),
                           ),
                           IconButton(
-                            tooltip: 'زيادة الكمية',
+                            tooltip: context.tr('wt_increase_qty'),
                             icon: const Icon(Icons.add_rounded,
                                 color: _primaryAmber, size: 18),
                             onPressed: () {

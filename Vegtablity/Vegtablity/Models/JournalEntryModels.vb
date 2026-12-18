@@ -92,4 +92,17 @@ Namespace Models
             RaiseEvent PropertyChanged(Me, New PropertyChangedEventArgs(propertyName))
         End Sub
     End Class
+
+    Public Class YearEndClosePreviewResult
+        Public Property TotalRevenues As Decimal
+        Public Property TotalExpenses As Decimal
+        Public Property ClosingNetResult As Decimal
+        Public Property NetProfitAmount As Decimal
+        Public Property ClosingAccountsCount As Integer
+        Public Property CurrentYearRevenues As Decimal
+        Public Property CurrentYearExpenses As Decimal
+        Public Property CurrentYearNetResult As Decimal
+        Public Property PriorYearsNetResult As Decimal
+        Public Property DuplicateCloseEntryCount As Integer
+    End Class
 End Namespace

@@ -242,6 +242,7 @@ Namespace ViewModels
         Public Property PrevPageCommand As ICommand
         Public Property OpenInvoiceCommand As ICommand
         Public Property PrintInvoiceCommand As ICommand
+        Public Property PrintStockIssueCommand As ICommand
         Public Property PostInvoiceCommand As ICommand
         Public Property UnpostInvoiceCommand As ICommand
         Public Property DeleteInvoiceCommand As ICommand
@@ -303,6 +304,7 @@ Namespace ViewModels
             FilterStatusCommand = New RelayCommand(Sub(p) FilterStatus = CStr(p))
             OpenInvoiceCommand = New RelayCommand(AddressOf ExecuteOpenInvoice, Function(p) p IsNot Nothing)
             PrintInvoiceCommand = New RelayCommand(AddressOf ExecutePrintInvoice, AddressOf CanExecutePrintInvoice)
+            PrintStockIssueCommand = New RelayCommand(AddressOf ExecutePrintStockIssue, AddressOf CanExecutePrintStockIssue)
             PostInvoiceCommand = New RelayCommand(AddressOf ExecutePostInvoice, AddressOf CanExecutePostInvoice)
             UnpostInvoiceCommand = New RelayCommand(AddressOf ExecuteUnpostInvoice, AddressOf CanExecuteUnpostInvoice)
             DeleteInvoiceCommand = New RelayCommand(AddressOf ExecuteDeleteInvoice, AddressOf CanExecuteDeleteInvoice)
@@ -428,13 +430,33 @@ Namespace ViewModels
             Return item IsNot Nothing AndAlso item.CanPrintInvoice
         End Function
 
-        Private Sub ExecutePrintInvoice(parameter As Object)
+        Private Function CanExecutePrintStockIssue(parameter As Object) As Boolean
             Dim item = TryCast(parameter, InvoiceListItem)
             If item Is Nothing Then item = SelectedInvoice
-            If item Is Nothing OrElse Not item.CanPrintInvoice Then Return
+            Return item IsNot Nothing AndAlso item.CanPrintStockIssue
+        End Function
+
+        Private Sub ExecutePrintInvoice(parameter As Object)
+            PrintInvoiceRow(parameter, isStockIssue:=False)
+        End Sub
+
+        Private Sub ExecutePrintStockIssue(parameter As Object)
+            PrintInvoiceRow(parameter, isStockIssue:=True)
+        End Sub
+
+        Private Sub PrintInvoiceRow(parameter As Object, isStockIssue As Boolean)
+            Dim item = TryCast(parameter, InvoiceListItem)
+            If item Is Nothing Then item = SelectedInvoice
+            If item Is Nothing Then Return
+            If isStockIssue AndAlso Not item.CanPrintStockIssue Then Return
+            If Not isStockIssue AndAlso Not item.CanPrintInvoice Then Return
 
             Try
-                If Not InvoicePrinter.PrintInvoiceById(item.InvID, _invoiceService) Then
+                Dim printed As Boolean = If(isStockIssue,
+                    StockIssuePrinter.PrintByInvoiceId(item.InvID, _invoiceService),
+                    InvoicePrinter.PrintInvoiceById(item.InvID, _invoiceService))
+
+                If Not printed Then
                     RaiseEvent RequestSnackbar(Errors.SystemMessages.Invoices.SaveBeforePrint)
                 End If
             Catch ex As Exception

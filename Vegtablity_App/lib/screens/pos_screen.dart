@@ -870,8 +870,8 @@ class _PosScreenState extends State<PosScreen> {
         builder: (_) => Consumer<PosProvider>(
           builder: (ctx, livePos, _) => CatalogScannerPickerPage(
             title: isPurchase
-                ? 'اختيار أصناف فاتورة المشتريات'
-                : 'اختيار أصناف فاتورة المبيعات',
+                ? ctx.tr('cat_picker_pos_purchase_title')
+                : ctx.tr('cat_picker_pos_sales_title'),
             warehouseLabel: _selectedPartner != null
                 ? (_selectedPartner!['PartnerName'] ?? '').toString()
                 : null,
@@ -884,9 +884,9 @@ class _PosScreenState extends State<PosScreen> {
             allowedQuickAddTypes:
                 isPurchase ? const [0, 1] : const [1, 2],
             defaultQuickAddType: 1,
-            cartCountLabel: 'في السلة',
-            returnButtonLabel: 'العودة لعربة الفاتورة',
-            emptyListHint: 'لا توجد أصناف مطابقة للبحث',
+            cartCountLabel: ctx.tr('cat_picker_pos_cart_label'),
+            returnButtonLabel: ctx.tr('cat_picker_pos_return_btn'),
+            emptyListHint: ctx.tr('cat_picker_pos_empty_hint'),
             customProductLoader: () async {
               await _fetchAndProcessProducts(force: _allProducts.isEmpty);
               return List<Map<String, dynamic>>.from(_allProducts);
@@ -894,7 +894,7 @@ class _PosScreenState extends State<PosScreen> {
             getQuantityInCart: (pid) => _cartQuantityForProduct(livePos, pid),
             getCartItemsCount: () => livePos.invoiceItemsFor(_cartScope).length,
             getCartSummarySubtitle: () =>
-                'الإجمالي: ${livePos.totalAmountFor(_cartScope).toStringAsFixed(3)} KWD',
+                '${ctx.tr('cat_picker_total_label')}${livePos.totalAmountFor(_cartScope).toStringAsFixed(3)} KWD',
             onProductPicked: (prod) async {
               await livePos.addProductWithPolicyPricing(
                 prod,
