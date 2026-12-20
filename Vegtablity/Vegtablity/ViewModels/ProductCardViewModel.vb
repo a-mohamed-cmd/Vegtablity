@@ -560,19 +560,22 @@ Namespace ViewModels
             Dim movement As ProductMovement = TryCast(obj, ProductMovement)
             If movement IsNot Nothing AndAlso RequestNavigateToInvoiceAction IsNot Nothing Then
                 Dim typeCode As Integer = 0
-                If movement.InvType = "Sales" Then
-                    typeCode = 1
-                ElseIf movement.InvType = "Purchase" Then
-                    typeCode = 2
-                ElseIf movement.InvType = "Wastage" Then
-                    typeCode = 3
-                ElseIf movement.InvType = "StockTake" Then
-                    typeCode = 4
-                ElseIf movement.InvType = "TransferOut" OrElse movement.InvType = "TransferIn" Then
-                    typeCode = 5
-                End If
-                
-                If typeCode > 0 Then
+                Dim invType As String = If(movement.InvType, String.Empty).Trim()
+
+                Select Case invType
+                    Case "Sales", "Sale", "SalesRecipeConsumption"
+                        typeCode = 1
+                    Case "Purchase"
+                        typeCode = 2
+                    Case "Wastage", "WastageRecipeConsumption"
+                        typeCode = 3
+                    Case "StockTake"
+                        typeCode = 4
+                    Case "TransferOut", "TransferIn", "TransferRecipeConsumption"
+                        typeCode = 5
+                End Select
+
+                If typeCode > 0 AndAlso movement.InvID > 0 Then
                     RequestNavigateToInvoiceAction.Invoke(movement.InvID, typeCode)
                 End If
             End If

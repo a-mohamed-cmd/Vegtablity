@@ -31,6 +31,7 @@ Namespace ViewModels
         Private ReadOnly _rawPurchasesSummaryReport As New RawPurchasesSummaryReport()
         Private ReadOnly _transfersDetailedReport As New WarehouseTransfersDetailedReport()
         Private ReadOnly _transfersByProductReport As New WarehouseTransfersByProductReport()
+        Private ReadOnly _rawRecipeConsumptionReport As New RawRecipeConsumptionReport()
 
         Public Sub New()
             ' Default Dates to current month
@@ -217,6 +218,7 @@ Namespace ViewModels
             Const catInv As String = "🏭 المخازن والتحويلات"
             _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 5, .DisplayText = "🏢 جرد وتقييم المخزون", .Category = catInv, .CategoryAccent = "#0F766E"})
             _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 7, .DisplayText = "🔄 حركة صنف في مستودع", .Category = catInv, .CategoryAccent = "#0F766E"})
+            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 23, .DisplayText = "🧪 استهلاك ومشاركة الخام بالوصفات", .Category = catInv, .CategoryAccent = "#0F766E"})
             _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 21, .DisplayText = "🚚 سندات التحويلات المخزنية", .Category = catInv, .CategoryAccent = "#0F766E"})
             _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 22, .DisplayText = "📊 التحويلات المخزنية (مجمع بالأصناف)", .Category = catInv, .CategoryAccent = "#0F766E"})
             _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 6, .DisplayText = "🕸️ الأصناف الراكدة", .Category = catInv, .CategoryAccent = "#0F766E"})
@@ -375,7 +377,7 @@ Namespace ViewModels
                         SelectedPartnerID = 0
                         ApplyPartnerFilter("")
                     End If
-                    If (prevTab = 7 OrElse value = 7 OrElse value = 19 OrElse value = 20 OrElse value = 22) Then
+                    If (prevTab = 7 OrElse value = 7 OrElse prevTab = 19 OrElse value = 19 OrElse prevTab = 20 OrElse value = 20 OrElse prevTab = 22 OrElse value = 22 OrElse prevTab = 23 OrElse value = 23) Then
                         SelectedProductID = 0
                     End If
                     If value = 16 AndAlso (SelectedEndDate.Date - SelectedStartDate.Date).TotalDays < 95 Then
@@ -431,7 +433,7 @@ Namespace ViewModels
 
         Public ReadOnly Property ShowWarehouseFilter As Boolean
             Get
-                Return SelectedReportTab = 5 OrElse SelectedReportTab = 7 OrElse SelectedReportTab = 13 OrElse SelectedReportTab = 14 OrElse SelectedReportTab = 15 OrElse SelectedReportTab = 17 OrElse SelectedReportTab = 18 OrElse SelectedReportTab = 19 OrElse SelectedReportTab = 20 OrElse SelectedReportTab = 21 OrElse SelectedReportTab = 22
+                Return SelectedReportTab = 5 OrElse SelectedReportTab = 7 OrElse SelectedReportTab = 13 OrElse SelectedReportTab = 14 OrElse SelectedReportTab = 15 OrElse SelectedReportTab = 17 OrElse SelectedReportTab = 18 OrElse SelectedReportTab = 19 OrElse SelectedReportTab = 20 OrElse SelectedReportTab = 21 OrElse SelectedReportTab = 22 OrElse SelectedReportTab = 23
             End Get
         End Property
 
@@ -449,7 +451,7 @@ Namespace ViewModels
 
         Public ReadOnly Property ShowProductFilter As Boolean
             Get
-                Return SelectedReportTab = 7 OrElse SelectedReportTab = 19 OrElse SelectedReportTab = 20 OrElse SelectedReportTab = 22
+                Return SelectedReportTab = 7 OrElse SelectedReportTab = 19 OrElse SelectedReportTab = 20 OrElse SelectedReportTab = 22 OrElse SelectedReportTab = 23
             End Get
         End Property
 
@@ -592,7 +594,7 @@ Namespace ViewModels
         End Sub
 
         Public Sub ApplyProductFilter(Optional searchText As String = "")
-            Dim includeAllOption As Boolean = (SelectedReportTab = 19 OrElse SelectedReportTab = 20 OrElse SelectedReportTab = 22)
+            Dim includeAllOption As Boolean = (SelectedReportTab = 19 OrElse SelectedReportTab = 20 OrElse SelectedReportTab = 22 OrElse SelectedReportTab = 23)
             Dim onlyRawAndNormal As Boolean = (SelectedReportTab = 19 OrElse SelectedReportTab = 20)
 
             Dim baseList As IEnumerable(Of Product) = _allProducts
@@ -1340,6 +1342,13 @@ Namespace ViewModels
                         For Each item In _transfersByProductReport.Load(SelectedStartDate, SelectedEndDate, SelectedWarehouseID, SelectedToWarehouseID, SelectedProductID, TransferStatusFilter)
                             _allReportData.Add(item)
                         Next
+
+                    Case 23 ' تقرير استهلاك ومشاركة المادة الخام في المنتجات (الوصفات والمبيعات والتحويلات والهوالك)
+                        CurrentReportTitle = "🧪 تقرير استهلاك ومشاركة المواد الخام بالوصفات"
+                        CurrentReportSubtitle = $"تتبع مشاركة المواد الخام داخل المنتجات المصنّعة والوسيطة عبر الفواتير والتحويلات والهوالك من {SelectedStartDate:yyyy/MM/dd} إلى {SelectedEndDate:yyyy/MM/dd}"
+                        For Each item In _rawRecipeConsumptionReport.Load(SelectedStartDate, SelectedEndDate, SelectedProductID, SelectedWarehouseID, "ALL")
+                            _allReportData.Add(item)
+                        Next
                 End Select
 
                 BuildHeadersAndRowsForActiveReport()
@@ -1456,13 +1465,15 @@ Namespace ViewModels
 
                 Case 7 ' حركة صنف في مستودع
                     Dim list = items.OfType(Of ReportStockMovement)().ToList()
-                    Dim totalIn = list.Where(Function(x) x.QtyMoved > 0).Sum(Function(x) x.QtyMoved)
-                    Dim totalOut = list.Where(Function(x) x.QtyMoved < 0).Sum(Function(x) Math.Abs(x.QtyMoved))
+                    Dim totalIn = list.Sum(Function(x) x.QtyIn)
+                    Dim totalOut = list.Sum(Function(x) x.QtyOut)
                     Dim netMove = totalIn - totalOut
-                    SummaryMetrics.Add(CreateMetric("عدد الحركات المخزنية", $"{list.Count:N0} حركة", "خلال الفترة المحددة", "🔄", "#2563EB", "#EFF6FF", "#BFDBFE"))
-                    SummaryMetrics.Add(CreateMetric("إجمالي الوارد (+)", $"+{totalIn:N2}", "مشتريات وتسويات إضافة", "📥", "#10B981", "#ECFDF5", "#A7F3D0"))
-                    SummaryMetrics.Add(CreateMetric("إجمالي المنصرف (-)", $"-{totalOut:N2}", "مبيعات وهالك وصرف", "📤", "#E11D48", "#FFF1F2", "#FECDD3"))
-                    SummaryMetrics.Add(CreateMetric("صافي الحركة للفترة", $"{netMove:N2}", "الوارد ناقص المنصرف", "⚖️", "#7C3AED", "#F5F3FF", "#DDD6FE"))
+                    Dim openBal As Decimal = If(list.Count > 0, list(0).OpeningBalance, 0D)
+                    Dim closeBal As Decimal = If(list.Count > 0, list(0).RunningBalance, openBal)
+                    SummaryMetrics.Add(CreateMetric("عدد الحركات المخزنية", $"{list.Count:N0} حركة", $"الرصيد الافتتاحي قبل الفترة: {openBal:N2}", "🔄", "#2563EB", "#EFF6FF", "#BFDBFE"))
+                    SummaryMetrics.Add(CreateMetric("إجمالي الوارد (+)", $"+{totalIn:N2}", "مشتريات، تحويل وارد، تسوية جرد+", "📥", "#10B981", "#ECFDF5", "#A7F3D0"))
+                    SummaryMetrics.Add(CreateMetric("إجمالي المنصرف (-)", $"-{totalOut:N2}", "مبيعات، وصفات إنتاج، تحويل، هالك", "📤", "#E11D48", "#FFF1F2", "#FECDD3"))
+                    SummaryMetrics.Add(CreateMetric("صافي الحركة / الختامي", $"{closeBal:N2}", $"صافي الفترة: {netMove:N2}", "⚖️", "#7C3AED", "#F5F3FF", "#DDD6FE"))
 
                 Case 8 ' تحليل المصروفات
                     Dim list = items.OfType(Of ReportExpenseAnalysis)().ToList()
@@ -1575,6 +1586,11 @@ Namespace ViewModels
 
                 Case 22
                     For Each m In _transfersByProductReport.BuildSummaryMetrics(items.OfType(Of WarehouseTransferByProductItem)())
+                        SummaryMetrics.Add(m)
+                    Next
+
+                Case 23
+                    For Each m In _rawRecipeConsumptionReport.BuildSummaryMetrics(items.OfType(Of RawRecipeConsumptionItem)())
                         SummaryMetrics.Add(m)
                     Next
             End Select
@@ -1779,26 +1795,32 @@ Namespace ViewModels
 
                 Case 7 ' حركة صنف في مستودع
                     AddHeader("التاريخ والوقت", 1.3)
-                    AddHeader("نوع الحركة", 1.4)
-                    AddHeader("رقم المرجع", 0.9)
-                    AddHeader("الطرف المعني", 1.6)
+                    AddHeader("نوع الحركة", 1.45)
+                    AddHeader("رقم المرجع", 0.95)
+                    AddHeader("الجهة / الوصفة والطرف المعني", 1.85)
                     AddHeader("الكمية المتحركة", 1.1)
                     AddHeader("الرصيد التراكمي", 1.2, True, "#2563EB")
-                    AddHeader("السعر", 1.0)
-                    AddHeader("الكاشير / الموظف", 1.2)
+                    AddHeader("التكلفة / السعر", 1.0)
+                    AddHeader("المستخدم", 1.1)
 
                     Dim idx As Integer = 1
                     For Each item In _allReportData.OfType(Of ReportStockMovement)()
-                        Dim row As New ReportRowItem() With {.RowNumber = idx, .IsEvenRow = (idx Mod 2 = 0), .RawItem = item, .SearchableText = $"{item.MovementType} {item.InvID} {item.PartnerName} {item.CashierName}"}
+                        Dim refLabel As String = If(String.IsNullOrWhiteSpace(item.ReferenceNo), $"#{item.InvID}", item.ReferenceNo)
+                        Dim row As New ReportRowItem() With {
+                            .RowNumber = idx,
+                            .IsEvenRow = (idx Mod 2 = 0),
+                            .RawItem = item,
+                            .SearchableText = $"{item.MovementType} {refLabel} {item.PartnerName} {item.ParentProductName} {item.CashierName}"
+                        }
                         row.Cells.Add(CreateCell(item.MovementDate.ToString("yyyy/MM/dd HH:mm"), 1.3, "#475569"))
-                        row.Cells.Add(CreateBadgeCell(item.MovementType, 1.4, If(item.QtyMoved >= 0, "#047857", "#BE123C"), If(item.QtyMoved >= 0, "#ECFDF5", "#FFF1F2"), If(item.QtyMoved >= 0, "#A7F3D0", "#FECDD3")))
-                        row.Cells.Add(CreateCell($"#{item.InvID}", 0.9, "#334155", True, "Center"))
-                        row.Cells.Add(CreateCell(item.PartnerName, 1.6, "#0F172A", True))
-                        Dim qtyStr As String = If(item.QtyMoved > 0, $"+{item.QtyMoved:N2}", item.QtyMoved.ToString("N2"))
+                        row.Cells.Add(CreateBadgeCell(item.MovementType, 1.45, If(item.QtyMoved >= 0, "#047857", "#BE123C"), If(item.QtyMoved >= 0, "#ECFDF5", "#FFF1F2"), If(item.QtyMoved >= 0, "#A7F3D0", "#FECDD3")))
+                        row.Cells.Add(CreateCell(refLabel, 0.95, "#334155", True, "Center"))
+                        row.Cells.Add(CreateCell(item.PartnerName, 1.85, "#0F172A", True))
+                        Dim qtyStr As String = If(item.QtyMoved > 0, $"+{item.QtyMoved:N3}", item.QtyMoved.ToString("N3"))
                         row.Cells.Add(CreateCell(qtyStr, 1.1, If(item.QtyMoved >= 0, "#10B981", "#E11D48"), True, "Center"))
-                        row.Cells.Add(CreateBadgeCell(item.RunningBalance.ToString("N2"), 1.2, "#1D4ED8", "#EFF6FF", "#BFDBFE"))
-                        row.Cells.Add(CreateCell(item.UnitPrice.ToString("N2"), 1.0, "#334155"))
-                        row.Cells.Add(CreateCell(item.CashierName, 1.2, "#64748B"))
+                        row.Cells.Add(CreateBadgeCell(item.RunningBalance.ToString("N3"), 1.2, "#1D4ED8", "#EFF6FF", "#BFDBFE"))
+                        row.Cells.Add(CreateCell(item.UnitPrice.ToString("N3"), 1.0, "#334155"))
+                        row.Cells.Add(CreateCell(item.CashierName, 1.1, "#64748B"))
                         _allConvertedRows.Add(row)
                         idx += 1
                     Next
@@ -2082,6 +2104,14 @@ Namespace ViewModels
                         CurrentReportHeaders.Add(h)
                     Next
                     For Each r In _transfersByProductReport.BuildRows(_allReportData.OfType(Of WarehouseTransferByProductItem)())
+                        _allConvertedRows.Add(r)
+                    Next
+
+                Case 23
+                    For Each h In _rawRecipeConsumptionReport.BuildHeaders()
+                        CurrentReportHeaders.Add(h)
+                    Next
+                    For Each r In _rawRecipeConsumptionReport.BuildRows(_allReportData.OfType(Of RawRecipeConsumptionItem)())
                         _allConvertedRows.Add(r)
                     Next
             End Select

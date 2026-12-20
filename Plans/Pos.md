@@ -3557,3 +3557,20 @@
   - تحديث أوامر التصدير (`ExecuteExportCsv` و`ExecuteExportPdf`) لاستدعاء `BuildFilteredReportForExport()` وتمرير `FilteredItems` وإجمالياتها الفعلية المعروضة على الواجهة فقط إلى [ReportExporter.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Helpers/ReportExporter.vb) بدلاً من كامل `ReportData`.
 - **الواجهة ([TrialBalancePage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/TrialBalancePage.xaml)):**
   - إضافة خيار `حذف الأصفار` (`CheckBox` مرتبط بـ `HideZeroBalances`)، وربط تذييل الإجماليات بخصائص `DisplayTotal...` المعروضة بعد التصفية، مع إظهار أزرار تصدير PDF وCSV ديناميكياً عند وجود صفوف معروضة (`CanExportReport`).
+
+## 175. دفتر حركات المخزون الموحّد `[Inventory].[StockMovements]` وتقرير استهلاك ومشاركة المواد الخام بالوصفات وإزالة أي Inline SQL من `ReportService`
+- **طبقة قاعدة البيانات وSQL MVVM ([SQLVegtablity.sql](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/SQL/SQLVegtablity.sql)):**
+  - إنشاء جدول `[Inventory].[StockMovements]` وفهارسه (`IX_StockMovements_ProductWarehouseDate`, `IX_StockMovements_SourceLookup`, `IX_StockMovements_DateSourceType`) لتوحيد حركات المشتريات والمبيعات المباشرة واستهلاك الوصفات (`SalesRecipeConsumption`, `TransferRecipeConsumption`, `WastageRecipeConsumption`) والتحويلات والهوالك وتسويات الجرد في مصدر واحد مطابق 100% لـ `ProductStock`.
+  - إنشاء 7 إجراءات فرعية متخصصة (`sp_StockMovements_RecordFromInvoice`, `ReverseFromInvoice`, `RecordFromTransfer`, `ReverseFromTransfer`, `RecordFromWastage`, `ReverseFromWastage`, `RecordFromStockTake`) بحماية `SAVE TRANSACTION` و`TRY...CATCH` ودمجها داخل التريجرات الأربعة (`trg_Invoice_Post`, `trg_Transfer_Post`, `trg_Wastage_Post`, `trg_StockTake_Approve`).
+  - إضافة إجراء الترحيل التاريخي الآمن `[Inventory].[sp_StockMovements_BackfillFromHistory]` (Idempotent) وتشغيله تلقائياً لحفظ تاريخ العمليات السابقة دون فقد أو تكرار.
+  - تحديث `[Reports].[sp_Report_StockMovement]` وإجراءات بطاقة الصنف (`sp_ProductCard_GetSummary`, `sp_ProductCard_GetStockByWarehouse`, `sp_ProductCard_GetMovements`, `sp_ProductCard_GetChartData`) للقراءة من `[Inventory].[StockMovements]` مع الرصيد الافتتاحي قبل `@StartDate` والرصيد التراكمي، وتحديث `[Reports].[sp_Report_ExpensesAnalysis]` وإنشاء `[Reports].[sp_Report_RawRecipeConsumption]`.
+- **تطبيق سطح المكتب WPF:**
+  - تحويل جميع الاستعلامات في [ReportService.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Services/ReportService.vb) إلى استدعاءات `StoredProcedures.*` (`CommandType.StoredProcedure`) مع إزالة كافة استعلامات Inline SQL والدوال غير المستخدمة.
+  - إضافة [RawRecipeConsumptionReport.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Reports/RawRecipeConsumptionReport.vb) وتسجيله في [Vegtablity.vbproj](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Vegtablity.vbproj) و[StoredProcedures.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Helpers/StoredProcedures.vb) وتحديث `ReportStockMovement` في [ReportModels.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Models/ReportModels.vb).
+  - إدراج التقرير في قسم `🏭 المخازن والتحويلات` داخل [ReportsViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/ReportsViewModel.vb) (`TabIndex = 23`: `🧪 استهلاك ومشاركة الخام بالوصفات`) وتحديث عرض كارت حركة الصنف (`Case 7`).
+
+## 176. دعم فتح المستند الأصلي لحركات استهلاك الوصفات وتحسين جدول بطاقة الصنف (WPF)
+- **توجيه عرض السند/الفاتورة ([ProductCardViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/ProductCardViewModel.vb)):**
+  - توسيع `ExecuteOpenInvoice` ليدعم فتح الفاتورة أو السند الأصلي لحركات تفكيك الوصفات: `SalesRecipeConsumption` (فاتورة المبيعات)، `TransferRecipeConsumption` (سند التحويل المخزني)، و`WastageRecipeConsumption` (سند الهالك).
+- **تحسين جدول التفاصيل ([ProductCardControl.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/ProductCardControl.xaml)):**
+  - توسيع عمودي `نوع الحركة` و`العميل / المورد / الوصفة` وعرض الكمية بدقة `N3` لتناسب كميات استهلاك المواد الخام في الوصفات.

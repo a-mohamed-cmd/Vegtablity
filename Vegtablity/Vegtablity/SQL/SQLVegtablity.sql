@@ -39568,3 +39568,1727 @@ BEGIN
     END CATCH
 END
 GO
+
+-- ============================================================================================================
+-- نظام دفتر حركات المخزون الموحّد (Unified Stock Ledger - SQL MVVM)
+-- إنشاء جدول [Inventory].[StockMovements] + إجراءات فرعية للتريجرات + ترحيل تاريخي آمن + تقارير الحركة والاستهلاك
+-- ============================================================================================================
+
+-- 1) جدول دفتر الحركات المخزنية الموحّد [Inventory].[StockMovements]
+IF OBJECT_ID('[Inventory].[StockMovements]', 'U') IS NULL
+BEGIN
+    CREATE TABLE [Inventory].[StockMovements] (
+        [MovementID]       BIGINT         IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        [MovementDate]     DATETIME       NOT NULL,
+        [ProductID]        INT            NOT NULL,
+        [WarehouseID]      INT            NOT NULL,
+        [SourceType]       NVARCHAR(40)   NOT NULL,
+        [SourceID]         INT            NOT NULL,
+        [SourceDetailID]   INT            NULL,
+        [ReferenceNo]      NVARCHAR(60)   NULL,
+        [ParentProductID]  INT            NULL,
+        [ParentQty]        DECIMAL(18, 4) NULL,
+        [RecipeShareRatio] DECIMAL(18, 6) NULL,
+        [QtyIn]            DECIMAL(18, 4) NOT NULL CONSTRAINT DF_StockMovements_QtyIn DEFAULT 0,
+        [QtyOut]           DECIMAL(18, 4) NOT NULL CONSTRAINT DF_StockMovements_QtyOut DEFAULT 0,
+        [UnitCost]         DECIMAL(18, 3) NOT NULL CONSTRAINT DF_StockMovements_UnitCost DEFAULT 0,
+        [UnitPrice]        DECIMAL(18, 3) NOT NULL CONSTRAINT DF_StockMovements_UnitPrice DEFAULT 0,
+        [TotalValue]       DECIMAL(18, 3) NOT NULL CONSTRAINT DF_StockMovements_TotalValue DEFAULT 0,
+        [PartnerID]        INT            NULL,
+        [UserID]           INT            NULL,
+        [UserName]         NVARCHAR(150)  NULL,
+        [DeviceName]       NVARCHAR(120)  NULL,
+        [Notes]            NVARCHAR(500)  NULL,
+        [CreatedAt]        DATETIME       NOT NULL CONSTRAINT DF_StockMovements_CreatedAt DEFAULT GETDATE()
+    );
+    PRINT N'✅ تم إنشاء جدول [Inventory].[StockMovements]';
+END
+GO
+
+IF OBJECT_ID('[Inventory].[StockMovements]', 'U') IS NOT NULL
+   AND NOT EXISTS (
+       SELECT 1 FROM sys.indexes
+       WHERE name = 'IX_StockMovements_ProductWarehouseDate'
+         AND object_id = OBJECT_ID('[Inventory].[StockMovements]')
+   )
+BEGIN
+    CREATE NONCLUSTERED INDEX [IX_StockMovements_ProductWarehouseDate]
+    ON [Inventory].[StockMovements] ([ProductID], [WarehouseID], [MovementDate], [MovementID])
+    INCLUDE ([SourceType], [SourceID], [ReferenceNo], [ParentProductID], [ParentQty], [QtyIn], [QtyOut], [UnitCost], [UnitPrice], [TotalValue], [PartnerID], [UserName]);
+END
+GO
+
+IF OBJECT_ID('[Inventory].[StockMovements]', 'U') IS NOT NULL
+   AND NOT EXISTS (
+       SELECT 1 FROM sys.indexes
+       WHERE name = 'IX_StockMovements_SourceLookup'
+         AND object_id = OBJECT_ID('[Inventory].[StockMovements]')
+   )
+BEGIN
+    CREATE NONCLUSTERED INDEX [IX_StockMovements_SourceLookup]
+    ON [Inventory].[StockMovements] ([SourceType], [SourceID]);
+END
+GO
+
+IF OBJECT_ID('[Inventory].[StockMovements]', 'U') IS NOT NULL
+   AND NOT EXISTS (
+       SELECT 1 FROM sys.indexes
+       WHERE name = 'IX_StockMovements_DateSourceType'
+         AND object_id = OBJECT_ID('[Inventory].[StockMovements]')
+   )
+BEGIN
+    CREATE NONCLUSTERED INDEX [IX_StockMovements_DateSourceType]
+    ON [Inventory].[StockMovements] ([MovementDate], [SourceType])
+    INCLUDE ([ProductID], [WarehouseID], [SourceID], [ReferenceNo], [ParentProductID], [ParentQty], [RecipeShareRatio], [QtyIn], [QtyOut], [UnitCost], [TotalValue], [UserName]);
+END
+GO
+
+-- 2) إجراء فرعي لتسجيل حركات الفاتورة في [Inventory].[StockMovements] عند الترحيل
+IF OBJECT_ID('[Inventory].[sp_StockMovements_RecordFromInvoice]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_StockMovements_RecordFromInvoice];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_StockMovements_RecordFromInvoice]
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF OBJECT_ID('tempdb..#TrgInserted') IS NULL OR OBJECT_ID('tempdb..#TrgDeleted') IS NULL
+        THROW 50360, N'تعذر تسجيل حركة الفاتورة في دفتر المخزون: يجب الاستدعاء من داخل تريجر الفواتير فقط.', 1;
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION sp_SM_InvRec;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        DELETE SM
+        FROM [Inventory].[StockMovements] SM
+        INNER JOIN #TrgInserted i ON SM.SourceID = i.InvID
+        INNER JOIN #TrgDeleted d_old ON i.InvID = d_old.InvID
+        WHERE i.IsPosted = 1 AND d_old.IsPosted = 0
+          AND SM.SourceType IN (N'Purchase', N'Sales', N'SalesRecipeConsumption');
+
+        -- أ) بنود مباشرة (شراء أو بيع غير مفكك)
+        INSERT INTO [Inventory].[StockMovements] (
+            MovementDate, ProductID, WarehouseID, SourceType, SourceID, SourceDetailID, ReferenceNo,
+            ParentProductID, ParentQty, RecipeShareRatio, QtyIn, QtyOut, UnitCost, UnitPrice, TotalValue,
+            PartnerID, UserID, UserName, DeviceName, Notes
+        )
+        SELECT
+            i.InvDate,
+            D.ProductID,
+            ISNULL(i.WarehouseID, 1),
+            CASE WHEN i.InvType = N'Purchase' THEN N'Purchase' ELSE N'Sales' END,
+            i.InvID,
+            D.DetID,
+            ISNULL(NULLIF(LTRIM(RTRIM(i.ReferenceNo)), N''), N'INV-' + CAST(i.InvID AS NVARCHAR(20))),
+            NULL,
+            NULL,
+            NULL,
+            CASE WHEN i.InvType = N'Purchase' THEN CAST(D.Quantity AS DECIMAL(18, 4)) ELSE 0 END,
+            CASE WHEN i.InvType = N'Purchase' THEN 0 ELSE CAST(D.Quantity AS DECIMAL(18, 4)) END,
+            CASE WHEN i.InvType = N'Purchase' THEN ISNULL(D.UnitPrice, 0) ELSE ISNULL(D.CostPrice, 0) END,
+            ISNULL(D.UnitPrice, 0),
+            ISNULL(D.TotalPrice, 0),
+            i.PartnerID,
+            i.UserID,
+            ISNULL(u.FullName, u.Username),
+            i.DeviceName,
+            i.Notes
+        FROM [Sales].[InvoiceDetails] D
+        INNER JOIN #TrgInserted i ON D.InvID = i.InvID
+        INNER JOIN #TrgDeleted d_old ON i.InvID = d_old.InvID
+        LEFT JOIN [Security].[Users] u ON i.UserID = u.UserID
+        WHERE i.IsPosted = 1 AND d_old.IsPosted = 0
+          AND (ISNULL(D.WasExploded, 0) = 0 OR ISNULL(D.ExplodedDetailsJson, N'') = N'' OR ISJSON(D.ExplodedDetailsJson) = 0);
+
+        -- ب) بنود مفككة حسب الوصفة عند البيع (المكونات النهائية المستهلكة من المخزن)
+        INSERT INTO [Inventory].[StockMovements] (
+            MovementDate, ProductID, WarehouseID, SourceType, SourceID, SourceDetailID, ReferenceNo,
+            ParentProductID, ParentQty, RecipeShareRatio, QtyIn, QtyOut, UnitCost, UnitPrice, TotalValue,
+            PartnerID, UserID, UserName, DeviceName, Notes
+        )
+        SELECT
+            i.InvDate,
+            J.ProductID,
+            ISNULL(i.WarehouseID, 1),
+            N'SalesRecipeConsumption',
+            i.InvID,
+            D.DetID,
+            ISNULL(NULLIF(LTRIM(RTRIM(i.ReferenceNo)), N''), N'INV-' + CAST(i.InvID AS NVARCHAR(20))),
+            D.ProductID,
+            CAST(D.Quantity AS DECIMAL(18, 4)),
+            CAST(J.Qty / NULLIF(CAST(D.Quantity AS DECIMAL(18, 6)), 0) AS DECIMAL(18, 6)),
+            0,
+            CAST(J.Qty AS DECIMAL(18, 4)),
+            CAST(COALESCE(NULLIF(PS_Ing.AvgCostPrice, 0), NULLIF(P_Ing.PurchasePrice, 0), 0) AS DECIMAL(18, 3)),
+            CAST(COALESCE(NULLIF(PS_Ing.AvgCostPrice, 0), NULLIF(P_Ing.PurchasePrice, 0), 0) AS DECIMAL(18, 3)),
+            CAST(J.Qty * COALESCE(NULLIF(PS_Ing.AvgCostPrice, 0), NULLIF(P_Ing.PurchasePrice, 0), 0) AS DECIMAL(18, 3)),
+            i.PartnerID,
+            i.UserID,
+            ISNULL(u.FullName, u.Username),
+            i.DeviceName,
+            i.Notes
+        FROM [Sales].[InvoiceDetails] D
+        INNER JOIN #TrgInserted i ON D.InvID = i.InvID
+        INNER JOIN #TrgDeleted d_old ON i.InvID = d_old.InvID
+        CROSS APPLY OPENJSON(D.ExplodedDetailsJson)
+            WITH (ProductID INT '$.ProductID', Qty DECIMAL(18, 4) '$.Qty') J
+        INNER JOIN [Inventory].[Products] P_Ing ON P_Ing.ProductID = J.ProductID
+        LEFT JOIN [Inventory].[ProductStock] PS_Ing ON PS_Ing.ProductID = J.ProductID AND PS_Ing.WarehouseID = ISNULL(i.WarehouseID, 1)
+        LEFT JOIN [Security].[Users] u ON i.UserID = u.UserID
+        WHERE i.IsPosted = 1 AND d_old.IsPosted = 0
+          AND i.InvType <> N'Purchase'
+          AND ISNULL(D.WasExploded, 0) = 1
+          AND ISNULL(D.ExplodedDetailsJson, N'') <> N''
+          AND ISJSON(D.ExplodedDetailsJson) = 1;
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() = 1
+        BEGIN
+            ROLLBACK TRANSACTION sp_SM_InvRec;
+        END
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        DECLARE @ErrNum INT = CASE WHEN ERROR_NUMBER() >= 50000 THEN ERROR_NUMBER() ELSE 50361 END;
+        ;THROW @ErrNum, @ErrMsg, 1;
+    END CATCH
+END
+GO
+
+-- 3) إجراء فرعي لحذف حركات الفاتورة عند إلغاء الترحيل
+IF OBJECT_ID('[Inventory].[sp_StockMovements_ReverseFromInvoice]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_StockMovements_ReverseFromInvoice];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_StockMovements_ReverseFromInvoice]
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF OBJECT_ID('tempdb..#TrgInserted') IS NULL OR OBJECT_ID('tempdb..#TrgDeleted') IS NULL
+        THROW 50362, N'تعذر حذف حركة الفاتورة من دفتر المخزون: يجب الاستدعاء من داخل تريجر الفواتير فقط.', 1;
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION sp_SM_InvRev;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        DELETE SM
+        FROM [Inventory].[StockMovements] SM
+        INNER JOIN #TrgDeleted d_old ON SM.SourceID = d_old.InvID
+        INNER JOIN #TrgInserted i ON d_old.InvID = i.InvID
+        WHERE i.IsPosted = 0 AND d_old.IsPosted = 1
+          AND SM.SourceType IN (N'Purchase', N'Sales', N'SalesRecipeConsumption');
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() = 1
+        BEGIN
+            ROLLBACK TRANSACTION sp_SM_InvRev;
+        END
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        DECLARE @ErrNum INT = CASE WHEN ERROR_NUMBER() >= 50000 THEN ERROR_NUMBER() ELSE 50363 END;
+        ;THROW @ErrNum, @ErrMsg, 1;
+    END CATCH
+END
+GO
+
+-- 4) إجراء فرعي لتسجيل حركات التحويل المخزني في [Inventory].[StockMovements]
+IF OBJECT_ID('[Inventory].[sp_StockMovements_RecordFromTransfer]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_StockMovements_RecordFromTransfer];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_StockMovements_RecordFromTransfer]
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF OBJECT_ID('tempdb..#TrfInserted') IS NULL OR OBJECT_ID('tempdb..#TrfDeleted') IS NULL
+        THROW 50364, N'تعذر تسجيل حركة التحويل في دفتر المخزون: يجب الاستدعاء من داخل تريجر التحويلات فقط.', 1;
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION sp_SM_TrfRec;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        DELETE SM
+        FROM [Inventory].[StockMovements] SM
+        INNER JOIN #TrfInserted i ON SM.SourceID = i.TransferID
+        INNER JOIN #TrfDeleted d ON i.TransferID = d.TransferID
+        WHERE i.IsPosted = 1 AND d.IsPosted = 0
+          AND SM.SourceType IN (N'TransferIn', N'TransferOut', N'TransferRecipeConsumption');
+
+        -- أ) الوارد للمخزن المحول إليه (دائماً بالصنف المحوّل)
+        INSERT INTO [Inventory].[StockMovements] (
+            MovementDate, ProductID, WarehouseID, SourceType, SourceID, SourceDetailID, ReferenceNo,
+            ParentProductID, ParentQty, RecipeShareRatio, QtyIn, QtyOut, UnitCost, UnitPrice, TotalValue,
+            PartnerID, UserID, UserName, DeviceName, Notes
+        )
+        SELECT
+            i.TransferDate,
+            TD.ProductID,
+            i.ToWarehouseID,
+            N'TransferIn',
+            i.TransferID,
+            TD.DetailID,
+            N'TR-' + CAST(i.TransferID AS NVARCHAR(20)),
+            NULL,
+            NULL,
+            NULL,
+            CAST(TD.Quantity AS DECIMAL(18, 4)),
+            0,
+            ISNULL(TD.UnitCost, 0),
+            ISNULL(TD.UnitCost, 0),
+            ISNULL(TD.TotalCost, 0),
+            NULL,
+            i.UserID,
+            ISNULL(u.FullName, u.Username),
+            i.DeviceName,
+            ISNULL(NULLIF(LTRIM(RTRIM(i.Notes)), N''), N'من: ' + ISNULL(wFrom.WarehouseName, N'') + N' ← إلى: ' + ISNULL(wTo.WarehouseName, N''))
+        FROM [Inventory].[TransferDetails] TD
+        INNER JOIN #TrfInserted i ON i.TransferID = TD.TransferID
+        INNER JOIN #TrfDeleted d ON d.TransferID = i.TransferID
+        LEFT JOIN [Settings].[Warehouses] wFrom ON i.FromWarehouseID = wFrom.WarehouseID
+        LEFT JOIN [Settings].[Warehouses] wTo   ON i.ToWarehouseID   = wTo.WarehouseID
+        LEFT JOIN [Security].[Users] u ON i.UserID = u.UserID
+        WHERE i.IsPosted = 1 AND d.IsPosted = 0;
+
+        -- ب) الصادر المباشر من المخزن المحول منه (غير مفكك)
+        INSERT INTO [Inventory].[StockMovements] (
+            MovementDate, ProductID, WarehouseID, SourceType, SourceID, SourceDetailID, ReferenceNo,
+            ParentProductID, ParentQty, RecipeShareRatio, QtyIn, QtyOut, UnitCost, UnitPrice, TotalValue,
+            PartnerID, UserID, UserName, DeviceName, Notes
+        )
+        SELECT
+            i.TransferDate,
+            TD.ProductID,
+            i.FromWarehouseID,
+            N'TransferOut',
+            i.TransferID,
+            TD.DetailID,
+            N'TR-' + CAST(i.TransferID AS NVARCHAR(20)),
+            NULL,
+            NULL,
+            NULL,
+            0,
+            CAST(TD.Quantity AS DECIMAL(18, 4)),
+            ISNULL(TD.UnitCost, 0),
+            ISNULL(TD.UnitCost, 0),
+            ISNULL(TD.TotalCost, 0),
+            NULL,
+            i.UserID,
+            ISNULL(u.FullName, u.Username),
+            i.DeviceName,
+            ISNULL(NULLIF(LTRIM(RTRIM(i.Notes)), N''), N'من: ' + ISNULL(wFrom.WarehouseName, N'') + N' ← إلى: ' + ISNULL(wTo.WarehouseName, N''))
+        FROM [Inventory].[TransferDetails] TD
+        INNER JOIN #TrfInserted i ON i.TransferID = TD.TransferID
+        INNER JOIN #TrfDeleted d ON d.TransferID = i.TransferID
+        LEFT JOIN [Settings].[Warehouses] wFrom ON i.FromWarehouseID = wFrom.WarehouseID
+        LEFT JOIN [Settings].[Warehouses] wTo   ON i.ToWarehouseID   = wTo.WarehouseID
+        LEFT JOIN [Security].[Users] u ON i.UserID = u.UserID
+        WHERE i.IsPosted = 1 AND d.IsPosted = 0
+          AND (ISNULL(TD.WasExploded, 0) = 0 OR ISNULL(TD.ExplodedDetailsJson, N'') = N'' OR ISJSON(TD.ExplodedDetailsJson) = 0);
+
+        -- ج) الصادر المفكك من المخزن المحول منه (مكونات الوصفة)
+        INSERT INTO [Inventory].[StockMovements] (
+            MovementDate, ProductID, WarehouseID, SourceType, SourceID, SourceDetailID, ReferenceNo,
+            ParentProductID, ParentQty, RecipeShareRatio, QtyIn, QtyOut, UnitCost, UnitPrice, TotalValue,
+            PartnerID, UserID, UserName, DeviceName, Notes
+        )
+        SELECT
+            i.TransferDate,
+            J.ProductID,
+            i.FromWarehouseID,
+            N'TransferRecipeConsumption',
+            i.TransferID,
+            TD.DetailID,
+            N'TR-' + CAST(i.TransferID AS NVARCHAR(20)),
+            TD.ProductID,
+            CAST(TD.Quantity AS DECIMAL(18, 4)),
+            CAST(J.Qty / NULLIF(CAST(TD.Quantity AS DECIMAL(18, 6)), 0) AS DECIMAL(18, 6)),
+            0,
+            CAST(J.Qty AS DECIMAL(18, 4)),
+            CAST(COALESCE(NULLIF(PS_Ing.AvgCostPrice, 0), NULLIF(P_Ing.PurchasePrice, 0), 0) AS DECIMAL(18, 3)),
+            CAST(COALESCE(NULLIF(PS_Ing.AvgCostPrice, 0), NULLIF(P_Ing.PurchasePrice, 0), 0) AS DECIMAL(18, 3)),
+            CAST(J.Qty * COALESCE(NULLIF(PS_Ing.AvgCostPrice, 0), NULLIF(P_Ing.PurchasePrice, 0), 0) AS DECIMAL(18, 3)),
+            NULL,
+            i.UserID,
+            ISNULL(u.FullName, u.Username),
+            i.DeviceName,
+            ISNULL(NULLIF(LTRIM(RTRIM(i.Notes)), N''), N'من: ' + ISNULL(wFrom.WarehouseName, N'') + N' ← إلى: ' + ISNULL(wTo.WarehouseName, N''))
+        FROM [Inventory].[TransferDetails] TD
+        INNER JOIN #TrfInserted i ON i.TransferID = TD.TransferID
+        INNER JOIN #TrfDeleted d ON d.TransferID = i.TransferID
+        CROSS APPLY OPENJSON(TD.ExplodedDetailsJson)
+            WITH (ProductID INT '$.ProductID', Qty DECIMAL(18, 4) '$.Qty') J
+        INNER JOIN [Inventory].[Products] P_Ing ON P_Ing.ProductID = J.ProductID
+        LEFT JOIN [Inventory].[ProductStock] PS_Ing ON PS_Ing.ProductID = J.ProductID AND PS_Ing.WarehouseID = i.FromWarehouseID
+        LEFT JOIN [Settings].[Warehouses] wFrom ON i.FromWarehouseID = wFrom.WarehouseID
+        LEFT JOIN [Settings].[Warehouses] wTo   ON i.ToWarehouseID   = wTo.WarehouseID
+        LEFT JOIN [Security].[Users] u ON i.UserID = u.UserID
+        WHERE i.IsPosted = 1 AND d.IsPosted = 0
+          AND ISNULL(TD.WasExploded, 0) = 1
+          AND ISNULL(TD.ExplodedDetailsJson, N'') <> N''
+          AND ISJSON(TD.ExplodedDetailsJson) = 1;
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() = 1
+        BEGIN
+            ROLLBACK TRANSACTION sp_SM_TrfRec;
+        END
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        DECLARE @ErrNum INT = CASE WHEN ERROR_NUMBER() >= 50000 THEN ERROR_NUMBER() ELSE 50365 END;
+        ;THROW @ErrNum, @ErrMsg, 1;
+    END CATCH
+END
+GO
+
+-- 5) إجراء فرعي لحذف حركات التحويل عند إلغاء الترحيل
+IF OBJECT_ID('[Inventory].[sp_StockMovements_ReverseFromTransfer]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_StockMovements_ReverseFromTransfer];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_StockMovements_ReverseFromTransfer]
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF OBJECT_ID('tempdb..#TrfInserted') IS NULL OR OBJECT_ID('tempdb..#TrfDeleted') IS NULL
+        THROW 50366, N'تعذر حذف حركة التحويل من دفتر المخزون: يجب الاستدعاء من داخل تريجر التحويلات فقط.', 1;
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION sp_SM_TrfRev;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        DELETE SM
+        FROM [Inventory].[StockMovements] SM
+        INNER JOIN #TrfDeleted d ON SM.SourceID = d.TransferID
+        INNER JOIN #TrfInserted i ON d.TransferID = i.TransferID
+        WHERE i.IsPosted = 0 AND d.IsPosted = 1
+          AND SM.SourceType IN (N'TransferIn', N'TransferOut', N'TransferRecipeConsumption');
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() = 1
+        BEGIN
+            ROLLBACK TRANSACTION sp_SM_TrfRev;
+        END
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        DECLARE @ErrNum INT = CASE WHEN ERROR_NUMBER() >= 50000 THEN ERROR_NUMBER() ELSE 50367 END;
+        ;THROW @ErrNum, @ErrMsg, 1;
+    END CATCH
+END
+GO
+
+-- 6) إجراء فرعي لتسجيل حركات الهوالك في [Inventory].[StockMovements]
+IF OBJECT_ID('[Inventory].[sp_StockMovements_RecordFromWastage]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_StockMovements_RecordFromWastage];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_StockMovements_RecordFromWastage]
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF OBJECT_ID('tempdb..#WstInserted') IS NULL OR OBJECT_ID('tempdb..#WstDeleted') IS NULL
+        THROW 50368, N'تعذر تسجيل حركة الهالك في دفتر المخزون: يجب الاستدعاء من داخل تريجر الهوالك فقط.', 1;
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION sp_SM_WstRec;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        DELETE SM
+        FROM [Inventory].[StockMovements] SM
+        INNER JOIN #WstInserted i ON SM.SourceID = i.WastageID
+        INNER JOIN #WstDeleted del ON i.WastageID = del.WastageID
+        WHERE i.IsPosted = 1 AND del.IsPosted = 0
+          AND SM.SourceType IN (N'Wastage', N'WastageRecipeConsumption');
+
+        -- أ) هالك مباشر
+        INSERT INTO [Inventory].[StockMovements] (
+            MovementDate, ProductID, WarehouseID, SourceType, SourceID, SourceDetailID, ReferenceNo,
+            ParentProductID, ParentQty, RecipeShareRatio, QtyIn, QtyOut, UnitCost, UnitPrice, TotalValue,
+            PartnerID, UserID, UserName, DeviceName, Notes
+        )
+        SELECT
+            i.WastageDate,
+            D.ProductID,
+            i.WarehouseID,
+            N'Wastage',
+            i.WastageID,
+            D.DetailID,
+            N'W-' + CAST(i.WastageID AS NVARCHAR(20)),
+            NULL,
+            NULL,
+            NULL,
+            0,
+            CAST(D.Quantity AS DECIMAL(18, 4)),
+            ISNULL(D.CostPrice, 0),
+            ISNULL(D.CostPrice, 0),
+            CAST(D.Quantity * ISNULL(D.CostPrice, 0) AS DECIMAL(18, 3)),
+            NULL,
+            i.UserID,
+            ISNULL(u.FullName, u.Username),
+            NULL,
+            i.Notes
+        FROM [Inventory].[WastageDetails] D
+        INNER JOIN #WstInserted i ON D.WastageID = i.WastageID
+        INNER JOIN #WstDeleted del ON i.WastageID = del.WastageID
+        LEFT JOIN [Security].[Users] u ON i.UserID = u.UserID
+        WHERE i.IsPosted = 1 AND del.IsPosted = 0
+          AND (ISNULL(D.WasExploded, 0) = 0 OR ISNULL(D.ExplodedDetailsJson, N'') = N'' OR ISJSON(D.ExplodedDetailsJson) = 0);
+
+        -- ب) هالك مكونات وصفة
+        INSERT INTO [Inventory].[StockMovements] (
+            MovementDate, ProductID, WarehouseID, SourceType, SourceID, SourceDetailID, ReferenceNo,
+            ParentProductID, ParentQty, RecipeShareRatio, QtyIn, QtyOut, UnitCost, UnitPrice, TotalValue,
+            PartnerID, UserID, UserName, DeviceName, Notes
+        )
+        SELECT
+            i.WastageDate,
+            J.ProductID,
+            i.WarehouseID,
+            N'WastageRecipeConsumption',
+            i.WastageID,
+            D.DetailID,
+            N'W-' + CAST(i.WastageID AS NVARCHAR(20)),
+            D.ProductID,
+            CAST(D.Quantity AS DECIMAL(18, 4)),
+            CAST(J.Qty / NULLIF(CAST(D.Quantity AS DECIMAL(18, 6)), 0) AS DECIMAL(18, 6)),
+            0,
+            CAST(J.Qty AS DECIMAL(18, 4)),
+            CAST(COALESCE(NULLIF(PS_Ing.AvgCostPrice, 0), NULLIF(P_Ing.PurchasePrice, 0), 0) AS DECIMAL(18, 3)),
+            CAST(COALESCE(NULLIF(PS_Ing.AvgCostPrice, 0), NULLIF(P_Ing.PurchasePrice, 0), 0) AS DECIMAL(18, 3)),
+            CAST(J.Qty * COALESCE(NULLIF(PS_Ing.AvgCostPrice, 0), NULLIF(P_Ing.PurchasePrice, 0), 0) AS DECIMAL(18, 3)),
+            NULL,
+            i.UserID,
+            ISNULL(u.FullName, u.Username),
+            NULL,
+            i.Notes
+        FROM [Inventory].[WastageDetails] D
+        INNER JOIN #WstInserted i ON D.WastageID = i.WastageID
+        INNER JOIN #WstDeleted del ON i.WastageID = del.WastageID
+        CROSS APPLY OPENJSON(D.ExplodedDetailsJson)
+            WITH (ProductID INT '$.ProductID', Qty DECIMAL(18, 4) '$.Qty') J
+        INNER JOIN [Inventory].[Products] P_Ing ON P_Ing.ProductID = J.ProductID
+        LEFT JOIN [Inventory].[ProductStock] PS_Ing ON PS_Ing.ProductID = J.ProductID AND PS_Ing.WarehouseID = i.WarehouseID
+        LEFT JOIN [Security].[Users] u ON i.UserID = u.UserID
+        WHERE i.IsPosted = 1 AND del.IsPosted = 0
+          AND ISNULL(D.WasExploded, 0) = 1
+          AND ISNULL(D.ExplodedDetailsJson, N'') <> N''
+          AND ISJSON(D.ExplodedDetailsJson) = 1;
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() = 1
+        BEGIN
+            ROLLBACK TRANSACTION sp_SM_WstRec;
+        END
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        DECLARE @ErrNum INT = CASE WHEN ERROR_NUMBER() >= 50000 THEN ERROR_NUMBER() ELSE 50369 END;
+        ;THROW @ErrNum, @ErrMsg, 1;
+    END CATCH
+END
+GO
+
+-- 7) إجراء فرعي لحذف حركات الهالك عند إلغاء الترحيل
+IF OBJECT_ID('[Inventory].[sp_StockMovements_ReverseFromWastage]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_StockMovements_ReverseFromWastage];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_StockMovements_ReverseFromWastage]
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF OBJECT_ID('tempdb..#WstInserted') IS NULL OR OBJECT_ID('tempdb..#WstDeleted') IS NULL
+        THROW 50370, N'تعذر حذف حركة الهالك من دفتر المخزون: يجب الاستدعاء من داخل تريجر الهوالك فقط.', 1;
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION sp_SM_WstRev;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        DELETE SM
+        FROM [Inventory].[StockMovements] SM
+        INNER JOIN #WstDeleted del ON SM.SourceID = del.WastageID
+        INNER JOIN #WstInserted i ON del.WastageID = i.WastageID
+        WHERE i.IsPosted = 0 AND del.IsPosted = 1
+          AND SM.SourceType IN (N'Wastage', N'WastageRecipeConsumption');
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() = 1
+        BEGIN
+            ROLLBACK TRANSACTION sp_SM_WstRev;
+        END
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        DECLARE @ErrNum INT = CASE WHEN ERROR_NUMBER() >= 50000 THEN ERROR_NUMBER() ELSE 50371 END;
+        ;THROW @ErrNum, @ErrMsg, 1;
+    END CATCH
+END
+GO
+
+-- 8) إجراء فرعي لتسجيل تسويات الجرد المعتمد في [Inventory].[StockMovements]
+IF OBJECT_ID('[Inventory].[sp_StockMovements_RecordFromStockTake]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_StockMovements_RecordFromStockTake];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_StockMovements_RecordFromStockTake]
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF OBJECT_ID('tempdb..#StInserted') IS NULL OR OBJECT_ID('tempdb..#StDeleted') IS NULL
+        THROW 50372, N'تعذر تسجيل حركة الجرد في دفتر المخزون: يجب الاستدعاء من داخل تريجر الجرد فقط.', 1;
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION sp_SM_StRec;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        DELETE SM
+        FROM [Inventory].[StockMovements] SM
+        INNER JOIN #StInserted i ON SM.SourceID = i.StockTakeID
+        INNER JOIN #StDeleted del ON i.StockTakeID = del.StockTakeID
+        WHERE i.Status = N'Approved'
+          AND ISNULL(del.Status, N'') <> N'Approved'
+          AND SM.SourceType = N'StockTake';
+
+        INSERT INTO [Inventory].[StockMovements] (
+            MovementDate, ProductID, WarehouseID, SourceType, SourceID, SourceDetailID, ReferenceNo,
+            ParentProductID, ParentQty, RecipeShareRatio, QtyIn, QtyOut, UnitCost, UnitPrice, TotalValue,
+            PartnerID, UserID, UserName, DeviceName, Notes
+        )
+        SELECT
+            ISNULL(i.ApprovedAt, i.StockTakeDate),
+            D.ProductID,
+            i.WarehouseID,
+            N'StockTake',
+            i.StockTakeID,
+            D.DetailID,
+            N'ST-' + CAST(i.StockTakeID AS NVARCHAR(20)),
+            NULL,
+            NULL,
+            NULL,
+            CASE WHEN D.DifferenceQuantity > 0 THEN CAST(D.DifferenceQuantity AS DECIMAL(18, 4)) ELSE 0 END,
+            CASE WHEN D.DifferenceQuantity < 0 THEN CAST(ABS(D.DifferenceQuantity) AS DECIMAL(18, 4)) ELSE 0 END,
+            ISNULL(D.CostPrice, 0),
+            ISNULL(D.CostPrice, 0),
+            ABS(ISNULL(D.DifferenceValue, 0)),
+            NULL,
+            i.UserID,
+            COALESCE(NULLIF(LTRIM(RTRIM(i.UserName)), N''), u.FullName, u.Username),
+            i.DeviceName,
+            i.Notes
+        FROM [Inventory].[StockTakeDetails] D
+        INNER JOIN #StInserted i ON D.StockTakeID = i.StockTakeID
+        INNER JOIN #StDeleted del ON i.StockTakeID = del.StockTakeID
+        LEFT JOIN [Security].[Users] u ON i.UserID = u.UserID
+        WHERE i.Status = N'Approved'
+          AND ISNULL(del.Status, N'') <> N'Approved'
+          AND D.DifferenceQuantity <> 0;
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() = 1
+        BEGIN
+            ROLLBACK TRANSACTION sp_SM_StRec;
+        END
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        DECLARE @ErrNum INT = CASE WHEN ERROR_NUMBER() >= 50000 THEN ERROR_NUMBER() ELSE 50373 END;
+        ;THROW @ErrNum, @ErrMsg, 1;
+    END CATCH
+END
+GO
+
+-- 9) تحديث التريجرات الأربعة لاستدعاء الإجراءات الفرعية لدفتر حركات المخزون
+IF OBJECT_ID('[Sales].[trg_Invoice_Post]', 'TR') IS NOT NULL
+    DROP TRIGGER [Sales].[trg_Invoice_Post];
+GO
+
+CREATE TRIGGER [Sales].[trg_Invoice_Post]
+ON [Sales].[InvoiceHeader]
+AFTER UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF NOT UPDATE(IsPosted) RETURN;
+
+    SAVE TRANSACTION trg_InvPost_SP;
+
+    BEGIN TRY
+        SELECT * INTO #TrgInserted FROM inserted;
+        SELECT * INTO #TrgDeleted  FROM deleted;
+
+        -- ─── 1. حالة الترحيل (POSTING: 0 -> 1) ──────────────────────────────────
+        IF EXISTS (SELECT 1 FROM #TrgInserted i INNER JOIN #TrgDeleted d ON i.InvID = d.InvID WHERE i.IsPosted = 1 AND d.IsPosted = 0)
+        BEGIN
+            SELECT i.InvID, i.InvType,
+                   NEXT VALUE FOR [Accounting].[seq_EntryNo] AS EntryNo
+            INTO #TrgEntryMap
+            FROM #TrgInserted i
+            INNER JOIN #TrgDeleted d ON i.InvID = d.InvID
+            WHERE i.IsPosted = 1 AND d.IsPosted = 0;
+
+            EXEC [Inventory].[sp_ProductStock_UpdateLastPurchasePrice];
+            EXEC [Sales].[sp_Invoice_Post_Inventory];
+            EXEC [Inventory].[sp_StockMovements_RecordFromInvoice];
+
+            IF ISNULL((SELECT TOP 1 ProductionMode FROM [Settings].[CompanySettings]), 0) = 0
+               AND EXISTS (SELECT 1 FROM [Inventory].[Recipes])
+               AND EXISTS (SELECT 1 FROM #TrgInserted WHERE InvType = N'Purchase' AND IsPosted = 1)
+            BEGIN
+                EXEC [Inventory].[sp_Update_Manufactured_Costs] @WarehouseID = NULL;
+            END
+
+            EXEC [Sales].[sp_Invoice_Post_InvoiceJournals];
+            EXEC [Sales].[sp_Invoice_Post_PaymentJournals];
+
+            DROP TABLE #TrgEntryMap;
+        END
+
+        -- ─── 2. حالة إلغاء الترحيل (UNPOSTING: 1 -> 0) ──────────────────────────
+        IF EXISTS (SELECT 1 FROM #TrgInserted i INNER JOIN #TrgDeleted d ON i.InvID = d.InvID WHERE i.IsPosted = 0 AND d.IsPosted = 1)
+        BEGIN
+            EXEC [Inventory].[sp_ProductStock_UpdateLastPurchasePrice];
+            EXEC [Sales].[sp_Invoice_Post_Inventory];
+            EXEC [Inventory].[sp_StockMovements_ReverseFromInvoice];
+
+            IF ISNULL((SELECT TOP 1 ProductionMode FROM [Settings].[CompanySettings]), 0) = 0
+               AND EXISTS (SELECT 1 FROM [Inventory].[Recipes])
+               AND EXISTS (SELECT 1 FROM #TrgDeleted WHERE InvType = N'Purchase' AND IsPosted = 1)
+            BEGIN
+                EXEC [Inventory].[sp_Update_Manufactured_Costs] @WarehouseID = NULL;
+            END
+
+            DELETE JE FROM [Accounting].[JournalEntries] JE
+            INNER JOIN #TrgDeleted d ON JE.ReferenceID = d.InvID
+            INNER JOIN #TrgInserted i ON d.InvID = i.InvID
+            WHERE i.IsPosted = 0 AND d.IsPosted = 1
+              AND JE.ReferenceType IN (N'Invoice', N'Payment');
+        END
+
+        DROP TABLE #TrgInserted;
+        DROP TABLE #TrgDeleted;
+    END TRY
+    BEGIN CATCH
+        IF OBJECT_ID('tempdb..#TrgEntryMap') IS NOT NULL DROP TABLE #TrgEntryMap;
+        IF OBJECT_ID('tempdb..#TrgInserted') IS NOT NULL DROP TABLE #TrgInserted;
+        IF OBJECT_ID('tempdb..#TrgDeleted')  IS NOT NULL DROP TABLE #TrgDeleted;
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        DECLARE @ErrNum INT = CASE WHEN ERROR_NUMBER() >= 50000 THEN ERROR_NUMBER() ELSE 50304 END;
+
+        IF XACT_STATE() = 1
+            ROLLBACK TRANSACTION trg_InvPost_SP;
+        ELSE IF @@TRANCOUNT > 0
+            ROLLBACK TRANSACTION;
+
+        ;THROW @ErrNum, @ErrMsg, 1;
+    END CATCH
+END
+GO
+
+IF OBJECT_ID('[Inventory].[trg_Transfer_Post]', 'TR') IS NOT NULL
+    DROP TRIGGER [Inventory].[trg_Transfer_Post];
+GO
+
+CREATE TRIGGER [Inventory].[trg_Transfer_Post]
+ON [Inventory].[TransferHeader]
+AFTER UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF NOT UPDATE(IsPosted) RETURN;
+
+    SAVE TRANSACTION trg_TransferPost_SP;
+
+    BEGIN TRY
+        SELECT * INTO #TrfInserted FROM inserted;
+        SELECT * INTO #TrfDeleted  FROM deleted;
+
+        IF EXISTS (SELECT 1 FROM #TrfInserted i INNER JOIN #TrfDeleted d ON i.TransferID = d.TransferID WHERE i.IsPosted = 1 AND d.IsPosted = 0)
+        BEGIN
+            EXEC [Inventory].[sp_Transfer_Post_RevalueDraftCosts];
+            EXEC [Inventory].[sp_Transfer_Post_StockEffects];
+            EXEC [Inventory].[sp_StockMovements_RecordFromTransfer];
+            EXEC [Inventory].[sp_Transfer_Post_Journals];
+        END
+
+        IF EXISTS (SELECT 1 FROM #TrfInserted i INNER JOIN #TrfDeleted d ON i.TransferID = d.TransferID WHERE i.IsPosted = 0 AND d.IsPosted = 1)
+        BEGIN
+            EXEC [Inventory].[sp_Transfer_Unpost_StockAndJournals];
+            EXEC [Inventory].[sp_StockMovements_ReverseFromTransfer];
+        END
+
+        DROP TABLE #TrfInserted;
+        DROP TABLE #TrfDeleted;
+    END TRY
+    BEGIN CATCH
+        IF OBJECT_ID('tempdb..#TrfInserted') IS NOT NULL DROP TABLE #TrfInserted;
+        IF OBJECT_ID('tempdb..#TrfDeleted')  IS NOT NULL DROP TABLE #TrfDeleted;
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        DECLARE @ErrNum INT = CASE WHEN ERROR_NUMBER() >= 50000 THEN ERROR_NUMBER() ELSE 50204 END;
+
+        IF @@TRANCOUNT > 1
+        BEGIN
+            IF XACT_STATE() = 1
+                ROLLBACK TRANSACTION trg_TransferPost_SP;
+            ;THROW @ErrNum, @ErrMsg, 1;
+        END
+        ELSE
+        BEGIN
+            RAISERROR(@ErrMsg, 16, 1);
+            IF @@TRANCOUNT > 0
+                ROLLBACK TRANSACTION;
+            RETURN;
+        END
+    END CATCH
+END
+GO
+
+IF OBJECT_ID('[Inventory].[trg_Wastage_Post]', 'TR') IS NOT NULL
+    DROP TRIGGER [Inventory].[trg_Wastage_Post];
+GO
+
+CREATE TRIGGER [Inventory].[trg_Wastage_Post]
+ON [Inventory].[WastageHeader]
+AFTER UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF NOT UPDATE(IsPosted) RETURN;
+
+    SAVE TRANSACTION trg_WastagePost_SP;
+
+    BEGIN TRY
+        SELECT * INTO #WstInserted FROM inserted;
+        SELECT * INTO #WstDeleted  FROM deleted;
+
+        IF EXISTS (SELECT 1 FROM #WstInserted i INNER JOIN #WstDeleted del ON i.WastageID = del.WastageID WHERE i.IsPosted = 1 AND del.IsPosted = 0)
+        BEGIN
+            EXEC [Inventory].[sp_Wastage_Post_StockAndJournals];
+            EXEC [Inventory].[sp_StockMovements_RecordFromWastage];
+        END
+
+        IF EXISTS (SELECT 1 FROM #WstInserted i INNER JOIN #WstDeleted del ON i.WastageID = del.WastageID WHERE i.IsPosted = 0 AND del.IsPosted = 1)
+        BEGIN
+            EXEC [Inventory].[sp_Wastage_Unpost_StockAndJournals];
+            EXEC [Inventory].[sp_StockMovements_ReverseFromWastage];
+        END
+
+        DROP TABLE #WstInserted;
+        DROP TABLE #WstDeleted;
+    END TRY
+    BEGIN CATCH
+        IF OBJECT_ID('tempdb..#WstInserted') IS NOT NULL DROP TABLE #WstInserted;
+        IF OBJECT_ID('tempdb..#WstDeleted')  IS NOT NULL DROP TABLE #WstDeleted;
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        DECLARE @ErrNum INT = CASE WHEN ERROR_NUMBER() >= 50000 THEN ERROR_NUMBER() ELSE 50330 END;
+
+        IF @@TRANCOUNT > 1
+        BEGIN
+            IF XACT_STATE() = 1
+                ROLLBACK TRANSACTION trg_WastagePost_SP;
+            ;THROW @ErrNum, @ErrMsg, 1;
+        END
+        ELSE
+        BEGIN
+            RAISERROR(@ErrMsg, 16, 1);
+            IF @@TRANCOUNT > 0
+                ROLLBACK TRANSACTION;
+            RETURN;
+        END
+    END CATCH
+END
+GO
+
+IF OBJECT_ID('[Inventory].[trg_StockTake_Approve]', 'TR') IS NOT NULL
+    DROP TRIGGER [Inventory].[trg_StockTake_Approve];
+GO
+
+CREATE TRIGGER [Inventory].[trg_StockTake_Approve]
+ON [Inventory].[StockTakeHeader]
+AFTER UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF NOT UPDATE(Status)
+        RETURN;
+
+    IF NOT EXISTS (
+        SELECT 1
+        FROM inserted i
+        INNER JOIN deleted del ON i.StockTakeID = del.StockTakeID
+        WHERE i.Status = N'Approved'
+          AND ISNULL(del.Status, N'') <> N'Approved'
+    )
+        RETURN;
+
+    SAVE TRANSACTION trg_StApprove_SP;
+
+    BEGIN TRY
+        SELECT * INTO #StInserted FROM inserted;
+        SELECT * INTO #StDeleted  FROM deleted;
+
+        EXEC [Inventory].[sp_StockTake_Approve_StockEffects];
+        EXEC [Inventory].[sp_StockMovements_RecordFromStockTake];
+        EXEC [Inventory].[sp_StockTake_Approve_Journals];
+
+        IF OBJECT_ID('tempdb..#StInserted') IS NOT NULL DROP TABLE #StInserted;
+        IF OBJECT_ID('tempdb..#StDeleted')  IS NOT NULL DROP TABLE #StDeleted;
+    END TRY
+    BEGIN CATCH
+        IF OBJECT_ID('tempdb..#StInserted') IS NOT NULL DROP TABLE #StInserted;
+        IF OBJECT_ID('tempdb..#StDeleted')  IS NOT NULL DROP TABLE #StDeleted;
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        DECLARE @ErrNum INT = CASE WHEN ERROR_NUMBER() >= 50000 THEN ERROR_NUMBER() ELSE 50353 END;
+
+        IF @@TRANCOUNT > 1
+        BEGIN
+            IF XACT_STATE() = 1
+                ROLLBACK TRANSACTION trg_StApprove_SP;
+            ;THROW @ErrNum, @ErrMsg, 1;
+        END
+        ELSE
+        BEGIN
+            RAISERROR(@ErrMsg, 16, 1);
+            IF @@TRANCOUNT > 0
+                ROLLBACK TRANSACTION;
+            RETURN;
+        END
+    END CATCH
+END
+GO
+
+-- 10) إجراء الترحيل التاريخي الآمن (Idempotent Backfill) للعمليات المرحّلة سابقاً
+IF OBJECT_ID('[Inventory].[sp_StockMovements_BackfillFromHistory]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_StockMovements_BackfillFromHistory];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_StockMovements_BackfillFromHistory]
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION sp_SM_Backfill;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        -- أ) فواتير مرحّلة سابقة (بنود مباشرة)
+        INSERT INTO [Inventory].[StockMovements] (
+            MovementDate, ProductID, WarehouseID, SourceType, SourceID, SourceDetailID, ReferenceNo,
+            ParentProductID, ParentQty, RecipeShareRatio, QtyIn, QtyOut, UnitCost, UnitPrice, TotalValue,
+            PartnerID, UserID, UserName, DeviceName, Notes
+        )
+        SELECT
+            i.InvDate,
+            D.ProductID,
+            ISNULL(i.WarehouseID, 1),
+            CASE WHEN i.InvType = N'Purchase' THEN N'Purchase' ELSE N'Sales' END,
+            i.InvID,
+            D.DetID,
+            ISNULL(NULLIF(LTRIM(RTRIM(i.ReferenceNo)), N''), N'INV-' + CAST(i.InvID AS NVARCHAR(20))),
+            NULL, NULL, NULL,
+            CASE WHEN i.InvType = N'Purchase' THEN CAST(D.Quantity AS DECIMAL(18, 4)) ELSE 0 END,
+            CASE WHEN i.InvType = N'Purchase' THEN 0 ELSE CAST(D.Quantity AS DECIMAL(18, 4)) END,
+            CASE WHEN i.InvType = N'Purchase' THEN ISNULL(D.UnitPrice, 0) ELSE ISNULL(D.CostPrice, 0) END,
+            ISNULL(D.UnitPrice, 0),
+            ISNULL(D.TotalPrice, 0),
+            i.PartnerID,
+            i.UserID,
+            ISNULL(u.FullName, u.Username),
+            i.DeviceName,
+            i.Notes
+        FROM [Sales].[InvoiceDetails] D
+        INNER JOIN [Sales].[InvoiceHeader] i ON D.InvID = i.InvID
+        LEFT JOIN [Security].[Users] u ON i.UserID = u.UserID
+        WHERE i.IsPosted = 1
+          AND (ISNULL(D.WasExploded, 0) = 0 OR ISNULL(D.ExplodedDetailsJson, N'') = N'' OR ISJSON(D.ExplodedDetailsJson) = 0)
+          AND NOT EXISTS (
+              SELECT 1 FROM [Inventory].[StockMovements] SM
+              WHERE SM.SourceID = i.InvID
+                AND SM.SourceType IN (N'Purchase', N'Sales', N'SalesRecipeConsumption')
+          );
+
+        -- ب) فواتير مبيعات مرحّلة سابقة (بنود مفككة بالوصفة)
+        INSERT INTO [Inventory].[StockMovements] (
+            MovementDate, ProductID, WarehouseID, SourceType, SourceID, SourceDetailID, ReferenceNo,
+            ParentProductID, ParentQty, RecipeShareRatio, QtyIn, QtyOut, UnitCost, UnitPrice, TotalValue,
+            PartnerID, UserID, UserName, DeviceName, Notes
+        )
+        SELECT
+            i.InvDate,
+            J.ProductID,
+            ISNULL(i.WarehouseID, 1),
+            N'SalesRecipeConsumption',
+            i.InvID,
+            D.DetID,
+            ISNULL(NULLIF(LTRIM(RTRIM(i.ReferenceNo)), N''), N'INV-' + CAST(i.InvID AS NVARCHAR(20))),
+            D.ProductID,
+            CAST(D.Quantity AS DECIMAL(18, 4)),
+            CAST(J.Qty / NULLIF(CAST(D.Quantity AS DECIMAL(18, 6)), 0) AS DECIMAL(18, 6)),
+            0,
+            CAST(J.Qty AS DECIMAL(18, 4)),
+            CAST(COALESCE(NULLIF(PS_Ing.AvgCostPrice, 0), NULLIF(P_Ing.PurchasePrice, 0), 0) AS DECIMAL(18, 3)),
+            CAST(COALESCE(NULLIF(PS_Ing.AvgCostPrice, 0), NULLIF(P_Ing.PurchasePrice, 0), 0) AS DECIMAL(18, 3)),
+            CAST(J.Qty * COALESCE(NULLIF(PS_Ing.AvgCostPrice, 0), NULLIF(P_Ing.PurchasePrice, 0), 0) AS DECIMAL(18, 3)),
+            i.PartnerID,
+            i.UserID,
+            ISNULL(u.FullName, u.Username),
+            i.DeviceName,
+            i.Notes
+        FROM [Sales].[InvoiceDetails] D
+        INNER JOIN [Sales].[InvoiceHeader] i ON D.InvID = i.InvID
+        CROSS APPLY OPENJSON(D.ExplodedDetailsJson)
+            WITH (ProductID INT '$.ProductID', Qty DECIMAL(18, 4) '$.Qty') J
+        INNER JOIN [Inventory].[Products] P_Ing ON P_Ing.ProductID = J.ProductID
+        LEFT JOIN [Inventory].[ProductStock] PS_Ing ON PS_Ing.ProductID = J.ProductID AND PS_Ing.WarehouseID = ISNULL(i.WarehouseID, 1)
+        LEFT JOIN [Security].[Users] u ON i.UserID = u.UserID
+        WHERE i.IsPosted = 1
+          AND i.InvType <> N'Purchase'
+          AND ISNULL(D.WasExploded, 0) = 1
+          AND ISNULL(D.ExplodedDetailsJson, N'') <> N''
+          AND ISJSON(D.ExplodedDetailsJson) = 1
+          AND NOT EXISTS (
+              SELECT 1 FROM [Inventory].[StockMovements] SM
+              WHERE SM.SourceID = i.InvID
+                AND SM.SourceType = N'SalesRecipeConsumption'
+                AND SM.SourceDetailID = D.DetID
+                AND SM.ProductID = J.ProductID
+          );
+
+        -- ج) التحويلات المخزنية المرحّلة سابقة (وارد + صادر مباشر + صادر مفكك)
+        INSERT INTO [Inventory].[StockMovements] (
+            MovementDate, ProductID, WarehouseID, SourceType, SourceID, SourceDetailID, ReferenceNo,
+            ParentProductID, ParentQty, RecipeShareRatio, QtyIn, QtyOut, UnitCost, UnitPrice, TotalValue,
+            PartnerID, UserID, UserName, DeviceName, Notes
+        )
+        SELECT
+            th.TransferDate,
+            TD.ProductID,
+            th.ToWarehouseID,
+            N'TransferIn',
+            th.TransferID,
+            TD.DetailID,
+            N'TR-' + CAST(th.TransferID AS NVARCHAR(20)),
+            NULL, NULL, NULL,
+            CAST(TD.Quantity AS DECIMAL(18, 4)),
+            0,
+            ISNULL(TD.UnitCost, 0),
+            ISNULL(TD.UnitCost, 0),
+            ISNULL(TD.TotalCost, 0),
+            NULL,
+            th.UserID,
+            ISNULL(u.FullName, u.Username),
+            th.DeviceName,
+            ISNULL(NULLIF(LTRIM(RTRIM(th.Notes)), N''), N'من: ' + ISNULL(wFrom.WarehouseName, N'') + N' ← إلى: ' + ISNULL(wTo.WarehouseName, N''))
+        FROM [Inventory].[TransferDetails] TD
+        INNER JOIN [Inventory].[TransferHeader] th ON th.TransferID = TD.TransferID
+        LEFT JOIN [Settings].[Warehouses] wFrom ON th.FromWarehouseID = wFrom.WarehouseID
+        LEFT JOIN [Settings].[Warehouses] wTo   ON th.ToWarehouseID   = wTo.WarehouseID
+        LEFT JOIN [Security].[Users] u ON th.UserID = u.UserID
+        WHERE th.IsPosted = 1
+          AND NOT EXISTS (
+              SELECT 1 FROM [Inventory].[StockMovements] SM
+              WHERE SM.SourceID = th.TransferID
+                AND SM.SourceType = N'TransferIn'
+                AND SM.SourceDetailID = TD.DetailID
+          );
+
+        INSERT INTO [Inventory].[StockMovements] (
+            MovementDate, ProductID, WarehouseID, SourceType, SourceID, SourceDetailID, ReferenceNo,
+            ParentProductID, ParentQty, RecipeShareRatio, QtyIn, QtyOut, UnitCost, UnitPrice, TotalValue,
+            PartnerID, UserID, UserName, DeviceName, Notes
+        )
+        SELECT
+            th.TransferDate,
+            TD.ProductID,
+            th.FromWarehouseID,
+            N'TransferOut',
+            th.TransferID,
+            TD.DetailID,
+            N'TR-' + CAST(th.TransferID AS NVARCHAR(20)),
+            NULL, NULL, NULL,
+            0,
+            CAST(TD.Quantity AS DECIMAL(18, 4)),
+            ISNULL(TD.UnitCost, 0),
+            ISNULL(TD.UnitCost, 0),
+            ISNULL(TD.TotalCost, 0),
+            NULL,
+            th.UserID,
+            ISNULL(u.FullName, u.Username),
+            th.DeviceName,
+            ISNULL(NULLIF(LTRIM(RTRIM(th.Notes)), N''), N'من: ' + ISNULL(wFrom.WarehouseName, N'') + N' ← إلى: ' + ISNULL(wTo.WarehouseName, N''))
+        FROM [Inventory].[TransferDetails] TD
+        INNER JOIN [Inventory].[TransferHeader] th ON th.TransferID = TD.TransferID
+        LEFT JOIN [Settings].[Warehouses] wFrom ON th.FromWarehouseID = wFrom.WarehouseID
+        LEFT JOIN [Settings].[Warehouses] wTo   ON th.ToWarehouseID   = wTo.WarehouseID
+        LEFT JOIN [Security].[Users] u ON th.UserID = u.UserID
+        WHERE th.IsPosted = 1
+          AND (ISNULL(TD.WasExploded, 0) = 0 OR ISNULL(TD.ExplodedDetailsJson, N'') = N'' OR ISJSON(TD.ExplodedDetailsJson) = 0)
+          AND NOT EXISTS (
+              SELECT 1 FROM [Inventory].[StockMovements] SM
+              WHERE SM.SourceID = th.TransferID
+                AND SM.SourceType = N'TransferOut'
+                AND SM.SourceDetailID = TD.DetailID
+          );
+
+        INSERT INTO [Inventory].[StockMovements] (
+            MovementDate, ProductID, WarehouseID, SourceType, SourceID, SourceDetailID, ReferenceNo,
+            ParentProductID, ParentQty, RecipeShareRatio, QtyIn, QtyOut, UnitCost, UnitPrice, TotalValue,
+            PartnerID, UserID, UserName, DeviceName, Notes
+        )
+        SELECT
+            th.TransferDate,
+            J.ProductID,
+            th.FromWarehouseID,
+            N'TransferRecipeConsumption',
+            th.TransferID,
+            TD.DetailID,
+            N'TR-' + CAST(th.TransferID AS NVARCHAR(20)),
+            TD.ProductID,
+            CAST(TD.Quantity AS DECIMAL(18, 4)),
+            CAST(J.Qty / NULLIF(CAST(TD.Quantity AS DECIMAL(18, 6)), 0) AS DECIMAL(18, 6)),
+            0,
+            CAST(J.Qty AS DECIMAL(18, 4)),
+            CAST(COALESCE(NULLIF(PS_Ing.AvgCostPrice, 0), NULLIF(P_Ing.PurchasePrice, 0), 0) AS DECIMAL(18, 3)),
+            CAST(COALESCE(NULLIF(PS_Ing.AvgCostPrice, 0), NULLIF(P_Ing.PurchasePrice, 0), 0) AS DECIMAL(18, 3)),
+            CAST(J.Qty * COALESCE(NULLIF(PS_Ing.AvgCostPrice, 0), NULLIF(P_Ing.PurchasePrice, 0), 0) AS DECIMAL(18, 3)),
+            NULL,
+            th.UserID,
+            ISNULL(u.FullName, u.Username),
+            th.DeviceName,
+            ISNULL(NULLIF(LTRIM(RTRIM(th.Notes)), N''), N'من: ' + ISNULL(wFrom.WarehouseName, N'') + N' ← إلى: ' + ISNULL(wTo.WarehouseName, N''))
+        FROM [Inventory].[TransferDetails] TD
+        INNER JOIN [Inventory].[TransferHeader] th ON th.TransferID = TD.TransferID
+        CROSS APPLY OPENJSON(TD.ExplodedDetailsJson)
+            WITH (ProductID INT '$.ProductID', Qty DECIMAL(18, 4) '$.Qty') J
+        INNER JOIN [Inventory].[Products] P_Ing ON P_Ing.ProductID = J.ProductID
+        LEFT JOIN [Inventory].[ProductStock] PS_Ing ON PS_Ing.ProductID = J.ProductID AND PS_Ing.WarehouseID = th.FromWarehouseID
+        LEFT JOIN [Settings].[Warehouses] wFrom ON th.FromWarehouseID = wFrom.WarehouseID
+        LEFT JOIN [Settings].[Warehouses] wTo   ON th.ToWarehouseID   = wTo.WarehouseID
+        LEFT JOIN [Security].[Users] u ON th.UserID = u.UserID
+        WHERE th.IsPosted = 1
+          AND ISNULL(TD.WasExploded, 0) = 1
+          AND ISNULL(TD.ExplodedDetailsJson, N'') <> N''
+          AND ISJSON(TD.ExplodedDetailsJson) = 1
+          AND NOT EXISTS (
+              SELECT 1 FROM [Inventory].[StockMovements] SM
+              WHERE SM.SourceID = th.TransferID
+                AND SM.SourceType = N'TransferRecipeConsumption'
+                AND SM.SourceDetailID = TD.DetailID
+                AND SM.ProductID = J.ProductID
+          );
+
+        -- د) الهوالك المرحّلة السابقة (مباشر + مفكك)
+        INSERT INTO [Inventory].[StockMovements] (
+            MovementDate, ProductID, WarehouseID, SourceType, SourceID, SourceDetailID, ReferenceNo,
+            ParentProductID, ParentQty, RecipeShareRatio, QtyIn, QtyOut, UnitCost, UnitPrice, TotalValue,
+            PartnerID, UserID, UserName, DeviceName, Notes
+        )
+        SELECT
+            wh.WastageDate,
+            D.ProductID,
+            wh.WarehouseID,
+            N'Wastage',
+            wh.WastageID,
+            D.DetailID,
+            N'W-' + CAST(wh.WastageID AS NVARCHAR(20)),
+            NULL, NULL, NULL,
+            0,
+            CAST(D.Quantity AS DECIMAL(18, 4)),
+            ISNULL(D.CostPrice, 0),
+            ISNULL(D.CostPrice, 0),
+            CAST(D.Quantity * ISNULL(D.CostPrice, 0) AS DECIMAL(18, 3)),
+            NULL,
+            wh.UserID,
+            ISNULL(u.FullName, u.Username),
+            NULL,
+            wh.Notes
+        FROM [Inventory].[WastageDetails] D
+        INNER JOIN [Inventory].[WastageHeader] wh ON D.WastageID = wh.WastageID
+        LEFT JOIN [Security].[Users] u ON wh.UserID = u.UserID
+        WHERE wh.IsPosted = 1
+          AND (ISNULL(D.WasExploded, 0) = 0 OR ISNULL(D.ExplodedDetailsJson, N'') = N'' OR ISJSON(D.ExplodedDetailsJson) = 0)
+          AND NOT EXISTS (
+              SELECT 1 FROM [Inventory].[StockMovements] SM
+              WHERE SM.SourceID = wh.WastageID
+                AND SM.SourceType = N'Wastage'
+                AND SM.SourceDetailID = D.DetailID
+          );
+
+        INSERT INTO [Inventory].[StockMovements] (
+            MovementDate, ProductID, WarehouseID, SourceType, SourceID, SourceDetailID, ReferenceNo,
+            ParentProductID, ParentQty, RecipeShareRatio, QtyIn, QtyOut, UnitCost, UnitPrice, TotalValue,
+            PartnerID, UserID, UserName, DeviceName, Notes
+        )
+        SELECT
+            wh.WastageDate,
+            J.ProductID,
+            wh.WarehouseID,
+            N'WastageRecipeConsumption',
+            wh.WastageID,
+            D.DetailID,
+            N'W-' + CAST(wh.WastageID AS NVARCHAR(20)),
+            D.ProductID,
+            CAST(D.Quantity AS DECIMAL(18, 4)),
+            CAST(J.Qty / NULLIF(CAST(D.Quantity AS DECIMAL(18, 6)), 0) AS DECIMAL(18, 6)),
+            0,
+            CAST(J.Qty AS DECIMAL(18, 4)),
+            CAST(COALESCE(NULLIF(PS_Ing.AvgCostPrice, 0), NULLIF(P_Ing.PurchasePrice, 0), 0) AS DECIMAL(18, 3)),
+            CAST(COALESCE(NULLIF(PS_Ing.AvgCostPrice, 0), NULLIF(P_Ing.PurchasePrice, 0), 0) AS DECIMAL(18, 3)),
+            CAST(J.Qty * COALESCE(NULLIF(PS_Ing.AvgCostPrice, 0), NULLIF(P_Ing.PurchasePrice, 0), 0) AS DECIMAL(18, 3)),
+            NULL,
+            wh.UserID,
+            ISNULL(u.FullName, u.Username),
+            NULL,
+            wh.Notes
+        FROM [Inventory].[WastageDetails] D
+        INNER JOIN [Inventory].[WastageHeader] wh ON D.WastageID = wh.WastageID
+        CROSS APPLY OPENJSON(D.ExplodedDetailsJson)
+            WITH (ProductID INT '$.ProductID', Qty DECIMAL(18, 4) '$.Qty') J
+        INNER JOIN [Inventory].[Products] P_Ing ON P_Ing.ProductID = J.ProductID
+        LEFT JOIN [Inventory].[ProductStock] PS_Ing ON PS_Ing.ProductID = J.ProductID AND PS_Ing.WarehouseID = wh.WarehouseID
+        LEFT JOIN [Security].[Users] u ON wh.UserID = u.UserID
+        WHERE wh.IsPosted = 1
+          AND ISNULL(D.WasExploded, 0) = 1
+          AND ISNULL(D.ExplodedDetailsJson, N'') <> N''
+          AND ISJSON(D.ExplodedDetailsJson) = 1
+          AND NOT EXISTS (
+              SELECT 1 FROM [Inventory].[StockMovements] SM
+              WHERE SM.SourceID = wh.WastageID
+                AND SM.SourceType = N'WastageRecipeConsumption'
+                AND SM.SourceDetailID = D.DetailID
+                AND SM.ProductID = J.ProductID
+          );
+
+        -- هـ) الجرود المعتمدة السابقة
+        INSERT INTO [Inventory].[StockMovements] (
+            MovementDate, ProductID, WarehouseID, SourceType, SourceID, SourceDetailID, ReferenceNo,
+            ParentProductID, ParentQty, RecipeShareRatio, QtyIn, QtyOut, UnitCost, UnitPrice, TotalValue,
+            PartnerID, UserID, UserName, DeviceName, Notes
+        )
+        SELECT
+            ISNULL(sh.ApprovedAt, sh.StockTakeDate),
+            D.ProductID,
+            sh.WarehouseID,
+            N'StockTake',
+            sh.StockTakeID,
+            D.DetailID,
+            N'ST-' + CAST(sh.StockTakeID AS NVARCHAR(20)),
+            NULL, NULL, NULL,
+            CASE WHEN D.DifferenceQuantity > 0 THEN CAST(D.DifferenceQuantity AS DECIMAL(18, 4)) ELSE 0 END,
+            CASE WHEN D.DifferenceQuantity < 0 THEN CAST(ABS(D.DifferenceQuantity) AS DECIMAL(18, 4)) ELSE 0 END,
+            ISNULL(D.CostPrice, 0),
+            ISNULL(D.CostPrice, 0),
+            ABS(ISNULL(D.DifferenceValue, 0)),
+            NULL,
+            sh.UserID,
+            COALESCE(NULLIF(LTRIM(RTRIM(sh.UserName)), N''), u.FullName, u.Username),
+            sh.DeviceName,
+            sh.Notes
+        FROM [Inventory].[StockTakeDetails] D
+        INNER JOIN [Inventory].[StockTakeHeader] sh ON D.StockTakeID = sh.StockTakeID
+        LEFT JOIN [Security].[Users] u ON sh.UserID = u.UserID
+        WHERE sh.Status = N'Approved'
+          AND D.DifferenceQuantity <> 0
+          AND NOT EXISTS (
+              SELECT 1 FROM [Inventory].[StockMovements] SM
+              WHERE SM.SourceID = sh.StockTakeID
+                AND SM.SourceType = N'StockTake'
+                AND SM.SourceDetailID = D.DetailID
+          );
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() = 1
+        BEGIN
+            ROLLBACK TRANSACTION sp_SM_Backfill;
+        END
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE(),
+                @ErrSev INT = ERROR_SEVERITY(),
+                @ErrState INT = ERROR_STATE();
+        RAISERROR(@ErrMsg, @ErrSev, @ErrState);
+    END CATCH
+END
+GO
+
+-- تشغيل الترحيل التاريخي التلقائي والآمن عند نشر التحديث
+EXEC [Inventory].[sp_StockMovements_BackfillFromHistory];
+GO
+
+-- 11) تحديث إجراء تقرير حركة صنف الموحد [Reports].[sp_Report_StockMovement] للقراءة من StockMovements مع الرصيد الافتتاحي
+IF OBJECT_ID('[Reports].[sp_Report_StockMovement]', 'P') IS NOT NULL
+    DROP PROCEDURE [Reports].[sp_Report_StockMovement];
+GO
+
+CREATE PROCEDURE [Reports].[sp_Report_StockMovement]
+    @ProductID   INT,
+    @WarehouseID INT = 0,
+    @StartDate   DATE,
+    @EndDate     DATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @OpeningBalance DECIMAL(18, 4) = ISNULL((
+        SELECT SUM(SM.QtyIn - SM.QtyOut)
+        FROM [Inventory].[StockMovements] SM
+        WHERE SM.ProductID = @ProductID
+          AND (@WarehouseID = 0 OR SM.WarehouseID = @WarehouseID)
+          AND CAST(SM.MovementDate AS DATE) < @StartDate
+    ), 0);
+
+    SELECT
+        SM.SourceID AS InvID,
+        ISNULL(SM.ReferenceNo, CAST(SM.SourceID AS NVARCHAR(50))) AS ReferenceNo,
+        SM.MovementDate AS TransactionDate,
+        CASE SM.SourceType
+            WHEN N'Purchase' THEN N'فاتورة مشتريات'
+            WHEN N'Sales' THEN N'فاتورة مبيعات'
+            WHEN N'SalesRecipeConsumption' THEN N'استهلاك إنتاجي (مبيعات)'
+            WHEN N'TransferIn' THEN N'تحويل مخزني (وارد)'
+            WHEN N'TransferOut' THEN N'تحويل مخزني (صادر)'
+            WHEN N'TransferRecipeConsumption' THEN N'استهلاك إنتاجي (تحويل)'
+            WHEN N'Wastage' THEN N'إهلاك بضاعة'
+            WHEN N'WastageRecipeConsumption' THEN N'إهلاك مكونات وصفة'
+            WHEN N'StockTake' THEN CASE WHEN SM.QtyIn > 0 THEN N'تسوية جرد (زيادة)' ELSE N'تسوية جرد (عجز)' END
+            ELSE SM.SourceType
+        END AS TransactionType,
+        ISNULL(w.WarehouseName, N'المخزن الرئيسي') AS WarehouseName,
+        CASE
+            WHEN SM.ParentProductID IS NOT NULL THEN
+                N'وصفة: ' + ISNULL(pp.ProductName, N'-') + N' (×' + CAST(CAST(ISNULL(SM.ParentQty, 0) AS DECIMAL(18, 2)) AS NVARCHAR(30)) + N') | ' + ISNULL(w.WarehouseName, N'')
+            WHEN SM.SourceType IN (N'Purchase', N'Sales') THEN
+                ISNULL(p.PartnerName, CASE WHEN SM.SourceType = N'Purchase' THEN N'مورد نقدي' ELSE N'عميل نقدي' END) + N' | ' + ISNULL(w.WarehouseName, N'')
+            ELSE
+                ISNULL(w.WarehouseName, N'') + CASE WHEN NULLIF(LTRIM(RTRIM(ISNULL(SM.Notes, N''))), N'') IS NOT NULL THEN N' - ' + LTRIM(RTRIM(SM.Notes)) ELSE N'' END
+        END AS PartnerName,
+        ISNULL(pp.ProductName, N'') AS ParentProductName,
+        ISNULL(NULLIF(LTRIM(RTRIM(ISNULL(SM.UserName, N''))), N''), N'-') AS CashierName,
+        SM.QtyIn,
+        SM.QtyOut,
+        CASE WHEN SM.SourceType IN (N'Purchase', N'Sales') THEN SM.UnitPrice ELSE SM.UnitCost END AS UnitPrice,
+        @OpeningBalance AS OpeningBalance,
+        CAST(@OpeningBalance + SUM(SM.QtyIn - SM.QtyOut) OVER (ORDER BY SM.MovementDate ASC, SM.MovementID ASC ROWS UNBOUNDED PRECEDING) AS DECIMAL(18, 4)) AS RunningBalance
+    FROM [Inventory].[StockMovements] SM
+    LEFT JOIN [Settings].[Warehouses] w ON SM.WarehouseID = w.WarehouseID
+    LEFT JOIN [Sales].[Partners] p ON SM.PartnerID = p.PartnerID
+    LEFT JOIN [Inventory].[Products] pp ON SM.ParentProductID = pp.ProductID
+    WHERE SM.ProductID = @ProductID
+      AND (@WarehouseID = 0 OR SM.WarehouseID = @WarehouseID)
+      AND CAST(SM.MovementDate AS DATE) BETWEEN @StartDate AND @EndDate
+    ORDER BY SM.MovementDate DESC, SM.MovementID DESC;
+END
+GO
+
+-- 12) تحديث إجراءات بطاقة الصنف للقراءة من [Inventory].[StockMovements] مع الحفاظ التام على كافة الأعمدة والعقود
+IF OBJECT_ID('[Inventory].[sp_ProductCard_GetSummary]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_ProductCard_GetSummary];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_ProductCard_GetSummary]
+    @ProductID INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @Balance           DECIMAL(18, 3) = 0;
+    DECLARE @AvgCost           DECIMAL(18, 3) = 0;
+    DECLARE @TotalInQty        DECIMAL(18, 3) = 0;
+    DECLARE @TotalInValue      DECIMAL(18, 3) = 0;
+    DECLARE @TotalOutQty       DECIMAL(18, 3) = 0;
+    DECLARE @TotalOutValue     DECIMAL(18, 3) = 0;
+    DECLARE @LastPurchasePrice DECIMAL(18, 3) = 0;
+    DECLARE @ProfitRate        DECIMAL(18, 3) = 0;
+    DECLARE @AlertQty          DECIMAL(18, 3) = 0;
+    DECLARE @Barcode           NVARCHAR(50) = N'';
+    DECLARE @SalePrice         DECIMAL(18, 3) = 0;
+
+    SELECT
+        @AlertQty  = ISNULL(AlertQty, 0),
+        @Barcode   = ISNULL(Barcode, N''),
+        @SalePrice = ISNULL(SalePrice, 0)
+    FROM [Inventory].[Products]
+    WHERE ProductID = @ProductID;
+
+    SELECT
+        @Balance = ISNULL(SUM(CurrentQty), 0)
+    FROM [Inventory].[ProductStock]
+    WHERE ProductID = @ProductID;
+
+    SELECT
+        @TotalInQty    = CAST(ISNULL(SUM(QtyIn), 0) AS DECIMAL(18, 3)),
+        @TotalInValue  = CAST(ISNULL(SUM(CASE WHEN QtyIn > 0 THEN TotalValue ELSE 0 END), 0) AS DECIMAL(18, 3)),
+        @TotalOutQty   = CAST(ISNULL(SUM(QtyOut), 0) AS DECIMAL(18, 3)),
+        @TotalOutValue = CAST(ISNULL(SUM(CASE WHEN QtyOut > 0 THEN TotalValue ELSE 0 END), 0) AS DECIMAL(18, 3))
+    FROM [Inventory].[StockMovements]
+    WHERE ProductID = @ProductID;
+
+    SELECT TOP 1 @LastPurchasePrice = ISNULL(UnitPrice, 0)
+    FROM [Inventory].[StockMovements]
+    WHERE ProductID = @ProductID
+      AND SourceType = N'Purchase'
+    ORDER BY MovementDate DESC, MovementID DESC;
+
+    IF @TotalInQty > 0
+        SET @AvgCost = @TotalInValue / @TotalInQty;
+
+    IF @TotalOutQty > 0 AND @AvgCost > 0
+    BEGIN
+        DECLARE @TotalCostOfSales DECIMAL(18, 3) = @TotalOutQty * @AvgCost;
+        IF @TotalCostOfSales > 0
+            SET @ProfitRate = ((@TotalOutValue - @TotalCostOfSales) / @TotalCostOfSales) * 100;
+        ELSE
+            SET @ProfitRate = 100;
+    END
+
+    SELECT
+        @Balance            AS Balance,
+        @AvgCost            AS AvgCost,
+        @TotalInQty         AS TotalInQty,
+        @TotalInValue       AS TotalInValue,
+        @TotalOutQty        AS TotalOutQty,
+        @TotalOutValue      AS TotalOutValue,
+        @LastPurchasePrice  AS LastPurchasePrice,
+        @ProfitRate         AS ProfitRate,
+        @AlertQty           AS AlertQty,
+        @Barcode            AS Barcode,
+        @SalePrice          AS SalePrice;
+END
+GO
+
+IF OBJECT_ID('[Inventory].[sp_ProductCard_GetStockByWarehouse]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_ProductCard_GetStockByWarehouse];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_ProductCard_GetStockByWarehouse]
+    @ProductID INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @AlertQty DECIMAL(18, 3) = 0;
+    SELECT @AlertQty = ISNULL(AlertQty, 0)
+    FROM [Inventory].[Products]
+    WHERE ProductID = @ProductID;
+
+    SELECT
+        w.WarehouseID,
+        w.WarehouseName,
+        ISNULL(s.CurrentQty, 0) AS CurrentQty,
+        @AlertQty AS AlertQty,
+        CAST(ISNULL(agg.IncomingQty, 0) AS DECIMAL(18, 3)) AS IncomingQty,
+        CAST(ISNULL(agg.OutgoingQty, 0) AS DECIMAL(18, 3)) AS OutgoingQty,
+        CAST(ISNULL(agg.WastageQty, 0) AS DECIMAL(18, 3))  AS WastageQty
+    FROM [Settings].[Warehouses] w
+    LEFT JOIN [Inventory].[ProductStock] s ON s.WarehouseID = w.WarehouseID AND s.ProductID = @ProductID
+    OUTER APPLY (
+        SELECT
+            SUM(SM.QtyIn) AS IncomingQty,
+            SUM(SM.QtyOut) AS OutgoingQty,
+            SUM(CASE WHEN SM.SourceType IN (N'Wastage', N'WastageRecipeConsumption') THEN SM.QtyOut ELSE 0 END) AS WastageQty
+        FROM [Inventory].[StockMovements] SM
+        WHERE SM.ProductID = @ProductID
+          AND SM.WarehouseID = w.WarehouseID
+    ) agg
+    ORDER BY w.WarehouseName;
+END
+GO
+
+IF OBJECT_ID('[Inventory].[sp_ProductCard_GetMovements]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_ProductCard_GetMovements];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_ProductCard_GetMovements]
+    @ProductID   INT,
+    @FilterType  NVARCHAR(10) = N'ALL',
+    @PageNumber  INT          = 1,
+    @PageSize    INT          = 15
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    ;WITH AllMovements AS (
+        SELECT
+            SM.SourceID AS InvID,
+            ISNULL(SM.ReferenceNo, CAST(SM.SourceID AS NVARCHAR(50))) AS ReferenceNo,
+            SM.MovementDate AS InvDate,
+            SM.SourceType AS InvType,
+            CASE WHEN SM.QtyIn > 0 THEN N'IN' ELSE N'OUT' END AS MovementDirection,
+            CASE SM.SourceType
+                WHEN N'Purchase' THEN N'فاتورة شراء'
+                WHEN N'Sales' THEN N'فاتورة بيع'
+                WHEN N'SalesRecipeConsumption' THEN N'استهلاك إنتاجي (وصفة بيع)'
+                WHEN N'TransferIn' THEN N'تحويل مخزني (وارد)'
+                WHEN N'TransferOut' THEN N'تحويل مخزني (صادر)'
+                WHEN N'TransferRecipeConsumption' THEN N'استهلاك إنتاجي (تحويل)'
+                WHEN N'Wastage' THEN N'إهلاك بضاعة'
+                WHEN N'WastageRecipeConsumption' THEN N'إهلاك مكونات وصفة'
+                WHEN N'StockTake' THEN CASE WHEN SM.QtyIn > 0 THEN N'تسوية جرد (زيادة)' ELSE N'تسوية جرد (عجز)' END
+                ELSE SM.SourceType
+            END AS InvTypeName,
+            CAST(CASE WHEN SM.QtyIn > 0 THEN SM.QtyIn ELSE SM.QtyOut END AS DECIMAL(18, 4)) AS Quantity,
+            CASE WHEN SM.SourceType IN (N'Purchase', N'Sales') THEN SM.UnitPrice ELSE SM.UnitCost END AS UnitPrice,
+            SM.TotalValue AS TotalPrice,
+            CASE
+                WHEN SM.ParentProductID IS NOT NULL THEN N'وصفة: ' + ISNULL(pp.ProductName, N'-') + N' | ' + ISNULL(w.WarehouseName, N'')
+                WHEN SM.SourceType IN (N'Purchase', N'Sales') THEN ISNULL(p.PartnerName, w.WarehouseName)
+                ELSE ISNULL(w.WarehouseName, N'')
+            END AS PartnerName,
+            SM.MovementID
+        FROM [Inventory].[StockMovements] SM
+        LEFT JOIN [Settings].[Warehouses] w ON SM.WarehouseID = w.WarehouseID
+        LEFT JOIN [Sales].[Partners] p ON SM.PartnerID = p.PartnerID
+        LEFT JOIN [Inventory].[Products] pp ON SM.ParentProductID = pp.ProductID
+        WHERE SM.ProductID = @ProductID
+    )
+    SELECT
+        InvID,
+        ReferenceNo,
+        InvDate,
+        InvType,
+        MovementDirection,
+        InvTypeName,
+        Quantity,
+        UnitPrice,
+        TotalPrice,
+        PartnerName,
+        COUNT(*) OVER () AS TotalCount
+    FROM AllMovements
+    WHERE (
+            @FilterType = N'ALL'
+         OR (@FilterType = N'IN' AND MovementDirection = N'IN')
+         OR (@FilterType = N'OUT' AND MovementDirection = N'OUT')
+          )
+    ORDER BY InvDate DESC, MovementID DESC
+    OFFSET (@PageNumber - 1) * @PageSize ROWS
+    FETCH NEXT @PageSize ROWS ONLY;
+END
+GO
+
+IF OBJECT_ID('[Inventory].[sp_ProductCard_GetChartData]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_ProductCard_GetChartData];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_ProductCard_GetChartData]
+    @ProductID  INT,
+    @MonthsBack INT = 12
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @FromDate DATE = DATEADD(MONTH, -@MonthsBack, CAST(GETDATE() AS DATE));
+
+    WITH DailyTransactions AS (
+        SELECT
+            CAST(MovementDate AS DATE) AS MovementDate,
+            QtyIn AS InQty,
+            QtyOut AS OutQty
+        FROM [Inventory].[StockMovements]
+        WHERE ProductID = @ProductID
+          AND CAST(MovementDate AS DATE) >= @FromDate
+    )
+    SELECT
+        CASE WHEN @MonthsBack <= 1 THEN MovementDate ELSE EOMONTH(MovementDate) END AS MovementDate,
+        SUM(InQty) AS DailyInQty,
+        SUM(OutQty) AS DailyOutQty,
+        SUM(InQty - OutQty) AS NetDayMovement
+    FROM DailyTransactions
+    GROUP BY CASE WHEN @MonthsBack <= 1 THEN MovementDate ELSE EOMONTH(MovementDate) END
+    ORDER BY MovementDate ASC;
+END
+GO
+
+-- 13) تحديث [Reports].[sp_Report_ExpensesAnalysis] ليشمل عدد السندات وآخر تاريخ صرف بدون Inline SQL
+IF OBJECT_ID('[Reports].[sp_Report_ExpensesAnalysis]', 'P') IS NOT NULL
+    DROP PROCEDURE [Reports].[sp_Report_ExpensesAnalysis];
+GO
+
+CREATE PROCEDURE [Reports].[sp_Report_ExpensesAnalysis]
+    @StartDate DATE,
+    @EndDate   DATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF OBJECT_ID('[Accounting].[JournalEntries]', 'U') IS NOT NULL AND OBJECT_ID('[Accounting].[ChartOfAccounts]', 'U') IS NOT NULL
+    BEGIN
+        SELECT
+            ISNULL(c.AccountCode, 'EXP') AS AccountCode,
+            c.AccountName AS AccountName,
+            N'مصروفات تشغيلية' AS Category,
+            COUNT(je.EntryID) AS VoucherCount,
+            COUNT(je.EntryID) AS TransactionCount,
+            ISNULL(SUM(je.DebitAmount - je.CreditAmount), 0) AS TotalExpense,
+            MAX(je.EntryDate) AS LastExpenseDate
+        FROM [Accounting].[JournalEntries] je
+        INNER JOIN [Accounting].[ChartOfAccounts] c ON je.AccountID = c.AccountID
+        WHERE c.AccountType = 'Expenses'
+          AND CAST(je.EntryDate AS DATE) BETWEEN @StartDate AND @EndDate
+        GROUP BY c.AccountCode, c.AccountName
+        HAVING ISNULL(SUM(je.DebitAmount - je.CreditAmount), 0) > 0
+        ORDER BY TotalExpense DESC;
+    END
+    ELSE
+    BEGIN
+        SELECT
+            'EXP' AS AccountCode,
+            N'مصروفات تشغيلية' AS AccountName,
+            N'مصروفات تشغيلية' AS Category,
+            0 AS VoucherCount,
+            0 AS TransactionCount,
+            CAST(0.000 AS DECIMAL(18, 3)) AS TotalExpense,
+            GETDATE() AS LastExpenseDate
+        WHERE 1 = 0;
+    END
+END
+GO
+
+-- 14) التقرير التفصيلي لمشاركة واستهلاك المادة الخام في المنتجات (الوصفات والمبيعات والتحويلات والهوالك)
+IF OBJECT_ID('[Reports].[sp_Report_RawRecipeConsumption]', 'P') IS NOT NULL
+    DROP PROCEDURE [Reports].[sp_Report_RawRecipeConsumption];
+GO
+
+CREATE PROCEDURE [Reports].[sp_Report_RawRecipeConsumption]
+    @StartDate    DATE,
+    @EndDate      DATE,
+    @ProductID    INT = 0,
+    @WarehouseID  INT = 0,
+    @SourceFilter NVARCHAR(30) = N'ALL'
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT
+        SM.MovementID,
+        SM.MovementDate,
+        SM.SourceType,
+        CASE SM.SourceType
+            WHEN N'SalesRecipeConsumption' THEN N'مبيعات (وصفة)'
+            WHEN N'TransferRecipeConsumption' THEN N'تحويل مخزني (وصفة)'
+            WHEN N'WastageRecipeConsumption' THEN N'هالك (وصفة)'
+            ELSE SM.SourceType
+        END AS SourceTypeLabel,
+        SM.SourceID,
+        ISNULL(SM.ReferenceNo, CAST(SM.SourceID AS NVARCHAR(50))) AS ReferenceNo,
+        SM.WarehouseID,
+        ISNULL(w.WarehouseName, N'المخزن الرئيسي') AS WarehouseName,
+        SM.ProductID AS RawProductID,
+        ISNULL(rawP.Barcode, N'') AS RawBarcode,
+        rawP.ProductName AS RawProductName,
+        ISNULL(u.UnitName, N'حبة') AS RawUnitName,
+        ISNULL(SM.ParentProductID, 0) AS ParentProductID,
+        ISNULL(parentP.ProductName, N'-') AS ParentProductName,
+        ISNULL(parentP.ProductType, 2) AS ParentProductType,
+        CAST(ISNULL(SM.ParentQty, 0) AS DECIMAL(18, 4)) AS ParentQty,
+        CAST(ISNULL(SM.RecipeShareRatio, 0) AS DECIMAL(18, 6)) AS RecipeShareRatio,
+        CAST(SM.QtyOut AS DECIMAL(18, 4)) AS ConsumedQty,
+        CAST(SM.UnitCost AS DECIMAL(18, 3)) AS UnitCost,
+        CAST(SM.TotalValue AS DECIMAL(18, 3)) AS TotalCost,
+        CAST(ISNULL(SM.QtyOut * 100.0 / NULLIF(SUM(SM.QtyOut) OVER (PARTITION BY SM.ProductID), 0), 0) AS DECIMAL(18, 2)) AS SharePercent,
+        ISNULL(NULLIF(LTRIM(RTRIM(ISNULL(SM.UserName, N''))), N''), N'-') AS UserName
+    FROM [Inventory].[StockMovements] SM
+    INNER JOIN [Inventory].[Products] rawP ON SM.ProductID = rawP.ProductID
+    LEFT JOIN [Inventory].[Products] parentP ON SM.ParentProductID = parentP.ProductID
+    LEFT JOIN [Settings].[Warehouses] w ON SM.WarehouseID = w.WarehouseID
+    LEFT JOIN [Settings].[Units] u ON rawP.UnitID = u.UnitID
+    WHERE SM.SourceType IN (N'SalesRecipeConsumption', N'TransferRecipeConsumption', N'WastageRecipeConsumption')
+      AND CAST(SM.MovementDate AS DATE) BETWEEN @StartDate AND @EndDate
+      AND (@ProductID = 0 OR @ProductID IS NULL OR SM.ProductID = @ProductID)
+      AND (@WarehouseID = 0 OR @WarehouseID IS NULL OR SM.WarehouseID = @WarehouseID)
+      AND (
+            @SourceFilter = N'ALL'
+         OR (@SourceFilter = N'Sales' AND SM.SourceType = N'SalesRecipeConsumption')
+         OR (@SourceFilter = N'Transfer' AND SM.SourceType = N'TransferRecipeConsumption')
+         OR (@SourceFilter = N'Wastage' AND SM.SourceType = N'WastageRecipeConsumption')
+          )
+    ORDER BY SM.MovementDate DESC, SM.MovementID DESC;
+END
+GO

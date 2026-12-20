@@ -340,6 +340,7 @@
     <Compile Include="Reports\RawPurchasesSummaryReport.vb" />
     <Compile Include="Reports\WarehouseTransfersDetailedReport.vb" />
     <Compile Include="Reports\WarehouseTransfersByProductReport.vb" />
+    <Compile Include="Reports\RawRecipeConsumptionReport.vb" />
     <Compile Include="Models\Unit.vb" />
     <Compile Include="Models\Category.vb" />
     <Compile Include="Models\Warehouse.vb" />

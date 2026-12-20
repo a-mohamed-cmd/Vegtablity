@@ -243,6 +243,9 @@ Namespace Models
         Public Property QtyOut As Decimal
         Public Property UnitPrice As Decimal
         Public Property InvID As Integer
+        Public Property ReferenceNo As String = ""
+        Public Property ParentProductName As String = ""
+        Public Property OpeningBalance As Decimal
         Public Property PartnerName As String = "-"
         Public Property CashierName As String = "-"
         Public Property RunningBalance As Decimal

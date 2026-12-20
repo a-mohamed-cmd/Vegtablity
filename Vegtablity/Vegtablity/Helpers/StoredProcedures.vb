@@ -270,6 +270,7 @@ Namespace Helpers
         Public Const SP_REPORT_RAWPURCHASES_SUMMARY As String = "[Reports].[sp_Report_RawPurchasesSummaryByProduct]"
         Public Const SP_REPORT_TRANSFERS_DETAILED As String = "[Reports].[sp_Report_WarehouseTransfersDetailed]"
         Public Const SP_REPORT_TRANSFERS_BY_PRODUCT As String = "[Reports].[sp_Report_WarehouseTransfersByProduct]"
+        Public Const SP_REPORT_RAWRECIPECONSUMPTION As String = "[Reports].[sp_Report_RawRecipeConsumption]"
 
         Public Const SP_REPORT_INVOICE_PRINT As String = "[Sales].[sp_Report_InvoicePrint]"
 
