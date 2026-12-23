@@ -761,13 +761,16 @@ Namespace Helpers
             Dim fontTotal = CreateCairoPdfFont(11.5, XFontStyle.Bold)
 
             Dim margin = 30.0
+            Dim bottomReserve = 52.0
             Dim pageCount = 0
+            Dim pageContexts As New List(Of (Page As PdfPage, Gfx As XGraphics))()
 
             Dim createStatementPage = Function() As (Page As PdfPage, Gfx As XGraphics, StartY As Double)
                                           Dim p = doc.AddPage()
                                           p.Size = PdfSharp.PageSize.A4
                                           p.Orientation = PdfSharp.PageOrientation.Landscape
                                           Dim g = XGraphics.FromPdfPage(p)
+                                          pageContexts.Add((p, g))
                                           Dim currentY = margin
                                           Dim pWidth = p.Width.Point - margin * 2
                                           pageCount += 1
@@ -857,8 +860,8 @@ Namespace Helpers
                     Dim descLines = WrapTextLinesForPdf(gfx, rawDesc, fontTableRow, cols(3) - 10)
                     Dim rowHeight As Double = Math.Max(minRowHeight, (descLines.Count * descLineHeight) + 10.0)
 
-                    ' Check if we need a new page before drawing row so tall multi-line rows never clip
-                    If y + rowHeight > page.Height.Point - margin - 45 Then
+                    ' Check if we need a new page before drawing row so tall multi-line rows never overlap footer
+                    If y + rowHeight > page.Height.Point - margin - bottomReserve Then
                         Dim nextInfo = createStatementPage()
                         page = nextInfo.Page
                         gfx = nextInfo.Gfx
@@ -912,25 +915,58 @@ Namespace Helpers
                 Next
             End If
 
-            ' Totals row
+            ' Totals row (always printed cleanly above bottom footer reserve, with clear high-contrast border & colors)
             y += 6
-            Dim totalHeight As Double = 28.0
-            If y + totalHeight > page.Height.Point - margin - 20 Then
+            Dim totalHeight As Double = 30.0
+            If y + totalHeight > page.Height.Point - margin - bottomReserve Then
                 Dim nextInfo = createStatementPage()
                 page = nextInfo.Page
                 gfx = nextInfo.Gfx
                 y = nextInfo.StartY
+                drawAccHeader()
             End If
 
-            Dim totalBrush As New XSolidBrush(XColor.FromArgb(30, 41, 59))
-            gfx.DrawRectangle(totalBrush, margin, y, pageWidth, totalHeight)
+            Dim totalBgBrush As New XSolidBrush(XColor.FromArgb(241, 245, 249))
+            Dim totalBorderPen As New XPen(XColor.FromArgb(30, 58, 95), 1.5)
+            Dim totalDividerPen As New XPen(XColor.FromArgb(203, 213, 225), 0.75)
+            gfx.DrawRectangle(totalBgBrush, margin, y, pageWidth, totalHeight)
+            gfx.DrawLine(totalBorderPen, margin, y, margin + pageWidth, y)
+            gfx.DrawLine(totalBorderPen, margin, y + totalHeight, margin + pageWidth, y + totalHeight)
+
             x = margin
             Dim endingBalFormatted As String = FormatStatementBalancePdf(report.EndingBalance)
-            Dim totals() As String = {"", "", "", "TOTAL", report.TotalDebitText, report.TotalCreditText, endingBalFormatted}
+            Dim totals() As String = {"", "", "", "الإجمالي", report.TotalDebitText, report.TotalCreditText, endingBalFormatted}
             For i = 0 To totals.Length - 1
-                Dim totBrush As XBrush = If(i = 6 AndAlso report.EndingBalance < 0D, totalsNegBrush, XBrushes.White)
-                gfx.DrawString(ArabicTextHelper.Fix(totals(i)), fontTotal, totBrush, New XRect(x + 5, y, cols(i) - 10, totalHeight), XStringFormats.CenterLeft)
+                If i > 0 Then
+                    gfx.DrawLine(totalDividerPen, x, y + 3, x, y + totalHeight - 3)
+                End If
+                Dim totBrush As XBrush = If(i = 4, debitBrush,
+                                         If(i = 5, creditBrush,
+                                         If(i = 6, If(report.EndingBalance < 0D, negBalanceBrush, balanceBrush), balanceBrush)))
+                Dim fmt As XStringFormat = If(i = 3, XStringFormats.CenterRight, XStringFormats.CenterLeft)
+                gfx.DrawString(ArabicTextHelper.Fix(totals(i)), fontTotal, totBrush, New XRect(x + 5, y, cols(i) - 10, totalHeight), fmt)
                 x += cols(i)
+            Next
+
+            ' Footer with full page numbering (صفحة X من Y) & print timestamp on every page
+            Dim fontFooter = CreateCairoPdfFont(9.5, XFontStyle.Bold)
+            Dim footerSepPen As New XPen(XColor.FromArgb(203, 213, 225), 0.8)
+            Dim footerBrush As New XSolidBrush(XColor.FromArgb(71, 85, 105))
+            Dim totalPages As Integer = pageContexts.Count
+            Dim printTimeText As String = $"تاريخ الطباعة: {DateTime.Now:yyyy/MM/dd HH:mm}"
+
+            For pIdx As Integer = 0 To totalPages - 1
+                Dim pCtx = pageContexts(pIdx)
+                Dim pgWidth As Double = pCtx.Page.Width.Point - margin * 2
+                Dim footerLineY As Double = pCtx.Page.Height.Point - margin - 26.0
+                pCtx.Gfx.DrawLine(footerSepPen, margin, footerLineY, margin + pgWidth, footerLineY)
+
+                Dim pageNumberText As String = $"صفحة {pIdx + 1} من {totalPages}"
+                pCtx.Gfx.DrawString(ArabicTextHelper.Fix(pageNumberText), fontFooter, footerBrush,
+                                    New XRect(margin, footerLineY + 5.0, pgWidth, 18.0), XStringFormats.TopRight)
+                pCtx.Gfx.DrawString(ArabicTextHelper.Fix(printTimeText), fontFooter, footerBrush,
+                                    New XRect(margin, footerLineY + 5.0, pgWidth, 18.0), XStringFormats.TopLeft)
+                pCtx.Gfx.Dispose()
             Next
 
             Return doc

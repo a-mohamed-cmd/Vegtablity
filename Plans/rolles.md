@@ -241,9 +241,10 @@ END
    - **حماية بيانات المستخدمين عند ترقية النسخ القديمة:**
      - يُمنع منعاً باتاً افتراض وجود أعمدة جديدة معبأة في السجلات التاريخية التي أنشأتها نسخ سابقة؛ أي عمود جديد يُضاف إلى جدول قائم (مثل `Recipes.WarehouseID`, `ExplodedDetailsJson`, `WasExploded`) يجب أن يقبل `NULL` أو يحمل `DEFAULT` صريحاً مع فحص `COL_LENGTH(...) IS NULL`.
      - أي منطق في `Trigger` أو `Stored Procedure` (مثل الترحيل وإلغاء الترحيل أو التسعير) يجب أن يتضمن مسار `Fallback` صريحاً للسجلات القديمة التي تحتوي على `NULL` (مثل وصفات بدون `WarehouseID` أو تفاصيل بدون `ExplodedDetailsJson`) حتى لا يحدث تضارب في الأرصدة أو القيود المحاسبية عند ترقية قاعدة بيانات قائمة.
-3. **عدم تكرار المنطق (`DRY`) وتوحيد رسائل الخطأ:**
+3. **عدم تكرار المنطق (`DRY`) وتوحيد رسائل المستخدم والإشعارات (`SnapMessageService`):**
    - الدوال المشتركة (مثل `FilterPartners`, `FilterWarehouses`, محركات الطباعة) تُوضع في خدمات/مساعدات مشتركة بدلاً من نسخها في كل ViewModel.
-   - عرض الأخطاء والرسائل الإرشادية يتم حصراً عبر `SnapMessageService` (WPF) و `DbErrorHelper` / `AppSnackBar` (Flutter).
+   - **قاعدة الرسائل والإشعارات الموحدة:** يُمنع استخدام نوافذ `MessageBox.Show` التقليدية؛ **أي رسالة للمستخدم أو تأكيد (`Confirm`) أو تنبيه أو خطأ أو إشعار** في WPF يجب أن يمر حصراً عبر النظام الجديد للرسائل [SnapMessageService.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Errors/SnapMessageService.vb) (`ShowSuccess` / `ShowWarning` / `ShowInfo` / `ShowError` / `Confirm` / `ShowJsonData`)، وفي Flutter عبر `DbErrorHelper` / `AppSnackBar`.
+   - **عرض النصوص وبيانات JSON تلقائياً:** يعرض نظام `SnapMessageService` الرسائل النصية بصياغة واضحة، وإذا تضمّنت الرسالة أو التفاصيل بيانات `JSON` (مصفوفة أو كائن) يتم تحويلها تلقائياً عبر `SnapJsonTableHelper` وعرضها في شكل جدول (`DataGrid`) داخل الإشعار العائم ونافذة التفاصيل [ErrorDetailsDialog](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Errors/ErrorDetailsDialog.xaml) ونافذة التأكيد [SnapConfirmDialog](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Errors/SnapConfirmDialog.xaml) لتسهيل القراءة.
 4. **الالتزام الإلزامي بتحديث خطة التطوير [Plans/Pos.md](file:///d:/VB.NET/backup/Vegtablity/Plans/Pos.md) بعد كل تعديل أو إضافة:**
    - **بمجرد الانتهاء من تنفيذ أي تعديل أو ميزة جديدة في المشروع، يجب فوراً تحديث ملف [Pos.md](file:///d:/VB.NET/backup/Vegtablity/Plans/Pos.md)**:
      - تحديث قسمي الفهرس العام (`1. الصفحات وعناصر التحكم`، `2. الكلاسات والخدمات`، `3. الإجراءات المخزنة وتعديلات SQL`) ودليل الأقسام الشامل (`4.`).

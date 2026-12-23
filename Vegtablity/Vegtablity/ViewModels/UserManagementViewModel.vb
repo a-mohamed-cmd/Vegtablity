@@ -94,6 +94,7 @@ Namespace ViewModels
 
             If isProductionMode Then
                 formsMap.Add("Recipes", "وصفات المنتجات")
+                formsMap.Add("MaintenanceCenter", "مركز صيانة الأصناف والوصفات")
             End If
 
             If enableSalesDiscounts Then

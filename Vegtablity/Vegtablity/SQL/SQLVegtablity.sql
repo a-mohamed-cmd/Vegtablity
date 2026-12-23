@@ -41292,3 +41292,1351 @@ BEGIN
     ORDER BY SM.MovementDate DESC, SM.MovementID DESC;
 END
 GO
+
+
+-- ============================================================================
+-- مركز صيانة الأصناف والوصفات (Inventory & Recipe Maintenance Center)
+-- التاريخ: 2026-12-22
+-- المبدأ: SQL MVVM (Sub-SPs + Transaction/Savepoint + OPENJSON + Unified Costing)
+-- ============================================================================
+
+-- 1) عمود استبعاد الصنف من تنبيه الصيانة (للأصناف المباعة مباشرة دون وصفة)
+IF COL_LENGTH('[Inventory].[Products]', 'ExcludeFromRecipeAudit') IS NULL
+BEGIN
+    ALTER TABLE [Inventory].[Products]
+    ADD [ExcludeFromRecipeAudit] BIT NOT NULL
+        CONSTRAINT DF_Products_ExcludeFromRecipeAudit DEFAULT 0;
+    PRINT N'✅ تم إضافة عمود [ExcludeFromRecipeAudit] إلى [Inventory].[Products]';
+END
+GO
+
+-- 2) جدول سجل عمليات الصيانة [Inventory].[MaintenanceAuditLog]
+IF OBJECT_ID('[Inventory].[MaintenanceAuditLog]', 'U') IS NULL
+BEGIN
+    CREATE TABLE [Inventory].[MaintenanceAuditLog] (
+        [AuditID]          BIGINT         IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        [ActionType]       NVARCHAR(50)   NOT NULL,
+        [PrimaryProductID] INT            NULL,
+        [TargetProductID]  INT            NULL,
+        [AffectedCount]    INT            NOT NULL CONSTRAINT DF_MaintenanceAuditLog_AffectedCount DEFAULT 0,
+        [DetailsJson]      NVARCHAR(MAX)  NULL,
+        [Notes]            NVARCHAR(500)  NULL,
+        [UserID]           INT            NULL,
+        [UserName]         NVARCHAR(150)  NULL,
+        [DeviceName]       NVARCHAR(120)  NULL,
+        [CreatedAt]        DATETIME       NOT NULL CONSTRAINT DF_MaintenanceAuditLog_CreatedAt DEFAULT GETDATE()
+    );
+    PRINT N'✅ تم إنشاء جدول [Inventory].[MaintenanceAuditLog]';
+END
+GO
+
+IF OBJECT_ID('[Inventory].[MaintenanceAuditLog]', 'U') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_MaintenanceAuditLog_CreatedAt' AND object_id = OBJECT_ID('[Inventory].[MaintenanceAuditLog]'))
+BEGIN
+    CREATE NONCLUSTERED INDEX IX_MaintenanceAuditLog_CreatedAt
+    ON [Inventory].[MaintenanceAuditLog] ([CreatedAt] DESC)
+    INCLUDE ([ActionType], [PrimaryProductID], [TargetProductID], [AffectedCount], [UserName]);
+END
+GO
+
+IF OBJECT_ID('[Inventory].[MaintenanceAuditLog]', 'U') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_MaintenanceAuditLog_ActionType' AND object_id = OBJECT_ID('[Inventory].[MaintenanceAuditLog]'))
+BEGIN
+    CREATE NONCLUSTERED INDEX IX_MaintenanceAuditLog_ActionType
+    ON [Inventory].[MaintenanceAuditLog] ([ActionType], [CreatedAt] DESC);
+END
+GO
+
+-- 3) منح صلاحية صفحة مركز الصيانة (MaintenanceCenter) للأدوار الإدارية افتراضياً
+IF OBJECT_ID('[Security].[RolePermissions]', 'U') IS NOT NULL
+   AND OBJECT_ID('[Security].[Roles]', 'U') IS NOT NULL
+BEGIN
+    INSERT INTO [Security].[RolePermissions] (RoleID, FormName, CanAdd, CanEdit, CanDelete, CanView, CanPrint)
+    SELECT r.RoleID, N'MaintenanceCenter', 1, 1, 1, 1, 1
+    FROM [Security].[Roles] r
+    WHERE (r.RoleID = 1 OR LOWER(ISNULL(r.RoleName, N'')) LIKE N'%admin%' OR ISNULL(r.RoleName, N'') LIKE N'%مدير%')
+      AND NOT EXISTS (
+          SELECT 1 FROM [Security].[RolePermissions] rp
+          WHERE rp.RoleID = r.RoleID AND rp.FormName = N'MaintenanceCenter'
+      );
+END
+GO
+
+-- ============================================================================
+-- 4) SP: جلب الأصناف الخام والعادية غير المدرجة في أي وصفة
+-- ============================================================================
+IF OBJECT_ID('[Inventory].[sp_Maintenance_GetUnassignedRawAndRegular]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Maintenance_GetUnassignedRawAndRegular];
+GO
+CREATE PROCEDURE [Inventory].[sp_Maintenance_GetUnassignedRawAndRegular]
+    @IncludeExcluded   BIT = 0,
+    @ProductTypeFilter INT = -1,       -- -1 = الكل (0 + 1)، 0 = خام فقط، 1 = عادي فقط
+    @WarehouseID       INT = 0,        -- 0 = جميع المخازن
+    @SearchText        NVARCHAR(150) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @RecipeMode NVARCHAR(40) = N'AvgCostPrice';
+    EXEC [Settings].[sp_InventoryCostingSettings_Get]
+         @ReturnResultSet = 0,
+         @RecipeCostCalculationMode = @RecipeMode OUTPUT;
+
+    SET @SearchText = NULLIF(LTRIM(RTRIM(ISNULL(@SearchText, N''))), N'');
+
+    ;WITH StockAgg AS (
+        SELECT
+            ps.ProductID,
+            SUM(ISNULL(ps.CurrentQty, 0)) AS TotalQty,
+            MAX(CASE WHEN ISNULL(ps.AvgCostPrice, 0) > 0 THEN ps.AvgCostPrice ELSE 0 END) AS MaxAvgCost,
+            SUM(CASE WHEN ISNULL(ps.CurrentQty, 0) > 0 AND ISNULL(ps.AvgCostPrice, 0) > 0
+                     THEN ps.CurrentQty * ps.AvgCostPrice ELSE 0 END) AS WeightedValue,
+            SUM(CASE WHEN ISNULL(ps.CurrentQty, 0) > 0 AND ISNULL(ps.AvgCostPrice, 0) > 0
+                     THEN ps.CurrentQty ELSE 0 END) AS WeightedQty
+        FROM [Inventory].[ProductStock] ps
+        WHERE (@WarehouseID <= 0 OR ps.WarehouseID = @WarehouseID)
+        GROUP BY ps.ProductID
+    )
+    SELECT
+        p.ProductID,
+        p.ProductName,
+        ISNULL(p.ProductNameEn, N'') AS ProductNameEn,
+        ISNULL(p.Barcode, N'') AS Barcode,
+        ISNULL(p.ProductType, 1) AS ProductType,
+        CASE ISNULL(p.ProductType, 1)
+            WHEN 0 THEN N'مادة خام'
+            ELSE N'صنف عادي'
+        END AS ProductTypeName,
+        p.CategoryID,
+        ISNULL(c.CatName, N'بدون تصنيف') AS CategoryName,
+        p.UnitID,
+        ISNULL(u.UnitName, N'') AS UnitName,
+        CAST(ISNULL(p.PurchasePrice, 0) AS DECIMAL(18, 3)) AS PurchasePrice,
+        CAST(ISNULL(p.SalePrice, 0) AS DECIMAL(18, 3)) AS SalePrice,
+        CAST(ISNULL(sa.TotalQty, 0) AS DECIMAL(18, 3)) AS CurrentStock,
+        CAST(
+            CASE WHEN ISNULL(sa.WeightedQty, 0) > 0
+                 THEN sa.WeightedValue / sa.WeightedQty
+                 ELSE ISNULL(sa.MaxAvgCost, 0)
+            END AS DECIMAL(18, 3)
+        ) AS AvgCostPrice,
+        CAST(
+            CASE
+                WHEN @RecipeMode = N'LastPurchasePrice'
+                     THEN COALESCE(NULLIF(p.PurchasePrice, 0),
+                                   CASE WHEN ISNULL(sa.WeightedQty, 0) > 0 THEN sa.WeightedValue / sa.WeightedQty ELSE sa.MaxAvgCost END,
+                                   0)
+                ELSE COALESCE(CASE WHEN ISNULL(sa.WeightedQty, 0) > 0 THEN NULLIF(sa.WeightedValue / sa.WeightedQty, 0) ELSE NULLIF(sa.MaxAvgCost, 0) END,
+                              NULLIF(p.PurchasePrice, 0),
+                              0)
+            END AS DECIMAL(18, 3)
+        ) AS ResolvedUnitCost,
+        CAST(ISNULL(p.ExcludeFromRecipeAudit, 0) AS BIT) AS ExcludeFromRecipeAudit,
+        CAST(ISNULL(p.IsActive, 1) AS BIT) AS IsActive
+    FROM [Inventory].[Products] p
+    LEFT JOIN [Settings].[Categories] c ON c.CatID = p.CategoryID
+    LEFT JOIN [Settings].[Units] u ON u.UnitID = p.UnitID
+    LEFT JOIN StockAgg sa ON sa.ProductID = p.ProductID
+    WHERE ISNULL(p.IsActive, 1) = 1
+      AND ISNULL(p.ProductType, 1) IN (0, 1)
+      AND (@ProductTypeFilter = -1 OR ISNULL(p.ProductType, 1) = @ProductTypeFilter)
+      AND (@IncludeExcluded = 1 OR ISNULL(p.ExcludeFromRecipeAudit, 0) = 0)
+      AND NOT EXISTS (
+          SELECT 1
+          FROM [Inventory].[RecipeDetails] rd
+          WHERE rd.IngredientProductID = p.ProductID
+      )
+      AND (
+            @SearchText IS NULL
+         OR p.ProductName LIKE N'%' + @SearchText + N'%'
+         OR ISNULL(p.ProductNameEn, N'') LIKE N'%' + @SearchText + N'%'
+         OR ISNULL(p.Barcode, N'') LIKE N'%' + @SearchText + N'%'
+         OR ISNULL(c.CatName, N'') LIKE N'%' + @SearchText + N'%'
+      )
+    ORDER BY ISNULL(p.ExcludeFromRecipeAudit, 0) ASC, ISNULL(p.ProductType, 1) ASC, p.ProductName ASC;
+END
+GO
+
+-- ============================================================================
+-- 5) SP: استبعاد / إعادة تضمين أصناف من تنبيه عدم الارتباط بوصفة
+-- ============================================================================
+IF OBJECT_ID('[Inventory].[sp_Maintenance_SetExcludeFromRecipeAudit]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Maintenance_SetExcludeFromRecipeAudit];
+GO
+CREATE PROCEDURE [Inventory].[sp_Maintenance_SetExcludeFromRecipeAudit]
+    @ProductIDsJson NVARCHAR(MAX),
+    @Exclude        BIT = 1,
+    @Notes          NVARCHAR(300) = NULL,
+    @UserID         INT = NULL,
+    @UserName       NVARCHAR(150) = NULL,
+    @DeviceName     NVARCHAR(120) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    IF ISJSON(ISNULL(@ProductIDsJson, N'')) <> 1
+    BEGIN
+        RAISERROR(N'قائمة الأصناف المحددة غير صالحة.', 16, 1);
+        RETURN;
+    END
+
+    DECLARE @IDs TABLE (ProductID INT PRIMARY KEY);
+    INSERT INTO @IDs (ProductID)
+    SELECT DISTINCT TRY_CAST([value] AS INT)
+    FROM OPENJSON(@ProductIDsJson)
+    WHERE TRY_CAST([value] AS INT) > 0;
+
+    IF NOT EXISTS (SELECT 1 FROM @IDs)
+    BEGIN
+        RAISERROR(N'يرجى تحديد صنف واحد على الأقل لتنفيذ الإجراء.', 16, 1);
+        RETURN;
+    END
+
+    DECLARE @OwnTran BIT = 0;
+    DECLARE @Affected INT = 0;
+
+    BEGIN TRY
+        IF @@TRANCOUNT = 0
+        BEGIN
+            BEGIN TRANSACTION;
+            SET @OwnTran = 1;
+        END
+        ELSE
+        BEGIN
+            SAVE TRANSACTION SP_Maint_SetExclude;
+        END
+
+        UPDATE p
+        SET p.ExcludeFromRecipeAudit = @Exclude
+        FROM [Inventory].[Products] p
+        INNER JOIN @IDs i ON i.ProductID = p.ProductID;
+
+        SET @Affected = @@ROWCOUNT;
+
+        INSERT INTO [Inventory].[MaintenanceAuditLog]
+            (ActionType, AffectedCount, DetailsJson, Notes, UserID, UserName, DeviceName)
+        VALUES
+            (CASE WHEN @Exclude = 1 THEN N'ExcludeAudit' ELSE N'IncludeAudit' END,
+             @Affected,
+             @ProductIDsJson,
+             ISNULL(@Notes, CASE WHEN @Exclude = 1 THEN N'وسم كصنف بيع مباشر مستبعد من رقابة الوصفات' ELSE N'إعادة تضمين في رقابة الوصفات' END),
+             @UserID,
+             NULLIF(LTRIM(RTRIM(ISNULL(@UserName, N''))), N''),
+             NULLIF(LTRIM(RTRIM(ISNULL(@DeviceName, N''))), N''));
+
+        IF @OwnTran = 1 COMMIT TRANSACTION;
+
+        SELECT @Affected AS AffectedCount;
+    END TRY
+    BEGIN CATCH
+        IF @OwnTran = 1 AND @@TRANCOUNT > 0
+            ROLLBACK TRANSACTION;
+        ELSE IF @OwnTran = 0 AND XACT_STATE() = 1
+            ROLLBACK TRANSACTION SP_Maint_SetExclude;
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        RAISERROR(@ErrMsg, 16, 1);
+    END CATCH
+END
+GO
+
+-- ============================================================================
+-- 6) Sub-SP + Coordinator: إلحاق مكون أو أكثر بوصفة منتج بشكل ذري مع إعادة التسعير الموحدة
+-- ============================================================================
+IF OBJECT_ID('[Inventory].[sp_Maintenance_AppendIngredientsToRecipe_Sub_Apply]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Maintenance_AppendIngredientsToRecipe_Sub_Apply];
+GO
+CREATE PROCEDURE [Inventory].[sp_Maintenance_AppendIngredientsToRecipe_Sub_Apply]
+    @TargetProductID INT,
+    @WarehouseID     INT = NULL,
+    @ItemsJson       NVARCHAR(MAX),
+    @UserID          INT = NULL,
+    @UserName        NVARCHAR(150) = NULL,
+    @DeviceName      NVARCHAR(120) = NULL,
+    @OutRecipeID     INT = NULL OUTPUT,
+    @OutAddedCount   INT = NULL OUTPUT,
+    @OutUpdatedCount INT = NULL OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF @TargetProductID IS NULL OR @TargetProductID <= 0
+       OR NOT EXISTS (SELECT 1 FROM [Inventory].[Products] WHERE ProductID = @TargetProductID AND ISNULL(IsActive, 1) = 1)
+    BEGIN
+        RAISERROR(N'المنتج الهدف غير موجود أو غير مفعل.', 16, 1);
+        RETURN;
+    END
+
+    IF ISJSON(ISNULL(@ItemsJson, N'')) <> 1
+    BEGIN
+        RAISERROR(N'بيانات المكونات المطلوب إضافتها غير صالحة.', 16, 1);
+        RETURN;
+    END
+
+    DECLARE @ValidItems TABLE (
+        IngredientProductID INT PRIMARY KEY,
+        Qty DECIMAL(18, 4) NOT NULL
+    );
+
+    INSERT INTO @ValidItems (IngredientProductID, Qty)
+    SELECT
+        j.IngredientProductID,
+        SUM(j.Qty)
+    FROM OPENJSON(@ItemsJson)
+    WITH (
+        IngredientProductID INT '$.IngredientProductID',
+        Qty DECIMAL(18, 4) '$.Qty'
+    ) j
+    INNER JOIN [Inventory].[Products] p ON p.ProductID = j.IngredientProductID AND ISNULL(p.IsActive, 1) = 1
+    WHERE j.IngredientProductID > 0 AND ISNULL(j.Qty, 0) > 0
+    GROUP BY j.IngredientProductID;
+
+    IF NOT EXISTS (SELECT 1 FROM @ValidItems)
+    BEGIN
+        RAISERROR(N'يرجى إدخال كميات موجبة أكبر من صفر للمكونات المحددة.', 16, 1);
+        RETURN;
+    END
+
+    -- التحقق من عدم وجود دورة دائرية (Circular Dependency)
+    IF EXISTS (SELECT 1 FROM @ValidItems WHERE IngredientProductID = @TargetProductID)
+    BEGIN
+        RAISERROR(N'لا يمكن إضافة الصنف كمكون لنفسه.', 16, 1);
+        RETURN;
+    END
+
+    DECLARE @HasCycle BIT = 0;
+    ;WITH ReachableCheck AS (
+        SELECT rd.IngredientProductID AS NodeID, 1 AS Depth
+        FROM [Inventory].[Recipes] r
+        INNER JOIN [Inventory].[RecipeDetails] rd ON rd.RecipeID = r.RecipeID
+        WHERE r.ProductID IN (SELECT IngredientProductID FROM @ValidItems)
+        UNION ALL
+        SELECT rd2.IngredientProductID, rf.Depth + 1
+        FROM ReachableCheck rf
+        INNER JOIN [Inventory].[Recipes] r2 ON r2.ProductID = rf.NodeID
+        INNER JOIN [Inventory].[RecipeDetails] rd2 ON rd2.RecipeID = r2.RecipeID
+        WHERE rf.Depth < 8 AND rf.NodeID <> @TargetProductID
+    )
+    SELECT @HasCycle = 1
+    WHERE EXISTS (SELECT 1 FROM ReachableCheck WHERE NodeID = @TargetProductID);
+
+    IF @HasCycle = 1
+    BEGIN
+        RAISERROR(N'لا يمكن الإضافة لأنها ستُحدث اعتماداً دائرياً بين الوصفات.', 16, 1);
+        RETURN;
+    END
+
+    DECLARE @SyncWh INT = NULLIF(@WarehouseID, 0);
+    DECLARE @RecipeMode NVARCHAR(40) = N'AvgCostPrice';
+    EXEC [Settings].[sp_InventoryCostingSettings_Get]
+         @ReturnResultSet = 0,
+         @RecipeCostCalculationMode = @RecipeMode OUTPUT;
+
+    -- جلب أو إنشاء رأس الوصفة للمنتج الهدف
+    SELECT TOP 1
+        @OutRecipeID = RecipeID,
+        @SyncWh = COALESCE(@SyncWh, WarehouseID)
+    FROM [Inventory].[Recipes]
+    WHERE ProductID = @TargetProductID;
+
+    IF @OutRecipeID IS NULL
+    BEGIN
+        INSERT INTO [Inventory].[Recipes] (ProductID, TotalCost, BatchTotalCost, YieldQty, WarehouseID, UserID, Notes, CreatedDate)
+        VALUES (@TargetProductID, 0, 0, 1, @SyncWh, @UserID, N'تم إنشاؤها من مركز صيانة الأصناف', GETDATE());
+        SET @OutRecipeID = SCOPE_IDENTITY();
+    END
+
+    -- تحديث المكونات الموجودة مسبقاً أو إدراج الجديدة مع التكلفة المبدئية
+    UPDATE rd
+    SET rd.Qty = rd.Qty + vi.Qty
+    FROM [Inventory].[RecipeDetails] rd
+    INNER JOIN @ValidItems vi ON vi.IngredientProductID = rd.IngredientProductID
+    WHERE rd.RecipeID = @OutRecipeID;
+    SET @OutUpdatedCount = @@ROWCOUNT;
+
+    INSERT INTO [Inventory].[RecipeDetails] (RecipeID, IngredientProductID, Qty, Cost)
+    SELECT
+        @OutRecipeID,
+        vi.IngredientProductID,
+        vi.Qty,
+        CAST(
+            CASE
+                WHEN @RecipeMode = N'LastPurchasePrice'
+                     THEN COALESCE(NULLIF(p.PurchasePrice, 0),
+                                   (SELECT TOP 1 ps.AvgCostPrice FROM [Inventory].[ProductStock] ps WHERE ps.ProductID = vi.IngredientProductID AND ps.AvgCostPrice > 0 ORDER BY ps.StockID DESC),
+                                   0)
+                ELSE COALESCE((SELECT TOP 1 ps.AvgCostPrice FROM [Inventory].[ProductStock] ps WHERE ps.ProductID = vi.IngredientProductID AND (@SyncWh IS NULL OR ps.WarehouseID = @SyncWh) AND ps.AvgCostPrice > 0 ORDER BY ps.StockID DESC),
+                              NULLIF(p.PurchasePrice, 0),
+                              0)
+            END AS DECIMAL(18, 3)
+        )
+    FROM @ValidItems vi
+    INNER JOIN [Inventory].[Products] p ON p.ProductID = vi.IngredientProductID
+    WHERE NOT EXISTS (
+        SELECT 1 FROM [Inventory].[RecipeDetails] rd
+        WHERE rd.RecipeID = @OutRecipeID AND rd.IngredientProductID = vi.IngredientProductID
+    );
+    SET @OutAddedCount = @@ROWCOUNT;
+
+    -- إعادة تصفير علامة الاستبعاد للأصناف التي أصبحت جزءاً من وصفة
+    UPDATE p
+    SET p.ExcludeFromRecipeAudit = 0
+    FROM [Inventory].[Products] p
+    INNER JOIN @ValidItems vi ON vi.IngredientProductID = p.ProductID
+    WHERE ISNULL(p.ExcludeFromRecipeAudit, 0) = 1;
+
+    -- إعادة احتساب كافة تكاليف الوصفة والمنتجات المصنعة عبر الإجراء الموحد
+    EXEC [Inventory].[sp_Update_Manufactured_Costs] @WarehouseID = @SyncWh;
+
+    -- تسجيل العملية في سجل صيانة المركز
+    INSERT INTO [Inventory].[MaintenanceAuditLog]
+        (ActionType, TargetProductID, AffectedCount, DetailsJson, Notes, UserID, UserName, DeviceName)
+    VALUES
+        (N'AppendToRecipe',
+         @TargetProductID,
+         ISNULL(@OutAddedCount, 0) + ISNULL(@OutUpdatedCount, 0),
+         @ItemsJson,
+         N'إدراج/دمج مكونات في الوصفة رقم ' + CAST(@OutRecipeID AS NVARCHAR(20)),
+         @UserID,
+         NULLIF(LTRIM(RTRIM(ISNULL(@UserName, N''))), N''),
+         NULLIF(LTRIM(RTRIM(ISNULL(@DeviceName, N''))), N''));
+END
+GO
+
+IF OBJECT_ID('[Inventory].[sp_Maintenance_AppendIngredientsToRecipe]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Maintenance_AppendIngredientsToRecipe];
+GO
+CREATE PROCEDURE [Inventory].[sp_Maintenance_AppendIngredientsToRecipe]
+    @TargetProductID INT,
+    @WarehouseID     INT = NULL,
+    @ItemsJson       NVARCHAR(MAX),
+    @UserID          INT = NULL,
+    @UserName        NVARCHAR(150) = NULL,
+    @DeviceName      NVARCHAR(120) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @OwnTran BIT = 0;
+    DECLARE @RecipeID INT = 0;
+    DECLARE @AddedCount INT = 0;
+    DECLARE @UpdatedCount INT = 0;
+
+    BEGIN TRY
+        IF @@TRANCOUNT = 0
+        BEGIN
+            BEGIN TRANSACTION;
+            SET @OwnTran = 1;
+        END
+        ELSE
+        BEGIN
+            SAVE TRANSACTION SP_Maint_Append;
+        END
+
+        EXEC [Inventory].[sp_Maintenance_AppendIngredientsToRecipe_Sub_Apply]
+             @TargetProductID = @TargetProductID,
+             @WarehouseID     = @WarehouseID,
+             @ItemsJson       = @ItemsJson,
+             @UserID          = @UserID,
+             @UserName        = @UserName,
+             @DeviceName      = @DeviceName,
+             @OutRecipeID     = @RecipeID OUTPUT,
+             @OutAddedCount   = @AddedCount OUTPUT,
+             @OutUpdatedCount = @UpdatedCount OUTPUT;
+
+        IF @OwnTran = 1 COMMIT TRANSACTION;
+
+        SELECT
+            r.RecipeID,
+            r.ProductID AS TargetProductID,
+            ISNULL(@AddedCount, 0) AS AddedCount,
+            ISNULL(@UpdatedCount, 0) AS UpdatedCount,
+            CAST(ISNULL(r.BatchTotalCost, 0) AS DECIMAL(18, 3)) AS BatchTotalCost,
+            CAST(ISNULL(r.TotalCost, 0) AS DECIMAL(18, 3)) AS UnitCost
+        FROM [Inventory].[Recipes] r
+        WHERE r.RecipeID = @RecipeID;
+    END TRY
+    BEGIN CATCH
+        IF @OwnTran = 1 AND @@TRANCOUNT > 0
+            ROLLBACK TRANSACTION;
+        ELSE IF @OwnTran = 0 AND XACT_STATE() = 1
+            ROLLBACK TRANSACTION SP_Maint_Append;
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        RAISERROR(@ErrMsg, 16, 1);
+    END CATCH
+END
+GO
+
+-- ============================================================================
+-- 7) SP: عرض الأرصدة السالبة في ProductStock مع ارتباطها بالوصفات وحركة السحب
+-- ============================================================================
+IF OBJECT_ID('[Inventory].[sp_Maintenance_GetNegativeStockWithRecipes]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Maintenance_GetNegativeStockWithRecipes];
+GO
+CREATE PROCEDURE [Inventory].[sp_Maintenance_GetNegativeStockWithRecipes]
+    @WarehouseID     INT = 0,
+    @IncludeAllTypes BIT = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT
+        ps.StockID,
+        ps.ProductID,
+        p.ProductName,
+        ISNULL(p.Barcode, N'') AS Barcode,
+        ISNULL(p.ProductType, 1) AS ProductType,
+        CASE ISNULL(p.ProductType, 1)
+            WHEN 0 THEN N'مادة خام'
+            WHEN 1 THEN N'صنف عادي'
+            WHEN 2 THEN N'منتج مصنع'
+            WHEN 3 THEN N'منتج وسيط'
+            ELSE N'أخرى'
+        END AS ProductTypeName,
+        ISNULL(c.CatName, N'بدون تصنيف') AS CategoryName,
+        ISNULL(u.UnitName, N'') AS UnitName,
+        ps.WarehouseID,
+        ISNULL(w.WarehouseName, N'-') AS WarehouseName,
+        CAST(ISNULL(ps.CurrentQty, 0) AS DECIMAL(18, 3)) AS CurrentQty,
+        CAST(ISNULL(ps.AvgCostPrice, 0) AS DECIMAL(18, 3)) AS AvgCostPrice,
+        CAST(ISNULL(p.PurchasePrice, 0) AS DECIMAL(18, 3)) AS PurchasePrice,
+        CAST(ISNULL(ABS(ps.CurrentQty) * COALESCE(NULLIF(ps.AvgCostPrice, 0), p.PurchasePrice, 0), 0) AS DECIMAL(18, 3)) AS EstimatedShortageValue,
+        ISNULL((
+            SELECT COUNT(DISTINCT rd.RecipeID)
+            FROM [Inventory].[RecipeDetails] rd
+            WHERE rd.IngredientProductID = ps.ProductID
+        ), 0) AS UsedInRecipesCount,
+        ISNULL(STUFF((
+            SELECT N'، ' + ISNULL(rp.ProductName, N'')
+            FROM [Inventory].[RecipeDetails] rd
+            INNER JOIN [Inventory].[Recipes] r ON r.RecipeID = rd.RecipeID
+            INNER JOIN [Inventory].[Products] rp ON rp.ProductID = r.ProductID
+            WHERE rd.IngredientProductID = ps.ProductID
+            ORDER BY rp.ProductName
+            FOR XML PATH(''), TYPE
+        ).value('.', 'NVARCHAR(MAX)'), 1, 2, N''), N'غير مستخدم في وصفة') AS AffectedRecipeNames,
+        (
+            SELECT MAX(sm.MovementDate)
+            FROM [Inventory].[StockMovements] sm
+            WHERE sm.ProductID = ps.ProductID AND sm.WarehouseID = ps.WarehouseID AND sm.QtyOut > 0
+        ) AS LastPullDate,
+        ISNULL((
+            SELECT TOP 1 sm.SourceType
+            FROM [Inventory].[StockMovements] sm
+            WHERE sm.ProductID = ps.ProductID AND sm.WarehouseID = ps.WarehouseID AND sm.QtyOut > 0
+            ORDER BY sm.MovementDate DESC, sm.MovementID DESC
+        ), N'') AS LastPullSource,
+        CAST(ISNULL((
+            SELECT SUM(sm.QtyOut)
+            FROM [Inventory].[StockMovements] sm
+            WHERE sm.ProductID = ps.ProductID
+              AND sm.WarehouseID = ps.WarehouseID
+              AND sm.QtyOut > 0
+              AND sm.MovementDate >= DATEADD(DAY, -30, GETDATE())
+        ), 0) AS DECIMAL(18, 3)) AS Last30DaysPullQty
+    FROM [Inventory].[ProductStock] ps
+    INNER JOIN [Inventory].[Products] p ON p.ProductID = ps.ProductID
+    LEFT JOIN [Settings].[Warehouses] w ON w.WarehouseID = ps.WarehouseID
+    LEFT JOIN [Settings].[Categories] c ON c.CatID = p.CategoryID
+    LEFT JOIN [Settings].[Units] u ON u.UnitID = p.UnitID
+    WHERE ps.CurrentQty < 0
+      AND ISNULL(p.IsActive, 1) = 1
+      AND (@WarehouseID <= 0 OR ps.WarehouseID = @WarehouseID)
+      AND (@IncludeAllTypes = 1 OR ISNULL(p.ProductType, 1) IN (0, 1))
+    ORDER BY ps.CurrentQty ASC, p.ProductName ASC;
+END
+GO
+
+-- ============================================================================
+-- 8) SP: معاينة أثر استبدال مكون داخل كافة الوصفات قبل التنفيذ
+-- ============================================================================
+IF OBJECT_ID('[Inventory].[sp_Maintenance_PreviewIngredientSwap]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Maintenance_PreviewIngredientSwap];
+GO
+CREATE PROCEDURE [Inventory].[sp_Maintenance_PreviewIngredientSwap]
+    @OldProductID    INT,
+    @NewProductID    INT,
+    @ConversionRatio DECIMAL(18, 6) = 1
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF @OldProductID IS NULL OR @OldProductID <= 0 OR @NewProductID IS NULL OR @NewProductID <= 0
+    BEGIN
+        RAISERROR(N'يرجى اختيار كل من الصنف القديم والبديل.', 16, 1);
+        RETURN;
+    END
+
+    IF @OldProductID = @NewProductID
+    BEGIN
+        RAISERROR(N'الصنف البديل يجب أن يكون مختلفاً عن الصنف القديم.', 16, 1);
+        RETURN;
+    END
+
+    IF ISNULL(@ConversionRatio, 0) <= 0
+        SET @ConversionRatio = 1;
+
+    DECLARE @RecipeMode NVARCHAR(40) = N'AvgCostPrice';
+    EXEC [Settings].[sp_InventoryCostingSettings_Get]
+         @ReturnResultSet = 0,
+         @RecipeCostCalculationMode = @RecipeMode OUTPUT;
+
+    DECLARE @NewUnitCost DECIMAL(18, 3) = 0;
+    SELECT TOP 1
+        @NewUnitCost = CAST(
+            CASE
+                WHEN @RecipeMode = N'LastPurchasePrice'
+                     THEN COALESCE(NULLIF(p.PurchasePrice, 0),
+                                   (SELECT TOP 1 ps.AvgCostPrice FROM [Inventory].[ProductStock] ps WHERE ps.ProductID = p.ProductID AND ps.AvgCostPrice > 0 ORDER BY ps.StockID DESC),
+                                   0)
+                ELSE COALESCE((SELECT TOP 1 ps.AvgCostPrice FROM [Inventory].[ProductStock] ps WHERE ps.ProductID = p.ProductID AND ps.AvgCostPrice > 0 ORDER BY ps.StockID DESC),
+                              NULLIF(p.PurchasePrice, 0),
+                              0)
+            END AS DECIMAL(18, 3)
+        )
+    FROM [Inventory].[Products] p
+    WHERE p.ProductID = @NewProductID;
+
+    ;WITH ReachableFromNew AS (
+        SELECT @NewProductID AS NodeID, 0 AS Depth
+        UNION ALL
+        SELECT rd.IngredientProductID, rf.Depth + 1
+        FROM ReachableFromNew rf
+        INNER JOIN [Inventory].[Recipes] r2 ON r2.ProductID = rf.NodeID
+        INNER JOIN [Inventory].[RecipeDetails] rd ON rd.RecipeID = r2.RecipeID
+        WHERE rf.Depth < 8
+    )
+    SELECT
+        r.RecipeID,
+        r.ProductID AS RecipeProductID,
+        rp.ProductName AS RecipeProductName,
+        r.WarehouseID,
+        ISNULL(w.WarehouseName, N'الكل') AS WarehouseName,
+        CAST(ISNULL(NULLIF(r.YieldQty, 0), 1) AS DECIMAL(18, 4)) AS YieldQty,
+        CAST(rd.Qty AS DECIMAL(18, 4)) AS OldQty,
+        CAST(rd.Qty * @ConversionRatio AS DECIMAL(18, 4)) AS NewQty,
+        CAST(ISNULL(rd.Cost, 0) AS DECIMAL(18, 3)) AS OldUnitCost,
+        CAST(ISNULL(@NewUnitCost, 0) AS DECIMAL(18, 3)) AS NewUnitCost,
+        CAST(ISNULL(r.BatchTotalCost, 0) AS DECIMAL(18, 3)) AS CurrentBatchTotalCost,
+        CAST(
+            ISNULL(r.BatchTotalCost, 0)
+            - (rd.Qty * ISNULL(rd.Cost, 0))
+            + ((rd.Qty * @ConversionRatio) * ISNULL(@NewUnitCost, 0))
+            AS DECIMAL(18, 3)
+        ) AS ProjectedBatchTotalCost,
+        CAST(
+            ((rd.Qty * @ConversionRatio) * ISNULL(@NewUnitCost, 0)) - (rd.Qty * ISNULL(rd.Cost, 0))
+            AS DECIMAL(18, 3)
+        ) AS CostDelta,
+        CAST(CASE WHEN EXISTS (SELECT 1 FROM ReachableFromNew rf WHERE rf.NodeID = r.ProductID) THEN 1 ELSE 0 END AS BIT) AS WouldCreateCycle,
+        CAST(CASE WHEN EXISTS (SELECT 1 FROM [Inventory].[RecipeDetails] rd2 WHERE rd2.RecipeID = r.RecipeID AND rd2.IngredientProductID = @NewProductID) THEN 1 ELSE 0 END AS BIT) AS TargetAlreadyContainsNew,
+        CAST(CASE WHEN EXISTS (SELECT 1 FROM ReachableFromNew rf WHERE rf.NodeID = r.ProductID) THEN 0 ELSE 1 END AS BIT) AS IsSelected
+    FROM [Inventory].[RecipeDetails] rd
+    INNER JOIN [Inventory].[Recipes] r ON r.RecipeID = rd.RecipeID
+    INNER JOIN [Inventory].[Products] rp ON rp.ProductID = r.ProductID
+    LEFT JOIN [Settings].[Warehouses] w ON w.WarehouseID = r.WarehouseID
+    WHERE rd.IngredientProductID = @OldProductID
+    ORDER BY rp.ProductName ASC;
+END
+GO
+
+-- ============================================================================
+-- 9) Sub-SP + Coordinator: تنفيذ استبدال المكون ذرياً في الوصفات المختارة وإعادة التسعير
+-- ============================================================================
+IF OBJECT_ID('[Inventory].[sp_Maintenance_ExecuteIngredientSwap_Sub_Apply]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Maintenance_ExecuteIngredientSwap_Sub_Apply];
+GO
+CREATE PROCEDURE [Inventory].[sp_Maintenance_ExecuteIngredientSwap_Sub_Apply]
+    @OldProductID    INT,
+    @NewProductID    INT,
+    @ConversionRatio DECIMAL(18, 6) = 1,
+    @RecipeIDsJson   NVARCHAR(MAX),
+    @UserID          INT = NULL,
+    @UserName        NVARCHAR(150) = NULL,
+    @DeviceName      NVARCHAR(120) = NULL,
+    @OutSwappedCount INT = NULL OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF @OldProductID IS NULL OR @OldProductID <= 0 OR @NewProductID IS NULL OR @NewProductID <= 0
+    BEGIN
+        RAISERROR(N'يرجى تحديد كل من الصنف القديم والبديل.', 16, 1);
+        RETURN;
+    END
+
+    IF @OldProductID = @NewProductID
+    BEGIN
+        RAISERROR(N'لا يمكن استبدال الصنف بنفسه.', 16, 1);
+        RETURN;
+    END
+
+    IF ISNULL(@ConversionRatio, 0) <= 0
+    BEGIN
+        RAISERROR(N'معامل التحويل يجب أن يكون أكبر من صفر.', 16, 1);
+        RETURN;
+    END
+
+    IF NOT EXISTS (SELECT 1 FROM [Inventory].[Products] WHERE ProductID = @NewProductID AND ISNULL(IsActive, 1) = 1)
+    BEGIN
+        RAISERROR(N'الصنف البديل غير موجود أو غير مفعل.', 16, 1);
+        RETURN;
+    END
+
+    IF ISJSON(ISNULL(@RecipeIDsJson, N'')) <> 1
+    BEGIN
+        RAISERROR(N'قائمة الوصفات المختارة للاستبدال غير صالحة.', 16, 1);
+        RETURN;
+    END
+
+    DECLARE @TargetRecipes TABLE (
+        RecipeID INT PRIMARY KEY,
+        ProductID INT NOT NULL
+    );
+
+    INSERT INTO @TargetRecipes (RecipeID, ProductID)
+    SELECT DISTINCT r.RecipeID, r.ProductID
+    FROM OPENJSON(@RecipeIDsJson) j
+    INNER JOIN [Inventory].[Recipes] r ON r.RecipeID = TRY_CAST(j.[value] AS INT)
+    INNER JOIN [Inventory].[RecipeDetails] rd ON rd.RecipeID = r.RecipeID AND rd.IngredientProductID = @OldProductID;
+
+    IF NOT EXISTS (SELECT 1 FROM @TargetRecipes)
+    BEGIN
+        RAISERROR(N'لم يتم العثور على وصفات مختارة تحتوي على الصنف القديم.', 16, 1);
+        RETURN;
+    END
+
+    -- فحص الاعتماد الدائري قبل التعديل
+    DECLARE @HasCycle BIT = 0;
+    ;WITH ReachableFromNew AS (
+        SELECT @NewProductID AS NodeID, 0 AS Depth
+        UNION ALL
+        SELECT rd.IngredientProductID, rf.Depth + 1
+        FROM ReachableFromNew rf
+        INNER JOIN [Inventory].[Recipes] r2 ON r2.ProductID = rf.NodeID
+        INNER JOIN [Inventory].[RecipeDetails] rd ON rd.RecipeID = r2.RecipeID
+        WHERE rf.Depth < 8
+    )
+    SELECT @HasCycle = 1
+    WHERE EXISTS (
+        SELECT 1 FROM ReachableFromNew rf
+        INNER JOIN @TargetRecipes tr ON tr.ProductID = rf.NodeID
+    );
+
+    IF @HasCycle = 1
+    BEGIN
+        RAISERROR(N'عملية الاستبدال ستُنشئ اعتماداً دائرياً في إحدى الوصفات المختارة.', 16, 1);
+        RETURN;
+    END
+
+    DECLARE @RecipeMode NVARCHAR(40) = N'AvgCostPrice';
+    EXEC [Settings].[sp_InventoryCostingSettings_Get]
+         @ReturnResultSet = 0,
+         @RecipeCostCalculationMode = @RecipeMode OUTPUT;
+
+    DECLARE @NewUnitCost DECIMAL(18, 3) = 0;
+    SELECT TOP 1
+        @NewUnitCost = CAST(
+            CASE
+                WHEN @RecipeMode = N'LastPurchasePrice'
+                     THEN COALESCE(NULLIF(p.PurchasePrice, 0),
+                                   (SELECT TOP 1 ps.AvgCostPrice FROM [Inventory].[ProductStock] ps WHERE ps.ProductID = p.ProductID AND ps.AvgCostPrice > 0 ORDER BY ps.StockID DESC),
+                                   0)
+                ELSE COALESCE((SELECT TOP 1 ps.AvgCostPrice FROM [Inventory].[ProductStock] ps WHERE ps.ProductID = p.ProductID AND ps.AvgCostPrice > 0 ORDER BY ps.StockID DESC),
+                              NULLIF(p.PurchasePrice, 0),
+                              0)
+            END AS DECIMAL(18, 3)
+        )
+    FROM [Inventory].[Products] p
+    WHERE p.ProductID = @NewProductID;
+
+    -- حفظ لقطة قبل التعديل لأغراض التدقيق
+    DECLARE @SnapshotJson NVARCHAR(MAX) = (
+        SELECT
+            r.RecipeID,
+            r.ProductID AS RecipeProductID,
+            @OldProductID AS OldProductID,
+            @NewProductID AS NewProductID,
+            @ConversionRatio AS ConversionRatio,
+            rd.Qty AS OldQty,
+            CAST(rd.Qty * @ConversionRatio AS DECIMAL(18, 4)) AS NewQty,
+            rd.Cost AS OldCost,
+            @NewUnitCost AS NewCost
+        FROM @TargetRecipes tr
+        INNER JOIN [Inventory].[Recipes] r ON r.RecipeID = tr.RecipeID
+        INNER JOIN [Inventory].[RecipeDetails] rd ON rd.RecipeID = r.RecipeID AND rd.IngredientProductID = @OldProductID
+        FOR JSON PATH
+    );
+
+    -- أ) الوصفات التي تحتوي مسبقاً على الصنف البديل: ندمج الكمية ونحذف السطر القديم
+    UPDATE rdNew
+    SET rdNew.Qty = rdNew.Qty + (rdOld.Qty * @ConversionRatio)
+    FROM [Inventory].[RecipeDetails] rdNew
+    INNER JOIN @TargetRecipes tr ON tr.RecipeID = rdNew.RecipeID
+    INNER JOIN [Inventory].[RecipeDetails] rdOld ON rdOld.RecipeID = tr.RecipeID AND rdOld.IngredientProductID = @OldProductID
+    WHERE rdNew.IngredientProductID = @NewProductID;
+
+    DELETE rdOld
+    FROM [Inventory].[RecipeDetails] rdOld
+    INNER JOIN @TargetRecipes tr ON tr.RecipeID = rdOld.RecipeID
+    WHERE rdOld.IngredientProductID = @OldProductID
+      AND EXISTS (
+          SELECT 1 FROM [Inventory].[RecipeDetails] rdNew
+          WHERE rdNew.RecipeID = rdOld.RecipeID AND rdNew.IngredientProductID = @NewProductID
+      );
+
+    -- ب) الوصفات المتبقية: استبدال مباشر للصنف والكمية والتكلفة المبدئية
+    UPDATE rd
+    SET rd.IngredientProductID = @NewProductID,
+        rd.Qty = rd.Qty * @ConversionRatio,
+        rd.Cost = @NewUnitCost
+    FROM [Inventory].[RecipeDetails] rd
+    INNER JOIN @TargetRecipes tr ON tr.RecipeID = rd.RecipeID
+    WHERE rd.IngredientProductID = @OldProductID;
+
+    SELECT @OutSwappedCount = COUNT(*) FROM @TargetRecipes;
+
+    -- إعادة احتساب تكاليف الوصفات والمنتجات المصنعة عبر الإجراء الموحد
+    EXEC [Inventory].[sp_Update_Manufactured_Costs] @WarehouseID = NULL;
+
+    INSERT INTO [Inventory].[MaintenanceAuditLog]
+        (ActionType, PrimaryProductID, TargetProductID, AffectedCount, DetailsJson, Notes, UserID, UserName, DeviceName)
+    VALUES
+        (N'SwapIngredient',
+         @OldProductID,
+         @NewProductID,
+         ISNULL(@OutSwappedCount, 0),
+         @SnapshotJson,
+         N'استبدال مكون وصفة (معامل التحويل: ' + CAST(@ConversionRatio AS NVARCHAR(30)) + N') في ' + CAST(ISNULL(@OutSwappedCount, 0) AS NVARCHAR(20)) + N' وصفة',
+         @UserID,
+         NULLIF(LTRIM(RTRIM(ISNULL(@UserName, N''))), N''),
+         NULLIF(LTRIM(RTRIM(ISNULL(@DeviceName, N''))), N''));
+END
+GO
+
+IF OBJECT_ID('[Inventory].[sp_Maintenance_ExecuteIngredientSwap]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Maintenance_ExecuteIngredientSwap];
+GO
+CREATE PROCEDURE [Inventory].[sp_Maintenance_ExecuteIngredientSwap]
+    @OldProductID    INT,
+    @NewProductID    INT,
+    @ConversionRatio DECIMAL(18, 6) = 1,
+    @RecipeIDsJson   NVARCHAR(MAX),
+    @UserID          INT = NULL,
+    @UserName        NVARCHAR(150) = NULL,
+    @DeviceName      NVARCHAR(120) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @OwnTran BIT = 0;
+    DECLARE @SwappedCount INT = 0;
+
+    BEGIN TRY
+        IF @@TRANCOUNT = 0
+        BEGIN
+            BEGIN TRANSACTION;
+            SET @OwnTran = 1;
+        END
+        ELSE
+        BEGIN
+            SAVE TRANSACTION SP_Maint_Swap;
+        END
+
+        EXEC [Inventory].[sp_Maintenance_ExecuteIngredientSwap_Sub_Apply]
+             @OldProductID    = @OldProductID,
+             @NewProductID    = @NewProductID,
+             @ConversionRatio = @ConversionRatio,
+             @RecipeIDsJson   = @RecipeIDsJson,
+             @UserID          = @UserID,
+             @UserName        = @UserName,
+             @DeviceName      = @DeviceName,
+             @OutSwappedCount = @SwappedCount OUTPUT;
+
+        IF @OwnTran = 1 COMMIT TRANSACTION;
+
+        SELECT ISNULL(@SwappedCount, 0) AS SwappedRecipesCount;
+    END TRY
+    BEGIN CATCH
+        IF @OwnTran = 1 AND @@TRANCOUNT > 0
+            ROLLBACK TRANSACTION;
+        ELSE IF @OwnTran = 0 AND XACT_STATE() = 1
+            ROLLBACK TRANSACTION SP_Maint_Swap;
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        RAISERROR(@ErrMsg, 16, 1);
+    END CATCH
+END
+GO
+
+-- ============================================================================
+-- 10) SP: فحص سلامة وتكامل الوصفات (سداد ثغرات التصنيع والتسعير)
+-- ============================================================================
+IF OBJECT_ID('[Inventory].[sp_Maintenance_GetRecipeIntegrityAudit]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Maintenance_GetRecipeIntegrityAudit];
+GO
+CREATE PROCEDURE [Inventory].[sp_Maintenance_GetRecipeIntegrityAudit]
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @RecipeMode NVARCHAR(40) = N'AvgCostPrice';
+    EXEC [Settings].[sp_InventoryCostingSettings_Get]
+         @ReturnResultSet = 0,
+         @RecipeCostCalculationMode = @RecipeMode OUTPUT;
+
+    DECLARE @Issues TABLE (
+        IssueCode        NVARCHAR(40)  NOT NULL,
+        Severity         NVARCHAR(20)  NOT NULL,
+        SeverityOrder    INT           NOT NULL,
+        IssueTitle       NVARCHAR(150) NOT NULL,
+        EntityType       NVARCHAR(30)  NOT NULL,
+        EntityID         INT           NOT NULL,
+        RelatedProductID INT           NOT NULL,
+        ProductName      NVARCHAR(200) NOT NULL,
+        ProductType      INT           NOT NULL,
+        WarehouseID      INT           NULL,
+        WarehouseName    NVARCHAR(150) NOT NULL,
+        DetailsText      NVARCHAR(500) NOT NULL,
+        SuggestedAction  NVARCHAR(200) NOT NULL,
+        CurrentValue     DECIMAL(18,3) NOT NULL DEFAULT 0,
+        ExpectedValue    DECIMAL(18,3) NOT NULL DEFAULT 0
+    );
+
+    -- 1. أصناف مصنعة أو وسيطة بدون وصفة أو بدون مكونات
+    INSERT INTO @Issues
+        (IssueCode, Severity, SeverityOrder, IssueTitle, EntityType, EntityID, RelatedProductID, ProductName, ProductType, WarehouseID, WarehouseName, DetailsText, SuggestedAction)
+    SELECT
+        N'MISSING_RECIPE',
+        N'حرج',
+        1,
+        N'منتج مصنع/وسيط بدون وصفة صالحة',
+        N'Product',
+        p.ProductID,
+        p.ProductID,
+        p.ProductName,
+        ISNULL(p.ProductType, 2),
+        r.WarehouseID,
+        ISNULL(w.WarehouseName, N'-'),
+        CASE WHEN r.RecipeID IS NULL THEN N'لا توجد وصفة مسجلة لهذا الصنف على الإطلاق.'
+             ELSE N'الوصفة رقم ' + CAST(r.RecipeID AS NVARCHAR(20)) + N' فارغة ولا تحتوي على أي مكونات.' END,
+        N'فتح شاشة الوصفات لإنشاء الوصفة وإدراج المكونات'
+    FROM [Inventory].[Products] p
+    LEFT JOIN [Inventory].[Recipes] r ON r.ProductID = p.ProductID
+    LEFT JOIN [Settings].[Warehouses] w ON w.WarehouseID = r.WarehouseID
+    WHERE ISNULL(p.IsActive, 1) = 1
+      AND ISNULL(p.ProductType, 1) IN (2, 3)
+      AND (
+            r.RecipeID IS NULL
+         OR NOT EXISTS (SELECT 1 FROM [Inventory].[RecipeDetails] rd WHERE rd.RecipeID = r.RecipeID)
+      );
+
+    -- 2. مكونات موقوفة (IsActive = 0) مستخدمة داخل وصفات فعالة
+    INSERT INTO @Issues
+        (IssueCode, Severity, SeverityOrder, IssueTitle, EntityType, EntityID, RelatedProductID, ProductName, ProductType, WarehouseID, WarehouseName, DetailsText, SuggestedAction)
+    SELECT
+        N'INACTIVE_INGREDIENT',
+        N'عالي',
+        2,
+        N'مكوّن موقوف داخل وصفة نشطة',
+        N'Recipe',
+        r.RecipeID,
+        ing.ProductID,
+        rp.ProductName,
+        ISNULL(rp.ProductType, 2),
+        r.WarehouseID,
+        ISNULL(w.WarehouseName, N'الكل'),
+        N'المكوّن "' + ing.ProductName + N'" غير مفعل ولكنه مستخدم داخل وصفة "' + rp.ProductName + N'".',
+        N'استبدال المكوّن الموقوف بصنف بديل من تبويب الاستبدال'
+    FROM [Inventory].[RecipeDetails] rd
+    INNER JOIN [Inventory].[Recipes] r ON r.RecipeID = rd.RecipeID
+    INNER JOIN [Inventory].[Products] rp ON rp.ProductID = r.ProductID AND ISNULL(rp.IsActive, 1) = 1
+    INNER JOIN [Inventory].[Products] ing ON ing.ProductID = rd.IngredientProductID
+    LEFT JOIN [Settings].[Warehouses] w ON w.WarehouseID = r.WarehouseID
+    WHERE ISNULL(ing.IsActive, 1) = 0;
+
+    -- 3. اعتماد دائري (Circular Dependency)
+    ;WITH RecipeCycle AS (
+        SELECT r.RecipeID, r.ProductID AS RootProductID, rd.IngredientProductID AS CurrentNode, 1 AS Depth,
+               CAST(N'>' + CAST(r.ProductID AS NVARCHAR(20)) + N'>' + CAST(rd.IngredientProductID AS NVARCHAR(20)) + N'>' AS NVARCHAR(1000)) AS PathStr
+        FROM [Inventory].[Recipes] r
+        INNER JOIN [Inventory].[RecipeDetails] rd ON rd.RecipeID = r.RecipeID
+        UNION ALL
+        SELECT rc.RecipeID, rc.RootProductID, rd2.IngredientProductID, rc.Depth + 1,
+               CAST(rc.PathStr + CAST(rd2.IngredientProductID AS NVARCHAR(20)) + N'>' AS NVARCHAR(1000))
+        FROM RecipeCycle rc
+        INNER JOIN [Inventory].[Recipes] r2 ON r2.ProductID = rc.CurrentNode
+        INNER JOIN [Inventory].[RecipeDetails] rd2 ON rd2.RecipeID = r2.RecipeID
+        WHERE rc.Depth < 8
+          AND rc.CurrentNode <> rc.RootProductID
+          AND CHARINDEX(N'>' + CAST(rd2.IngredientProductID AS NVARCHAR(20)) + N'>', rc.PathStr) = 0
+    )
+    INSERT INTO @Issues
+        (IssueCode, Severity, SeverityOrder, IssueTitle, EntityType, EntityID, RelatedProductID, ProductName, ProductType, WarehouseID, WarehouseName, DetailsText, SuggestedAction)
+    SELECT DISTINCT
+        N'CIRCULAR_DEPENDENCY',
+        N'حرج',
+        1,
+        N'حلقة اعتماد دائري في الوصفة',
+        N'Recipe',
+        rc.RecipeID,
+        rc.RootProductID,
+        rp.ProductName,
+        ISNULL(rp.ProductType, 2),
+        r.WarehouseID,
+        ISNULL(w.WarehouseName, N'الكل'),
+        N'الوصفة تعتمد بشكل مباشر أو غير مباشر على نفسها: ' + rc.PathStr,
+        N'مراجعة وتعديل مكونات الوصفة لإزالة الاعتماد الدائري'
+    FROM RecipeCycle rc
+    INNER JOIN [Inventory].[Recipes] r ON r.RecipeID = rc.RecipeID
+    INNER JOIN [Inventory].[Products] rp ON rp.ProductID = r.ProductID
+    LEFT JOIN [Settings].[Warehouses] w ON w.WarehouseID = r.WarehouseID
+    WHERE rc.CurrentNode = rc.RootProductID;
+
+    -- 4. سطور مكونات بكمية صفرية أو تكلفة صفرية
+    INSERT INTO @Issues
+        (IssueCode, Severity, SeverityOrder, IssueTitle, EntityType, EntityID, RelatedProductID, ProductName, ProductType, WarehouseID, WarehouseName, DetailsText, SuggestedAction, CurrentValue)
+    SELECT
+        N'ZERO_QTY_OR_COST',
+        N'متوسط',
+        3,
+        CASE WHEN ISNULL(rd.Qty, 0) <= 0 THEN N'كمية مكوّن تساوي صفر' ELSE N'تكلفة مكوّن تساوي صفر' END,
+        N'Recipe',
+        r.RecipeID,
+        ing.ProductID,
+        rp.ProductName,
+        ISNULL(rp.ProductType, 2),
+        r.WarehouseID,
+        ISNULL(w.WarehouseName, N'الكل'),
+        N'المكوّن "' + ing.ProductName + N'" في وصفة "' + rp.ProductName + N'" له كمية=' + CAST(ISNULL(rd.Qty, 0) AS NVARCHAR(20)) + N' وتكلفة=' + CAST(ISNULL(rd.Cost, 0) AS NVARCHAR(20)),
+        N'تحديث الكمية أو سعر شراء المكوّن ثم إعادة احتساب التكاليف',
+        CAST(ISNULL(rd.Cost, 0) AS DECIMAL(18, 3))
+    FROM [Inventory].[RecipeDetails] rd
+    INNER JOIN [Inventory].[Recipes] r ON r.RecipeID = rd.RecipeID
+    INNER JOIN [Inventory].[Products] rp ON rp.ProductID = r.ProductID AND ISNULL(rp.IsActive, 1) = 1
+    INNER JOIN [Inventory].[Products] ing ON ing.ProductID = rd.IngredientProductID
+    LEFT JOIN [Settings].[Warehouses] w ON w.WarehouseID = r.WarehouseID
+    WHERE ISNULL(rd.Qty, 0) <= 0 OR ISNULL(rd.Cost, 0) <= 0;
+
+    -- 5. تباين تكلفة الوصفة المحفوظة عن التكلفة الفعلية الحالية للمكونات (Cost Drift)
+    INSERT INTO @Issues
+        (IssueCode, Severity, SeverityOrder, IssueTitle, EntityType, EntityID, RelatedProductID, ProductName, ProductType, WarehouseID, WarehouseName, DetailsText, SuggestedAction, CurrentValue, ExpectedValue)
+    SELECT
+        N'COST_DRIFT',
+        N'تنبيه',
+        4,
+        N'فجوة بين تكلفة الوصفة المحفوظة وتكلفة المكونات الحالية',
+        N'Recipe',
+        r.RecipeID,
+        rp.ProductID,
+        rp.ProductName,
+        ISNULL(rp.ProductType, 2),
+        r.WarehouseID,
+        ISNULL(w.WarehouseName, N'الكل'),
+        N'التكلفة المحفوظة للوحدة (' + CAST(CAST(ISNULL(r.TotalCost, 0) AS DECIMAL(18, 3)) AS NVARCHAR(25)) + N') تختلف عن المتوقعة (' + CAST(CAST(unitCalc.ExpectedUnitCost AS DECIMAL(18, 3)) AS NVARCHAR(25)) + N').',
+        N'إعادة احتساب وتوحيد تكاليف الوصفات بضغطة واحدة',
+        CAST(ISNULL(r.TotalCost, 0) AS DECIMAL(18, 3)),
+        CAST(unitCalc.ExpectedUnitCost AS DECIMAL(18, 3))
+    FROM [Inventory].[Recipes] r
+    INNER JOIN [Inventory].[Products] rp ON rp.ProductID = r.ProductID AND ISNULL(rp.IsActive, 1) = 1
+    LEFT JOIN [Settings].[Warehouses] w ON w.WarehouseID = r.WarehouseID
+    CROSS APPLY (
+        SELECT
+            ISNULL(SUM(
+                rd.Qty *
+                CASE
+                    WHEN @RecipeMode = N'LastPurchasePrice' AND ISNULL(ing.ProductType, 1) IN (0, 1)
+                         THEN COALESCE(NULLIF(psWh.LastPurchasePrice, 0), NULLIF(latestLast.LastCost, 0), NULLIF(psWh.AvgCostPrice, 0), NULLIF(latestAvg.AvgCost, 0), NULLIF(ing.PurchasePrice, 0), 0)
+                    ELSE COALESCE(NULLIF(psWh.AvgCostPrice, 0), NULLIF(latestAvg.AvgCost, 0), NULLIF(psWh.LastPurchasePrice, 0), NULLIF(latestLast.LastCost, 0), NULLIF(ing.PurchasePrice, 0), 0)
+                END
+            ), 0) AS ExpectedBatchCost
+        FROM [Inventory].[RecipeDetails] rd
+        INNER JOIN [Inventory].[Products] ing ON ing.ProductID = rd.IngredientProductID
+        LEFT JOIN [Inventory].[ProductStock] psWh
+               ON psWh.ProductID = ing.ProductID
+              AND r.WarehouseID IS NOT NULL
+              AND psWh.WarehouseID = r.WarehouseID
+        OUTER APPLY (
+            SELECT TOP 1 NULLIF(psL.LastPurchasePrice, 0) AS LastCost
+            FROM [Inventory].[ProductStock] psL
+            WHERE psL.ProductID = ing.ProductID AND ISNULL(psL.LastPurchasePrice, 0) > 0
+            ORDER BY ISNULL(psL.UpdatedAt, '19000101') DESC, psL.StockID DESC
+        ) latestLast
+        OUTER APPLY (
+            SELECT TOP 1 NULLIF(psA.AvgCostPrice, 0) AS AvgCost
+            FROM [Inventory].[ProductStock] psA
+            WHERE psA.ProductID = ing.ProductID AND ISNULL(psA.AvgCostPrice, 0) > 0
+            ORDER BY ISNULL(psA.UpdatedAt, '19000101') DESC, psA.StockID DESC
+        ) latestAvg
+        WHERE rd.RecipeID = r.RecipeID
+    ) calc
+    CROSS APPLY (
+        SELECT CAST(calc.ExpectedBatchCost / NULLIF(ISNULL(NULLIF(r.YieldQty, 0), 1), 0) AS DECIMAL(18, 3)) AS ExpectedUnitCost
+    ) unitCalc
+    WHERE ABS(ISNULL(r.TotalCost, 0) - ISNULL(unitCalc.ExpectedUnitCost, 0)) > 0.01;
+
+    SELECT
+        IssueCode,
+        Severity,
+        SeverityOrder,
+        IssueTitle,
+        EntityType,
+        EntityID,
+        RelatedProductID,
+        ProductName,
+        ProductType,
+        WarehouseID,
+        WarehouseName,
+        DetailsText,
+        SuggestedAction,
+        CurrentValue,
+        ExpectedValue
+    FROM @Issues
+    ORDER BY SeverityOrder ASC, ProductName ASC;
+END
+GO
+
+-- ============================================================================
+-- 11) SP: سجل عمليات مركز الصيانة
+-- ============================================================================
+IF OBJECT_ID('[Inventory].[sp_Maintenance_GetAuditLog]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Maintenance_GetAuditLog];
+GO
+CREATE PROCEDURE [Inventory].[sp_Maintenance_GetAuditLog]
+    @Top        INT = 100,
+    @ActionType NVARCHAR(50) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF ISNULL(@Top, 0) <= 0 SET @Top = 100;
+    SET @ActionType = NULLIF(LTRIM(RTRIM(ISNULL(@ActionType, N''))), N'');
+
+    SELECT TOP (@Top)
+        l.AuditID,
+        l.ActionType,
+        CASE l.ActionType
+            WHEN N'AppendToRecipe' THEN N'إلحاق بوصفة'
+            WHEN N'SwapIngredient' THEN N'استبدال مكوّن'
+            WHEN N'ExcludeAudit'   THEN N'استبعاد من الرقابة'
+            WHEN N'IncludeAudit'   THEN N'إعادة للرقابة'
+            WHEN N'RecalcCosts'    THEN N'إعادة تسعير'
+            ELSE l.ActionType
+        END AS ActionTypeArabic,
+        l.PrimaryProductID,
+        ISNULL(p1.ProductName, N'') AS PrimaryProductName,
+        l.TargetProductID,
+        ISNULL(p2.ProductName, N'') AS TargetProductName,
+        l.AffectedCount,
+        ISNULL(l.Notes, N'') AS Notes,
+        ISNULL(NULLIF(LTRIM(RTRIM(ISNULL(l.UserName, N''))), N''), N'-') AS UserName,
+        ISNULL(NULLIF(LTRIM(RTRIM(ISNULL(l.DeviceName, N''))), N''), N'-') AS DeviceName,
+        l.CreatedAt
+    FROM [Inventory].[MaintenanceAuditLog] l
+    LEFT JOIN [Inventory].[Products] p1 ON p1.ProductID = l.PrimaryProductID
+    LEFT JOIN [Inventory].[Products] p2 ON p2.ProductID = l.TargetProductID
+    WHERE (@ActionType IS NULL OR l.ActionType = @ActionType)
+    ORDER BY l.CreatedAt DESC, l.AuditID DESC;
+END
+GO
+
+
+-- ============================================================================
+-- التهيئة التلقائية لسجل المخزون وآخر سعر شراء عند إضافة صنف جديد (لإدارة الأصناف والوصفات)
+-- التاريخ: 2026-12-22
+-- المبدأ: SQL MVVM Sub-SP + Savepoint + الربط الذري مع [Inventory].[sp_Product_Save]
+-- ============================================================================
+
+IF OBJECT_ID('[Inventory].[sp_Product_InitStock_Sub]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Product_InitStock_Sub];
+GO
+CREATE PROCEDURE [Inventory].[sp_Product_InitStock_Sub]
+    @ProductID          INT,
+    @PurchasePrice      DECIMAL(18, 3) = 0,
+    @InitialWarehouseID INT = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF @ProductID IS NULL OR @ProductID <= 0 RETURN;
+
+    DECLARE @SafeLastPrice DECIMAL(18, 3) = CASE WHEN ISNULL(@PurchasePrice, 0) > 0 THEN @PurchasePrice ELSE 0 END;
+
+    -- إدراج سجل مخزون مبدئي لكل مستودع غير مسجل (الكمية = 0 ، آخر سعر شراء = @PurchasePrice)
+    INSERT INTO [Inventory].[ProductStock] (ProductID, WarehouseID, CurrentQty, AvgCostPrice, LastPurchasePrice)
+    SELECT
+        @ProductID,
+        w.WarehouseID,
+        0,
+        0,
+        @SafeLastPrice
+    FROM [Settings].[Warehouses] w
+    WHERE NOT EXISTS (
+        SELECT 1
+        FROM [Inventory].[ProductStock] ps
+        WHERE ps.ProductID = @ProductID AND ps.WarehouseID = w.WarehouseID
+    );
+
+    -- ضمان إدراج المستودع المحدد من الوصفة إذا لم يكن ضمن الجدول مسبقاً
+    IF @InitialWarehouseID IS NOT NULL AND @InitialWarehouseID > 0
+       AND EXISTS (SELECT 1 FROM [Settings].[Warehouses] WHERE WarehouseID = @InitialWarehouseID)
+    BEGIN
+        IF NOT EXISTS (SELECT 1 FROM [Inventory].[ProductStock] WHERE ProductID = @ProductID AND WarehouseID = @InitialWarehouseID)
+        BEGIN
+            INSERT INTO [Inventory].[ProductStock] (ProductID, WarehouseID, CurrentQty, AvgCostPrice, LastPurchasePrice)
+            VALUES (@ProductID, @InitialWarehouseID, 0, 0, @SafeLastPrice);
+        END
+        ELSE IF @SafeLastPrice > 0
+        BEGIN
+            UPDATE [Inventory].[ProductStock]
+            SET LastPurchasePrice = @SafeLastPrice
+            WHERE ProductID = @ProductID
+              AND WarehouseID = @InitialWarehouseID
+              AND ISNULL(CurrentQty, 0) = 0
+              AND ISNULL(LastPurchasePrice, 0) = 0;
+        END
+    END
+END
+GO
+
+-- ترقية [Inventory].[sp_Product_Save] لربط الإضافة التلقائية في ProductStock ذرياً
+IF OBJECT_ID('[Inventory].[sp_Product_Save]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Product_Save];
+GO
+CREATE PROCEDURE [Inventory].[sp_Product_Save]
+    @ProductID          INT = 0,
+    @ProductName        NVARCHAR(150),
+    @ProductNameEn      NVARCHAR(150) = NULL,
+    @Barcode            NVARCHAR(50) = NULL,
+    @CategoryID         INT = NULL,
+    @UnitID             INT = NULL,
+    @PurchasePrice      DECIMAL(18, 3) = 0,
+    @SalePrice          DECIMAL(18, 3) = 0,
+    @AlertQty           DECIMAL(18, 3) = 0,
+    @ProductType        INT = 1,
+    @InitialWarehouseID INT = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @CleanCategoryID INT = NULLIF(ISNULL(@CategoryID, 0), 0);
+    DECLARE @CleanUnitID INT = NULLIF(ISNULL(@UnitID, 0), 0);
+    DECLARE @CleanBarcode NVARCHAR(50) = NULLIF(LTRIM(RTRIM(ISNULL(@Barcode, N''))), N'');
+    DECLARE @OwnTran BIT = 0;
+
+    BEGIN TRY
+        IF @@TRANCOUNT = 0
+        BEGIN
+            BEGIN TRANSACTION;
+            SET @OwnTran = 1;
+        END
+        ELSE
+        BEGIN
+            SAVE TRANSACTION SP_ProductSave_Savepoint;
+        END
+
+        IF ISNULL(@ProductID, 0) = 0
+        BEGIN
+            INSERT INTO [Inventory].[Products]
+                (ProductName, ProductNameEn, Barcode, CategoryID, UnitID, PurchasePrice, SalePrice, AlertQty, IsActive, ProductType)
+            VALUES
+                (@ProductName, @ProductNameEn, @CleanBarcode, @CleanCategoryID, @CleanUnitID, ISNULL(@PurchasePrice, 0), ISNULL(@SalePrice, 0), ISNULL(@AlertQty, 0), 1, ISNULL(@ProductType, 1));
+
+            DECLARE @NewProductID INT = SCOPE_IDENTITY();
+
+            -- التهيئة التلقائية في جدول ProductStock بكمية 0 وبنفس سعر الشراء في خانة آخر سعر شراء
+            EXEC [Inventory].[sp_Product_InitStock_Sub]
+                 @ProductID          = @NewProductID,
+                 @PurchasePrice      = @PurchasePrice,
+                 @InitialWarehouseID = @InitialWarehouseID;
+
+            IF @OwnTran = 1 COMMIT TRANSACTION;
+
+            SELECT @NewProductID AS ProductID;
+        END
+        ELSE
+        BEGIN
+            UPDATE [Inventory].[Products]
+            SET ProductName   = @ProductName,
+                ProductNameEn = @ProductNameEn,
+                Barcode       = @CleanBarcode,
+                CategoryID    = @CleanCategoryID,
+                UnitID        = @CleanUnitID,
+                PurchasePrice = ISNULL(@PurchasePrice, 0),
+                SalePrice     = ISNULL(@SalePrice, 0),
+                AlertQty      = ISNULL(@AlertQty, 0),
+                ProductType   = ISNULL(@ProductType, ProductType)
+            WHERE ProductID = @ProductID;
+
+            -- ضمان وجود سجل ProductStock إذا كان هناك مستودع مضاف حديثاً
+            EXEC [Inventory].[sp_Product_InitStock_Sub]
+                 @ProductID          = @ProductID,
+                 @PurchasePrice      = @PurchasePrice,
+                 @InitialWarehouseID = @InitialWarehouseID;
+
+            IF @OwnTran = 1 COMMIT TRANSACTION;
+
+            SELECT @ProductID AS ProductID;
+        END
+    END TRY
+    BEGIN CATCH
+        IF @OwnTran = 1 AND @@TRANCOUNT > 0
+            ROLLBACK TRANSACTION;
+        ELSE IF @OwnTran = 0 AND XACT_STATE() = 1
+            ROLLBACK TRANSACTION SP_ProductSave_Savepoint;
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        RAISERROR(@ErrMsg, 16, 1);
+    END CATCH
+END
+GO
+
+
+-- ============================================================================
+-- تخصيص التهيئة التلقائية في ProductStock لمستودع الوصفة المحدد فقط (@InitialWarehouseID)
+-- بدلاً من إدراجه لجميع المستودعات
+-- ============================================================================
+IF OBJECT_ID('[Inventory].[sp_Product_InitStock_Sub]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Product_InitStock_Sub];
+GO
+CREATE PROCEDURE [Inventory].[sp_Product_InitStock_Sub]
+    @ProductID          INT,
+    @PurchasePrice      DECIMAL(18, 3) = 0,
+    @InitialWarehouseID INT = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    -- يقتصر الإدراج التلقائي في ProductStock على المستودع المحدد للوصفة فقط
+    IF @ProductID IS NULL OR @ProductID <= 0
+       OR @InitialWarehouseID IS NULL OR @InitialWarehouseID <= 0
+       OR NOT EXISTS (SELECT 1 FROM [Settings].[Warehouses] WHERE WarehouseID = @InitialWarehouseID)
+        RETURN;
+
+    DECLARE @SafeLastPrice DECIMAL(18, 3) = CASE WHEN ISNULL(@PurchasePrice, 0) > 0 THEN @PurchasePrice ELSE 0 END;
+
+    IF NOT EXISTS (
+        SELECT 1
+        FROM [Inventory].[ProductStock]
+        WHERE ProductID = @ProductID AND WarehouseID = @InitialWarehouseID
+    )
+    BEGIN
+        INSERT INTO [Inventory].[ProductStock] (ProductID, WarehouseID, CurrentQty, AvgCostPrice, LastPurchasePrice)
+        VALUES (@ProductID, @InitialWarehouseID, 0, 0, @SafeLastPrice);
+    END
+    ELSE IF @SafeLastPrice > 0
+    BEGIN
+        UPDATE [Inventory].[ProductStock]
+        SET LastPurchasePrice = @SafeLastPrice
+        WHERE ProductID = @ProductID
+          AND WarehouseID = @InitialWarehouseID
+          AND ISNULL(CurrentQty, 0) = 0
+          AND ISNULL(LastPurchasePrice, 0) = 0;
+    END
+END
+GO

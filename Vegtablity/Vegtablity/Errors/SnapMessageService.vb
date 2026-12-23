@@ -1,4 +1,5 @@
 Imports System
+Imports System.Data
 Imports System.Linq
 Imports System.Windows
 
@@ -139,6 +140,29 @@ Namespace Errors
         End Sub
 
         ''' <summary>
+        ''' عرض نص أو بيانات JSON بشكل موحد (تُحوَّل بيانات JSON تلقائياً إلى جدول مقروء)
+        ''' </summary>
+        Public Shared Sub ShowJsonData(jsonOrText As String,
+                                       Optional titleAr As String = "تفاصيل البيانات",
+                                       Optional severity As SnapMessageSeverity = SnapMessageSeverity.Info,
+                                       Optional friendlySummary As String = Nothing)
+            If String.IsNullOrWhiteSpace(jsonOrText) Then Return
+            Dim payload As New UnifiedErrorPayload() With {
+                .Severity = severity,
+                .Category = UnifiedErrorCategory.BusinessValidation,
+                .CategoryBadgeAr = If(severity = SnapMessageSeverity.Success, "تم بنجاح",
+                                   If(severity = SnapMessageSeverity.Warning, "تنبيه",
+                                   If(severity = SnapMessageSeverity.[Error], "خطأ", "بيانات"))),
+                .TitleAr = titleAr,
+                .FriendlyMessage = If(String.IsNullOrWhiteSpace(friendlySummary), jsonOrText.Trim(), friendlySummary.Trim()),
+                .OriginalTechnicalMessage = jsonOrText.Trim(),
+                .StructuredJson = jsonOrText.Trim(),
+                .CustomDurationSeconds = 7.0
+            }
+            ShowPayload(payload)
+        End Sub
+
+        ''' <summary>
         ''' توجيه رسائل النجاح والتحذير والخطأ النصية القديمة من صفحات النظام إلى SnapMessage الموحد مع تصنيفها تلقائياً
         ''' </summary>
         Public Shared Sub ShowFromLegacyMessage(message As String,
@@ -218,25 +242,48 @@ Namespace Errors
             Return If(String.IsNullOrWhiteSpace(result), text.Trim(), result)
         End Function
 
+        Private Shared Sub NormalizePayloadJson(payload As UnifiedErrorPayload)
+            If payload Is Nothing Then Return
+            Dim extractedSummary As String = ""
+            Dim extractedJson As String = ""
+            Dim dt As DataTable = Nothing
+
+            If SnapJsonTableHelper.TryExtractTable(payload.FriendlyMessage, extractedSummary, extractedJson, dt) Then
+                payload.StructuredJson = extractedJson
+                If String.IsNullOrWhiteSpace(payload.OriginalTechnicalMessage) Then
+                    payload.OriginalTechnicalMessage = payload.FriendlyMessage
+                End If
+                payload.FriendlyMessage = extractedSummary
+                If Not payload.CustomDurationSeconds.HasValue OrElse payload.CustomDurationSeconds.Value < 6.0 Then
+                    payload.CustomDurationSeconds = 7.0
+                End If
+            ElseIf String.IsNullOrWhiteSpace(payload.StructuredJson) AndAlso
+                   SnapJsonTableHelper.TryExtractTable(payload.OriginalTechnicalMessage, extractedSummary, extractedJson, dt) Then
+                payload.StructuredJson = extractedJson
+                If Not payload.CustomDurationSeconds.HasValue OrElse payload.CustomDurationSeconds.Value < 6.0 Then
+                    payload.CustomDurationSeconds = 7.0
+                End If
+            End If
+        End Sub
+
         Private Shared Sub DispatchPayload(payload As UnifiedErrorPayload)
+            NormalizePayloadJson(payload)
             If HasActiveHost Then
                 RaiseEvent SnapRequested(payload)
                 Return
             End If
 
-            ' Fallback خارج DashboardWindow (مثل LoginWindow / LicenseWindow): عرض نافذة التفاصيل للأخطاء مباشرة
-            If payload.IsError OrElse payload.HasTechnicalDetails Then
-                Try
-                    Dim dlg As New ErrorDetailsDialog(payload)
-                    If Application.Current IsNot Nothing AndAlso Application.Current.MainWindow IsNot Nothing AndAlso
-                       Application.Current.MainWindow.IsVisible AndAlso Application.Current.MainWindow IsNot dlg Then
-                        dlg.Owner = Application.Current.MainWindow
-                    End If
-                    dlg.ShowDialog()
-                    Return
-                Catch
-                End Try
-            End If
+            ' Fallback خارج DashboardWindow (مثل LoginWindow / LicenseWindow): عرض نافذة التفاصيل مباشرة للرسائل والأخطاء والبيانات الجدولية
+            Try
+                Dim dlg As New ErrorDetailsDialog(payload)
+                If Application.Current IsNot Nothing AndAlso Application.Current.MainWindow IsNot Nothing AndAlso
+                   Application.Current.MainWindow.IsVisible AndAlso Application.Current.MainWindow IsNot dlg Then
+                    dlg.Owner = Application.Current.MainWindow
+                End If
+                dlg.ShowDialog()
+                Return
+            Catch
+            End Try
 
             Dim img = If(payload.Severity = SnapMessageSeverity.[Error], MessageBoxImage.[Error],
                          If(payload.Severity = SnapMessageSeverity.Warning, MessageBoxImage.Warning, MessageBoxImage.Information))

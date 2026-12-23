@@ -111,6 +111,7 @@ Namespace ViewModels
             End Get
             Set(value As String)
                 SetProperty(_searchText, value)
+                OnPropertyChanged(NameOf(HasSearchText))
                 ' البحث التلقائي عند الكتابة
                 If String.IsNullOrWhiteSpace(value) Then
                     LoadProducts()
@@ -118,6 +119,12 @@ Namespace ViewModels
                     SearchProducts()
                 End If
             End Set
+        End Property
+
+        Public ReadOnly Property HasSearchText As Boolean
+            Get
+                Return Not String.IsNullOrWhiteSpace(_searchText)
+            End Get
         End Property
 
 #End Region
@@ -362,6 +369,12 @@ Namespace ViewModels
                 Return New Helpers.RelayCommand(Sub(o) CurrentPage -= 1, Function(o) CanGoPrev)
             End Get
         End Property
+
+        Public ReadOnly Property ClearSearchCommand As ICommand
+            Get
+                Return New Helpers.RelayCommand(Sub(o) SearchText = String.Empty, Function(o) HasSearchText)
+            End Get
+        End Property
 #End Region
 
 #Region "Methods"
@@ -399,12 +412,18 @@ Namespace ViewModels
 
         Private Sub UpdatePagination()
             Try
-                Dim paged = _inventoryService.GetProductsPaged(CurrentPage, _pageSize, SearchText)
+                Dim paged = _inventoryService.GetProductsPaged(_currentPage, _pageSize, SearchText)
                 _productTotalCount = paged.TotalCount
-                TotalPages = Math.Max(1, CInt(Math.Ceiling(_productTotalCount / _pageSize)))
-                
+                Dim computedTotalPages As Integer = Math.Max(1, CInt(Math.Ceiling(_productTotalCount / CDbl(_pageSize))))
+                If _currentPage > computedTotalPages Then
+                    _currentPage = computedTotalPages
+                    OnPropertyChanged(NameOf(CurrentPage))
+                    paged = _inventoryService.GetProductsPaged(_currentPage, _pageSize, SearchText)
+                End If
+                TotalPages = computedTotalPages
+
                 Products = New ObservableCollection(Of Product)(paged.Data)
-                
+
                 OnPropertyChanged(NameOf(PageLabel))
                 OnPropertyChanged(NameOf(CanGoNext))
                 OnPropertyChanged(NameOf(CanGoPrev))
@@ -482,8 +501,14 @@ Namespace ViewModels
                     .ProductType = If(IsProductionMode, EditProductType, 1)
                 }
                 _inventoryService.SaveProduct(p)
-                StatusMessage = If(p.ProductID = 0, Errors.SystemMessages.Inventory.ProductAddedSuccess, Errors.SystemMessages.Inventory.ProductUpdatedSuccess)
-                LoadProducts()
+                Dim isUpdate As Boolean = (p.ProductID > 0)
+                StatusMessage = If(isUpdate, Errors.SystemMessages.Inventory.ProductUpdatedSuccess, Errors.SystemMessages.Inventory.ProductAddedSuccess)
+                If isUpdate Then
+                    ' الحفاظ على الصفحة الحالية عند تعديل صنف قائم دون الرجوع للصفحة الأولى
+                    UpdatePagination()
+                Else
+                    LoadProducts()
+                End If
                 ExecuteNewProduct(Nothing)
             Catch ex As Exception
                 StatusMessage = "خطأ: " & ex.Message
@@ -497,7 +522,7 @@ Namespace ViewModels
                 Try
                     _inventoryService.DeleteProduct(SelectedProduct.ProductID)
                     StatusMessage = Errors.SystemMessages.Inventory.ProductDeactivatedSuccess
-                    LoadProducts()
+                    UpdatePagination()
                     ExecuteNewProduct(Nothing)
                 Catch ex As Exception
                     StatusMessage = "خطأ: " & ex.Message

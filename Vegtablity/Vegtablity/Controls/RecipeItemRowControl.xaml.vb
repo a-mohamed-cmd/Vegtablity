@@ -40,6 +40,20 @@ Namespace Controls
             End Set
         End Property
 
+        Public Shared ReadOnly IsViewModeProperty As DependencyProperty =
+            DependencyProperty.Register(NameOf(IsViewMode), GetType(Boolean),
+                GetType(RecipeItemRowControl),
+                New PropertyMetadata(False))
+
+        Public Property IsViewMode As Boolean
+            Get
+                Return CBool(GetValue(IsViewModeProperty))
+            End Get
+            Set(value As Boolean)
+                SetValue(IsViewModeProperty, value)
+            End Set
+        End Property
+
         ' ══════════════════════════════════════════════════════
         '  Events
         ' ══════════════════════════════════════════════════════
@@ -47,6 +61,8 @@ Namespace Controls
         Public Event RequestAddNewRow As EventHandler
         Public Event RequestDeleteRow As EventHandler
         Public Event AmountChanged As EventHandler
+        Public Event RequestQuickAddProduct As EventHandler
+        Public Event RequestInspectItem As EventHandler
 
         ' ══════════════════════════════════════════════════════
         '  Initialization & DataContext Sync
@@ -203,6 +219,16 @@ Namespace Controls
 
         Private Sub DeleteButton_Click(sender As Object, e As RoutedEventArgs)
             RaiseEvent RequestDeleteRow(Me, EventArgs.Empty)
+        End Sub
+
+        Private Sub QuickAddProductButton_Click(sender As Object, e As RoutedEventArgs)
+            If IsViewMode Then Return
+            RaiseEvent RequestQuickAddProduct(Me, EventArgs.Empty)
+        End Sub
+
+        Private Sub InspectItemButton_Click(sender As Object, e As RoutedEventArgs)
+            If Not IsViewMode Then Return
+            RaiseEvent RequestInspectItem(Me, EventArgs.Empty)
         End Sub
 
         ' ══════════════════════════════════════════════════════

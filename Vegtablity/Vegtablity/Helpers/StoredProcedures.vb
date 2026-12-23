@@ -364,5 +364,15 @@ Namespace Helpers
         Public Const SP_TALABATORDER_SAVEORUPDATE As String = "[Sales].[sp_TalabatOrder_SaveOrUpdate]"
         Public Const SP_TALABATORDER_GETFILTERED As String = "[Sales].[sp_TalabatOrder_GetFiltered]"
         Public Const SP_REPORT_TEMPORDER_DELIVERIES As String = "[Sales].[sp_Report_TempOrderDeliveries]"
+
+        ' === Inventory Maintenance Center (مركز صيانة الأصناف والوصفات) ===
+        Public Const SP_MAINT_GET_UNASSIGNED As String = "[Inventory].[sp_Maintenance_GetUnassignedRawAndRegular]"
+        Public Const SP_MAINT_SET_EXCLUDE_AUDIT As String = "[Inventory].[sp_Maintenance_SetExcludeFromRecipeAudit]"
+        Public Const SP_MAINT_APPEND_TO_RECIPE As String = "[Inventory].[sp_Maintenance_AppendIngredientsToRecipe]"
+        Public Const SP_MAINT_GET_NEGATIVE_STOCK As String = "[Inventory].[sp_Maintenance_GetNegativeStockWithRecipes]"
+        Public Const SP_MAINT_PREVIEW_SWAP As String = "[Inventory].[sp_Maintenance_PreviewIngredientSwap]"
+        Public Const SP_MAINT_EXECUTE_SWAP As String = "[Inventory].[sp_Maintenance_ExecuteIngredientSwap]"
+        Public Const SP_MAINT_GET_RECIPE_AUDIT As String = "[Inventory].[sp_Maintenance_GetRecipeIntegrityAudit]"
+        Public Const SP_MAINT_GET_AUDIT_LOG As String = "[Inventory].[sp_Maintenance_GetAuditLog]"
     End Class
 End Namespace

@@ -7,6 +7,39 @@
 
     <UserControl.Resources>
         <helpers:BooleanInverterConverter x:Key="BoolToInvertedConverter"/>
+        <Style x:Key="EditModeOnlyElementStyle" TargetType="FrameworkElement">
+            <Setter Property="Visibility" Value="Visible"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsViewMode, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="ViewModeOnlyInspectOverlayStyle" TargetType="Button">
+            <Setter Property="Visibility" Value="Collapsed"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="HoverBg" Background="{TemplateBinding Background}" CornerRadius="6">
+                            <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="HoverBg" Property="Background" Value="#180284C7"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsViewMode, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                    <Setter Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
     </UserControl.Resources>
 
     <Border Background="White" BorderBrush="#F1F5F9" BorderThickness="0,0,0,1" Padding="4,4" MinHeight="46">
@@ -43,17 +76,51 @@
                      helpers:TextBoxBehavior.SelectAllOnFocus="True"
                      PreviewKeyDown="BarcodeBox_PreviewKeyDown"/>
 
-            <!-- 1: Product SearchableDropdown -->
-            <controls:SearchableDropdown x:Name="ProductDropdown"
-                                         Grid.Column="1"
-                                         Height="38"
-                                         Margin="3,2"
-                                         DisplayMemberPath="SearchText"
-                                         Watermark="اختر أو ابحث عن المادة الخام..."
-                                         IsEnabled="{Binding IsLocked, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToInvertedConverter}}"
-                                         SearchChanged="ProductDropdown_SearchChanged"
-                                         ItemSelected="ProductDropdown_ItemSelected"
-                                         ConfirmedAndMoveNext="ProductDropdown_ConfirmedAndMoveNext"/>
+            <!-- 1: Product SearchableDropdown + Quick Add (+) Button -->
+            <Grid Grid.Column="1" Margin="3,2">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <controls:SearchableDropdown x:Name="ProductDropdown"
+                                             Grid.Column="0"
+                                             Height="38"
+                                             DisplayMemberPath="SearchText"
+                                             Watermark="اختر أو ابحث عن المادة الخام..."
+                                             IsEnabled="{Binding IsLocked, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToInvertedConverter}}"
+                                             SearchChanged="ProductDropdown_SearchChanged"
+                                             ItemSelected="ProductDropdown_ItemSelected"
+                                             ConfirmedAndMoveNext="ProductDropdown_ConfirmedAndMoveNext"/>
+                <!-- Clickable Overlay in View Mode ONLY -->
+                <Button x:Name="InspectRowProductOverlay"
+                        Grid.Column="0"
+                        Height="38"
+                        Style="{StaticResource ViewModeOnlyInspectOverlayStyle}"
+                        Tag="اضغط لعرض بطاقة الصنف (أو وصفة المنتج الوسيط)"
+                        ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                        Click="InspectItemButton_Click"/>
+                <Button x:Name="QuickAddProductBtn"
+                        Grid.Column="1"
+                        Content="+"
+                        Tag="تعريف صنف جديد (أولي / عادي / وسيط) وإدراجه فوراً بالمخزون والوصفة"
+                        ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                        Click="QuickAddProductButton_Click"
+                        IsEnabled="{Binding IsLocked, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToInvertedConverter}}"
+                        Background="#0F766E" Foreground="White"
+                        Width="32" Height="38" Padding="0" Margin="4,0,0,0"
+                        FontSize="17" FontWeight="Bold" Cursor="Hand">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource ModernButtonStyle}">
+                            <Setter Property="Visibility" Value="Visible"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsViewMode, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+            </Grid>
 
             <!-- 2: Unit TextBox (Read-Only) -->
             <TextBox x:Name="UnitBox"
@@ -129,22 +196,67 @@
                      Style="{DynamicResource ModernTextBoxStyle}"
                      PreviewKeyDown="TotalPriceBox_PreviewKeyDown"/>
 
-            <!-- 7: Delete Button -->
-            <Button x:Name="DeleteButton"
-                    Grid.Column="7"
-                    Content="❌"
-                    Width="32"
-                    Height="32"
-                    Margin="2,2"
-                    VerticalAlignment="Center"
-                    Background="Transparent"
-                    BorderThickness="0"
-                    Foreground="#EF4444"
-                    FontSize="12"
-                    Cursor="Hand"
-                    ToolTip="حذف هذا المكون"
-                    IsEnabled="{Binding IsLocked, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToInvertedConverter}}"
-                    Click="DeleteButton_Click"/>
+            <!-- 7: Delete Button (Edit Mode) / Inspect Card or Sub-Recipe Entry (View Mode Only) -->
+            <Grid Grid.Column="7">
+                <Button x:Name="DeleteButton"
+                        Content="❌"
+                        Width="32"
+                        Height="32"
+                        Margin="2,2"
+                        VerticalAlignment="Center"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Foreground="#EF4444"
+                        FontSize="12"
+                        Cursor="Hand"
+                        Tag="حذف هذا المكون"
+                        ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                        IsEnabled="{Binding IsLocked, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToInvertedConverter}}"
+                        Click="DeleteButton_Click">
+                    <Button.Style>
+                        <Style TargetType="Button">
+                            <Setter Property="Visibility" Value="Visible"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsViewMode, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+
+                <Button x:Name="InspectButton"
+                        Width="32"
+                        Height="32"
+                        Margin="2,2"
+                        VerticalAlignment="Center"
+                        BorderThickness="0"
+                        FontSize="14"
+                        Cursor="Hand"
+                        ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                        Click="InspectItemButton_Click">
+                    <Button.Style>
+                        <Style TargetType="Button">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Setter Property="Content" Value="🪪"/>
+                            <Setter Property="Background" Value="#EFF6FF"/>
+                            <Setter Property="Foreground" Value="#1D4ED8"/>
+                            <Setter Property="Tag" Value="دخول إلى بطاقة الصنف (مع إمكانية العودة للوصفة)"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsViewMode, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IngredientType}" Value="3">
+                                    <Setter Property="Content" Value="📜"/>
+                                    <Setter Property="Background" Value="#FEF3C7"/>
+                                    <Setter Property="Foreground" Value="#B45309"/>
+                                    <Setter Property="Tag" Value="منتج وسيط — الدخول إلى وصفة المنتج الوسيط مع إمكانية العودة للوصفة الرئيسية"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+            </Grid>
         </Grid>
     </Border>
 </UserControl>

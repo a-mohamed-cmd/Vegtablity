@@ -9,17 +9,31 @@ Imports Vegtablity.Models
 Imports Vegtablity.Services
 
 Namespace ViewModels
+    Public Class QuickProductTypeOption
+        Public Property Code As Integer
+        Public Property DisplayText As String
+    End Class
+
+    Public Class RecipeParentNavState
+        Public Property ProductID As Integer
+        Public Property ProductName As String
+        Public Property WarehouseID As Integer?
+    End Class
+
     Public Class RecipeViewModel
         Inherits BaseViewModel
 
         Private ReadOnly _recipeService As RecipeService
         Private ReadOnly _productService As ProductService
         Private ReadOnly _warehouseService As Services.WarehouseService
+        Private ReadOnly _inventoryService As Services.InventoryService
+        Private ReadOnly _settingsService As Services.SettingsService
 
         Private _suppressTargetFilter As Boolean = False
         Private _suppressIngredientFilter As Boolean = False
         Private _isLoadingRecipeDetails As Boolean = False
         Private _allProducts As New List(Of Product)()
+        Private ReadOnly _recipeNavigationStack As New Stack(Of RecipeParentNavState)()
 
         Public Property Warehouses As ObservableCollection(Of Warehouse)
         Public Property FilteredWarehouses As New ObservableCollection(Of Warehouse)()
@@ -190,6 +204,79 @@ Namespace ViewModels
         Public ReadOnly Property IsExistingRecipe As Boolean
             Get
                 Return CurrentRecipeID > 0
+            End Get
+        End Property
+
+        Private _isViewMode As Boolean = False
+        Public Property IsViewMode As Boolean
+            Get
+                Return _isViewMode
+            End Get
+            Set(value As Boolean)
+                If SetProperty(_isViewMode, value) Then
+                    OnPropertyChanged(NameOf(IsEditMode))
+                    OnPropertyChanged(NameOf(IsEditingLocked))
+                    OnPropertyChanged(NameOf(ModeBadgeText))
+                    NotifyActionButtonStates()
+                End If
+            End Set
+        End Property
+
+        Public ReadOnly Property IsEditMode As Boolean
+            Get
+                Return Not IsViewMode
+            End Get
+        End Property
+
+        Public ReadOnly Property IsEditingLocked As Boolean
+            Get
+                Return IsViewMode
+            End Get
+        End Property
+
+        Public ReadOnly Property ModeBadgeText As String
+            Get
+                If IsViewMode Then
+                    Return "👁️ وضع العرض (اضغط على أي صنف للفتح)"
+                End If
+                Return If(IsExistingRecipe, "✏️ وضع التعديل", "🆕 وصفة جديدة")
+            End Get
+        End Property
+
+        Public ReadOnly Property CanReturnToParentRecipe As Boolean
+            Get
+                Return _recipeNavigationStack.Count > 0
+            End Get
+        End Property
+
+        Public ReadOnly Property ParentRecipeNavigationSummary As String
+            Get
+                If _recipeNavigationStack.Count = 0 Then Return String.Empty
+                Dim parentState = _recipeNavigationStack.Peek()
+                Return $"وصفة منتج وسيط  •  متفرعة من الوصفة الرئيسية: {parentState.ProductName}"
+            End Get
+        End Property
+
+        Private _canReturnToMaintenanceCenter As Boolean = False
+        Public Property CanReturnToMaintenanceCenter As Boolean
+            Get
+                Return _canReturnToMaintenanceCenter
+            End Get
+            Set(value As Boolean)
+                SetProperty(_canReturnToMaintenanceCenter, value)
+            End Set
+        End Property
+
+        Public ReadOnly Property CanShowEnterEditModeButton As Boolean
+            Get
+                Return IsExistingRecipe AndAlso IsViewMode AndAlso
+                       (CurrentPermissions Is Nothing OrElse CurrentPermissions.CanEdit)
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowExitEditModeButton As Boolean
+            Get
+                Return IsExistingRecipe AndAlso Not IsViewMode
             End Get
         End Property
 
@@ -442,6 +529,158 @@ Namespace ViewModels
             End Get
         End Property
 
+        Public ReadOnly Property CanShowQuickAddProductButton As Boolean
+            Get
+                Return Not IsViewMode AndAlso
+                       (CurrentPermissions Is Nothing OrElse CurrentPermissions.CanAdd OrElse CurrentPermissions.CanEdit)
+            End Get
+        End Property
+
+        ' === Quick Add Product Floating Dialog Properties ===
+        Public Property QuickProductTypes As ObservableCollection(Of QuickProductTypeOption)
+        Public Property FilteredQuickProductTypes As ObservableCollection(Of QuickProductTypeOption)
+        Public Property QuickCategories As ObservableCollection(Of Category)
+        Public Property FilteredQuickCategories As ObservableCollection(Of Category)
+        Public Property QuickUnits As ObservableCollection(Of Unit)
+        Public Property FilteredQuickUnits As ObservableCollection(Of Unit)
+
+        Private _quickTargetRecipeRow As RecipeDetail
+
+        Private _isQuickAddModalOpen As Boolean
+        Public Property IsQuickAddModalOpen As Boolean
+            Get
+                Return _isQuickAddModalOpen
+            End Get
+            Set(value As Boolean)
+                SetProperty(_isQuickAddModalOpen, value)
+            End Set
+        End Property
+
+        Private _quickProductName As String
+        Public Property QuickProductName As String
+            Get
+                Return _quickProductName
+            End Get
+            Set(value As String)
+                If SetProperty(_quickProductName, value) Then
+                    OnPropertyChanged(NameOf(CanSaveQuickProductVisible))
+                    CommandManager.InvalidateRequerySuggested()
+                End If
+            End Set
+        End Property
+
+        Private _quickProductNameEn As String
+        Public Property QuickProductNameEn As String
+            Get
+                Return _quickProductNameEn
+            End Get
+            Set(value As String)
+                SetProperty(_quickProductNameEn, value)
+            End Set
+        End Property
+
+        Private _quickBarcode As String
+        Public Property QuickBarcode As String
+            Get
+                Return _quickBarcode
+            End Get
+            Set(value As String)
+                SetProperty(_quickBarcode, value)
+            End Set
+        End Property
+
+        Private _selectedQuickProductType As QuickProductTypeOption
+        Public Property SelectedQuickProductType As QuickProductTypeOption
+            Get
+                Return _selectedQuickProductType
+            End Get
+            Set(value As QuickProductTypeOption)
+                If SetProperty(_selectedQuickProductType, value) Then
+                    OnPropertyChanged(NameOf(CanSaveQuickProductVisible))
+                    CommandManager.InvalidateRequerySuggested()
+                End If
+            End Set
+        End Property
+
+        Private _selectedQuickCategory As Category
+        Public Property SelectedQuickCategory As Category
+            Get
+                Return _selectedQuickCategory
+            End Get
+            Set(value As Category)
+                SetProperty(_selectedQuickCategory, value)
+            End Set
+        End Property
+
+        Private _selectedQuickUnit As Unit
+        Public Property SelectedQuickUnit As Unit
+            Get
+                Return _selectedQuickUnit
+            End Get
+            Set(value As Unit)
+                SetProperty(_selectedQuickUnit, value)
+            End Set
+        End Property
+
+        Private _quickPurchasePrice As Decimal
+        Public Property QuickPurchasePrice As Decimal
+            Get
+                Return _quickPurchasePrice
+            End Get
+            Set(value As Decimal)
+                If SetProperty(_quickPurchasePrice, value) Then
+                    OnPropertyChanged(NameOf(CanSaveQuickProductVisible))
+                    CommandManager.InvalidateRequerySuggested()
+                End If
+            End Set
+        End Property
+
+        Private _quickSalePrice As Decimal
+        Public Property QuickSalePrice As Decimal
+            Get
+                Return _quickSalePrice
+            End Get
+            Set(value As Decimal)
+                If SetProperty(_quickSalePrice, value) Then
+                    OnPropertyChanged(NameOf(CanSaveQuickProductVisible))
+                    CommandManager.InvalidateRequerySuggested()
+                End If
+            End Set
+        End Property
+
+        Private _quickAlertQty As Decimal
+        Public Property QuickAlertQty As Decimal
+            Get
+                Return _quickAlertQty
+            End Get
+            Set(value As Decimal)
+                SetProperty(_quickAlertQty, value)
+            End Set
+        End Property
+
+        Public ReadOnly Property CanSaveQuickProductVisible As Boolean
+            Get
+                Return Not String.IsNullOrWhiteSpace(QuickProductName) AndAlso
+                       SelectedQuickProductType IsNot Nothing AndAlso
+                       QuickPurchasePrice >= 0D AndAlso
+                       QuickSalePrice >= 0D
+            End Get
+        End Property
+
+        Public Property OpenQuickAddProductCommand As ICommand
+        Public Property CloseQuickAddProductCommand As ICommand
+        Public Property SaveQuickProductCommand As ICommand
+        Public Property GenerateQuickBarcodeCommand As ICommand
+        Public Property EnterEditModeCommand As ICommand
+        Public Property ExitEditModeCommand As ICommand
+        Public Property ReturnToParentRecipeCommand As ICommand
+        Public Property InspectIngredientCommand As ICommand
+        Public Property ReturnToMaintenanceCommand As ICommand
+
+        Public Event QuickAddModalOpened As EventHandler
+        Public Event RequestOpenProductCard As EventHandler(Of (ProductID As Integer, ProductName As String, Barcode As String))
+        Public Event RequestReturnToMaintenance As EventHandler
+
         ' Commands
         Public Property AddIngredientCommand As ICommand
         Public Property RemoveIngredientCommand As ICommand
@@ -470,6 +709,19 @@ Namespace ViewModels
             _recipeService = New RecipeService()
             _productService = New ProductService()
             _warehouseService = New Services.WarehouseService()
+            _inventoryService = New Services.InventoryService()
+            _settingsService = New Services.SettingsService()
+
+            QuickProductTypes = New ObservableCollection(Of QuickProductTypeOption) From {
+                New QuickProductTypeOption With {.Code = 0, .DisplayText = "مادة خام / أولية (0)"},
+                New QuickProductTypeOption With {.Code = 1, .DisplayText = "صنف عادي (1)"},
+                New QuickProductTypeOption With {.Code = 3, .DisplayText = "منتج وسيط (3)"}
+            }
+            FilteredQuickProductTypes = New ObservableCollection(Of QuickProductTypeOption)(QuickProductTypes)
+            QuickCategories = New ObservableCollection(Of Category)()
+            FilteredQuickCategories = New ObservableCollection(Of Category)()
+            QuickUnits = New ObservableCollection(Of Unit)()
+            FilteredQuickUnits = New ObservableCollection(Of Unit)()
 
             Warehouses = New ObservableCollection(Of Warehouse)()
             Recipes = New ObservableCollection(Of Recipe)()
@@ -496,6 +748,15 @@ Namespace ViewModels
             PreviousPageCommand = New RelayCommand(AddressOf GoToPreviousPage, Function() HasPreviousPage)
             FirstPageCommand = New RelayCommand(AddressOf GoToFirstPage, Function() HasPreviousPage)
             LastPageCommand = New RelayCommand(AddressOf GoToLastPage, Function() HasNextPage)
+            OpenQuickAddProductCommand = New RelayCommand(Sub(o) ExecuteOpenQuickAddProduct(TryCast(o, RecipeDetail)), Function(o) CanShowQuickAddProductButton)
+            CloseQuickAddProductCommand = New RelayCommand(Sub(o) IsQuickAddModalOpen = False)
+            GenerateQuickBarcodeCommand = New RelayCommand(Sub(o) QuickBarcode = "ING" & DateTime.Now.ToString("yyMMddHHmmss"))
+            SaveQuickProductCommand = New RelayCommand(Sub(o) ExecuteSaveQuickProduct(), Function(o) CanSaveQuickProductVisible)
+            EnterEditModeCommand = New RelayCommand(Sub(o) IsViewMode = False, Function(o) CanShowEnterEditModeButton)
+            ExitEditModeCommand = New RelayCommand(AddressOf ExecuteExitEditMode, Function(o) CanShowExitEditModeButton)
+            ReturnToParentRecipeCommand = New RelayCommand(AddressOf ExecuteReturnToParentRecipe, Function(o) CanReturnToParentRecipe)
+            InspectIngredientCommand = New RelayCommand(Sub(o) ExecuteInspectIngredient(TryCast(o, RecipeDetail)))
+            ReturnToMaintenanceCommand = New RelayCommand(Sub(o) RaiseEvent RequestReturnToMaintenance(Me, EventArgs.Empty), Function(o) CanReturnToMaintenanceCenter)
 
             LoadPermissions("Recipes")
             CurrentRecipeUserName = ResolveCurrentUserDisplayName()
@@ -525,7 +786,8 @@ Namespace ViewModels
         End Function
 
         Private Function CanAddIngredient() As Boolean
-            Return SelectedTargetProduct IsNot Nothing AndAlso
+            Return Not IsViewMode AndAlso
+                   SelectedTargetProduct IsNot Nothing AndAlso
                    SelectedWarehouseID.GetValueOrDefault() > 0 AndAlso
                    CanAddOrEditPermission()
         End Function
@@ -536,7 +798,8 @@ Namespace ViewModels
         End Function
 
         Private Function CanSaveRecipe() As Boolean
-            Return SelectedTargetProduct IsNot Nothing AndAlso
+            Return Not IsViewMode AndAlso
+                   SelectedTargetProduct IsNot Nothing AndAlso
                    SelectedWarehouseID.GetValueOrDefault() > 0 AndAlso
                    YieldQty > 0D AndAlso
                    HasValidIngredients() AndAlso
@@ -550,7 +813,8 @@ Namespace ViewModels
         End Function
 
         Private Function CanDeleteRecipe() As Boolean
-            Return IsExistingRecipe AndAlso
+            Return Not IsViewMode AndAlso
+                   IsExistingRecipe AndAlso
                    (CurrentPermissions Is Nothing OrElse CurrentPermissions.CanDelete)
         End Function
 
@@ -560,6 +824,12 @@ Namespace ViewModels
             OnPropertyChanged(NameOf(CanShowSaveButton))
             OnPropertyChanged(NameOf(CanShowExportButtons))
             OnPropertyChanged(NameOf(CanShowDeleteButton))
+            OnPropertyChanged(NameOf(CanShowQuickAddProductButton))
+            OnPropertyChanged(NameOf(CanShowEnterEditModeButton))
+            OnPropertyChanged(NameOf(CanShowExitEditModeButton))
+            OnPropertyChanged(NameOf(CanReturnToParentRecipe))
+            OnPropertyChanged(NameOf(ParentRecipeNavigationSummary))
+            OnPropertyChanged(NameOf(ModeBadgeText))
             OnPropertyChanged(NameOf(TotalDetailsCount))
             OnPropertyChanged(NameOf(VisibleDetailsCount))
             OnPropertyChanged(NameOf(DetailsFilterSummaryText))
@@ -837,9 +1107,32 @@ Namespace ViewModels
             _suppressTargetFilter = False
         End Sub
 
-        Private Sub LoadRecipeDetails(productID As Integer)
+        Private Sub LoadRecipeDetails(productID As Integer,
+                                      Optional preserveNavStack As Boolean = False,
+                                      Optional overrideWarehouseID As Integer? = Nothing)
             Try
+                If Not preserveNavStack AndAlso _recipeNavigationStack.Count > 0 Then
+                    _recipeNavigationStack.Clear()
+                    OnPropertyChanged(NameOf(CanReturnToParentRecipe))
+                    OnPropertyChanged(NameOf(ParentRecipeNavigationSummary))
+                End If
+
+                If overrideWarehouseID.HasValue AndAlso overrideWarehouseID.Value > 0 AndAlso
+                   Warehouses.Any(Function(w) w.WarehouseID = overrideWarehouseID.Value) AndAlso
+                   SelectedWarehouseID.GetValueOrDefault() <> overrideWarehouseID.Value Then
+                    _isLoadingRecipeDetails = True
+                    Try
+                        SelectedWarehouseID = overrideWarehouseID.Value
+                        LoadRawMaterialProductsForSelectedWarehouse()
+                    Finally
+                        _isLoadingRecipeDetails = False
+                    End Try
+                End If
+
                 Dim r = _recipeService.GetRecipeByProduct(productID, SelectedWarehouseID)
+                If r Is Nothing AndAlso SelectedWarehouseID.HasValue Then
+                    r = _recipeService.GetRecipeByProduct(productID, Nothing)
+                End If
                 If r IsNot Nothing AndAlso r.WarehouseID.HasValue AndAlso r.WarehouseID.Value > 0 AndAlso
                    (Not SelectedWarehouseID.HasValue OrElse SelectedWarehouseID.Value <> r.WarehouseID.Value) AndAlso
                    Warehouses.Any(Function(w) w.WarehouseID = r.WarehouseID.Value) Then
@@ -866,11 +1159,13 @@ Namespace ViewModels
                             CurrentRecipeDetails.Add(d)
                         Next
                     End If
+                    IsViewMode = True
                 Else
                     Notes = String.Empty
                     YieldQty = 1D
                     CurrentRecipeID = 0
                     CurrentRecipeUserName = ResolveCurrentUserDisplayName()
+                    IsViewMode = False
                 End If
 
                 ' Resolve target product across un-reciped candidates, full product catalog, or recipe header
@@ -983,10 +1278,9 @@ Namespace ViewModels
                 LoadAllRecipes()
                 Dim saved = Recipes.FirstOrDefault(Function(r) r.RecipeID = recipeID)
                 If saved IsNot Nothing Then
-                    SelectedRecipe = saved
-                Else
-                    LoadRecipeDetails(SelectedTargetProduct.ProductID)
+                    SetProperty(_selectedRecipe, saved, NameOf(SelectedRecipe))
                 End If
+                LoadRecipeDetails(SelectedTargetProduct.ProductID, preserveNavStack:=True)
             Catch ex As Exception
                 Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.Recipe.SaveError)
             End Try
@@ -1016,6 +1310,8 @@ Namespace ViewModels
         End Sub
 
         Private Sub ResetForm(parameter As Object)
+            _recipeNavigationStack.Clear()
+            IsViewMode = False
             SetProperty(_selectedRecipe, Nothing, NameOf(SelectedRecipe))
             SetSelectedTargetProductSilently(Nothing)
             FilterManufacturedProducts()
@@ -1123,5 +1419,268 @@ Namespace ViewModels
                 Helpers.SnackbarService.ShowError(ex, "تعذر طباعة الوصفة")
             End Try
         End Sub
+
+#Region "Quick Add Product Floating Modal"
+        Private Sub EnsureQuickAddLookupsLoaded()
+            Try
+                If QuickCategories.Count = 0 Then
+                    Dim cats = _settingsService.GetAllCategories()
+                    If cats IsNot Nothing Then
+                        For Each c In cats
+                            QuickCategories.Add(c)
+                            FilteredQuickCategories.Add(c)
+                        Next
+                    End If
+                End If
+                If QuickUnits.Count = 0 Then
+                    Dim units = _settingsService.GetAllUnits()
+                    If units IsNot Nothing Then
+                        For Each u In units
+                            QuickUnits.Add(u)
+                            FilteredQuickUnits.Add(u)
+                        Next
+                    End If
+                End If
+            Catch
+            End Try
+        End Sub
+
+        Public Sub ApplyQuickTypeFilter(query As String)
+            FilteredQuickProductTypes.Clear()
+            Dim q = If(query, "").Trim()
+            For Each opt In QuickProductTypes
+                If String.IsNullOrEmpty(q) OrElse opt.DisplayText.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0 Then
+                    FilteredQuickProductTypes.Add(opt)
+                End If
+            Next
+        End Sub
+
+        Public Sub ApplyQuickCategoryFilter(query As String)
+            FilteredQuickCategories.Clear()
+            Dim q = If(query, "").Trim()
+            For Each c In QuickCategories
+                If String.IsNullOrEmpty(q) OrElse (c.CatName IsNot Nothing AndAlso c.CatName.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0) Then
+                    FilteredQuickCategories.Add(c)
+                End If
+            Next
+        End Sub
+
+        Public Sub ApplyQuickUnitFilter(query As String)
+            FilteredQuickUnits.Clear()
+            Dim q = If(query, "").Trim()
+            For Each u In QuickUnits
+                If String.IsNullOrEmpty(q) OrElse (u.UnitName IsNot Nothing AndAlso u.UnitName.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0) Then
+                    FilteredQuickUnits.Add(u)
+                End If
+            Next
+        End Sub
+
+        Private Sub ExecuteOpenQuickAddProduct(targetRow As RecipeDetail)
+            If Not SelectedWarehouseID.HasValue OrElse SelectedWarehouseID.Value <= 0 Then
+                Helpers.SnackbarService.ShowWarning("يرجى اختيار المستودع الخاص بالوصفة أولاً لإدراج الصنف داخل مخزن الوصفة.")
+                Return
+            End If
+            EnsureQuickAddLookupsLoaded()
+            _quickTargetRecipeRow = targetRow
+
+            QuickProductName = String.Empty
+            QuickProductNameEn = String.Empty
+            QuickBarcode = String.Empty
+            QuickPurchasePrice = 0D
+            QuickSalePrice = 0D
+            QuickAlertQty = 0D
+
+            ' افتراضيًا: وسيط (3) عند الضغط بجانب منتج الوصفة والهدف فارغ، وإلا خام/أولي (0) للمكونات
+            Dim preferredCode As Integer = If(targetRow Is Nothing AndAlso SelectedTargetProduct Is Nothing, 3, 0)
+            SelectedQuickProductType = QuickProductTypes.FirstOrDefault(Function(x) x.Code = preferredCode)
+            SelectedQuickCategory = QuickCategories.FirstOrDefault()
+            SelectedQuickUnit = QuickUnits.FirstOrDefault()
+
+            ApplyQuickTypeFilter(String.Empty)
+            ApplyQuickCategoryFilter(String.Empty)
+            ApplyQuickUnitFilter(String.Empty)
+
+            IsQuickAddModalOpen = True
+            RaiseEvent QuickAddModalOpened(Me, EventArgs.Empty)
+        End Sub
+
+        Private Sub ExecuteSaveQuickProduct()
+            If Not CanSaveQuickProductVisible Then Return
+            Try
+                Dim barcodeToSave = If(QuickBarcode, String.Empty).Trim()
+                If String.IsNullOrWhiteSpace(barcodeToSave) Then
+                    barcodeToSave = "ING" & DateTime.Now.ToString("yyMMddHHmmssfff").Substring(0, 11)
+                End If
+
+                Dim p As New Product With {
+                    .ProductID = 0,
+                    .ProductName = QuickProductName.Trim(),
+                    .ProductNameEn = If(String.IsNullOrWhiteSpace(QuickProductNameEn), Nothing, QuickProductNameEn.Trim()),
+                    .Barcode = barcodeToSave,
+                    .CategoryID = If(SelectedQuickCategory IsNot Nothing, SelectedQuickCategory.CatID, 0),
+                    .UnitID = If(SelectedQuickUnit IsNot Nothing, SelectedQuickUnit.UnitID, 0),
+                    .PurchasePrice = QuickPurchasePrice,
+                    .SalePrice = QuickSalePrice,
+                    .AlertQty = QuickAlertQty,
+                    .ProductType = If(SelectedQuickProductType IsNot Nothing, SelectedQuickProductType.Code, 0)
+                }
+
+                ' استخدام نفس SP (sp_Product_Save) مع الربط الذري لجدول ProductStock بكمية 0 وآخر سعر شراء = PurchasePrice
+                Dim newId = _inventoryService.SaveProduct(p, SelectedWarehouseID)
+                If newId <= 0 Then
+                    Helpers.SnackbarService.ShowWarning("تعذر حفظ الصنف الجديد.")
+                    Return
+                End If
+
+                _allProducts = If(_productService.GetAllProducts(), New List(Of Product)())
+                RefreshManufacturedProducts()
+                LoadRawMaterialProductsForSelectedWarehouse()
+
+                Dim resolvedIngredient = RawMaterialProducts.FirstOrDefault(Function(x) x.ProductID = newId)
+                If resolvedIngredient Is Nothing Then
+                    resolvedIngredient = _allProducts.FirstOrDefault(Function(x) x.ProductID = newId)
+                End If
+
+                If resolvedIngredient IsNot Nothing Then
+                    If resolvedIngredient.PurchasePrice <= 0D AndAlso QuickPurchasePrice > 0D Then
+                        resolvedIngredient.PurchasePrice = QuickPurchasePrice
+                    End If
+
+                    If _quickTargetRecipeRow IsNot Nothing Then
+                        _quickTargetRecipeRow.IngredientProductID = resolvedIngredient.ProductID
+                        _quickTargetRecipeRow.IngredientBarcode = resolvedIngredient.Barcode
+                        _quickTargetRecipeRow.IngredientName = resolvedIngredient.ProductName
+                        _quickTargetRecipeRow.UnitName = resolvedIngredient.UnitName
+                        _quickTargetRecipeRow.UnitCost = resolvedIngredient.PurchasePrice
+                        _quickTargetRecipeRow.LineCost = _quickTargetRecipeRow.Qty * _quickTargetRecipeRow.UnitCost
+                    ElseIf p.ProductType = 3 AndAlso SelectedTargetProduct Is Nothing Then
+                        Dim targetMatch = ManufacturedProducts.FirstOrDefault(Function(x) x.ProductID = newId)
+                        If targetMatch IsNot Nothing Then
+                            SelectedTargetProduct = targetMatch
+                        End If
+                    ElseIf SelectedTargetProduct IsNot Nothing Then
+                        Dim newRow As New RecipeDetail With {
+                            .IngredientProductID = resolvedIngredient.ProductID,
+                            .IngredientBarcode = resolvedIngredient.Barcode,
+                            .IngredientName = resolvedIngredient.ProductName,
+                            .UnitName = resolvedIngredient.UnitName,
+                            .Qty = 1D,
+                            .UnitCost = resolvedIngredient.PurchasePrice,
+                            .LineCost = resolvedIngredient.PurchasePrice
+                        }
+                        CurrentRecipeDetails.Add(newRow)
+                    End If
+                End If
+
+                RefreshDetailsViewSource()
+                CalculateTotalCost()
+                IsQuickAddModalOpen = False
+                Helpers.SnackbarService.ShowSuccess($"تمت إضافة ""{p.ProductName}"" وتهيئته في مخزن ({SelectedWarehouseSummary}) بكمية 0 وآخر سعر شراء {p.PurchasePrice:N3}.")
+            Catch ex As Exception
+                Helpers.SnackbarService.ShowError(ex, "تعذر إضافة الصنف السريع")
+            End Try
+        End Sub
+#End Region
+
+#Region "View Mode Drill-Down (Product Card & Intermediate Sub-Recipe)"
+        Private Sub ExecuteExitEditMode(parameter As Object)
+            If SelectedTargetProduct IsNot Nothing AndAlso SelectedTargetProduct.ProductID > 0 Then
+                LoadRecipeDetails(SelectedTargetProduct.ProductID, preserveNavStack:=True)
+            Else
+                IsViewMode = True
+            End If
+        End Sub
+
+        Private Sub ExecuteInspectIngredient(detail As RecipeDetail)
+            If Not IsViewMode OrElse detail Is Nothing OrElse detail.IngredientProductID <= 0 Then Return
+
+            Dim ingType = detail.IngredientType
+            If ingType = 0 AndAlso _allProducts IsNot Nothing Then
+                Dim catalogMatch = _allProducts.FirstOrDefault(Function(p) p.ProductID = detail.IngredientProductID)
+                If catalogMatch IsNot Nothing Then ingType = catalogMatch.ProductType
+            End If
+
+            ' حالة المنتج الوسيط (ProductType = 3): إعلام المستخدم والنقل لوصفة المنتج الوسيط مع إمكانية العودة للرئيسية
+            If ingType = 3 Then
+                Dim currentMainName = If(SelectedTargetProduct?.ProductName, "الوصفة الرئيسية")
+                Dim confirmMsg = $"الصنف ""{detail.IngredientName}"" هو منتج وسيط." & vbCrLf &
+                                 $"سيتم توجيهك الآن إلى الوصفة الخاصة بهذا المنتج الوسيط، مع إمكانية العودة إلى الوصفة الرئيسية ""{currentMainName}"" في أي وقت." & vbCrLf & vbCrLf &
+                                 "هل تريد الانتقال إلى وصفة المنتج الوسيط؟"
+                If Not Errors.SnapMessageService.Confirm(
+                        confirmMsg,
+                        "الانتقال إلى وصفة المنتج الوسيط",
+                        Errors.SnapConfirmIntent.Question,
+                        "✓ نعم، فتح وصفة الوسيط",
+                        "✕ إلغاء") Then
+                    Return
+                End If
+
+                Dim subRecipe = _recipeService.GetRecipeByProduct(detail.IngredientProductID, SelectedWarehouseID)
+                If subRecipe Is Nothing Then
+                    subRecipe = _recipeService.GetRecipeByProduct(detail.IngredientProductID, Nothing)
+                End If
+
+                If subRecipe IsNot Nothing AndAlso subRecipe.RecipeID > 0 AndAlso SelectedTargetProduct IsNot Nothing Then
+                    _recipeNavigationStack.Push(New RecipeParentNavState With {
+                        .ProductID = SelectedTargetProduct.ProductID,
+                        .ProductName = SelectedTargetProduct.ProductName,
+                        .WarehouseID = SelectedWarehouseID
+                    })
+                    OnPropertyChanged(NameOf(CanReturnToParentRecipe))
+                    OnPropertyChanged(NameOf(ParentRecipeNavigationSummary))
+                    LoadRecipeDetails(detail.IngredientProductID, preserveNavStack:=True, overrideWarehouseID:=subRecipe.WarehouseID)
+                    Return
+                End If
+
+                Helpers.SnackbarService.ShowWarning($"لا توجد وصفة مسجلة حالياً للمنتج الوسيط ""{detail.IngredientName}"" — سيتم فتح بطاقة الصنف بدلاً من ذلك.")
+            End If
+
+            ' الأصناف العادية والخام (أو وسيط بدون وصفة): فتح بطاقة الصنف مع إمكانية الإغلاق والعودة للوصفة الرئيسية
+            RaiseEvent RequestOpenProductCard(Me, (detail.IngredientProductID, detail.IngredientName, If(detail.IngredientBarcode, String.Empty)))
+        End Sub
+
+        Private Sub ExecuteReturnToParentRecipe(parameter As Object)
+            If _recipeNavigationStack.Count = 0 Then Return
+            Dim parentState = _recipeNavigationStack.Pop()
+            OnPropertyChanged(NameOf(CanReturnToParentRecipe))
+            OnPropertyChanged(NameOf(ParentRecipeNavigationSummary))
+            LoadRecipeDetails(parentState.ProductID, preserveNavStack:=True, overrideWarehouseID:=parentState.WarehouseID)
+        End Sub
+
+        Public Sub OpenProductForRecipeCreation(productID As Integer, Optional fallbackName As String = Nothing)
+            If productID <= 0 Then Return
+            _recipeNavigationStack.Clear()
+            OnPropertyChanged(NameOf(CanReturnToParentRecipe))
+            OnPropertyChanged(NameOf(ParentRecipeNavigationSummary))
+            CanReturnToMaintenanceCenter = True
+
+            Dim target As Product = ManufacturedProducts.FirstOrDefault(Function(p) p.ProductID = productID)
+            If target Is Nothing AndAlso _allProducts IsNot Nothing Then
+                target = _allProducts.FirstOrDefault(Function(p) p.ProductID = productID)
+            End If
+            If target Is Nothing Then
+                Try
+                    target = _inventoryService.GetProductByID(productID)
+                Catch
+                End Try
+            End If
+            If target Is Nothing Then
+                target = New Product With {
+                    .ProductID = productID,
+                    .ProductName = If(String.IsNullOrWhiteSpace(fallbackName), $"#{productID}", fallbackName.Trim()),
+                    .ProductType = 2,
+                    .IsActive = True
+                }
+            End If
+
+            SelectedTargetProduct = target
+            If CurrentRecipeDetails.Count = 0 Then
+                IsViewMode = False
+                If CanAddIngredient() Then
+                    AddIngredient(Nothing)
+                End If
+            End If
+        End Sub
+#End Region
     End Class
 End Namespace

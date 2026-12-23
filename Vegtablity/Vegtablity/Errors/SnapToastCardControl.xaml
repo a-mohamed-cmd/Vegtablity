@@ -69,6 +69,28 @@
                                Foreground="#E2E8F0" FontSize="11.5" Opacity="0.88"
                                TextWrapping="Wrap" Margin="0,5,0,0" Visibility="Collapsed"/>
 
+                    <!-- Compact Inline JSON Table Preview (auto-shown when JSON data exists) -->
+                    <Border x:Name="JsonPreviewBorder"
+                            Background="#F8FAFC" CornerRadius="8" Padding="6" Margin="0,8,0,0"
+                            Visibility="Collapsed">
+                        <DataGrid x:Name="ToastJsonDataGrid"
+                                  AutoGenerateColumns="True"
+                                  IsReadOnly="True"
+                                  CanUserAddRows="False"
+                                  CanUserDeleteRows="False"
+                                  HeadersVisibility="Column"
+                                  GridLinesVisibility="Horizontal"
+                                  HorizontalGridLinesBrush="#E2E8F0"
+                                  AlternatingRowBackground="#F1F5F9"
+                                  Background="White"
+                                  Foreground="#0F172A"
+                                  BorderThickness="0"
+                                  FontSize="11"
+                                  RowHeight="26"
+                                  MaxHeight="135"
+                                  FlowDirection="RightToLeft"/>
+                    </Border>
+
                     <!-- Action Buttons: Details + Copy -->
                     <StackPanel x:Name="ActionsPanel" Orientation="Horizontal" Margin="0,9,0,0" Visibility="Collapsed">
                         <Button x:Name="BtnShowDetails" Content="🔍 عرض التفاصيل" Click="BtnShowDetails_Click"

@@ -1,4 +1,5 @@
 Imports System
+Imports System.Data
 Imports System.Windows
 Imports System.Windows.Controls
 Imports System.Windows.Input
@@ -61,6 +62,23 @@ Namespace Errors
                Not String.IsNullOrWhiteSpace(_payload.HintAr) Then
                 HintTextBlock.Text = "💡 " & _payload.HintAr
                 HintTextBlock.Visibility = Visibility.Visible
+            End If
+
+            Dim jsonSummary As String = ""
+            Dim jsonTable = _payload.GetStructuredDataTable(jsonSummary)
+            If jsonTable IsNot Nothing AndAlso jsonTable.Rows.Count > 0 Then
+                Me.Width = 468
+                JsonPreviewBorder.Visibility = Visibility.Visible
+                Dim previewTable As DataTable = jsonTable.Clone()
+                Dim limit As Integer = Math.Min(4, jsonTable.Rows.Count)
+                For idx As Integer = 0 To limit - 1
+                    previewTable.ImportRow(jsonTable.Rows(idx))
+                Next
+                ToastJsonDataGrid.ItemsSource = previewTable.DefaultView
+                BtnShowDetails.Content = If(jsonTable.Rows.Count > 4, $"📊 عرض الجدول كاملاً ({jsonTable.Rows.Count})", "📊 عرض الجدول والتفاصيل")
+            Else
+                JsonPreviewBorder.Visibility = Visibility.Collapsed
+                BtnShowDetails.Content = "🔍 عرض التفاصيل"
             End If
 
             ActionsPanel.Visibility = If(_payload.ShowActionButtons, Visibility.Visible, Visibility.Collapsed)

@@ -23,6 +23,9 @@ Namespace Views
             If vm Is Nothing Then Return
             AddHandler vm.RecipeLoaded, AddressOf OnRecipeLoaded
             AddHandler vm.RequestSnackbar, AddressOf ShowSnackbar
+            AddHandler vm.QuickAddModalOpened, AddressOf OnQuickAddModalOpened
+            AddHandler vm.RequestOpenProductCard, AddressOf OnRequestOpenProductCard
+            AddHandler vm.RequestReturnToMaintenance, AddressOf OnRequestReturnToMaintenance
 
             If RecipesListView IsNot Nothing Then
                 AddHandler RecipesListView.MouseLeftButtonUp, AddressOf RecipesListView_MouseLeftButtonUp
@@ -215,6 +218,155 @@ Namespace Views
             If vm IsNot Nothing Then
                 vm.CalculateTotalCost()
             End If
+        End Sub
+
+        Private Sub RecipeItemRow_RequestQuickAddProduct(sender As Object, e As EventArgs)
+            Dim rowCtrl = TryCast(sender, Controls.RecipeItemRowControl)
+            Dim vm = TryCast(Me.DataContext, RecipeViewModel)
+            If vm Is Nothing Then Return
+            Dim detail = If(rowCtrl IsNot Nothing, TryCast(rowCtrl.DataContext, Models.RecipeDetail), Nothing)
+            If vm.OpenQuickAddProductCommand IsNot Nothing AndAlso vm.OpenQuickAddProductCommand.CanExecute(detail) Then
+                vm.OpenQuickAddProductCommand.Execute(detail)
+            End If
+        End Sub
+
+        Private Sub RecipeItemRow_RequestInspectItem(sender As Object, e As EventArgs)
+            Dim rowCtrl = TryCast(sender, Controls.RecipeItemRowControl)
+            Dim vm = TryCast(Me.DataContext, RecipeViewModel)
+            If vm Is Nothing Then Return
+            Dim detail = If(rowCtrl IsNot Nothing, TryCast(rowCtrl.DataContext, Models.RecipeDetail), Nothing)
+            If detail Is Nothing OrElse detail.IngredientProductID <= 0 Then Return
+            If vm.InspectIngredientCommand IsNot Nothing AndAlso vm.InspectIngredientCommand.CanExecute(detail) Then
+                vm.InspectIngredientCommand.Execute(detail)
+            End If
+        End Sub
+
+        Private Sub OnRequestOpenProductCard(sender As Object, info As (ProductID As Integer, ProductName As String, Barcode As String))
+            If info.ProductID <= 0 Then Return
+            Dim cardControl As New ProductCardControl()
+            Dim cardVM As New ProductCardViewModel()
+            cardVM.ProductID = info.ProductID
+            cardVM.ProductName = info.ProductName
+            cardVM.Barcode = If(info.Barcode, String.Empty)
+
+            cardVM.RequestNavigateToInvoiceAction = Sub(invID, invTypeCode)
+                                                        CloseProductCardOverlay()
+                                                        Dim parent = TryCast(Window.GetWindow(Me), DashboardWindow)
+                                                        If parent Is Nothing Then Return
+
+                                                        If invTypeCode = 1 Then
+                                                            Dim page = New SalesInvoicePage()
+                                                            Dim vm = TryCast(page.DataContext, SalesInvoiceViewModel)
+                                                            vm?.LoadInvoice(invID)
+                                                            parent.NavigateTo(page, keepCurrentInStack:=True)
+                                                        ElseIf invTypeCode = 2 Then
+                                                            Dim page = New PurchaseInvoicePage()
+                                                            Dim vm = TryCast(page.DataContext, PurchaseInvoiceViewModel)
+                                                            vm?.LoadInvoice(invID)
+                                                            parent.NavigateTo(page, keepCurrentInStack:=True)
+                                                        ElseIf invTypeCode = 3 Then
+                                                            Dim page = New WastagePage()
+                                                            Dim vm = TryCast(page.DataContext, WastageViewModel)
+                                                            If vm IsNot Nothing Then
+                                                                vm.SelectedWastage = New WastageHeader() With {.WastageID = invID}
+                                                            End If
+                                                            parent.NavigateTo(page, keepCurrentInStack:=True)
+                                                        ElseIf invTypeCode = 4 Then
+                                                            Dim page = New StockTakePage()
+                                                            Dim vm = TryCast(page.DataContext, StockTakeViewModel)
+                                                            If vm IsNot Nothing Then
+                                                                vm.SelectedStockTake = New StockTakeHeader() With {.StockTakeID = invID}
+                                                            End If
+                                                            parent.NavigateTo(page, keepCurrentInStack:=True)
+                                                        ElseIf invTypeCode = 5 Then
+                                                            Dim page = New WarehouseTransferPage()
+                                                            Dim vm = TryCast(page.DataContext, WarehouseTransferViewModel)
+                                                            vm?.LoadTransferById(invID)
+                                                            parent.NavigateTo(page, keepCurrentInStack:=True)
+                                                        End If
+                                                    End Sub
+
+            cardControl.DataContext = cardVM
+            AddHandler cardControl.OnCloseRequested, Sub(s, args) CloseProductCardOverlay()
+
+            ProductCardContainer.Child = cardControl
+            ProductCardOverlay.Visibility = Visibility.Visible
+        End Sub
+
+        Private Sub CloseProductCardOverlay_Click(sender As Object, e As RoutedEventArgs)
+            CloseProductCardOverlay()
+        End Sub
+
+        Private Sub CloseProductCardOverlay()
+            If ProductCardOverlay IsNot Nothing Then
+                ProductCardOverlay.Visibility = Visibility.Collapsed
+            End If
+            If ProductCardContainer IsNot Nothing Then
+                ProductCardContainer.Child = Nothing
+            End If
+        End Sub
+
+        Public Sub OpenProductForRecipeCreation(productId As Integer, Optional productName As String = Nothing)
+            Dim vm = TryCast(Me.DataContext, RecipeViewModel)
+            If vm Is Nothing Then Return
+            vm.OpenProductForRecipeCreation(productId, productName)
+        End Sub
+
+        Private Sub OnRequestReturnToMaintenance(sender As Object, e As EventArgs)
+            Dim parentWin = TryCast(Window.GetWindow(Me), DashboardWindow)
+            parentWin?.GoBack()
+        End Sub
+
+        Private Sub OnQuickAddModalOpened(sender As Object, e As EventArgs)
+            Dim vm = TryCast(Me.DataContext, RecipeViewModel)
+            If vm Is Nothing Then Return
+            Dispatcher.BeginInvoke(New Action(Sub()
+                If QuickProductTypeDropdown IsNot Nothing Then
+                    QuickProductTypeDropdown.SetDisplayText(If(vm.SelectedQuickProductType?.DisplayText, String.Empty))
+                End If
+                If QuickCategoryDropdown IsNot Nothing Then
+                    QuickCategoryDropdown.SetDisplayText(If(vm.SelectedQuickCategory?.CatName, String.Empty))
+                End If
+                If QuickUnitDropdown IsNot Nothing Then
+                    QuickUnitDropdown.SetDisplayText(If(vm.SelectedQuickUnit?.UnitName, String.Empty))
+                End If
+                If QuickProductNameBox IsNot Nothing Then
+                    QuickProductNameBox.Focus()
+                End If
+            End Sub), System.Windows.Threading.DispatcherPriority.Loaded)
+        End Sub
+
+        Private Sub QuickProductTypeDropdown_SearchChanged(sender As Object, e As String)
+            Dim vm = TryCast(Me.DataContext, RecipeViewModel)
+            If vm IsNot Nothing Then vm.ApplyQuickTypeFilter(e)
+        End Sub
+
+        Private Sub QuickProductTypeDropdown_ItemSelected(sender As Object, e As Object)
+            Dim vm = TryCast(Me.DataContext, RecipeViewModel)
+            Dim opt = TryCast(e, QuickProductTypeOption)
+            If vm IsNot Nothing AndAlso opt IsNot Nothing Then vm.SelectedQuickProductType = opt
+        End Sub
+
+        Private Sub QuickCategoryDropdown_SearchChanged(sender As Object, e As String)
+            Dim vm = TryCast(Me.DataContext, RecipeViewModel)
+            If vm IsNot Nothing Then vm.ApplyQuickCategoryFilter(e)
+        End Sub
+
+        Private Sub QuickCategoryDropdown_ItemSelected(sender As Object, e As Object)
+            Dim vm = TryCast(Me.DataContext, RecipeViewModel)
+            Dim cat = TryCast(e, Models.Category)
+            If vm IsNot Nothing AndAlso cat IsNot Nothing Then vm.SelectedQuickCategory = cat
+        End Sub
+
+        Private Sub QuickUnitDropdown_SearchChanged(sender As Object, e As String)
+            Dim vm = TryCast(Me.DataContext, RecipeViewModel)
+            If vm IsNot Nothing Then vm.ApplyQuickUnitFilter(e)
+        End Sub
+
+        Private Sub QuickUnitDropdown_ItemSelected(sender As Object, e As Object)
+            Dim vm = TryCast(Me.DataContext, RecipeViewModel)
+            Dim u = TryCast(e, Models.Unit)
+            If vm IsNot Nothing AndAlso u IsNot Nothing Then vm.SelectedQuickUnit = u
         End Sub
 
         ' ── Visual Tree helpers ───────────────────────────────────────────────

@@ -291,6 +291,7 @@
     <Compile Include="Services\UserService.vb" />
     <Compile Include="Services\UserManagementService.vb" />
     <Compile Include="Services\InventoryService.vb" />
+    <Compile Include="Services\InventoryMaintenanceService.vb" />
     <Compile Include="Services\PartnerService.vb" />
     <Compile Include="Services\AccountingService.vb" />
     <Compile Include="Services\VoucherService.vb" />
@@ -554,7 +555,9 @@
       <DependentUpon>WarehouseTransferPage.xaml</DependentUpon>
     </Compile>
     <Compile Include="Models\InventoryCostingSettings.vb" />
+    <Compile Include="Models\InventoryMaintenanceModels.vb" />
     <Compile Include="ViewModels\InventoryCostingSettingsViewModel.vb" />
+    <Compile Include="ViewModels\InventoryMaintenanceViewModel.vb" />
     <Compile Include="Controls\DynamicFieldEditorControl.xaml.vb">
       <DependentUpon>DynamicFieldEditorControl.xaml</DependentUpon>
     </Compile>
@@ -620,6 +623,9 @@
     </Compile>
     <Compile Include="Views\InventoryCostingSettingsPage.xaml.vb">
       <DependentUpon>InventoryCostingSettingsPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Views\InventoryMaintenancePage.xaml.vb">
+      <DependentUpon>InventoryMaintenancePage.xaml</DependentUpon>
     </Compile>
     <Compile Include="Models\Integrations\IntegrationModels.vb" />
     <Compile Include="Services\Integrations\IPaymentGatewayProvider.vb" />
@@ -900,6 +906,10 @@
       <Generator>MSBuild:Compile</Generator>
     </Page>
     <Page Include="Views\InventoryCostingSettingsPage.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="Views\InventoryMaintenancePage.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>

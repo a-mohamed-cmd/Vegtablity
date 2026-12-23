@@ -1,7 +1,190 @@
 Imports System
+Imports System.Collections
+Imports System.Collections.Generic
+Imports System.Data
+Imports System.Linq
 Imports System.Text
+Imports System.Web.Script.Serialization
 
 Namespace Errors
+
+    ''' <summary>
+    ''' محلل ذكي لتحويل النصوص المتضمنة بيانات JSON (كائن أو مصفوفة) إلى DataTable للعرض الجدولي السهل مع استخراج النص التوضيحي
+    ''' </summary>
+    Public NotInheritable Class SnapJsonTableHelper
+        Private Sub New()
+        End Sub
+
+        Public Shared Function TryExtractTable(rawText As String,
+                                               ByRef extractedSummary As String,
+                                               ByRef extractedJson As String,
+                                               ByRef tableResult As DataTable) As Boolean
+            extractedSummary = If(rawText, "").Trim()
+            extractedJson = ""
+            tableResult = Nothing
+
+            If String.IsNullOrWhiteSpace(rawText) Then Return False
+
+            Dim trimmed = rawText.Trim()
+            Dim jsonStartIdx = FindJsonCandidateStart(trimmed)
+            If jsonStartIdx < 0 Then Return False
+
+            Dim leadingText = If(jsonStartIdx > 0, trimmed.Substring(0, jsonStartIdx).Trim().TrimEnd(":"c, "-"c), "")
+            Dim candidate = trimmed.Substring(jsonStartIdx).Trim()
+
+            Dim obj As Object = Nothing
+            Try
+                Dim ser As New JavaScriptSerializer() With {.MaxJsonLength = Integer.MaxValue}
+                obj = ser.DeserializeObject(candidate)
+            Catch
+                Return False
+            End Try
+
+            If obj Is Nothing Then Return False
+
+            Dim innerSummary As String = ""
+            Dim dt As DataTable = ConvertObjectToTable(obj, innerSummary)
+            If dt Is Nothing OrElse dt.Rows.Count = 0 Then Return False
+
+            extractedJson = candidate
+            tableResult = dt
+
+            If Not String.IsNullOrWhiteSpace(leadingText) Then
+                extractedSummary = leadingText
+            ElseIf Not String.IsNullOrWhiteSpace(innerSummary) Then
+                extractedSummary = innerSummary
+            Else
+                extractedSummary = $"بيانات تفصيلية ({dt.Rows.Count} صف)"
+            End If
+
+            Return True
+        End Function
+
+        Private Shared Function FindJsonCandidateStart(text As String) As Integer
+            If String.IsNullOrWhiteSpace(text) Then Return -1
+            Dim braceIdx = text.IndexOf("{"c)
+            Dim bracketIdx = text.IndexOf("["c)
+            If braceIdx < 0 AndAlso bracketIdx < 0 Then Return -1
+            If braceIdx < 0 Then Return bracketIdx
+            If bracketIdx < 0 Then Return braceIdx
+            Return Math.Min(braceIdx, bracketIdx)
+        End Function
+
+        Private Shared Function ConvertObjectToTable(parsed As Object, ByRef innerSummary As String) As DataTable
+            innerSummary = ""
+            Dim arr = TryCast(parsed, IEnumerable)
+            If arr IsNot Nothing AndAlso Not TypeOf parsed Is String AndAlso Not TypeOf parsed Is IDictionary Then
+                Return BuildTableFromArray(arr)
+            End If
+
+            Dim dict = TryCast(parsed, IDictionary)
+            If dict IsNot Nothing Then
+                Dim summaryKeys = New String() {"message", "msg", "friendlyMessage", "title", "detail", "details", "error", "notes", "note"}
+                For Each sk In summaryKeys
+                    For Each kObj In dict.Keys
+                        Dim kStr = Convert.ToString(kObj)
+                        If String.Equals(kStr, sk, StringComparison.OrdinalIgnoreCase) AndAlso dict(kObj) IsNot Nothing Then
+                            Dim valStr = Convert.ToString(dict(kObj)).Trim()
+                            If Not String.IsNullOrWhiteSpace(valStr) AndAlso Not valStr.StartsWith("{") AndAlso Not valStr.StartsWith("[") Then
+                                innerSummary = valStr
+                                Exit For
+                            End If
+                        End If
+                    Next
+                    If Not String.IsNullOrWhiteSpace(innerSummary) Then Exit For
+                Next
+
+                ' إذا احتوى الكائن على مصفوفة داخلية للبيانات (items / data / rows / ...) نعرضها كجدول متعدد الأعمدة
+                Dim arrayPriorityKeys = New String() {"items", "rows", "data", "records", "details", "list", "recipes", "products"}
+                For Each ak In arrayPriorityKeys
+                    For Each kObj In dict.Keys
+                        If String.Equals(Convert.ToString(kObj), ak, StringComparison.OrdinalIgnoreCase) Then
+                            Dim subArr = TryCast(dict(kObj), IEnumerable)
+                            If subArr IsNot Nothing AndAlso Not TypeOf dict(kObj) Is String AndAlso Not TypeOf dict(kObj) Is IDictionary Then
+                                Dim subDt = BuildTableFromArray(subArr)
+                                If subDt IsNot Nothing AndAlso subDt.Rows.Count > 0 Then Return subDt
+                            End If
+                        End If
+                    Next
+                Next
+
+                For Each kObj In dict.Keys
+                    Dim v = dict(kObj)
+                    Dim subArr = TryCast(v, IEnumerable)
+                    If subArr IsNot Nothing AndAlso Not TypeOf v Is String AndAlso Not TypeOf v Is IDictionary Then
+                        Dim subDt = BuildTableFromArray(subArr)
+                        If subDt IsNot Nothing AndAlso subDt.Rows.Count > 0 Then Return subDt
+                    End If
+                Next
+
+                ' كائن مسطح من أزواج مفتاح / قيمة -> جدول من عمودين (البيان | القيمة)
+                Dim kvTable As New DataTable("JsonFields")
+                kvTable.Columns.Add("البيان", GetType(String))
+                kvTable.Columns.Add("القيمة", GetType(String))
+                For Each kObj In dict.Keys
+                    Dim keyName = Convert.ToString(kObj)
+                    Dim valFormatted = FormatJsonCellValue(dict(kObj))
+                    kvTable.Rows.Add(keyName, valFormatted)
+                Next
+                Return kvTable
+            End If
+
+            Return Nothing
+        End Function
+
+        Private Shared Function BuildTableFromArray(items As IEnumerable) As DataTable
+            Dim rowsList As New List(Of Object)()
+            For Each it In items
+                rowsList.Add(it)
+            Next
+            If rowsList.Count = 0 Then Return Nothing
+
+            Dim dictRows = rowsList.Select(Function(x) TryCast(x, IDictionary)).Where(Function(d) d IsNot Nothing).ToList()
+            Dim dt As New DataTable("JsonData")
+
+            If dictRows.Count = rowsList.Count Then
+                Dim colNames As New List(Of String)()
+                For Each d In dictRows
+                    For Each kObj In d.Keys
+                        Dim colName = Convert.ToString(kObj)
+                        If Not String.IsNullOrWhiteSpace(colName) AndAlso Not colNames.Contains(colName) Then
+                            colNames.Add(colName)
+                        End If
+                    Next
+                Next
+                If colNames.Count = 0 Then Return Nothing
+                For Each col In colNames
+                    dt.Columns.Add(col, GetType(String))
+                Next
+                For Each d In dictRows
+                    Dim row = dt.NewRow()
+                    For Each col In colNames
+                        row(col) = If(d.Contains(col), FormatJsonCellValue(d(col)), "")
+                    Next
+                    dt.Rows.Add(row)
+                Next
+                Return dt
+            End If
+
+            dt.Columns.Add("القيمة", GetType(String))
+            For Each item In rowsList
+                dt.Rows.Add(FormatJsonCellValue(item))
+            Next
+            Return dt
+        End Function
+
+        Private Shared Function FormatJsonCellValue(val As Object) As String
+            If val Is Nothing Then Return ""
+            If TypeOf val Is Boolean Then Return If(CBool(val), "نعم", "لا")
+            If TypeOf val Is IDictionary OrElse (TypeOf val Is IEnumerable AndAlso Not TypeOf val Is String) Then
+                Try
+                    Return New JavaScriptSerializer().Serialize(val)
+                Catch
+                End Try
+            End If
+            Return Convert.ToString(val)
+        End Function
+    End Class
 
     ''' <summary>
     ''' التصنيف الموحد لأنواع الأخطاء لتمييز أخطاء قاعدة البيانات عن أخطاء الخادم والـ API والشبكة
@@ -42,6 +225,38 @@ Namespace Errors
         Public Property SourceName As String = ""
         Public Property OccurredAt As DateTime = DateTime.Now
         Public Property CustomDurationSeconds As Double? = Nothing
+        Public Property StructuredJson As String = ""
+
+        Public Function GetStructuredDataTable(ByRef summaryText As String) As DataTable
+            summaryText = ""
+            Dim dummyJson As String = ""
+            Dim dt As DataTable = Nothing
+
+            If Not String.IsNullOrWhiteSpace(StructuredJson) AndAlso
+               SnapJsonTableHelper.TryExtractTable(StructuredJson, summaryText, dummyJson, dt) Then
+                Return dt
+            End If
+
+            If Not String.IsNullOrWhiteSpace(OriginalTechnicalMessage) AndAlso
+               SnapJsonTableHelper.TryExtractTable(OriginalTechnicalMessage, summaryText, dummyJson, dt) Then
+                Return dt
+            End If
+
+            If Not String.IsNullOrWhiteSpace(FriendlyMessage) AndAlso
+               SnapJsonTableHelper.TryExtractTable(FriendlyMessage, summaryText, dummyJson, dt) Then
+                Return dt
+            End If
+
+            Return Nothing
+        End Function
+
+        Public ReadOnly Property HasStructuredJson As Boolean
+            Get
+                Dim sumTmp As String = ""
+                Dim dt = GetStructuredDataTable(sumTmp)
+                Return dt IsNot Nothing AndAlso dt.Rows.Count > 0
+            End Get
+        End Property
 
         Public ReadOnly Property IsError As Boolean
             Get
@@ -54,13 +269,14 @@ Namespace Errors
                 Return Not String.IsNullOrWhiteSpace(OriginalTechnicalMessage) OrElse
                        Not String.IsNullOrWhiteSpace(ErrorCode) OrElse
                        Not String.IsNullOrWhiteSpace(SourceName) OrElse
-                       Not String.IsNullOrWhiteSpace(HintAr)
+                       Not String.IsNullOrWhiteSpace(HintAr) OrElse
+                       HasStructuredJson
             End Get
         End Property
 
         Public ReadOnly Property ShowActionButtons As Boolean
             Get
-                Return IsError OrElse HasTechnicalDetails
+                Return IsError OrElse HasTechnicalDetails OrElse HasStructuredJson
             End Get
         End Property
 

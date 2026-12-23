@@ -1,4 +1,5 @@
 Imports System
+Imports System.Data
 Imports System.Windows
 Imports System.Windows.Media
 Imports System.Windows.Media.Animation
@@ -20,7 +21,21 @@ Namespace Errors
             InitializeComponent()
 
             TitleTextBlock.Text = If(String.IsNullOrWhiteSpace(titleAr), "تأكيد الإجراء", titleAr.Trim())
-            MessageTextBlock.Text = If(message, "").Trim()
+
+            Dim extractedSummary As String = ""
+            Dim extractedJson As String = ""
+            Dim jsonTable As DataTable = Nothing
+            If SnapJsonTableHelper.TryExtractTable(message, extractedSummary, extractedJson, jsonTable) AndAlso
+               jsonTable IsNot Nothing AndAlso jsonTable.Rows.Count > 0 Then
+                MessageTextBlock.Text = extractedSummary
+                ConfirmJsonTableBorder.Visibility = Visibility.Visible
+                ConfirmJsonDataGrid.ItemsSource = jsonTable.DefaultView
+                Me.Width = 560
+            Else
+                MessageTextBlock.Text = If(message, "").Trim()
+                ConfirmJsonTableBorder.Visibility = Visibility.Collapsed
+            End If
+
             BtnConfirm.Content = If(String.IsNullOrWhiteSpace(confirmText), "✓ نعم، تأكيد", confirmText.Trim())
             BtnCancel.Content = If(String.IsNullOrWhiteSpace(cancelText), "✕ إلغاء", cancelText.Trim())
 

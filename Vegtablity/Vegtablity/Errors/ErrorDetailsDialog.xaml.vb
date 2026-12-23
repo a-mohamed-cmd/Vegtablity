@@ -42,6 +42,16 @@ Namespace Errors
             RawDetailsTextBox.Text = If(String.IsNullOrWhiteSpace(_payload.OriginalTechnicalMessage),
                                         _payload.FriendlyMessage,
                                         _payload.OriginalTechnicalMessage)
+
+            Dim jsonSummary As String = ""
+            Dim jsonTable = _payload.GetStructuredDataTable(jsonSummary)
+            If jsonTable IsNot Nothing AndAlso jsonTable.Rows.Count > 0 Then
+                StructuredTableBorder.Visibility = Visibility.Visible
+                JsonTableHeaderText.Text = $"📊 عرض البيانات المنظمة ({jsonTable.Rows.Count} صف)"
+                JsonTableDataGrid.ItemsSource = jsonTable.DefaultView
+            Else
+                StructuredTableBorder.Visibility = Visibility.Collapsed
+            End If
         End Sub
 
         Private Sub ApplySoftPalette()

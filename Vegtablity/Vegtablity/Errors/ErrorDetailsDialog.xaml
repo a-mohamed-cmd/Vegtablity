@@ -75,6 +75,29 @@
                         </Border>
                     </WrapPanel>
 
+                    <!-- Structured JSON Table View (when JSON payload is present) -->
+                    <Border x:Name="StructuredTableBorder" Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="10" Padding="10" Margin="0,0,0,10" Visibility="Collapsed">
+                        <StackPanel>
+                            <TextBlock x:Name="JsonTableHeaderText" Text="📊 عرض البيانات في شكل جدول"
+                                       Foreground="#0F766E" FontSize="12.5" FontWeight="Bold" Margin="0,0,0,6"/>
+                            <DataGrid x:Name="JsonTableDataGrid"
+                                      AutoGenerateColumns="True"
+                                      IsReadOnly="True"
+                                      CanUserAddRows="False"
+                                      CanUserDeleteRows="False"
+                                      HeadersVisibility="Column"
+                                      GridLinesVisibility="Horizontal"
+                                      HorizontalGridLinesBrush="#E2E8F0"
+                                      AlternatingRowBackground="#F8FAFC"
+                                      Background="White"
+                                      BorderThickness="0"
+                                      FontSize="12"
+                                      RowHeight="34"
+                                      MaxHeight="230"
+                                      FlowDirection="RightToLeft"/>
+                        </StackPanel>
+                    </Border>
+
                     <!-- Raw Technical Details -->
                     <TextBlock Text="الرسالة التقنية الأصلية (Original DB / API Error Details)"
                                Foreground="#334155" FontSize="12" FontWeight="Bold" Margin="0,2,0,6"/>

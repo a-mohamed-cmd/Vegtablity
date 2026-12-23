@@ -1,0 +1,652 @@
+<UserControl x:Class="Views.InventoryMaintenancePage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:vm="clr-namespace:Vegtablity.ViewModels"
+             xmlns:controls="clr-namespace:Vegtablity.Controls"
+             mc:Ignorable="d"
+             d:DesignHeight="820" d:DesignWidth="1260"
+             FlowDirection="RightToLeft"
+             Background="#F1F5F9"
+             FontFamily="Cairo">
+
+    <UserControl.DataContext>
+        <vm:InventoryMaintenanceViewModel/>
+    </UserControl.DataContext>
+
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+
+        <Style x:Key="IconActionBtnStyle" TargetType="Button">
+            <Setter Property="MinWidth" Value="38"/>
+            <Setter Property="Height" Value="38"/>
+            <Setter Property="Padding" Value="10,0"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="ToolTip" Value="{Binding Tag, RelativeSource={RelativeSource Self}}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="9" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.88"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="KpiCardStyle" TargetType="Border">
+            <Setter Property="Background" Value="White"/>
+            <Setter Property="CornerRadius" Value="12"/>
+            <Setter Property="Padding" Value="14,10"/>
+            <Setter Property="BorderBrush" Value="#E2E8F0"/>
+            <Setter Property="BorderThickness" Value="1"/>
+        </Style>
+
+        <Style x:Key="MaintDataGridStyle" TargetType="DataGrid">
+            <Setter Property="AutoGenerateColumns" Value="False"/>
+            <Setter Property="CanUserAddRows" Value="False"/>
+            <Setter Property="CanUserDeleteRows" Value="False"/>
+            <Setter Property="SelectionMode" Value="Single"/>
+            <Setter Property="HeadersVisibility" Value="Column"/>
+            <Setter Property="GridLinesVisibility" Value="Horizontal"/>
+            <Setter Property="HorizontalGridLinesBrush" Value="#E2E8F0"/>
+            <Setter Property="RowHeight" Value="42"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Background" Value="White"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="AlternatingRowBackground" Value="#F8FAFC"/>
+        </Style>
+    </UserControl.Resources>
+
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- Header & Icon Toolbar -->
+        <Border Grid.Row="0" Background="White" CornerRadius="14" Padding="16,12" Margin="0,0,0,10" BorderBrush="#E2E8F0" BorderThickness="1">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Width="44" Height="44" CornerRadius="12" Background="#ECFDF5" Margin="0,0,12,0">
+                        <TextBlock Text="🛠️" FontSize="22" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="مركز صيانة الأصناف والوصفات" FontSize="19" FontWeight="Bold" Foreground="#0F172A"/>
+                        <TextBlock Text="متابعة الأصناف غير المرتبطة بوصفات، معالجة الأرصدة السالبة عبر الاستبدال الذكي، وتدقيق سلامة التكاليف" FontSize="11.5" Foreground="#64748B"/>
+                    </StackPanel>
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
+                            Visibility="{Binding IsProductionModeEnabled, Converter={StaticResource BoolToVis}}">
+                    <Border Width="210" Margin="0,0,8,0">
+                        <controls:SearchableDropdown x:Name="WarehouseDropdown"
+                                                     ItemsSource="{Binding FilteredWarehouses}"
+                                                     SelectedItem="{Binding SelectedWarehouse, Mode=TwoWay}"
+                                                     DisplayMemberPath="WarehouseName"
+                                                     Watermark="اختر المخزن..."
+                                                     SearchChanged="WarehouseDropdown_SearchChanged"
+                                                     ItemSelected="WarehouseDropdown_ItemSelected"/>
+                    </Border>
+
+                    <Button Content="🧮" Tag="إعادة احتساب ومزامنة تكاليف كافة الوصفات"
+                            Style="{StaticResource IconActionBtnStyle}"
+                            Background="#0F766E" Foreground="White" Margin="0,0,6,0"
+                            Visibility="{Binding CanRecalculateRecipesVisible, Converter={StaticResource BoolToVis}}"
+                            Command="{Binding RecalculateAllRecipesCommand}"/>
+
+                    <Button Content="🔄" Tag="تحديث كافة بيانات مركز الصيانة"
+                            Style="{StaticResource IconActionBtnStyle}"
+                            Background="#E2E8F0" Foreground="#1E293B"
+                            Command="{Binding RefreshAllCommand}"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Production Mode Disabled Notice -->
+        <Border Grid.Row="1" Grid.RowSpan="2" Background="#FFFBEB" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="14" Padding="24"
+                Visibility="{Binding IsProductionModeDisabled, Converter={StaticResource BoolToVis}}"
+                VerticalAlignment="Top" Margin="0,12,0,0">
+            <StackPanel HorizontalAlignment="Center">
+                <TextBlock Text="🏭" FontSize="36" HorizontalAlignment="Center" Margin="0,0,0,8"/>
+                <TextBlock Text="وضع التصنيع غير مفعل في إعدادات الشركة" FontSize="17" FontWeight="Bold" Foreground="#92400E" HorizontalAlignment="Center"/>
+                <TextBlock Text="يعمل مركز صيانة الأصناف والوصفات فقط عند تفعيل خيار التصنيع (ProductionMode) من إعدادات الشركة، تماماً مثل شاشة وصفات المنتجات."
+                           FontSize="12.5" Foreground="#B45309" Margin="0,6,0,0" HorizontalAlignment="Center"/>
+            </StackPanel>
+        </Border>
+
+        <!-- KPI Strip -->
+        <Grid Grid.Row="1" Margin="0,0,0,10" Visibility="{Binding IsProductionModeEnabled, Converter={StaticResource BoolToVis}}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="10"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="10"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="10"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <Border Grid.Column="0" Style="{StaticResource KpiCardStyle}">
+                <StackPanel>
+                    <TextBlock Text="أصناف خام/عادية خارج الوصفات" FontSize="11.5" Foreground="#64748B"/>
+                    <TextBlock Text="{Binding UnassignedCount}" FontSize="22" FontWeight="Bold" Foreground="#0284C7"/>
+                </StackPanel>
+            </Border>
+
+            <Border Grid.Column="2" Style="{StaticResource KpiCardStyle}">
+                <StackPanel>
+                    <TextBlock Text="أرصدة سالبة في المخازن" FontSize="11.5" Foreground="#64748B"/>
+                    <TextBlock Text="{Binding NegativeStockCount}" FontSize="22" FontWeight="Bold" Foreground="#DC2626"/>
+                </StackPanel>
+            </Border>
+
+            <Border Grid.Column="4" Style="{StaticResource KpiCardStyle}">
+                <StackPanel>
+                    <TextBlock Text="تنبيهات وثغرات الوصفات" FontSize="11.5" Foreground="#64748B"/>
+                    <TextBlock Text="{Binding IntegrityIssuesCount}" FontSize="22" FontWeight="Bold" Foreground="#D97706"/>
+                </StackPanel>
+            </Border>
+
+            <Border Grid.Column="6" Style="{StaticResource KpiCardStyle}">
+                <StackPanel>
+                    <TextBlock Text="عمليات الصيانة المسجلة" FontSize="11.5" Foreground="#64748B"/>
+                    <TextBlock Text="{Binding AuditLogCount}" FontSize="22" FontWeight="Bold" Foreground="#059669"/>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- Main Workspace Tabs -->
+        <TabControl Grid.Row="2" SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}" Background="Transparent" BorderThickness="0"
+                    Visibility="{Binding IsProductionModeEnabled, Converter={StaticResource BoolToVis}}">
+
+            <!-- TAB 1: UNASSIGNED RAW & REGULAR ITEMS -->
+            <TabItem Header="🧩 أصناف خارج الوصفات">
+                <Grid Margin="0,8,0,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Filter Bar -->
+                    <Border Grid.Row="0" Background="White" CornerRadius="10" Padding="12" Margin="0,0,0,8" BorderBrush="#E2E8F0" BorderThickness="1">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="210"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <TextBox Grid.Column="0" Style="{StaticResource ModernTextBoxStyle}" Height="38"
+                                     Text="{Binding UnassignedSearchText, UpdateSourceTrigger=PropertyChanged}"
+                                     Tag="ابحث باسم الصنف أو الباركود أو الفئة..."
+                                     ToolTip="بحث سريع داخل الأصناف غير المدرجة في الوصفات"/>
+
+                            <controls:SearchableDropdown Grid.Column="2" x:Name="ProductTypeFilterDropdown"
+                                                         ItemsSource="{Binding FilteredProductTypeFilters}"
+                                                         SelectedItem="{Binding SelectedProductTypeFilter, Mode=TwoWay}"
+                                                         DisplayMemberPath="DisplayText"
+                                                         Watermark="نوع الصنف..."
+                                                         SearchChanged="ProductTypeFilterDropdown_SearchChanged"
+                                                         ItemSelected="ProductTypeFilterDropdown_ItemSelected"/>
+
+                            <CheckBox Grid.Column="4" VerticalAlignment="Center" IsChecked="{Binding IncludeExcludedItems, Mode=TwoWay}"
+                                      Content="عرض المستبعدة (البيع المباشر)" FontSize="12.5" Foreground="#334155"/>
+
+                            <StackPanel Grid.Column="6" Orientation="Horizontal">
+                                <Button Content="☑️" Tag="تحديد / إلغاء تحديد كافة الأصناف الظاهرة"
+                                        Style="{StaticResource IconActionBtnStyle}"
+                                        Background="#F1F5F9" Foreground="#334155" Margin="0,0,6,0"
+                                        Visibility="{Binding HasAnyUnassignedItems, Converter={StaticResource BoolToVis}}"
+                                        Command="{Binding ToggleSelectAllUnassignedCommand}"/>
+                                <Button Content="🔄" Tag="تحديث القائمة"
+                                        Style="{StaticResource IconActionBtnStyle}"
+                                        Background="#E2E8F0" Foreground="#1E293B"
+                                        Command="{Binding RefreshUnassignedCommand}"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- Smart Batch Assign Bar -->
+                    <Border Grid.Row="1" Background="#F0FDF4" BorderBrush="#86EFAC" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,0,0,8">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                <TextBlock Text="الإلحاق الذكي السريع بوصفة" FontWeight="Bold" FontSize="13" Foreground="#166534"/>
+                                <TextBlock Text="{Binding SelectedUnassignedCount, StringFormat=المحدد حالياً: {0} صنف}" FontSize="11.5" Foreground="#15803D"/>
+                            </StackPanel>
+
+                            <controls:SearchableDropdown Grid.Column="2" x:Name="TargetRecipeDropdown"
+                                                         ItemsSource="{Binding FilteredRecipeTargets}"
+                                                         SelectedItem="{Binding SelectedTargetRecipe, Mode=TwoWay}"
+                                                         DisplayMemberPath="DisplayText"
+                                                         Watermark="اختر الوصفة/المنتج الهدف (مصنع أو وسيط)..."
+                                                         SearchChanged="TargetRecipeDropdown_SearchChanged"
+                                                         ItemSelected="TargetRecipeDropdown_ItemSelected"/>
+
+                            <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Content="➕" Tag="إلحاق الأصناف المحددة بالكميات المدخلة إلى الوصفة المختارة"
+                                        Style="{StaticResource IconActionBtnStyle}"
+                                        Background="#16A34A" Foreground="White" Margin="0,0,6,0"
+                                        Visibility="{Binding CanAppendSelectedVisible, Converter={StaticResource BoolToVis}}"
+                                        Command="{Binding AppendToRecipeCommand}"/>
+
+                                <Button Content="🚫" Tag="استبعاد المحدد كأصناف بيع مباشر دون وصفة"
+                                        Style="{StaticResource IconActionBtnStyle}"
+                                        Background="#F59E0B" Foreground="White" Margin="0,0,6,0"
+                                        Visibility="{Binding CanExcludeSelectedVisible, Converter={StaticResource BoolToVis}}"
+                                        Command="{Binding ExcludeFromAuditCommand}"/>
+
+                                <Button Content="♻️" Tag="إعادة المحدد إلى رقابة الوصفات"
+                                        Style="{StaticResource IconActionBtnStyle}"
+                                        Background="#0284C7" Foreground="White"
+                                        Visibility="{Binding CanIncludeSelectedVisible, Converter={StaticResource BoolToVis}}"
+                                        Command="{Binding IncludeInAuditCommand}"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- Unassigned DataGrid -->
+                    <Border Grid.Row="2" Background="White" CornerRadius="12" BorderBrush="#E2E8F0" BorderThickness="1" Padding="4">
+                        <DataGrid Style="{StaticResource MaintDataGridStyle}" ItemsSource="{Binding UnassignedItems}">
+                            <DataGrid.Columns>
+                                <DataGridTemplateColumn Header="تحديد" Width="55">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTextColumn Header="الصنف" Binding="{Binding ProductName}" Width="*" IsReadOnly="True"/>
+                                <DataGridTextColumn Header="الباركود" Binding="{Binding Barcode}" Width="110" IsReadOnly="True"/>
+                                <DataGridTextColumn Header="النوع" Binding="{Binding ProductTypeName}" Width="90" IsReadOnly="True"/>
+                                <DataGridTextColumn Header="الفئة" Binding="{Binding CategoryName}" Width="115" IsReadOnly="True"/>
+                                <DataGridTextColumn Header="الوحدة" Binding="{Binding UnitName}" Width="80" IsReadOnly="True"/>
+                                <DataGridTextColumn Header="الرصيد" Binding="{Binding CurrentStock, StringFormat=N3}" Width="95" IsReadOnly="True"/>
+                                <DataGridTextColumn Header="التكلفة المعتمدة" Binding="{Binding ResolvedUnitCost, StringFormat=N3}" Width="110" IsReadOnly="True"/>
+                                <DataGridTemplateColumn Header="الكمية للإلحاق" Width="130">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <controls:NumericMathBox Value="{Binding QtyToAssign, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                     DecimalPlaces="3" MinValue="0.0001" Height="32"/>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTextColumn Header="التكلفة المتوقعة" Binding="{Binding EstimatedAddedCost, StringFormat=N3}" Width="110" IsReadOnly="True"/>
+                                <DataGridTextColumn Header="حالة الرقابة" Binding="{Binding AuditStatusLabel}" Width="125" IsReadOnly="True"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </Border>
+                </Grid>
+            </TabItem>
+
+            <!-- TAB 2: NEGATIVE STOCK & SMART INGREDIENT SWAP -->
+            <TabItem Header="⚠️ الأرصدة السالبة واستبدال المكونات">
+                <Grid Margin="0,8,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.15*"/>
+                        <ColumnDefinition Width="10"/>
+                        <ColumnDefinition Width="1.1*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Left: Negative Stock List -->
+                    <Border Grid.Column="0" Background="White" CornerRadius="12" BorderBrush="#E2E8F0" BorderThickness="1" Padding="10">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+                            <DockPanel Grid.Row="0" Margin="0,0,0,8">
+                                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="الأصناف ذات الرصيد السالب في المخزون" FontWeight="Bold" FontSize="13.5" Foreground="#B91C1C"/>
+                                </StackPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <CheckBox IsChecked="{Binding IncludeAllNegativeTypes, Mode=TwoWay}" Content="تضمين المصنع والوسيط" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="12"/>
+                                    <Button Content="🔄" Tag="تحديث الأرصدة السالبة" Style="{StaticResource IconActionBtnStyle}" Background="#F1F5F9" Foreground="#1E293B" Command="{Binding RefreshNegativeStockCommand}"/>
+                                </StackPanel>
+                            </DockPanel>
+
+                            <DataGrid Grid.Row="1" Style="{StaticResource MaintDataGridStyle}"
+                                      ItemsSource="{Binding NegativeStockItems}"
+                                      SelectedItem="{Binding SelectedNegativeItem, Mode=TwoWay}">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="الصنف" Binding="{Binding ProductName}" Width="*" IsReadOnly="True"/>
+                                    <DataGridTextColumn Header="المخزن" Binding="{Binding WarehouseName}" Width="110" IsReadOnly="True"/>
+                                    <DataGridTextColumn Header="الرصيد السالب" Binding="{Binding CurrentQty, StringFormat=N3}" Width="95" IsReadOnly="True"/>
+                                    <DataGridTextColumn Header="الوصفات" Binding="{Binding UsedInRecipesCount}" Width="68" IsReadOnly="True"/>
+                                    <DataGridTextColumn Header="سحب آخر 30 يوم" Binding="{Binding Last30DaysPullQty, StringFormat=N2}" Width="95" IsReadOnly="True"/>
+                                    <DataGridTextColumn Header="الوصفات المرتبطة" Binding="{Binding AffectedRecipeNames}" Width="150" IsReadOnly="True"/>
+                                    <DataGridTemplateColumn Header="استبدال" Width="62">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <Button Content="🔁" Tag="تحميل الصنف في أداة الاستبدال الذكي"
+                                                        Style="{StaticResource IconActionBtnStyle}" Width="32" Height="30"
+                                                        Background="#FEE2E2" Foreground="#B91C1C"
+                                                        Command="{Binding DataContext.SelectNegativeForSwapCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}"/>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Grid>
+                    </Border>
+
+                    <!-- Right: Smart Bulk Recipe Swap -->
+                    <Border Grid.Column="2" Background="White" CornerRadius="12" BorderBrush="#E2E8F0" BorderThickness="1" Padding="12">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+
+                            <TextBlock Grid.Row="0" Text="أداة الاستبدال الذكي لمكونات الوصفات" FontWeight="Bold" FontSize="14" Foreground="#0F172A" Margin="0,0,0,10"/>
+
+                            <Grid Grid.Row="1" Margin="0,0,0,10">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="8"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="8"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="125"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="المكوّن القديم:" VerticalAlignment="Center" FontSize="12.5" FontWeight="SemiBold" Foreground="#475569"/>
+                                <controls:SearchableDropdown Grid.Row="0" Grid.Column="1" x:Name="OldIngredientDropdown"
+                                                             ItemsSource="{Binding FilteredOldIngredients}"
+                                                             SelectedItem="{Binding SelectedOldIngredient, Mode=TwoWay}"
+                                                             DisplayMemberPath="DisplayText"
+                                                             Watermark="اختر المكوّن المطلوب استبداله..."
+                                                             SearchChanged="OldIngredientDropdown_SearchChanged"
+                                                             ItemSelected="OldIngredientDropdown_ItemSelected"/>
+
+                                <TextBlock Grid.Row="2" Grid.Column="0" Text="المكوّن البديل:" VerticalAlignment="Center" FontSize="12.5" FontWeight="SemiBold" Foreground="#475569"/>
+                                <controls:SearchableDropdown Grid.Row="2" Grid.Column="1" x:Name="ReplacementIngredientDropdown"
+                                                             ItemsSource="{Binding FilteredReplacementIngredients}"
+                                                             SelectedItem="{Binding SelectedReplacementIngredient, Mode=TwoWay}"
+                                                             DisplayMemberPath="DisplayText"
+                                                             Watermark="اختر الصنف البديل المتوفر..."
+                                                             SearchChanged="ReplacementIngredientDropdown_SearchChanged"
+                                                             ItemSelected="ReplacementIngredientDropdown_ItemSelected"/>
+
+                                <TextBlock Grid.Row="4" Grid.Column="0" Text="معامل التحويل:" VerticalAlignment="Center" FontSize="12.5" FontWeight="SemiBold" Foreground="#475569"/>
+                                <Grid Grid.Row="4" Grid.Column="1">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="130"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <controls:NumericMathBox Grid.Column="0" Value="{Binding SwapConversionRatio, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                             DecimalPlaces="4" MinValue="0.0001" Height="36"/>
+                                    <TextBlock Grid.Column="1" Text="مثال: 1 نفس الوحدة، أو 0.500 لنصف الكمية" FontSize="11" Foreground="#64748B" VerticalAlignment="Center" Margin="8,0"/>
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal">
+                                        <Button Content="🔍" Tag="معاينة الوصفات المتأثرة وفروقات التكلفة قبل التعديل"
+                                                Style="{StaticResource IconActionBtnStyle}"
+                                                Background="#0284C7" Foreground="White" Margin="0,0,6,0"
+                                                Visibility="{Binding CanPreviewSwapVisible, Converter={StaticResource BoolToVis}}"
+                                                Command="{Binding PreviewSwapCommand}"/>
+                                        <Button Content="✅" Tag="تنفيذ الاستبدال الذكي للوصفات المحددة وإعادة التسعير"
+                                                Style="{StaticResource IconActionBtnStyle}"
+                                                Background="#16A34A" Foreground="White"
+                                                Visibility="{Binding CanExecuteSwapVisible, Converter={StaticResource BoolToVis}}"
+                                                Command="{Binding ExecuteSwapCommand}"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Grid>
+
+                            <Border Grid.Row="2" Background="#F8FAFC" CornerRadius="8" Padding="10,7" Margin="0,0,0,8" BorderBrush="#E2E8F0" BorderThickness="1">
+                                <TextBlock Text="{Binding SwapSelectedSummary}" FontSize="12" FontWeight="SemiBold" Foreground="#1E293B"/>
+                            </Border>
+
+                            <DataGrid Grid.Row="3" Style="{StaticResource MaintDataGridStyle}" ItemsSource="{Binding SwapPreviewRows}">
+                                <DataGrid.Columns>
+                                    <DataGridTemplateColumn Header="تطبيق" Width="52">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTextColumn Header="الوصفة" Binding="{Binding RecipeProductName}" Width="*" IsReadOnly="True"/>
+                                    <DataGridTextColumn Header="الكمية القديمة" Binding="{Binding OldQty, StringFormat=N3}" Width="88" IsReadOnly="True"/>
+                                    <DataGridTextColumn Header="الكمية البديلة" Binding="{Binding NewQty, StringFormat=N3}" Width="88" IsReadOnly="True"/>
+                                    <DataGridTextColumn Header="تكلفة قبل" Binding="{Binding CurrentBatchTotalCost, StringFormat=N3}" Width="85" IsReadOnly="True"/>
+                                    <DataGridTextColumn Header="تكلفة بعد" Binding="{Binding ProjectedBatchTotalCost, StringFormat=N3}" Width="85" IsReadOnly="True"/>
+                                    <DataGridTextColumn Header="الفرق" Binding="{Binding CostDelta, StringFormat=N3}" Width="75" IsReadOnly="True"/>
+                                    <DataGridTextColumn Header="الحالة" Binding="{Binding StatusBadge}" Width="110" IsReadOnly="True"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </TabItem>
+
+            <!-- TAB 3: RECIPE INTEGRITY AUDIT & AUDIT LOG -->
+            <TabItem Header="🛡️ فحص سلامة الوصفات وسجل الصيانة">
+                <Grid Margin="0,8,0,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="1.15*"/>
+                        <RowDefinition Height="10"/>
+                        <RowDefinition Height="0.9*"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Top: Recipe Integrity Findings -->
+                    <Border Grid.Row="0" Background="White" CornerRadius="12" BorderBrush="#E2E8F0" BorderThickness="1" Padding="10">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+                            <Grid Grid.Row="0" Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="260"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="نتائج التدقيق التلقائي لسلامة وتكامل الوصفات والتكاليف" FontWeight="Bold" FontSize="13.5" Foreground="#0F172A" VerticalAlignment="Center"/>
+                                <controls:SearchableDropdown Grid.Column="1" x:Name="IssueFilterDropdown"
+                                                             ItemsSource="{Binding FilteredIssueFilterOptions}"
+                                                             SelectedItem="{Binding SelectedIssueFilter, Mode=TwoWay}"
+                                                             DisplayMemberPath="DisplayText"
+                                                             Watermark="تصفية نوع الثغرة..."
+                                                             Margin="0,0,8,0"
+                                                             SearchChanged="IssueFilterDropdown_SearchChanged"
+                                                             ItemSelected="IssueFilterDropdown_ItemSelected"/>
+                                <StackPanel Grid.Column="2" Orientation="Horizontal">
+                                    <Button Content="📘" Tag="إرشادات وشرح كل اختيار من اختيارات نتائج التدقيق التلقائي والفائدة منه"
+                                            Style="{StaticResource IconActionBtnStyle}" Background="#EFF6FF" Foreground="#1D4ED8" Margin="0,0,6,0"
+                                            Command="{Binding OpenAuditGuideCommand}"/>
+                                    <Button Content="🧮" Tag="إعادة احتساب ومزامنة كافة الوصفات الآن"
+                                            Style="{StaticResource IconActionBtnStyle}" Background="#0F766E" Foreground="White" Margin="0,0,6,0"
+                                            Visibility="{Binding CanRecalculateRecipesVisible, Converter={StaticResource BoolToVis}}"
+                                            Command="{Binding RecalculateAllRecipesCommand}"/>
+                                    <Button Content="🔄" Tag="إعادة فحص سلامة الوصفات"
+                                            Style="{StaticResource IconActionBtnStyle}" Background="#E2E8F0" Foreground="#1E293B"
+                                            Command="{Binding RefreshIntegrityCommand}"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <DataGrid Grid.Row="1" Style="{StaticResource MaintDataGridStyle}" ItemsSource="{Binding IntegrityIssues}">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="الخطورة" Binding="{Binding Severity}" Width="75" IsReadOnly="True"/>
+                                    <DataGridTextColumn Header="نوع التنبيه" Binding="{Binding IssueTitle}" Width="210" IsReadOnly="True"/>
+                                    <DataGridTextColumn Header="الصنف / الوصفة" Binding="{Binding ProductName}" Width="190" IsReadOnly="True"/>
+                                    <DataGridTextColumn Header="المخزن" Binding="{Binding WarehouseName}" Width="105" IsReadOnly="True"/>
+                                    <DataGridTextColumn Header="التفاصيل" Binding="{Binding DetailsText}" Width="*" IsReadOnly="True"/>
+                                    <DataGridTextColumn Header="الإجراء المقترح" Binding="{Binding SuggestedAction}" Width="210" IsReadOnly="True"/>
+                                    <DataGridTemplateColumn Header="إجراء" Width="64">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <Button Content="📜" Tag="التحويل لصفحة الوصفات لإنشاء وصفة هذا المنتج وتحديده تلقائياً (مع إمكانية العودة)"
+                                                        Style="{StaticResource IconActionBtnStyle}" Width="34" Height="30"
+                                                        Background="#EFF6FF" Foreground="#1D4ED8"
+                                                        Visibility="{Binding CanOpenInRecipePage, Converter={StaticResource BoolToVis}}"
+                                                        Command="{Binding DataContext.OpenIssueInRecipeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}"/>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Grid>
+                    </Border>
+
+                    <!-- Bottom: Audit Log -->
+                    <Border Grid.Row="2" Background="White" CornerRadius="12" BorderBrush="#E2E8F0" BorderThickness="1" Padding="10">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+                            <TextBlock Grid.Row="0" Text="سجل عمليات مركز الصيانة (Maintenance Audit Log)" FontWeight="Bold" FontSize="13.5" Foreground="#334155" Margin="0,0,0,8"/>
+                            <DataGrid Grid.Row="1" Style="{StaticResource MaintDataGridStyle}" ItemsSource="{Binding AuditLogs}">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="التاريخ" Binding="{Binding CreatedAtDisplay}" Width="135" IsReadOnly="True"/>
+                                    <DataGridTextColumn Header="الإجراء" Binding="{Binding ActionTypeArabic}" Width="125" IsReadOnly="True"/>
+                                    <DataGridTextColumn Header="المكوّن السابق" Binding="{Binding PrimaryProductName}" Width="155" IsReadOnly="True"/>
+                                    <DataGridTextColumn Header="الهدف / البديل" Binding="{Binding TargetProductName}" Width="165" IsReadOnly="True"/>
+                                    <DataGridTextColumn Header="العدد" Binding="{Binding AffectedCount}" Width="65" IsReadOnly="True"/>
+                                    <DataGridTextColumn Header="المستخدم" Binding="{Binding UserName}" Width="120" IsReadOnly="True"/>
+                                    <DataGridTextColumn Header="الجهاز" Binding="{Binding DeviceName}" Width="120" IsReadOnly="True"/>
+                                    <DataGridTextColumn Header="الملاحظات" Binding="{Binding Notes}" Width="*" IsReadOnly="True"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </TabItem>
+        </TabControl>
+
+        <!-- Hidden Floating Audit Guide Modal -->
+        <Grid x:Name="AuditGuideOverlay" Grid.RowSpan="3" Panel.ZIndex="140"
+              Visibility="{Binding IsAuditGuideOpen, Converter={StaticResource BoolToVis}}">
+            <Rectangle Fill="#770F172A"/>
+            <Border Width="700" MaxWidth="760" MaxHeight="620" VerticalAlignment="Center" HorizontalAlignment="Center"
+                    Background="White" CornerRadius="14" BorderBrush="#CBD5E1" BorderThickness="1">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="30" ShadowDepth="6" Opacity="0.28" Color="#0F172A"/>
+                </Border.Effect>
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <Border Grid.Row="0" Background="#EFF6FF" CornerRadius="14,14,0,0" Padding="18,12" BorderBrush="#BFDBFE" BorderThickness="0,0,0,1">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Left" Content="✕" Tag="إغلاق نافذة الإرشادات"
+                                    Style="{StaticResource IconActionBtnStyle}" Width="30" Height="30" FontSize="13"
+                                    Background="#FEE2E2" Foreground="#DC2626"
+                                    Command="{Binding CloseAuditGuideCommand}"/>
+                            <StackPanel>
+                                <TextBlock Text="📘 دليل وإرشادات اختيارات التدقيق التلقائي للوصفات" FontSize="16" FontWeight="Bold" Foreground="#1E3A8A"/>
+                                <TextBlock Text="شرح مفصل لكل خيار في فلتر نتائج التدقيق والفائدة العملية والمحاسبية من معالجته" FontSize="11.5" Foreground="#3B82F6"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="16,12">
+                        <StackPanel>
+                            <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,8">
+                                <StackPanel>
+                                    <TextBlock Text="1️⃣ كافة المخالفات والثغرات (ALL)" FontWeight="Bold" FontSize="13.5" Foreground="#0F172A"/>
+                                    <TextBlock Text="الشرح: يعرض جميع نتائج الفحص مرتبة حسب مستوى الخطورة (حرج ← عالي ← متوسط ← تنبيه)." TextWrapping="Wrap" FontSize="12" Foreground="#334155" Margin="0,4,0,2"/>
+                                    <TextBlock Text="الفائدة: يمنحك نظرة شاملة سريعة لتحديد أولويات الإصلاح قبل إغلاق اليوم أو الوردية." TextWrapping="Wrap" FontSize="12" FontWeight="SemiBold" Foreground="#0F766E"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,8">
+                                <StackPanel>
+                                    <TextBlock Text="2️⃣ منتجات مصنعة / وسيطة بدون وصفة (حرج)" FontWeight="Bold" FontSize="13.5" Foreground="#991B1B"/>
+                                    <TextBlock Text="الشرح: يرصد أي منتج نوعه (مصنّع 2 أو وسيط 3) ومفعّل، لكنه لا يملك وصفة أو وصفته فارغة بدون مكونات." TextWrapping="Wrap" FontSize="12" Foreground="#334155" Margin="0,4,0,2"/>
+                                    <TextBlock Text="الفائدة: يمنع البيع دون خصم المواد الخام من المخزون ويمنع ظهور تكلفة إنتاج صفرية، مع زر 📜 للانتقال فوراً لصفحة الوصفات وإنشائها." TextWrapping="Wrap" FontSize="12" FontWeight="SemiBold" Foreground="#991B1B"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="#FFF7ED" BorderBrush="#FED7AA" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,8">
+                                <StackPanel>
+                                    <TextBlock Text="3️⃣ مكونات موقوفة داخل وصفات نشطة (عالي)" FontWeight="Bold" FontSize="13.5" Foreground="#9A3412"/>
+                                    <TextBlock Text="الشرح: يكشف الوصفات الفعالة التي ما زال بداخلها صنف خام أو مكوّن تم تعطيله (IsActive = 0)." TextWrapping="Wrap" FontSize="12" Foreground="#334155" Margin="0,4,0,2"/>
+                                    <TextBlock Text="الفائدة: يوجّهك لاستبدال المكوّن الموقوف بصنف بديل فعّال عبر أداة الاستبدال الذكي لمنع توقف أو خطأ السحب المخزني." TextWrapping="Wrap" FontSize="12" FontWeight="SemiBold" Foreground="#9A3412"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,8">
+                                <StackPanel>
+                                    <TextBlock Text="4️⃣ حلقة اعتماد دائري في الوصفات (حرج)" FontWeight="Bold" FontSize="13.5" Foreground="#B91C1C"/>
+                                    <TextBlock Text="الشرح: يكتشف وجود وصفة منتج تحتوي على نفسها كمكوّن بشكل مباشر أو عبر سلسلة منتجات وسيطة متداخلة." TextWrapping="Wrap" FontSize="12" Foreground="#334155" Margin="0,4,0,2"/>
+                                    <TextBlock Text="الفائدة: يحمي محرك التكاليف والتفجير من الدوران اللانهائي وتلف أرقام التكلفة." TextWrapping="Wrap" FontSize="12" FontWeight="SemiBold" Foreground="#B91C1C"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="#FFFBEB" BorderBrush="#FDE68A" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,8">
+                                <StackPanel>
+                                    <TextBlock Text="5️⃣ كمية أو تكلفة مكوّن تساوي صفر (متوسط)" FontWeight="Bold" FontSize="13.5" Foreground="#92400E"/>
+                                    <TextBlock Text="الشرح: يلتقط أي سطر في RecipeDetails بكمية ≤ 0 أو بتكلفة وحدة ≤ 0 نتيجة عدم تسعير المادة الخام." TextWrapping="Wrap" FontSize="12" Foreground="#334155" Margin="0,4,0,2"/>
+                                    <TextBlock Text="الفائدة: يضمن ألا تُحسب تكلفة الوصفة بأقل من تكلفتها الحقيقية وأن تكون تقارير هامش الربح دقيقة 100%." TextWrapping="Wrap" FontSize="12" FontWeight="SemiBold" Foreground="#92400E"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="#ECFDF5" BorderBrush="#A7F3D0" BorderThickness="1" CornerRadius="10" Padding="12,10">
+                                <StackPanel>
+                                    <TextBlock Text="6️⃣ فجوة / تباين تكلفة الوصفات (تنبيه)" FontWeight="Bold" FontSize="13.5" Foreground="#065F46"/>
+                                    <TextBlock Text="الشرح: يقارن التكلفة المحفوظة للوصفة (TotalCost) بمجموع التكاليف الفعلية الحالية للمكونات وفق إعدادات تكلفة المخزون." TextWrapping="Wrap" FontSize="12" Foreground="#334155" Margin="0,4,0,2"/>
+                                    <TextBlock Text="الفائدة: بمجرد الضغط على 🧮 تتم مزامنة تكاليف جميع الوصفات ومتوسط تكلفة المنتجات المصنعة فوراً وبضغطة واحدة." TextWrapping="Wrap" FontSize="12" FontWeight="SemiBold" Foreground="#065F46"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <Border Grid.Row="2" Background="#F8FAFC" CornerRadius="0,0,14,14" Padding="14,10" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0">
+                        <Button Content="✓ فهمت، إغلاق" Command="{Binding CloseAuditGuideCommand}"
+                                Tag="إغلاق نافذة الإرشادات"
+                                ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                Style="{StaticResource ModernButtonStyle}"
+                                Background="#1E3A8A" Foreground="White" FontWeight="Bold" FontSize="13"
+                                Height="34" Padding="18,0" HorizontalAlignment="Left" Cursor="Hand"/>
+                    </Border>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

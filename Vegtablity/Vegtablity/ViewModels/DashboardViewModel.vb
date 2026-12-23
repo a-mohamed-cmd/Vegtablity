@@ -422,6 +422,7 @@ Namespace ViewModels
             inventoryChildren.Add(New MenuItem With {.Title = "المنتجات والمخزون", .Icon = "📦", .FormName = "Inventory", .IsVisible = True})
             If isProductionMode Then
                 inventoryChildren.Add(New MenuItem With {.Title = "وصفات المنتجات", .Icon = "📜", .FormName = "Recipes", .IsVisible = True})
+                inventoryChildren.Add(New MenuItem With {.Title = "مركز الصيانة والوصفات", .Icon = "🛠️", .FormName = "MaintenanceCenter", .IsVisible = True})
             End If
             inventoryChildren.Add(New MenuItem With {.Title = "الهوالك والتوالف", .Icon = "🗑️", .FormName = "Wastage", .IsVisible = True})
             inventoryChildren.Add(New MenuItem With {.Title = "الجرد الآلي", .Icon = "📝", .FormName = "StockTaking", .IsVisible = True})
@@ -658,6 +659,15 @@ Namespace ViewModels
                     CurrentPage = New Views.InventoryCostingSettingsPage()
                     IsHomePage = False
 
+                Case "MaintenanceCenter"
+                    Dim compInfo = New Services.SettingsService().GetCompanyInfo()
+                    If compInfo IsNot Nothing AndAlso compInfo.ProductionMode Then
+                        CurrentPage = New Views.InventoryMaintenancePage()
+                        IsHomePage = False
+                    Else
+                        Errors.SnapMessageService.ShowWarning("مركز صيانة الأصناف والوصفات متاح فقط عند تفعيل وضع التصنيع من إعدادات الشركة.", "وضع التصنيع غير مفعل", "Dashboard")
+                    End If
+
                 Case "WarehouseTransfers"
                     CurrentPage = New Views.WarehouseTransferDashboardPage()
                     IsHomePage = False
@@ -818,6 +828,14 @@ Namespace ViewModels
                     Case "InventoryCostingSettings"
                         CurrentPage = New Views.InventoryCostingSettingsPage()
                         IsHomePage = False
+                    Case "MaintenanceCenter"
+                        Dim compInfo = New Services.SettingsService().GetCompanyInfo()
+                        If compInfo IsNot Nothing AndAlso compInfo.ProductionMode Then
+                            CurrentPage = New Views.InventoryMaintenancePage()
+                            IsHomePage = False
+                        Else
+                            Errors.SnapMessageService.ShowWarning("مركز صيانة الأصناف والوصفات متاح فقط عند تفعيل وضع التصنيع من إعدادات الشركة.", "وضع التصنيع غير مفعل", "Dashboard")
+                        End If
                     Case "WarehouseTransfers"
                         CurrentPage = New Views.WarehouseTransferDashboardPage()
                         IsHomePage = False

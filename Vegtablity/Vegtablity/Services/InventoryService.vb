@@ -123,11 +123,23 @@ Namespace Services
             End Using
         End Function
 
-        Public Function SaveProduct(p As Product) As Integer
+        Public Function SaveProduct(p As Product, Optional initialWarehouseID As Integer? = Nothing) As Integer
             Using conn As IDbConnection = _dbHelper.GetConnection()
                 Return conn.ExecuteScalar(Of Integer)(
                     Helpers.StoredProcedures.SP_PRODUCT_SAVE,
-                    New With {p.ProductID, p.ProductName, p.ProductNameEn, p.Barcode, p.CategoryID, p.UnitID, p.PurchasePrice, p.SalePrice, p.AlertQty, p.ProductType},
+                    New With {
+                        p.ProductID,
+                        p.ProductName,
+                        p.ProductNameEn,
+                        p.Barcode,
+                        p.CategoryID,
+                        p.UnitID,
+                        p.PurchasePrice,
+                        p.SalePrice,
+                        p.AlertQty,
+                        p.ProductType,
+                        .InitialWarehouseID = initialWarehouseID
+                    },
                     commandType:=CommandType.StoredProcedure)
             End Using
         End Function

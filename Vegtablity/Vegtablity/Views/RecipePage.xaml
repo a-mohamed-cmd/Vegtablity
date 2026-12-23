@@ -306,9 +306,28 @@
                                 <TextBlock Text="{Binding CurrentRecipeUserName, StringFormat='👤 {0}'}" FontSize="11.5" Foreground="#64748B" FontWeight="SemiBold" VerticalAlignment="Center"
                                            Visibility="{Binding HasCurrentUserName, Converter={StaticResource BoolToVis}}"/>
                             </StackPanel>
+                            <Border Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="10" Padding="9,3" Margin="10,0,0,0" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding ModeBadgeText}" FontSize="11" FontWeight="Bold" Foreground="#1D4ED8"/>
+                            </Border>
                         </StackPanel>
 
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="🔙 العودة لمركز الصيانة"
+                                    Tag="العودة مباشرة إلى مركز صيانة الأصناف والوصفات"
+                                    ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                    Command="{Binding ReturnToMaintenanceCommand}"
+                                    Visibility="{Binding CanReturnToMaintenanceCenter, Converter={StaticResource BoolToVis}}"
+                                    Style="{StaticResource ModernButtonStyle}"
+                                    Background="#CCFBF1" Foreground="#0F766E"
+                                    FontSize="11.5" FontWeight="Bold" Height="28" Padding="10,0" Margin="0,0,6,0" Cursor="Hand"/>
+                            <Button Content="🔙 العودة للوصفة الرئيسية"
+                                    Tag="{Binding ParentRecipeNavigationSummary}"
+                                    ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                    Command="{Binding ReturnToParentRecipeCommand}"
+                                    Visibility="{Binding CanReturnToParentRecipe, Converter={StaticResource BoolToVis}}"
+                                    Style="{StaticResource ModernButtonStyle}"
+                                    Background="#FEF3C7" Foreground="#B45309"
+                                    FontSize="11.5" FontWeight="Bold" Height="28" Padding="10,0" Margin="0,0,6,0" Cursor="Hand"/>
                             <Button x:Name="BtnToggleTableFocus"
                                     Content="⛶" Tag="توسيع مساحة جدول المكونات (إخفاء السجل والرأس)"
                                     ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
@@ -341,22 +360,40 @@
                                     <ColumnDefinition Width="1.05*"/>
                                 </Grid.ColumnDefinitions>
 
-                                <!-- Target Product -->
+                                <!-- Target Product + Quick Add (+) Button -->
                                 <StackPanel Grid.Column="0">
                                     <TextBlock Text="المنتج المصنّع / الوسيط *" FontSize="11.5" FontWeight="Bold" Foreground="#475569" Margin="0,0,0,3"/>
-                                    <controls:SearchableDropdown
-                                        x:Name="ProductTargetDropdown"
-                                        ItemsSource="{Binding FilteredManufacturedProducts}"
-                                        DisplayMemberPath="ProductName"
-                                        Watermark="ابحث بالاسم أو الباركود..."
-                                        Height="34"
-                                        SearchChanged="ProductTargetDropdown_SearchChanged"
-                                        ItemSelected="ProductTargetDropdown_ItemSelected"
-                                        ConfirmedAndMoveNext="ProductTargetDropdown_MoveNext"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <controls:SearchableDropdown
+                                            x:Name="ProductTargetDropdown"
+                                            Grid.Column="0"
+                                            ItemsSource="{Binding FilteredManufacturedProducts}"
+                                            DisplayMemberPath="ProductName"
+                                            Watermark="ابحث بالاسم أو الباركود..."
+                                            Height="34"
+                                            SearchChanged="ProductTargetDropdown_SearchChanged"
+                                            ItemSelected="ProductTargetDropdown_ItemSelected"
+                                            ConfirmedAndMoveNext="ProductTargetDropdown_MoveNext"/>
+                                        <Button Grid.Column="1"
+                                                Content="+"
+                                                Tag="تعريف صنف جديد (أولي / عادي / وسيط) وإدراجه بالمخزون والوصفة"
+                                                ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                                Command="{Binding OpenQuickAddProductCommand}"
+                                                CommandParameter="{x:Null}"
+                                                Visibility="{Binding CanShowQuickAddProductButton, Converter={StaticResource BoolToVis}}"
+                                                Style="{StaticResource ModernButtonStyle}"
+                                                Background="#0F766E" Foreground="White"
+                                                Width="32" Height="34" Padding="0" Margin="4,0,0,0"
+                                                FontSize="16" FontWeight="Bold" Cursor="Hand"/>
+                                    </Grid>
                                 </StackPanel>
 
                                 <!-- Warehouse -->
-                                <StackPanel Grid.Column="2">
+                                <StackPanel Grid.Column="2" IsEnabled="{Binding IsEditMode}">
                                     <TextBlock Text="المستودع *" FontSize="11.5" FontWeight="Bold" Foreground="#475569" Margin="0,0,0,3"/>
                                     <controls:SearchableDropdown
                                         x:Name="WarehouseDropdown"
@@ -370,7 +407,7 @@
                                 </StackPanel>
 
                                 <!-- Yield Qty (NumericMathBox) -->
-                                <StackPanel Grid.Column="4">
+                                <StackPanel Grid.Column="4" IsEnabled="{Binding IsEditMode}">
                                     <TextBlock Text="الكمية المنتجة *" FontSize="11.5" FontWeight="Bold" Foreground="#0284C7" Margin="0,0,0,3"/>
                                     <controls:NumericMathBox x:Name="YieldQtyBox"
                                                              Value="{Binding YieldQty, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
@@ -384,7 +421,7 @@
                                 </StackPanel>
 
                                 <!-- Notes -->
-                                <StackPanel Grid.Column="6">
+                                <StackPanel Grid.Column="6" IsEnabled="{Binding IsEditMode}">
                                     <TextBlock Text="ملاحظات التحضير" FontSize="11.5" FontWeight="Bold" Foreground="#475569" Margin="0,0,0,3"/>
                                     <TextBox Text="{Binding Notes, UpdateSourceTrigger=PropertyChanged}"
                                              Height="34" FontSize="12.5" VerticalContentAlignment="Center" Padding="8,0"
@@ -469,6 +506,16 @@
 
                             <!-- Unified Action Toolbar (Validation-Driven Visibility + Icon-First) -->
                             <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                <Button Content="✏️" Tag="تفعيل وضع التعديل للوصفة"
+                                        ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                        Command="{Binding EnterEditModeCommand}"
+                                        Visibility="{Binding CanShowEnterEditModeButton, Converter={StaticResource BoolToVis}}"
+                                        Style="{StaticResource ModernButtonStyle}" Background="#0284C7" Foreground="White" FontSize="14" Height="32" Margin="0,0,5,0" Padding="9,0" Cursor="Hand"/>
+                                <Button Content="👁️" Tag="العودة إلى وضع العرض"
+                                        ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                        Command="{Binding ExitEditModeCommand}"
+                                        Visibility="{Binding CanShowExitEditModeButton, Converter={StaticResource BoolToVis}}"
+                                        Style="{StaticResource ModernButtonStyle}" Background="#64748B" Foreground="White" FontSize="14" Height="32" Margin="0,0,5,0" Padding="9,0" Cursor="Hand"/>
                                 <Button Content="➕" Tag="إضافة صف مكون جديد"
                                         ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
                                         Command="{Binding AddIngredientCommand}"
@@ -519,7 +566,7 @@
                                 <TextBlock Grid.Column="4" Text="حصة الوحدة" FontWeight="Bold" Foreground="#0369A1" TextAlignment="Center"/>
                                 <TextBlock Grid.Column="5" Text="سعر الوحدة" FontWeight="Bold" Foreground="#0284C7" TextAlignment="Center"/>
                                 <TextBlock Grid.Column="6" Text="إجمالي التكلفة" FontWeight="Bold" Foreground="#16A34A" TextAlignment="Center"/>
-                                <TextBlock Grid.Column="7" Text="حذف" FontWeight="Bold" Foreground="#EF4444" TextAlignment="Center"/>
+                                <TextBlock Grid.Column="7" Text="إجراء" FontWeight="Bold" Foreground="#475569" TextAlignment="Center"/>
                             </Grid>
                         </Border>
 
@@ -531,9 +578,13 @@
                                         <DataTemplate>
                                             <controls:RecipeItemRowControl
                                                 ProductsList="{Binding DataContext.RawMaterialProducts, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                IsLocked="{Binding DataContext.IsEditingLocked, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                IsViewMode="{Binding DataContext.IsViewMode, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                 RequestAddNewRow="RecipeItemRow_RequestAddNewRow"
                                                 RequestDeleteRow="RecipeItemRow_RequestDeleteRow"
-                                                AmountChanged="RecipeItemRow_AmountChanged"/>
+                                                AmountChanged="RecipeItemRow_AmountChanged"
+                                                RequestQuickAddProduct="RecipeItemRow_RequestQuickAddProduct"
+                                                RequestInspectItem="RecipeItemRow_RequestInspectItem"/>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
@@ -553,6 +604,201 @@
                     </Border>
                 </Grid>
             </Border>
+        </Grid>
+
+        <!-- Floating Quick Add Product Overlay (Atomic sp_Product_Save + ProductStock) -->
+        <Grid x:Name="QuickAddOverlay" Grid.RowSpan="2" Panel.ZIndex="120"
+              Visibility="{Binding IsQuickAddModalOpen, Converter={StaticResource BoolToVis}}">
+            <Rectangle Fill="#770F172A"/>
+            <Border Width="540" MaxWidth="580" VerticalAlignment="Center" HorizontalAlignment="Center"
+                    Background="White" CornerRadius="14" BorderBrush="#E2E8F0" BorderThickness="1">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="30" ShadowDepth="6" Opacity="0.25" Color="#0F172A"/>
+                </Border.Effect>
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Modal Header -->
+                    <Border Grid.Row="0" Background="#F0FDFA" CornerRadius="14,14,0,0" Padding="18,12" BorderBrush="#99F6E4" BorderThickness="0,0,0,1">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Left" Content="✕" Tag="إغلاق النافذة"
+                                    ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                    Command="{Binding CloseQuickAddProductCommand}"
+                                    Style="{StaticResource ModernButtonStyle}"
+                                    Background="#FEE2E2" Foreground="#DC2626"
+                                    Width="30" Height="30" Padding="0" FontSize="13" Cursor="Hand"/>
+                            <StackPanel>
+                                <TextBlock Text="➕ إضافة صنف سريع لمخزن الوصفة" FontSize="16" FontWeight="Bold" Foreground="#0F766E"/>
+                                <TextBlock Text="{Binding SelectedWarehouseSummary, StringFormat='يُحفظ عبر sp_Product_Save وتُنشأ بطاقته في ProductStock لمخزن ({0}) فقط (الكمية = 0 | آخر سعر شراء = سعر الشراء)'}" FontSize="11" Foreground="#115E59"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+
+                    <!-- Modal Fields -->
+                    <StackPanel Grid.Row="1" Margin="18,14">
+                        <!-- Type + Category + Unit -->
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="1.15*"/>
+                                <ColumnDefinition Width="8"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="8"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="نوع الصنف *" FontSize="11.5" FontWeight="Bold" Foreground="#0F766E" Margin="0,0,0,3"/>
+                                <controls:SearchableDropdown x:Name="QuickProductTypeDropdown"
+                                                             ItemsSource="{Binding FilteredQuickProductTypes}"
+                                                             SelectedItem="{Binding SelectedQuickProductType, Mode=TwoWay}"
+                                                             DisplayMemberPath="DisplayText"
+                                                             Watermark="اختر النوع..." Height="36"
+                                                             SearchChanged="QuickProductTypeDropdown_SearchChanged"
+                                                             ItemSelected="QuickProductTypeDropdown_ItemSelected"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="التصنيف" FontSize="11.5" FontWeight="Bold" Foreground="#475569" Margin="0,0,0,3"/>
+                                <controls:SearchableDropdown x:Name="QuickCategoryDropdown"
+                                                             ItemsSource="{Binding FilteredQuickCategories}"
+                                                             SelectedItem="{Binding SelectedQuickCategory, Mode=TwoWay}"
+                                                             DisplayMemberPath="CatName"
+                                                             Watermark="التصنيف..." Height="36"
+                                                             SearchChanged="QuickCategoryDropdown_SearchChanged"
+                                                             ItemSelected="QuickCategoryDropdown_ItemSelected"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="4">
+                                <TextBlock Text="الوحدة" FontSize="11.5" FontWeight="Bold" Foreground="#475569" Margin="0,0,0,3"/>
+                                <controls:SearchableDropdown x:Name="QuickUnitDropdown"
+                                                             ItemsSource="{Binding FilteredQuickUnits}"
+                                                             SelectedItem="{Binding SelectedQuickUnit, Mode=TwoWay}"
+                                                             DisplayMemberPath="UnitName"
+                                                             Watermark="الوحدة..." Height="36"
+                                                             SearchChanged="QuickUnitDropdown_SearchChanged"
+                                                             ItemSelected="QuickUnitDropdown_ItemSelected"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Arabic & English Names -->
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="1.25*"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="اسم الصنف (عربي) *" FontSize="11.5" FontWeight="Bold" Foreground="#334155" Margin="0,0,0,3"/>
+                                <TextBox x:Name="QuickProductNameBox"
+                                         Text="{Binding QuickProductName, UpdateSourceTrigger=PropertyChanged}"
+                                         Style="{DynamicResource ModernTextBoxStyle}" Height="36" Padding="10,0" VerticalContentAlignment="Center"
+                                         helpers:WatermarkHelper.Watermark="مثال: صوص خاص / طماطم..."/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="English Name" FontSize="11.5" FontWeight="Bold" Foreground="#475569" Margin="0,0,0,3"/>
+                                <TextBox Text="{Binding QuickProductNameEn, UpdateSourceTrigger=PropertyChanged}"
+                                         Style="{DynamicResource ModernTextBoxStyle}" Height="36" Padding="10,0" VerticalContentAlignment="Center"
+                                         FlowDirection="LeftToRight" TextAlignment="Left"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Barcode + PurchasePrice + SalePrice + AlertQty -->
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="1.35*"/>
+                                <ColumnDefinition Width="8"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="8"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="8"/>
+                                <ColumnDefinition Width="0.8*"/>
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="الباركود (تلقائي إذا فُرغ)" FontSize="11.5" FontWeight="Bold" Foreground="#475569" Margin="0,0,0,3"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox Grid.Column="0" Text="{Binding QuickBarcode, UpdateSourceTrigger=PropertyChanged}"
+                                             Style="{DynamicResource ModernTextBoxStyle}" Height="36" Padding="8,0" VerticalContentAlignment="Center"
+                                             FlowDirection="LeftToRight" TextAlignment="Left"/>
+                                    <Button Grid.Column="1" Content="🎲" Tag="توليد باركود تلقائي"
+                                            ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                            Command="{Binding GenerateQuickBarcodeCommand}"
+                                            Style="{StaticResource ModernButtonStyle}" Background="#F1F5F9" Foreground="#334155"
+                                            Width="34" Height="36" Padding="0" Margin="4,0,0,0" Cursor="Hand"/>
+                                </Grid>
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="سعر الشراء / التكلفة" FontSize="11.5" FontWeight="Bold" Foreground="#16A34A" Margin="0,0,0,3"/>
+                                <controls:NumericMathBox Value="{Binding QuickPurchasePrice, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                         DecimalPlaces="3" MinValue="0" Height="36" TextForeground="#16A34A" BoxFontWeight="Bold"/>
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="4">
+                                <TextBlock Text="سعر البيع" FontSize="11.5" FontWeight="Bold" Foreground="#2563EB" Margin="0,0,0,3"/>
+                                <controls:NumericMathBox Value="{Binding QuickSalePrice, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                         DecimalPlaces="3" MinValue="0" Height="36" TextForeground="#2563EB" BoxFontWeight="Bold"/>
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="6">
+                                <TextBlock Text="حد التنبيه" FontSize="11.5" FontWeight="Bold" Foreground="#64748B" Margin="0,0,0,3"/>
+                                <controls:NumericMathBox Value="{Binding QuickAlertQty, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                         DecimalPlaces="2" MinValue="0" Height="36"/>
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+
+                    <!-- Modal Footer -->
+                    <Border Grid.Row="2" Background="#F8FAFC" CornerRadius="0,0,14,14" Padding="18,12" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0">
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                            <Button Content="💾 حفظ وإدراج"
+                                    Tag="حفظ الصنف عبر sp_Product_Save وتهيئته في ProductStock ثم إدراجه بالوصفة"
+                                    ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                    Command="{Binding SaveQuickProductCommand}"
+                                    Visibility="{Binding CanSaveQuickProductVisible, Converter={StaticResource BoolToVis}}"
+                                    Style="{StaticResource ModernButtonStyle}"
+                                    Background="#0F766E" Foreground="White" FontSize="13.5" FontWeight="Bold"
+                                    Height="38" Padding="18,0" Margin="0,0,8,0" Cursor="Hand"/>
+                            <Button Content="✕ إلغاء"
+                                    Tag="إغلاق نافذة إضافة الصنف دون حفظ"
+                                    ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                    Command="{Binding CloseQuickAddProductCommand}"
+                                    Style="{StaticResource ModernButtonStyle}"
+                                    Background="#E2E8F0" Foreground="#334155" FontSize="13" FontWeight="SemiBold"
+                                    Height="38" Padding="14,0" Cursor="Hand"/>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- Product Card Overlay (Clickable View Mode Drill-Down with Back to Main Recipe) -->
+        <Grid x:Name="ProductCardOverlay" Grid.RowSpan="2" Panel.ZIndex="130" Visibility="Collapsed">
+            <Rectangle Fill="#800F172A"/>
+            <Grid Margin="30">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <Border Grid.Row="0" Background="White" CornerRadius="12,12,0,0" Padding="14,10" BorderBrush="#E2E8F0" BorderThickness="1,1,1,0">
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="🔙 العودة إلى الوصفة الرئيسية"
+                                Tag="إغلاق بطاقة الصنف والعودة مباشرة إلى الوصفة الرئيسية"
+                                ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                Click="CloseProductCardOverlay_Click"
+                                Style="{StaticResource ModernButtonStyle}"
+                                Background="#EFF6FF" Foreground="#1D4ED8"
+                                FontSize="12.5" FontWeight="Bold" Height="32" Padding="14,0" Cursor="Hand"/>
+                        <TextBlock Text="🪪 معاينة بطاقة الصنف من داخل وضع عرض الوصفة" FontSize="13.5" FontWeight="Bold" Foreground="#0F172A" VerticalAlignment="Center"/>
+                    </DockPanel>
+                </Border>
+                <Border x:Name="ProductCardContainer" Grid.Row="1" Background="Transparent"/>
+            </Grid>
         </Grid>
 
         <!-- Snackbar Notification -->
