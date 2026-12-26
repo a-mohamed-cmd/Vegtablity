@@ -182,10 +182,34 @@ Namespace Services
             End Using
         End Function
 
+        Public Function GetSwapStockTakePreview(oldProductId As Integer,
+                                                  newProductId As Integer,
+                                                  warehouseId As Integer,
+                                                  conversionRatio As Decimal) As List(Of SwapStockTakePreviewLine)
+            If warehouseId <= 0 Then
+                Throw New ArgumentException("يرجى تحديد مخزن محدد أولاً لمعاينة بطاقة جرد التسوية.")
+            End If
+
+            Using conn As IDbConnection = _dbHelper.GetConnection()
+                Dim p As New DynamicParameters()
+                p.Add("@OldProductID", oldProductId)
+                p.Add("@NewProductID", newProductId)
+                p.Add("@WarehouseID", warehouseId)
+                p.Add("@ConversionRatio", If(conversionRatio <= 0D, 1D, conversionRatio))
+
+                Return conn.Query(Of SwapStockTakePreviewLine)(
+                    Helpers.StoredProcedures.SP_MAINT_GET_SWAP_STOCKTAKE_PREVIEW,
+                    p,
+                    commandType:=CommandType.StoredProcedure).AsList()
+            End Using
+        End Function
+
         Public Function ExecuteIngredientSwap(oldProductId As Integer,
                                               newProductId As Integer,
                                               conversionRatio As Decimal,
-                                              selectedRecipeIds As IEnumerable(Of Integer)) As Integer
+                                              selectedRecipeIds As IEnumerable(Of Integer),
+                                              Optional applyStockTake As Boolean = False,
+                                              Optional warehouseId As Integer? = Nothing) As IngredientSwapExecuteResult
             Dim recipeIds = If(selectedRecipeIds, Enumerable.Empty(Of Integer)()).Where(Function(id) id > 0).Distinct().ToList()
             If recipeIds.Count = 0 Then
                 Throw New ArgumentException("يرجى اختيار وصفة واحدة على الأقل لتنفيذ الاستبدال.")
@@ -204,11 +228,15 @@ Namespace Services
                 p.Add("@UserID", identity.UserId)
                 p.Add("@UserName", identity.UserName)
                 p.Add("@DeviceName", identity.DeviceName)
+                p.Add("@ApplyStockTake", applyStockTake)
+                p.Add("@WarehouseID", If(warehouseId.HasValue AndAlso warehouseId.Value > 0, warehouseId.Value, CType(Nothing, Integer?)))
 
-                Return conn.ExecuteScalar(Of Integer)(
+                Dim result = conn.QueryFirstOrDefault(Of IngredientSwapExecuteResult)(
                     Helpers.StoredProcedures.SP_MAINT_EXECUTE_SWAP,
                     p,
                     commandType:=CommandType.StoredProcedure)
+
+                Return If(result, New IngredientSwapExecuteResult())
             End Using
         End Function
 

@@ -196,13 +196,14 @@ class LicenseControlService:
             enable_talabat = _parse_bool(payload.get("EnableTalabatIntegration"))
             enable_jahez = _parse_bool(payload.get("EnableJahezIntegration"))
             prompt_send_link = _parse_bool(payload.get("PromptSendPaymentLinkOnSave"))
+            enable_report_signatures = _parse_bool(payload.get("EnableReportSignatures"))
 
             cursor.execute(SP.CTRL_COMPANY_SETTINGS_SAVE, (
                 production_mode, use_custom, use_detailed, unified_search,
                 company_name, currency_symbol, address, phone, email,
                 enable_daily_orders, delivery_system_mode, enable_sales_discounts,
                 enable_hr, enable_tap, enable_myfatoorah, enable_upayments,
-                enable_talabat, enable_jahez, prompt_send_link
+                enable_talabat, enable_jahez, prompt_send_link, enable_report_signatures
             ))
             conn.commit()
             return True

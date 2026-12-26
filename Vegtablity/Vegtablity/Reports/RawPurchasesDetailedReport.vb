@@ -73,11 +73,11 @@ Namespace Reports
                     .RowNumber = idx,
                     .IsEvenRow = (idx Mod 2 = 0),
                     .RawItem = item,
-                    .SearchableText = $"{item.InvID} {item.ProductName} {item.Barcode} {item.ProductTypeLabel} {item.SupplierName} {item.WarehouseName} {item.Notes} {item.InvDate:yyyy/MM/dd}"
+                    .SearchableText = $"{item.InvID} {item.ProductName} {item.UnitName} {item.Barcode} {item.ProductTypeLabel} {item.SupplierName} {item.WarehouseName} {item.Notes} {item.InvDate:yyyy/MM/dd}"
                 }
                 row.Cells.Add(CreateBadgeCell($"#{item.InvID}", 0.85, "#1E40AF", "#DBEAFE", "#BFDBFE"))
                 row.Cells.Add(CreateCell(item.InvDate.ToString("yyyy/MM/dd HH:mm"), 1.1, "#475569"))
-                row.Cells.Add(CreateCell(item.ProductName, 1.75, "#0F172A", True, "Left", item.Barcode))
+                row.Cells.Add(CreateCell(ReportFormatHelper.WithUnit(item.ProductName, item.UnitName), 1.75, "#0F172A", True, "Left", item.Barcode))
                 row.Cells.Add(CreateProductTypeBadge(item.ProductType, item.ProductTypeLabel, 0.9))
                 row.Cells.Add(CreateCell(item.SupplierName, 1.45, "#334155", False, "Left", item.WarehouseName))
                 row.Cells.Add(CreateCell($"{item.Quantity:N3} {item.UnitName}", 1.0, "#0F766E", True, "Center"))

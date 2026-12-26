@@ -16,12 +16,33 @@ int _asInt(dynamic val, [int fallback = 0]) {
   return fallback;
 }
 
+// 0. المستودعات والفروع
+class WarehouseModel {
+  final int warehouseID;
+  final String warehouseName;
+
+  WarehouseModel({
+    required this.warehouseID,
+    required this.warehouseName,
+  });
+
+  factory WarehouseModel.fromJson(Map<String, dynamic> json) {
+    return WarehouseModel(
+      warehouseID: _asInt(json['WarehouseID'] ?? json['warehouseID']),
+      warehouseName: json['WarehouseName']?.toString() ?? json['warehouseName']?.toString() ?? 'المخزن الرئيسي',
+    );
+  }
+}
+
 // 1. أرباح الأصناف
 class ProductProfitModel {
   final int? productID;
   final String productCode;
   final String productName;
+  final String unitName;
   final String categoryName;
+  final int warehouseID;
+  final String warehouseName;
   final double quantitySold;
   final double totalSales;
   final double totalCost;
@@ -32,7 +53,10 @@ class ProductProfitModel {
     this.productID,
     required this.productCode,
     required this.productName,
+    required this.unitName,
     required this.categoryName,
+    required this.warehouseID,
+    required this.warehouseName,
     required this.quantitySold,
     required this.totalSales,
     required this.totalCost,
@@ -55,7 +79,10 @@ class ProductProfitModel {
       productID: _asInt(json['ProductID']),
       productCode: json['Barcode']?.toString() ?? json['ProductCode']?.toString() ?? '',
       productName: json['ProductName']?.toString() ?? '',
-      categoryName: json['UnitName']?.toString() ?? json['CatName']?.toString() ?? json['CategoryName']?.toString() ?? '',
+      unitName: json['UnitName']?.toString() ?? 'حبة',
+      categoryName: json['CatName']?.toString() ?? json['CategoryName']?.toString() ?? json['UnitName']?.toString() ?? '',
+      warehouseID: _asInt(json['WarehouseID']),
+      warehouseName: json['WarehouseName']?.toString() ?? 'جميع الفروع والمخازن',
       quantitySold: qty,
       totalSales: sales,
       totalCost: cost,
@@ -566,6 +593,7 @@ class WastageAnalysisModel {
   final String barcode;
   final String productName;
   final String categoryName;
+  final String unitName;
   final double totalWastageQty;
   final double totalLossValue;
   final int incidentsCount;
@@ -575,6 +603,7 @@ class WastageAnalysisModel {
     required this.barcode,
     required this.productName,
     required this.categoryName,
+    required this.unitName,
     required this.totalWastageQty,
     required this.totalLossValue,
     required this.incidentsCount,
@@ -586,6 +615,7 @@ class WastageAnalysisModel {
       barcode: json['Barcode']?.toString() ?? '',
       productName: json['ProductName']?.toString() ?? '',
       categoryName: json['CategoryName']?.toString() ?? 'عام',
+      unitName: json['UnitName']?.toString() ?? 'حبة',
       totalWastageQty: _asDouble(json['TotalWastageQty']),
       totalLossValue: _asDouble(json['TotalLossValue']),
       incidentsCount: _asInt(json['IncidentsCount']),

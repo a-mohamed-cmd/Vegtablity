@@ -395,7 +395,7 @@ class StoredProcedures:
     REPORT_DASHBOARD_SALES_SUMMARY = "EXEC [Reports].[sp_Report_DashboardSalesSummary] @StartDate=?, @EndDate=?"
     REPORT_TOTAL_RECEIVABLES = "EXEC [Reports].[sp_Report_TotalReceivables]"
     REPORT_INVENTORY_SUMMARY = "EXEC [Reports].[sp_Report_InventorySummary]"
-    REPORT_PRODUCT_PROFITS = "EXEC [Reports].[sp_Report_ProductProfits] @StartDate=?, @EndDate=?, @OrderBy=?"
+    REPORT_PRODUCT_PROFITS = "EXEC [Reports].[sp_Report_ProductProfits] @StartDate=?, @EndDate=?, @OrderBy=?, @WarehouseID=?, @GroupByWarehouse=?"
     REPORT_INVOICE_PROFITS = "EXEC [Reports].[sp_Report_InvoiceProfits] @StartDate=?, @EndDate=?"
     REPORT_SALES_TRENDS = "EXEC [Reports].[sp_Report_SalesTrends] @StartDate=?, @EndDate=?, @PeriodType=?"
     REPORT_SALES_SUMMARY_BY_PERIOD = "EXEC [Reports].[sp_Report_SalesSummaryByPeriod] @StartDate=?, @EndDate=?, @PeriodType=?"

@@ -1,27 +1,34 @@
 <UserControl x:Class="Controls.EndOfServiceRowControl"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:helpers="clr-namespace:Vegtablity.Helpers"
              FontFamily="pack://application:,,,/Resources/Fonts/#Cairo, Cairo"
              HorizontalAlignment="Stretch">
 
     <UserControl.Resources>
-        <Style x:Key="RowActionBtnStyle" TargetType="Button">
-            <Setter Property="Height" Value="28"/>
-            <Setter Property="Padding" Value="8,2"/>
-            <Setter Property="FontSize" Value="11"/>
-            <Setter Property="FontWeight" Value="Bold"/>
+        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+        <Style x:Key="HistoryCardIconButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="28"/>
+            <Setter Property="Height" Value="26"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="ToolTip" Value="{Binding Tag, RelativeSource={RelativeSource Self}}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="btnBorder" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                        <Border x:Name="BtnBg" Background="{TemplateBinding Background}" CornerRadius="6">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="btnBorder" Property="Opacity" Value="0.85"/>
+                                <Setter TargetName="BtnBg" Property="Opacity" Value="0.85"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="BtnBg" Property="Opacity" Value="0.7"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -30,95 +37,94 @@
         </Style>
     </UserControl.Resources>
 
-    <Border x:Name="MainRowBorder" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,4" SnapsToDevicePixels="True">
-        <Border.Effect>
-            <DropShadowEffect Color="#000000" Opacity="0.03" BlurRadius="4" ShadowDepth="1"/>
-        </Border.Effect>
-
-        <Grid VerticalAlignment="Center">
+    <!-- Standard History Card Layout (Rule 7.8) -->
+    <Border BorderBrush="#E2E8F0" BorderThickness="1" Padding="12,10" Margin="0" Background="#F8FAFC" CornerRadius="8" HorizontalAlignment="Stretch">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
             <Grid.ColumnDefinitions>
-                <!-- 0: Employee Code -->
-                <ColumnDefinition Width="80"/>
-                <!-- 1: Employee Name & Dept -->
-                <ColumnDefinition Width="1.3*" MinWidth="135"/>
-                <!-- 2: End Date & Duration -->
-                <ColumnDefinition Width="1.4*" MinWidth="150"/>
-                <!-- 3: Departure Reason Badge -->
-                <ColumnDefinition Width="105"/>
-                <!-- 4: Indemnity Amount -->
-                <ColumnDefinition Width="90"/>
-                <!-- 5: Leave Compensation -->
-                <ColumnDefinition Width="85"/>
-                <!-- 6: Deductions -->
-                <ColumnDefinition Width="80"/>
-                <!-- 7: Net Settlement Amount -->
-                <ColumnDefinition Width="105"/>
-                <!-- 8: Print Action Button -->
+                <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
 
-            <!-- 0: Employee Code Badge -->
-            <Border Grid.Column="0" Background="#F1F5F9" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="6" Padding="6,3" HorizontalAlignment="Left" VerticalAlignment="Center">
-                <TextBlock Text="{Binding EmployeeCode}" FontWeight="Bold" FontSize="11.5" Foreground="#334155"/>
-            </Border>
-
-            <!-- 1: Employee Name & Dept -->
-            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="6,0">
-                <TextBlock Text="{Binding EmployeeName}" FontWeight="Bold" FontSize="13" Foreground="#0F172A" TextTrimming="CharacterEllipsis"/>
-                <TextBlock Text="{Binding Department}" FontSize="11" Foreground="#64748B" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
-            </StackPanel>
-
-            <!-- 2: End Date & Duration -->
-            <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="6,0">
+            <!-- Top-Right (RTL Start): Settlement #ID + CreatedAt | Dedicated User & Device Line -->
+            <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,8,0">
                 <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="تاريخ النهاية: " FontSize="10.5" Foreground="#64748B"/>
-                    <TextBlock Text="{Binding EndDate, StringFormat=\{0:yyyy/MM/dd\}}" FontSize="11.5" FontWeight="SemiBold" Foreground="#1E293B"/>
+                    <TextBlock Text="{Binding SettlementID, StringFormat='#{0}'}" FontWeight="Bold" Foreground="#0284C7" FontSize="12" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding CreatedAt, StringFormat='dd/MM/yyyy HH:mm'}" FontSize="11" Foreground="#64748B" VerticalAlignment="Center"/>
                 </StackPanel>
-                <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="4" Padding="6,1" HorizontalAlignment="Left" Margin="0,2,0,0">
-                    <TextBlock Text="{Binding DurationDescription}" FontSize="10" FontWeight="Bold" Foreground="#0284C7"/>
-                </Border>
+                <TextBlock Text="{Binding CardUserDeviceText}" Foreground="#475569" FontSize="11" FontWeight="SemiBold"
+                           Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
             </StackPanel>
 
-            <!-- 3: Departure Reason Badge -->
-            <Border x:Name="ReasonBadge" Grid.Column="3" CornerRadius="6" Padding="8,3" HorizontalAlignment="Center" VerticalAlignment="Center">
-                <TextBlock x:Name="ReasonText" FontSize="11" FontWeight="Bold" TextAlignment="Center"/>
-            </Border>
-
-            <!-- 4: Indemnity Amount -->
-            <StackPanel Grid.Column="4" VerticalAlignment="Center" HorizontalAlignment="Center">
-                <TextBlock Text="{Binding IndemnityAmount, StringFormat=\{0:N3\}}" FontSize="12.5" FontWeight="Bold" Foreground="#1E293B" TextAlignment="Center"/>
-                <TextBlock Text="مكافأة" FontSize="9.5" Foreground="#64748B" TextAlignment="Center"/>
-            </StackPanel>
-
-            <!-- 5: Leave Compensation -->
-            <StackPanel Grid.Column="5" VerticalAlignment="Center" HorizontalAlignment="Center">
-                <TextBlock Text="{Binding UnpaidLeaveCompensation, StringFormat=\{0:N3\}}" FontSize="12.5" FontWeight="Bold" Foreground="#D97706" TextAlignment="Center"/>
-                <TextBlock Text="بدل إجازة" FontSize="9.5" Foreground="#64748B" TextAlignment="Center"/>
-            </StackPanel>
-
-            <!-- 6: Deductions -->
-            <StackPanel Grid.Column="6" VerticalAlignment="Center" HorizontalAlignment="Center">
-                <TextBlock Text="{Binding DeductionsLoans, StringFormat=\{0:N3\}}" FontSize="12" FontWeight="Bold" Foreground="#DC2626" TextAlignment="Center"/>
-                <TextBlock Text="خصومات" FontSize="9.5" Foreground="#64748B" TextAlignment="Center"/>
-            </StackPanel>
-
-            <!-- 7: Net Settlement Amount -->
-            <Border Grid.Column="7" Background="#ECFDF5" BorderBrush="#A7F3D0" BorderThickness="1" CornerRadius="6" Padding="6,4" HorizontalAlignment="Center" VerticalAlignment="Center">
-                <TextBlock Text="{Binding NetSettlementAmount, StringFormat=\{0:N3\}}" FontSize="13.5" FontWeight="ExtraBold" Foreground="#059669" TextAlignment="Center"/>
-            </Border>
-
-            <!-- 8: Print Action Button -->
-            <StackPanel Grid.Column="8" Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,0,0">
-                <Button Style="{StaticResource RowActionBtnStyle}"
-                        Background="#0EA5E9" BorderBrush="#0284C7" Foreground="White"
-                        ToolTip="طباعة نموذج تصفية نهاية الخدمة والمخالصة"
-                        Tag="طباعة المخالصة"
-                        Click="PrintSettlement_Click">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="🖨️" FontSize="11" Margin="0,0,4,0"/>
-                        <TextBlock Text="المخالصة" FontSize="10.5"/>
-                    </StackPanel>
+            <!-- Top-Left (RTL End): Icon Actions Only (No Status Text Badges - Rule 7.7 & 7.8) -->
+            <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
+                <Button Tag="اعتماد نهائي لتصفية نهاية الخدمة (لا يمكن التراجع بعد الاعتماد)"
+                        Style="{StaticResource HistoryCardIconButtonStyle}"
+                        Background="#DCFCE7" Margin="0,0,4,0"
+                        Visibility="{Binding CanCardApproveVisible, Converter={StaticResource BoolToVis}}"
+                        Click="ApproveSettlement_Click">
+                    <Path Width="15" Height="15" Stretch="Uniform" Fill="#16A34A"
+                          Data="M12,2C6.48,2 2,6.48 2,12C2,17.52 6.48,22 12,22C17.52,22 22,17.52 22,12C22,6.48 17.52,2 12,2ZM10,17L5,12L6.41,10.59L10,14.17L17.59,6.58L19,8L10,17Z"/>
                 </Button>
+                <Button Content="🗑️" Tag="حذف المسودة"
+                        Style="{StaticResource HistoryCardIconButtonStyle}"
+                        Background="#FEE2E2" Foreground="#DC2626" Margin="0,0,4,0"
+                        Visibility="{Binding CanCardDeleteVisible, Converter={StaticResource BoolToVis}}"
+                        Click="DeleteSettlement_Click"/>
+                <Button Content="🖨️" Tag="طباعة نموذج مخالصة نهاية الخدمة"
+                        Style="{StaticResource HistoryCardIconButtonStyle}"
+                        Background="#E0F2FE" Foreground="#0284C7"
+                        Visibility="{Binding CanCardPrintVisible, Converter={StaticResource BoolToVis}}"
+                        Click="PrintSettlement_Click"/>
+            </StackPanel>
+
+            <!-- Bottom Details: Employee + Reason/Date + Optional Notes + Dedicated Financial Line -->
+            <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Margin="0,7,0,0">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding EmployeeName}" FontWeight="Bold" FontSize="13" Foreground="#0F172A" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding EmployeeCode, StringFormat=' [{0}]'}" FontSize="11.5" Foreground="#64748B" Margin="4,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <TextBlock Grid.Column="1" FontSize="11" FontWeight="SemiBold" Foreground="#0369A1" VerticalAlignment="Center" Margin="8,0,0,0">
+                        <TextBlock.Text>
+                            <MultiBinding StringFormat="{}{0} • {1:dd/MM/yyyy}">
+                                <Binding Path="DepartureReasonArabic"/>
+                                <Binding Path="EndDate"/>
+                            </MultiBinding>
+                        </TextBlock.Text>
+                    </TextBlock>
+                </Grid>
+
+                <TextBlock Text="{Binding Notes, StringFormat='📝 {0}'}" FontSize="11" Foreground="#64748B"
+                           TextTrimming="CharacterEllipsis" Margin="0,3,0,0"
+                           Visibility="{Binding HasNotes, Converter={StaticResource BoolToVis}}"/>
+
+                <Grid Margin="0,5,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="صافي المستحق: " Foreground="#64748B" FontSize="11.5" VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding NetSettlementAmount, StringFormat={}{0:N3}}" FontWeight="Black" Foreground="#059669" FontSize="13.5" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <TextBlock Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="10.5" Foreground="#64748B">
+                        <TextBlock.Text>
+                            <MultiBinding StringFormat="مكافأة: {0:N3} | إجازات: {1:N3} | خصومات: {2:N3}">
+                                <Binding Path="IndemnityAmount"/>
+                                <Binding Path="UnpaidLeaveCompensation"/>
+                                <Binding Path="DeductionsLoans"/>
+                            </MultiBinding>
+                        </TextBlock.Text>
+                    </TextBlock>
+                </Grid>
             </StackPanel>
         </Grid>
     </Border>

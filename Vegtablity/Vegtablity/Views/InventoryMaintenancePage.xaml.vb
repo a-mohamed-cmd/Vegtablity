@@ -18,6 +18,7 @@ Namespace Views
         Private ReadOnly _syncAllHandler As EventHandler = Sub(s, ev) SyncAllDropdownTexts()
         Private ReadOnly _syncOldHandler As EventHandler = Sub(s, ev) SyncOldSwapDropdownText()
         Private ReadOnly _navRecipeHandler As EventHandler(Of (ProductID As Integer, ProductName As String)) = Sub(s, info) OpenRecipePageForProduct(info.ProductID, info.ProductName)
+        Private ReadOnly _exportGridHandler As EventHandler(Of (TableKey As String, Format As String, Title As String)) = Sub(s, req) ExportMaintenanceGrid(req.TableKey, req.Format, req.Title)
 
         Private Sub Page_Loaded(sender As Object, e As RoutedEventArgs)
             Dim vm = TryCast(Me.DataContext, InventoryMaintenanceViewModel)
@@ -28,12 +29,32 @@ Namespace Views
             AddHandler vm.SyncOldSwapDropdownRequested, _syncOldHandler
             RemoveHandler vm.NavigateToRecipeForProductRequested, _navRecipeHandler
             AddHandler vm.NavigateToRecipeForProductRequested, _navRecipeHandler
+            RemoveHandler vm.ExportGridRequested, _exportGridHandler
+            AddHandler vm.ExportGridRequested, _exportGridHandler
 
             If _hasLoadedOnce Then
                 vm.RefreshAfterReturnFromRecipe()
             Else
                 _hasLoadedOnce = True
                 SyncAllDropdownTexts()
+            End If
+        End Sub
+
+        Private Sub ExportMaintenanceGrid(tableKey As String, format As String, title As String)
+            Dim targetGrid As DataGrid = Nothing
+            Select Case tableKey
+                Case "Unassigned" : targetGrid = UnassignedDataGrid
+                Case "Negative" : targetGrid = NegativeStockDataGrid
+                Case "SwapPreview" : targetGrid = SwapPreviewDataGrid
+                Case "Integrity" : targetGrid = IntegrityIssuesDataGrid
+                Case "Audit" : targetGrid = AuditLogsDataGrid
+            End Select
+
+            If targetGrid Is Nothing Then Return
+            If String.Equals(format, "PDF", StringComparison.OrdinalIgnoreCase) Then
+                Helpers.ReportExporter.ExportDataGridToPdf(targetGrid, title)
+            Else
+                Helpers.ReportExporter.ExportDataGridToCsv(targetGrid, title)
             End If
         End Sub
 
@@ -56,6 +77,7 @@ Namespace Views
                 SetDropdownText(OldIngredientDropdown, If(vm.SelectedOldIngredient IsNot Nothing, vm.SelectedOldIngredient.DisplayText, Nothing))
                 SetDropdownText(ReplacementIngredientDropdown, If(vm.SelectedReplacementIngredient IsNot Nothing, vm.SelectedReplacementIngredient.DisplayText, Nothing))
                 SetDropdownText(IssueFilterDropdown, If(vm.SelectedIssueFilter IsNot Nothing, vm.SelectedIssueFilter.DisplayText, Nothing))
+                SetDropdownText(AuditActionFilterDropdown, If(vm.SelectedAuditActionFilter IsNot Nothing, vm.SelectedAuditActionFilter.DisplayText, Nothing))
             End Sub), DispatcherPriority.Loaded)
         End Sub
 
@@ -140,6 +162,17 @@ Namespace Views
             Dim vm = TryCast(Me.DataContext, InventoryMaintenanceViewModel)
             Dim item = TryCast(e, MaintenanceFilterOption)
             If vm IsNot Nothing AndAlso item IsNot Nothing Then vm.SelectedIssueFilter = item
+        End Sub
+
+        Private Sub AuditActionFilterDropdown_SearchChanged(sender As Object, e As String)
+            Dim vm = TryCast(Me.DataContext, InventoryMaintenanceViewModel)
+            If vm IsNot Nothing Then vm.FilterAuditActionOptions(e)
+        End Sub
+
+        Private Sub AuditActionFilterDropdown_ItemSelected(sender As Object, e As Object)
+            Dim vm = TryCast(Me.DataContext, InventoryMaintenanceViewModel)
+            Dim item = TryCast(e, MaintenanceFilterOption)
+            If vm IsNot Nothing AndAlso item IsNot Nothing Then vm.SelectedAuditActionFilter = item
         End Sub
     End Class
 End Namespace

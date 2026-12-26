@@ -23,32 +23,64 @@ Namespace Services
 
         Public Sub SaveCompanyInfo(info As CompanyInfo)
             Using conn As IDbConnection = _dbHelper.GetConnection()
-                conn.Execute(
-                    Helpers.StoredProcedures.SP_COMPANY_SETTINGS_SAVE,
-                    New With {
-                        .CompanyName = info.CompanyName,
-                        .Address = info.Address,
-                        .Phone = info.Phone,
-                        .Email = info.Email,
-                        .Logo = info.Logo,
-                        .CurrencySymbol = info.CurrencySymbol,
-                        .UnifiedPartnerSearch = info.UnifiedPartnerSearch,
-                        .UseDetailedInvoiceDesign = info.UseDetailedInvoiceDesign,
-                        .UseCustomInvoiceDesign = info.UseCustomInvoiceDesign,
-                        .ProductionMode = info.ProductionMode,
-                        .EnableDailyOrders = info.EnableDailyOrders,
-                        .DeliverySystemMode = info.DeliverySystemMode,
-                        .EnableSalesDiscounts = info.EnableSalesDiscounts,
-                        .EnableHR = info.EnableHR,
-                        .EnableTapIntegration = info.EnableTapIntegration,
-                        .EnableMyFatoorahIntegration = info.EnableMyFatoorahIntegration,
-                        .EnableUPaymentsIntegration = info.EnableUPaymentsIntegration,
-                        .EnableTalabatIntegration = info.EnableTalabatIntegration,
-                        .EnableJahezIntegration = info.EnableJahezIntegration,
-                        .PromptSendPaymentLinkOnSave = info.PromptSendPaymentLinkOnSave
-                    },
-                    commandType:=CommandType.StoredProcedure
-                )
+                Dim p = New With {
+                    .CompanyName = info.CompanyName,
+                    .Address = info.Address,
+                    .Phone = info.Phone,
+                    .Email = info.Email,
+                    .Logo = info.Logo,
+                    .CurrencySymbol = info.CurrencySymbol,
+                    .UnifiedPartnerSearch = info.UnifiedPartnerSearch,
+                    .UseDetailedInvoiceDesign = info.UseDetailedInvoiceDesign,
+                    .UseCustomInvoiceDesign = info.UseCustomInvoiceDesign,
+                    .ProductionMode = info.ProductionMode,
+                    .EnableDailyOrders = info.EnableDailyOrders,
+                    .DeliverySystemMode = info.DeliverySystemMode,
+                    .EnableSalesDiscounts = info.EnableSalesDiscounts,
+                    .EnableHR = info.EnableHR,
+                    .EnableTapIntegration = info.EnableTapIntegration,
+                    .EnableMyFatoorahIntegration = info.EnableMyFatoorahIntegration,
+                    .EnableUPaymentsIntegration = info.EnableUPaymentsIntegration,
+                    .EnableTalabatIntegration = info.EnableTalabatIntegration,
+                    .EnableJahezIntegration = info.EnableJahezIntegration,
+                    .PromptSendPaymentLinkOnSave = info.PromptSendPaymentLinkOnSave,
+                    .EnableReportSignatures = info.EnableReportSignatures,
+                    .ReportSignaturesJson = info.ReportSignaturesJson
+                }
+                Try
+                    conn.Execute(
+                        Helpers.StoredProcedures.SP_COMPANY_SETTINGS_SAVE,
+                        p,
+                        commandType:=CommandType.StoredProcedure
+                    )
+                Catch ex As Global.System.Data.SqlClient.SqlException When ex.Number = 8145
+                    conn.Execute(
+                        Helpers.StoredProcedures.SP_COMPANY_SETTINGS_SAVE,
+                        New With {
+                            .CompanyName = info.CompanyName,
+                            .Address = info.Address,
+                            .Phone = info.Phone,
+                            .Email = info.Email,
+                            .Logo = info.Logo,
+                            .CurrencySymbol = info.CurrencySymbol,
+                            .UnifiedPartnerSearch = info.UnifiedPartnerSearch,
+                            .UseDetailedInvoiceDesign = info.UseDetailedInvoiceDesign,
+                            .UseCustomInvoiceDesign = info.UseCustomInvoiceDesign,
+                            .ProductionMode = info.ProductionMode,
+                            .EnableDailyOrders = info.EnableDailyOrders,
+                            .DeliverySystemMode = info.DeliverySystemMode,
+                            .EnableSalesDiscounts = info.EnableSalesDiscounts,
+                            .EnableHR = info.EnableHR,
+                            .EnableTapIntegration = info.EnableTapIntegration,
+                            .EnableMyFatoorahIntegration = info.EnableMyFatoorahIntegration,
+                            .EnableUPaymentsIntegration = info.EnableUPaymentsIntegration,
+                            .EnableTalabatIntegration = info.EnableTalabatIntegration,
+                            .EnableJahezIntegration = info.EnableJahezIntegration,
+                            .PromptSendPaymentLinkOnSave = info.PromptSendPaymentLinkOnSave
+                        },
+                        commandType:=CommandType.StoredProcedure
+                    )
+                End Try
             End Using
             RaiseEvent CompanyInfoChanged(Me, EventArgs.Empty)
             Helpers.SetupReadinessHub.NotifySettingsChanged("CompanyInfo")

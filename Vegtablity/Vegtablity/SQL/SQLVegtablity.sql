@@ -42640,3 +42640,5851 @@ BEGIN
     END
 END
 GO
+
+
+-- ============================================================================
+-- تطوير نظام إنهاء الخدمات إلى مرحلتين (مسودة -> اعتماد نهائي غير قابل للتراجع)
+-- مع ربطه بمسير الرواتب + فهارس الأداء + SQL MVVM (Sub-SPs + Trigger + Savepoint)
+-- التاريخ: 2026-12-23
+-- ============================================================================
+
+-- 1) إضافة أعمدة التتبع والاعتماد إلى [HR].[EndOfServiceSettlements]
+IF COL_LENGTH('[HR].[EndOfServiceSettlements]', 'UserID') IS NULL
+    ALTER TABLE [HR].[EndOfServiceSettlements] ADD [UserID] INT NULL;
+GO
+IF COL_LENGTH('[HR].[EndOfServiceSettlements]', 'UserName') IS NULL
+    ALTER TABLE [HR].[EndOfServiceSettlements] ADD [UserName] NVARCHAR(150) NULL;
+GO
+IF COL_LENGTH('[HR].[EndOfServiceSettlements]', 'DeviceName') IS NULL
+    ALTER TABLE [HR].[EndOfServiceSettlements] ADD [DeviceName] NVARCHAR(120) NULL;
+GO
+IF COL_LENGTH('[HR].[EndOfServiceSettlements]', 'ApprovedAt') IS NULL
+    ALTER TABLE [HR].[EndOfServiceSettlements] ADD [ApprovedAt] DATETIME NULL;
+GO
+IF COL_LENGTH('[HR].[EndOfServiceSettlements]', 'UpdatedAt') IS NULL
+    ALTER TABLE [HR].[EndOfServiceSettlements] ADD [UpdatedAt] DATETIME NULL;
+GO
+
+-- تحديث السجلات التاريخية المعتمدة مسبقاً التي لا تحتوي على ApprovedAt / UserName
+UPDATE [HR].[EndOfServiceSettlements]
+SET ApprovedAt = COALESCE(ApprovedAt, CreatedAt),
+    UserName = COALESCE(NULLIF(LTRIM(RTRIM(UserName)), N''), NULLIF(LTRIM(RTRIM(ApprovedBy)), N''), N'النظام')
+WHERE Status IN (N'Approved', N'Paid')
+  AND (ApprovedAt IS NULL OR UserName IS NULL);
+GO
+
+-- 2) الفهارس (Indexes) لتحسين أداء استعلامات نهاية الخدمة والرواتب والتنبيهات
+IF OBJECT_ID('[HR].[EndOfServiceSettlements]', 'U') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_EndOfService_Employee_Status_EndDate' AND object_id = OBJECT_ID('[HR].[EndOfServiceSettlements]'))
+BEGIN
+    CREATE NONCLUSTERED INDEX IX_EndOfService_Employee_Status_EndDate
+    ON [HR].[EndOfServiceSettlements] ([EmployeeID], [Status], [EndDate] DESC)
+    INCLUDE ([SettlementID], [NetSettlementAmount], [ApprovedAt], [UserName], [DeviceName]);
+END
+GO
+
+IF OBJECT_ID('[HR].[EndOfServiceSettlements]', 'U') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_EndOfService_Status_SettlementID' AND object_id = OBJECT_ID('[HR].[EndOfServiceSettlements]'))
+BEGIN
+    CREATE NONCLUSTERED INDEX IX_EndOfService_Status_SettlementID
+    ON [HR].[EndOfServiceSettlements] ([Status], [SettlementID] DESC)
+    INCLUDE ([EmployeeID], [EndDate], [NetSettlementAmount]);
+END
+GO
+
+IF OBJECT_ID('[HR].[Employees]', 'U') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Employees_Status_EndDate_HireDate' AND object_id = OBJECT_ID('[HR].[Employees]'))
+BEGIN
+    CREATE NONCLUSTERED INDEX IX_Employees_Status_EndDate_HireDate
+    ON [HR].[Employees] ([Status], [EndDate], [HireDate])
+    INCLUDE ([EmployeeCode], [FullName], [Department], [BasicSalary], [HousingAllowance], [TransportAllowance], [OtherAllowances]);
+END
+GO
+
+-- 3) Sub-SP: تطبيق تحديث حالة الموظف وتاريخ انتهاء خدمته عند الاعتماد النهائي فقط
+IF OBJECT_ID('[HR].[sp_EndOfService_OnApprove_ApplyEmployee_Sub]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_EndOfService_OnApprove_ApplyEmployee_Sub];
+GO
+CREATE PROCEDURE [HR].[sp_EndOfService_OnApprove_ApplyEmployee_Sub]
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF OBJECT_ID('tempdb..#TrgEosApproved') IS NULL
+        RETURN;
+
+    UPDATE E
+    SET E.Status = CASE WHEN A.DepartureReason = N'Resignation' THEN N'Resigned' ELSE N'Terminated' END,
+        E.EndDate = A.EndDate,
+        E.UpdatedAt = GETDATE(),
+        E.UpdatedBy = COALESCE(NULLIF(LTRIM(RTRIM(A.ApprovedBy)), N''), E.UpdatedBy)
+    FROM [HR].[Employees] E
+    INNER JOIN #TrgEosApproved A ON A.EmployeeID = E.EmployeeID;
+END
+GO
+
+-- 4) Trigger: حماية التسويات المعتمدة من أي تعديل أو حذف، وتحديث الموظف ذرياً عند الاعتماد
+IF OBJECT_ID('[HR].[trg_EndOfService_StatusChange]', 'TR') IS NOT NULL
+    DROP TRIGGER [HR].[trg_EndOfService_StatusChange];
+GO
+CREATE TRIGGER [HR].[trg_EndOfService_StatusChange]
+ON [HR].[EndOfServiceSettlements]
+AFTER INSERT, UPDATE, DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    -- منع أي تعديل أو حذف لتصفية نهاية خدمة تم اعتمادها نهائياً
+    IF EXISTS (SELECT 1 FROM deleted d WHERE d.Status IN (N'Approved', N'Paid'))
+    BEGIN
+        RAISERROR(N'لا يمكن تعديل أو حذف تصفية نهاية خدمة بعد اعتمادها نهائياً.', 16, 1);
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        RETURN;
+    END
+
+    -- معالجة الانتقال إلى حالة الاعتماد النهائي (Approved)
+    IF EXISTS (
+        SELECT 1
+        FROM inserted i
+        LEFT JOIN deleted d ON d.SettlementID = i.SettlementID
+        WHERE i.Status = N'Approved'
+          AND (d.SettlementID IS NULL OR ISNULL(d.Status, N'Draft') <> N'Approved')
+    )
+    BEGIN
+        -- منع اعتماد أكثر من تصفية نهاية خدمة لنفس الموظف
+        IF EXISTS (
+            SELECT 1
+            FROM inserted i
+            INNER JOIN [HR].[EndOfServiceSettlements] s ON s.EmployeeID = i.EmployeeID
+            WHERE i.Status = N'Approved'
+              AND s.Status IN (N'Approved', N'Paid')
+              AND s.SettlementID <> i.SettlementID
+        )
+        BEGIN
+            RAISERROR(N'توجد تصفية نهاية خدمة معتمدة مسبقاً لهذا الموظف ولا يمكن تكرار الاعتماد.', 16, 1);
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+            RETURN;
+        END
+
+        CREATE TABLE #TrgEosApproved (
+            SettlementID    INT NOT NULL,
+            EmployeeID      INT NOT NULL,
+            DepartureReason NVARCHAR(50) NOT NULL,
+            EndDate         DATE NOT NULL,
+            ApprovedBy      NVARCHAR(150) NULL
+        );
+
+        INSERT INTO #TrgEosApproved (SettlementID, EmployeeID, DepartureReason, EndDate, ApprovedBy)
+        SELECT i.SettlementID, i.EmployeeID, i.DepartureReason, i.EndDate, i.ApprovedBy
+        FROM inserted i
+        LEFT JOIN deleted d ON d.SettlementID = i.SettlementID
+        WHERE i.Status = N'Approved'
+          AND (d.SettlementID IS NULL OR ISNULL(d.Status, N'Draft') <> N'Approved');
+
+        EXEC [HR].[sp_EndOfService_OnApprove_ApplyEmployee_Sub];
+
+        IF OBJECT_ID('tempdb..#TrgEosApproved') IS NOT NULL
+            DROP TABLE #TrgEosApproved;
+    END
+END
+GO
+
+-- 5) Sub-SP: التحقق من أهلية حفظ أو تعديل مسودة نهاية الخدمة
+IF OBJECT_ID('[HR].[sp_EndOfService_ValidateDraft_Sub]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_EndOfService_ValidateDraft_Sub];
+GO
+CREATE PROCEDURE [HR].[sp_EndOfService_ValidateDraft_Sub]
+    @SettlementID INT,
+    @EmployeeID   INT,
+    @HireDate     DATE,
+    @EndDate      DATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF @EmployeeID IS NULL OR @EmployeeID <= 0
+       OR NOT EXISTS (SELECT 1 FROM [HR].[Employees] WHERE EmployeeID = @EmployeeID)
+    BEGIN
+        RAISERROR(N'يرجى اختيار موظف صالح مسجل في النظام.', 16, 1);
+        RETURN;
+    END
+
+    IF @EndDate < @HireDate
+    BEGIN
+        RAISERROR(N'تاريخ نهاية الخدمة لا يمكن أن يسبق تاريخ التعيين.', 16, 1);
+        RETURN;
+    END
+
+    IF ISNULL(@SettlementID, 0) > 0
+    BEGIN
+        DECLARE @CurrentStatus NVARCHAR(50);
+        SELECT @CurrentStatus = Status
+        FROM [HR].[EndOfServiceSettlements]
+        WHERE SettlementID = @SettlementID;
+
+        IF @CurrentStatus IS NULL
+        BEGIN
+            RAISERROR(N'سجل تصفية نهاية الخدمة غير موجود.', 16, 1);
+            RETURN;
+        END
+
+        IF @CurrentStatus IN (N'Approved', N'Paid')
+        BEGIN
+            RAISERROR(N'تم اعتماد تصفية نهاية الخدمة نهائياً ولا يمكن تعديلها.', 16, 1);
+            RETURN;
+        END
+    END
+
+    IF EXISTS (
+        SELECT 1
+        FROM [HR].[EndOfServiceSettlements]
+        WHERE EmployeeID = @EmployeeID
+          AND Status IN (N'Approved', N'Paid')
+          AND SettlementID <> ISNULL(@SettlementID, 0)
+    )
+    BEGIN
+        RAISERROR(N'توجد تصفية نهاية خدمة معتمدة مسبقاً لهذا الموظف.', 16, 1);
+        RETURN;
+    END
+END
+GO
+
+-- 6) Sub-SP + Coordinator: حفظ مسودة نهاية الخدمة (المرحلة الأولى فقط — Status = 'Draft')
+IF OBJECT_ID('[HR].[sp_EndOfService_SaveDraft_Sub]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_EndOfService_SaveDraft_Sub];
+GO
+CREATE PROCEDURE [HR].[sp_EndOfService_SaveDraft_Sub]
+    @SettlementID            INT OUTPUT,
+    @EmployeeID              INT,
+    @HireDate                DATE,
+    @EndDate                 DATE,
+    @ServiceYears            INT,
+    @ServiceMonths           INT,
+    @ServiceDays             INT,
+    @DepartureReason         NVARCHAR(50),
+    @LastBasicSalary         DECIMAL(18, 3),
+    @LastAllowances          DECIMAL(18, 3),
+    @IndemnityAmount         DECIMAL(18, 3),
+    @UnpaidLeaveBalanceDays  DECIMAL(5, 2),
+    @UnpaidLeaveCompensation DECIMAL(18, 3),
+    @OtherEntitlements       DECIMAL(18, 3),
+    @DeductionsLoans         DECIMAL(18, 3),
+    @NetSettlementAmount     DECIMAL(18, 3),
+    @Notes                   NVARCHAR(MAX) = NULL,
+    @UserID                  INT = NULL,
+    @UserName                NVARCHAR(150) = NULL,
+    @DeviceName              NVARCHAR(120) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    EXEC [HR].[sp_EndOfService_ValidateDraft_Sub]
+         @SettlementID = @SettlementID,
+         @EmployeeID   = @EmployeeID,
+         @HireDate     = @HireDate,
+         @EndDate      = @EndDate;
+
+    DECLARE @CleanUser NVARCHAR(150) = NULLIF(LTRIM(RTRIM(ISNULL(@UserName, N''))), N'');
+    DECLARE @CleanDevice NVARCHAR(120) = NULLIF(LTRIM(RTRIM(ISNULL(@DeviceName, N''))), N'');
+
+    IF ISNULL(@SettlementID, 0) > 0
+    BEGIN
+        UPDATE [HR].[EndOfServiceSettlements]
+        SET EmployeeID              = @EmployeeID,
+            HireDate                = @HireDate,
+            EndDate                 = @EndDate,
+            ServiceYears            = @ServiceYears,
+            ServiceMonths           = @ServiceMonths,
+            ServiceDays             = @ServiceDays,
+            DepartureReason         = @DepartureReason,
+            LastBasicSalary         = @LastBasicSalary,
+            LastAllowances          = @LastAllowances,
+            IndemnityAmount         = @IndemnityAmount,
+            UnpaidLeaveBalanceDays  = @UnpaidLeaveBalanceDays,
+            UnpaidLeaveCompensation = @UnpaidLeaveCompensation,
+            OtherEntitlements       = @OtherEntitlements,
+            DeductionsLoans         = @DeductionsLoans,
+            NetSettlementAmount     = @NetSettlementAmount,
+            Status                  = N'Draft',
+            Notes                   = @Notes,
+            UserID                  = COALESCE(@UserID, UserID),
+            UserName                = COALESCE(@CleanUser, UserName),
+            DeviceName              = COALESCE(@CleanDevice, DeviceName),
+            UpdatedAt               = GETDATE()
+        WHERE SettlementID = @SettlementID;
+    END
+    ELSE
+    BEGIN
+        INSERT INTO [HR].[EndOfServiceSettlements]
+        (
+            EmployeeID, HireDate, EndDate, ServiceYears, ServiceMonths, ServiceDays,
+            DepartureReason, LastBasicSalary, LastAllowances, IndemnityAmount,
+            UnpaidLeaveBalanceDays, UnpaidLeaveCompensation, OtherEntitlements,
+            DeductionsLoans, NetSettlementAmount, Status, Notes, ApprovedBy,
+            UserID, UserName, DeviceName, CreatedAt, UpdatedAt
+        )
+        VALUES
+        (
+            @EmployeeID, @HireDate, @EndDate, @ServiceYears, @ServiceMonths, @ServiceDays,
+            @DepartureReason, @LastBasicSalary, @LastAllowances, @IndemnityAmount,
+            @UnpaidLeaveBalanceDays, @UnpaidLeaveCompensation, @OtherEntitlements,
+            @DeductionsLoans, @NetSettlementAmount, N'Draft', @Notes, NULL,
+            @UserID, @CleanUser, @CleanDevice, GETDATE(), GETDATE()
+        );
+
+        SET @SettlementID = SCOPE_IDENTITY();
+    END
+END
+GO
+
+IF OBJECT_ID('[HR].[sp_EndOfService_Save]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_EndOfService_Save];
+GO
+CREATE PROCEDURE [HR].[sp_EndOfService_Save]
+    @SettlementID            INT OUTPUT,
+    @EmployeeID              INT,
+    @HireDate                DATE,
+    @EndDate                 DATE,
+    @ServiceYears            INT,
+    @ServiceMonths           INT,
+    @ServiceDays             INT,
+    @DepartureReason         NVARCHAR(50),
+    @LastBasicSalary         DECIMAL(18, 3),
+    @LastAllowances          DECIMAL(18, 3),
+    @IndemnityAmount         DECIMAL(18, 3),
+    @UnpaidLeaveBalanceDays  DECIMAL(5, 2),
+    @UnpaidLeaveCompensation DECIMAL(18, 3),
+    @OtherEntitlements       DECIMAL(18, 3),
+    @DeductionsLoans         DECIMAL(18, 3),
+    @NetSettlementAmount     DECIMAL(18, 3),
+    @Status                  NVARCHAR(50) = N'Draft',
+    @Notes                   NVARCHAR(MAX) = NULL,
+    @ApprovedBy              NVARCHAR(100) = NULL,
+    @UserID                  INT = NULL,
+    @UserName                NVARCHAR(150) = NULL,
+    @DeviceName              NVARCHAR(120) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @OwnTran BIT = 0;
+    DECLARE @EffectiveUser NVARCHAR(150) = COALESCE(NULLIF(LTRIM(RTRIM(ISNULL(@UserName, N''))), N''), NULLIF(LTRIM(RTRIM(ISNULL(@ApprovedBy, N''))), N''));
+
+    BEGIN TRY
+        IF @@TRANCOUNT = 0
+        BEGIN
+            BEGIN TRANSACTION;
+            SET @OwnTran = 1;
+        END
+        ELSE
+        BEGIN
+            SAVE TRANSACTION SP_EosSave_Savepoint;
+        END
+
+        EXEC [HR].[sp_EndOfService_SaveDraft_Sub]
+             @SettlementID            = @SettlementID OUTPUT,
+             @EmployeeID              = @EmployeeID,
+             @HireDate                = @HireDate,
+             @EndDate                 = @EndDate,
+             @ServiceYears            = @ServiceYears,
+             @ServiceMonths           = @ServiceMonths,
+             @ServiceDays             = @ServiceDays,
+             @DepartureReason         = @DepartureReason,
+             @LastBasicSalary         = @LastBasicSalary,
+             @LastAllowances          = @LastAllowances,
+             @IndemnityAmount         = @IndemnityAmount,
+             @UnpaidLeaveBalanceDays  = @UnpaidLeaveBalanceDays,
+             @UnpaidLeaveCompensation = @UnpaidLeaveCompensation,
+             @OtherEntitlements       = @OtherEntitlements,
+             @DeductionsLoans         = @DeductionsLoans,
+             @NetSettlementAmount     = @NetSettlementAmount,
+             @Notes                   = @Notes,
+             @UserID                  = @UserID,
+             @UserName                = @EffectiveUser,
+             @DeviceName              = @DeviceName;
+
+        IF @OwnTran = 1 COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @OwnTran = 1 AND @@TRANCOUNT > 0
+            ROLLBACK TRANSACTION;
+        ELSE IF @OwnTran = 0 AND XACT_STATE() = 1
+            ROLLBACK TRANSACTION SP_EosSave_Savepoint;
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        RAISERROR(@ErrMsg, 16, 1);
+    END CATCH
+END
+GO
+
+-- 7) Sub-SP + Coordinator: الاعتماد النهائي لتصفية نهاية الخدمة (المرحلة الثانية — غير قابل للتراجع)
+IF OBJECT_ID('[HR].[sp_EndOfService_Approve_Sub]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_EndOfService_Approve_Sub];
+GO
+CREATE PROCEDURE [HR].[sp_EndOfService_Approve_Sub]
+    @SettlementID INT,
+    @ApprovedBy   NVARCHAR(150) = NULL,
+    @UserID       INT = NULL,
+    @DeviceName   NVARCHAR(120) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF ISNULL(@SettlementID, 0) <= 0
+    BEGIN
+        RAISERROR(N'يرجى حفظ تصفية نهاية الخدمة أولاً كمسودة قبل الاعتماد.', 16, 1);
+        RETURN;
+    END
+
+    DECLARE @Status NVARCHAR(50);
+    DECLARE @EmpID INT;
+    SELECT @Status = Status, @EmpID = EmployeeID
+    FROM [HR].[EndOfServiceSettlements]
+    WHERE SettlementID = @SettlementID;
+
+    IF @Status IS NULL
+    BEGIN
+        RAISERROR(N'تصفية نهاية الخدمة المطلوب اعتمادها غير موجودة.', 16, 1);
+        RETURN;
+    END
+
+    IF @Status IN (N'Approved', N'Paid')
+    BEGIN
+        RAISERROR(N'تم اعتماد هذه التصفية نهائياً مسبقاً.', 16, 1);
+        RETURN;
+    END
+
+    IF EXISTS (
+        SELECT 1
+        FROM [HR].[EndOfServiceSettlements]
+        WHERE EmployeeID = @EmpID
+          AND Status IN (N'Approved', N'Paid')
+          AND SettlementID <> @SettlementID
+    )
+    BEGIN
+        RAISERROR(N'توجد تصفية معتمدة أخرى لنفس الموظف بالفعل.', 16, 1);
+        RETURN;
+    END
+
+    DECLARE @CleanApprovedBy NVARCHAR(150) = NULLIF(LTRIM(RTRIM(ISNULL(@ApprovedBy, N''))), N'');
+    DECLARE @CleanDevice NVARCHAR(120) = NULLIF(LTRIM(RTRIM(ISNULL(@DeviceName, N''))), N'');
+
+    UPDATE [HR].[EndOfServiceSettlements]
+    SET Status     = N'Approved',
+        ApprovedBy = COALESCE(@CleanApprovedBy, UserName, N'النظام'),
+        ApprovedAt = GETDATE(),
+        UserID     = COALESCE(@UserID, UserID),
+        DeviceName = COALESCE(@CleanDevice, DeviceName),
+        UpdatedAt  = GETDATE()
+    WHERE SettlementID = @SettlementID;
+END
+GO
+
+IF OBJECT_ID('[HR].[sp_EndOfService_Approve]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_EndOfService_Approve];
+GO
+CREATE PROCEDURE [HR].[sp_EndOfService_Approve]
+    @SettlementID INT,
+    @ApprovedBy   NVARCHAR(150) = NULL,
+    @UserID       INT = NULL,
+    @DeviceName   NVARCHAR(120) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @OwnTran BIT = 0;
+
+    BEGIN TRY
+        IF @@TRANCOUNT = 0
+        BEGIN
+            BEGIN TRANSACTION;
+            SET @OwnTran = 1;
+        END
+        ELSE
+        BEGIN
+            SAVE TRANSACTION SP_EosApprove_Savepoint;
+        END
+
+        EXEC [HR].[sp_EndOfService_Approve_Sub]
+             @SettlementID = @SettlementID,
+             @ApprovedBy   = @ApprovedBy,
+             @UserID       = @UserID,
+             @DeviceName   = @DeviceName;
+
+        IF @OwnTran = 1 COMMIT TRANSACTION;
+
+        SELECT @SettlementID AS SettlementID, N'Approved' AS Status;
+    END TRY
+    BEGIN CATCH
+        IF @OwnTran = 1 AND @@TRANCOUNT > 0
+            ROLLBACK TRANSACTION;
+        ELSE IF @OwnTran = 0 AND XACT_STATE() = 1
+            ROLLBACK TRANSACTION SP_EosApprove_Savepoint;
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        RAISERROR(@ErrMsg, 16, 1);
+    END CATCH
+END
+GO
+
+-- 8) Sub-SP + Coordinator: حذف مسودة نهاية الخدمة (مسموح للمسودات فقط)
+IF OBJECT_ID('[HR].[sp_EndOfService_Delete_Sub]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_EndOfService_Delete_Sub];
+GO
+CREATE PROCEDURE [HR].[sp_EndOfService_Delete_Sub]
+    @SettlementID INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF ISNULL(@SettlementID, 0) <= 0
+    BEGIN
+        RAISERROR(N'يرجى تحديد تصفية صالحة للحذف.', 16, 1);
+        RETURN;
+    END
+
+    DECLARE @Status NVARCHAR(50);
+    SELECT @Status = Status
+    FROM [HR].[EndOfServiceSettlements]
+    WHERE SettlementID = @SettlementID;
+
+    IF @Status IS NULL
+    BEGIN
+        RAISERROR(N'سجل تصفية نهاية الخدمة غير موجود.', 16, 1);
+        RETURN;
+    END
+
+    IF @Status IN (N'Approved', N'Paid')
+    BEGIN
+        RAISERROR(N'لا يمكن حذف تصفية نهاية خدمة معتمدة نهائياً.', 16, 1);
+        RETURN;
+    END
+
+    DELETE FROM [HR].[EndOfServiceSettlements]
+    WHERE SettlementID = @SettlementID;
+END
+GO
+
+IF OBJECT_ID('[HR].[sp_EndOfService_Delete]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_EndOfService_Delete];
+GO
+CREATE PROCEDURE [HR].[sp_EndOfService_Delete]
+    @SettlementID INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @OwnTran BIT = 0;
+
+    BEGIN TRY
+        IF @@TRANCOUNT = 0
+        BEGIN
+            BEGIN TRANSACTION;
+            SET @OwnTran = 1;
+        END
+        ELSE
+        BEGIN
+            SAVE TRANSACTION SP_EosDelete_Savepoint;
+        END
+
+        EXEC [HR].[sp_EndOfService_Delete_Sub] @SettlementID = @SettlementID;
+
+        IF @OwnTran = 1 COMMIT TRANSACTION;
+
+        SELECT @SettlementID AS DeletedSettlementID;
+    END TRY
+    BEGIN CATCH
+        IF @OwnTran = 1 AND @@TRANCOUNT > 0
+            ROLLBACK TRANSACTION;
+        ELSE IF @OwnTran = 0 AND XACT_STATE() = 1
+            ROLLBACK TRANSACTION SP_EosDelete_Savepoint;
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        RAISERROR(@ErrMsg, 16, 1);
+    END CATCH
+END
+GO
+
+-- 9) ترقية [HR].[sp_EndOfService_GetAll] لدعم البحث والفلترة بالحالة والترقيم واستغلال الفهارس
+IF OBJECT_ID('[HR].[sp_EndOfService_GetAll]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_EndOfService_GetAll];
+GO
+CREATE PROCEDURE [HR].[sp_EndOfService_GetAll]
+    @PageNumber   INT = 1,
+    @PageSize     INT = 10,
+    @StatusFilter NVARCHAR(30) = N'ALL',
+    @SearchText   NVARCHAR(150) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF ISNULL(@PageNumber, 0) <= 0 SET @PageNumber = 1;
+    IF ISNULL(@PageSize, 0) <= 0 SET @PageSize = 10;
+    DECLARE @Offset INT = (@PageNumber - 1) * @PageSize;
+    SET @StatusFilter = ISNULL(NULLIF(LTRIM(RTRIM(@StatusFilter)), N''), N'ALL');
+    SET @SearchText = NULLIF(LTRIM(RTRIM(ISNULL(@SearchText, N''))), N'');
+
+    SELECT COUNT(1) AS TotalCount
+    FROM [HR].[EndOfServiceSettlements] s
+    INNER JOIN [HR].[Employees] e ON s.EmployeeID = e.EmployeeID
+    WHERE (
+            @StatusFilter = N'ALL'
+         OR (@StatusFilter = N'Draft' AND s.Status = N'Draft')
+         OR (@StatusFilter = N'Approved' AND s.Status IN (N'Approved', N'Paid'))
+          )
+      AND (
+            @SearchText IS NULL
+         OR CAST(s.SettlementID AS NVARCHAR(20)) = @SearchText
+         OR e.FullName LIKE N'%' + @SearchText + N'%'
+         OR ISNULL(e.EmployeeCode, N'') LIKE N'%' + @SearchText + N'%'
+         OR ISNULL(e.Department, N'') LIKE N'%' + @SearchText + N'%'
+         OR ISNULL(s.UserName, N'') LIKE N'%' + @SearchText + N'%'
+      );
+
+    SELECT
+        s.*,
+        e.EmployeeCode,
+        e.FullName AS EmployeeName,
+        e.Department,
+        ISNULL(NULLIF(LTRIM(RTRIM(ISNULL(s.UserName, N''))), N''), ISNULL(NULLIF(LTRIM(RTRIM(ISNULL(s.ApprovedBy, N''))), N''), N'النظام')) AS DisplayUserName,
+        CAST(CASE WHEN s.Status IN (N'Approved', N'Paid') THEN 1 ELSE 0 END AS BIT) AS IsApproved
+    FROM [HR].[EndOfServiceSettlements] s
+    INNER JOIN [HR].[Employees] e ON s.EmployeeID = e.EmployeeID
+    WHERE (
+            @StatusFilter = N'ALL'
+         OR (@StatusFilter = N'Draft' AND s.Status = N'Draft')
+         OR (@StatusFilter = N'Approved' AND s.Status IN (N'Approved', N'Paid'))
+          )
+      AND (
+            @SearchText IS NULL
+         OR CAST(s.SettlementID AS NVARCHAR(20)) = @SearchText
+         OR e.FullName LIKE N'%' + @SearchText + N'%'
+         OR ISNULL(e.EmployeeCode, N'') LIKE N'%' + @SearchText + N'%'
+         OR ISNULL(e.Department, N'') LIKE N'%' + @SearchText + N'%'
+         OR ISNULL(s.UserName, N'') LIKE N'%' + @SearchText + N'%'
+      )
+    ORDER BY s.SettlementID DESC
+    OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY;
+END
+GO
+
+-- 10) ترقية [HR].[sp_Alerts_GetActive] للاعتماد على التسويات المعتمدة فقط (Approved / Paid)
+IF OBJECT_ID('[HR].[sp_Alerts_GetActive]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_Alerts_GetActive];
+GO
+CREATE PROCEDURE [HR].[sp_Alerts_GetActive]
+    @IncludeTerminated BIT = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @Today DATE = CAST(GETDATE() AS DATE);
+
+    SELECT
+        v.ValueID,
+        e.EmployeeID,
+        e.EmployeeCode,
+        e.FullName AS EmployeeName,
+        e.Department,
+        e.Status AS EmployeeStatus,
+        TermCalc.TerminationDate,
+        CASE
+            WHEN e.Status IN ('Terminated', 'Resigned') OR (TermCalc.TerminationDate IS NOT NULL AND TermCalc.TerminationDate <= @Today) THEN 1
+            ELSE 0
+        END AS IsTerminated,
+        d.FieldID,
+        d.FieldKey,
+        d.FieldNameAr,
+        v.DateValue AS ExpiryDate,
+        DATEDIFF(DAY, @Today, CAST(v.DateValue AS DATE)) AS DaysRemaining,
+        CASE
+            WHEN CAST(v.DateValue AS DATE) < @Today THEN N'Expired'
+            WHEN DATEDIFF(DAY, @Today, CAST(v.DateValue AS DATE)) <= d.AlertDaysBefore THEN N'ExpiringSoon'
+            ELSE N'Valid'
+        END AS AlertStatus
+    FROM [HR].[EmployeeCustomValues] v
+    INNER JOIN [HR].[CustomFieldDefinitions] d ON v.FieldID = d.FieldID
+    INNER JOIN [HR].[Employees] e ON v.EmployeeID = e.EmployeeID
+    CROSS APPLY (
+        SELECT TerminationDate = COALESCE(
+            e.EndDate,
+            (SELECT MAX(s.EndDate)
+             FROM [HR].[EndOfServiceSettlements] s
+             WHERE s.EmployeeID = e.EmployeeID
+               AND s.Status IN (N'Approved', N'Paid')),
+            CASE WHEN e.Status IN ('Terminated', 'Resigned') THEN CAST(ISNULL(e.UpdatedAt, e.CreatedAt) AS DATE) ELSE NULL END
+        )
+    ) TermCalc
+    WHERE d.IsAlertable = 1
+      AND v.DateValue IS NOT NULL
+      AND DATEDIFF(DAY, @Today, CAST(v.DateValue AS DATE)) <= d.AlertDaysBefore
+      AND (
+          @IncludeTerminated = 1
+          OR (
+              e.Status NOT IN ('Terminated', 'Resigned')
+              AND (TermCalc.TerminationDate IS NULL OR TermCalc.TerminationDate > @Today)
+              AND (TermCalc.TerminationDate IS NULL OR CAST(v.DateValue AS DATE) <= TermCalc.TerminationDate)
+          )
+      )
+    ORDER BY v.DateValue ASC;
+END
+GO
+
+-- 11) ترقية [HR].[sp_Payroll_GenerateBatch] لاحتساب إنهاء الخدمة المعتمدة فقط (Approved / Paid) واستبعاد المسودات (Not Approved)
+IF OBJECT_ID('[HR].[sp_Payroll_GenerateBatch]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_Payroll_GenerateBatch];
+GO
+CREATE PROCEDURE [HR].[sp_Payroll_GenerateBatch]
+    @Month      INT,
+    @Year       INT,
+    @User       NVARCHAR(100) = NULL,
+    @EmployeeID INT = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION SP_PayrollGen_Save;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        DECLARE @BatchID INT;
+
+        DECLARE @StandardMonthlyDays DECIMAL(5,2) = 30.0;
+        DECLARE @DailyWorkHours DECIMAL(5,2) = 8.0;
+        DECLARE @OvertimeHourMultiplier DECIMAL(5,2) = 1.5;
+        DECLARE @OvertimeDayMultiplier DECIMAL(5,2) = 1.5;
+        DECLARE @CalculationBasis NVARCHAR(50) = 'BasicOnly';
+        DECLARE @EnableDelayDeduction BIT = 1;
+        DECLARE @DelayGracePeriodMinutes INT = 0;
+        DECLARE @AbsenceDayMultiplier DECIMAL(5,2) = 1.0;
+
+        SELECT TOP 1
+            @StandardMonthlyDays = CAST(ISNULL(StandardMonthlyDays, 30) AS DECIMAL(5,2)),
+            @DailyWorkHours = ISNULL(DailyWorkHours, 8.0),
+            @OvertimeHourMultiplier = ISNULL(OvertimeHourMultiplier, 1.5),
+            @OvertimeDayMultiplier = ISNULL(OvertimeDayMultiplier, 1.5),
+            @CalculationBasis = ISNULL(CalculationBasis, 'BasicOnly'),
+            @EnableDelayDeduction = ISNULL(EnableDelayDeduction, 1),
+            @DelayGracePeriodMinutes = ISNULL(DelayGracePeriodMinutes, 0),
+            @AbsenceDayMultiplier = ISNULL(AbsenceDayMultiplier, 1.0)
+        FROM [HR].[PayrollSettings] WHERE SettingID = 1;
+
+        IF @StandardMonthlyDays <= 0 SET @StandardMonthlyDays = 30.0;
+        IF @DailyWorkHours <= 0 SET @DailyWorkHours = 8.0;
+        IF @AbsenceDayMultiplier <= 0 SET @AbsenceDayMultiplier = 1.0;
+        IF @OvertimeHourMultiplier <= 0 SET @OvertimeHourMultiplier = 1.5;
+        IF @OvertimeDayMultiplier <= 0 SET @OvertimeDayMultiplier = 1.5;
+
+        DECLARE @MonthlyWorkHours DECIMAL(7,2) = @StandardMonthlyDays * @DailyWorkHours;
+        IF @MonthlyWorkHours <= 0 SET @MonthlyWorkHours = 240.0;
+
+        DECLARE @MonthStart DATE = DATEFROMPARTS(@Year, @Month, 1);
+        DECLARE @MonthEnd DATE = EOMONTH(@MonthStart);
+
+        DECLARE @ExistingStatus NVARCHAR(50);
+        SELECT @BatchID = BatchID, @ExistingStatus = Status
+        FROM [HR].[PayrollBatches]
+        WHERE Month = @Month AND Year = @Year;
+
+        IF @BatchID IS NOT NULL AND @ExistingStatus = 'Approved'
+        BEGIN
+            RAISERROR(N'لا يمكن توليد مسير رواتب جديد لشهر قد تم اعتماد مسير الرواتب له! يجب إلغاء الاعتماد أولاً قبل توليد مسير رواتب جديد لنفس الشهر.', 16, 1);
+        END
+
+        IF @BatchID IS NULL
+        BEGIN
+            INSERT INTO [HR].[PayrollBatches] (Month, Year, BatchDate, Status, Notes)
+            VALUES (@Month, @Year, GETDATE(), 'Draft', N'مسير رواتب شهر ' + CAST(@Month AS NVARCHAR) + '/' + CAST(@Year AS NVARCHAR));
+
+            SET @BatchID = SCOPE_IDENTITY();
+        END
+        ELSE
+        BEGIN
+            IF @EmployeeID IS NULL OR @EmployeeID <= 0
+                DELETE FROM [HR].[PayrollDetails] WHERE BatchID = @BatchID;
+            ELSE
+                DELETE FROM [HR].[PayrollDetails] WHERE BatchID = @BatchID AND EmployeeID = @EmployeeID;
+        END
+
+        IF OBJECT_ID('tempdb..#AttSummary') IS NOT NULL DROP TABLE #AttSummary;
+        SELECT
+            EmployeeID,
+            ISNULL(SUM(WorkHours), 0) AS TotWorkHours,
+            ISNULL(SUM(OvertimeHours), 0) AS TotOvertimeHours,
+            ISNULL(SUM(OvertimeDays), 0) AS TotOvertimeDays,
+            ISNULL(SUM(DelayMinutes), 0) AS TotDelayMinutes,
+            ISNULL(SUM(AbsenceDeductionDays), 0) AS TotAbsenceDeductionDays,
+            SUM(CASE WHEN Status = 'Absent' THEN 1 ELSE 0 END) AS CountAbsentDays,
+            SUM(CASE WHEN Status IN ('Present', 'Holiday') OR WorkHours > 0 THEN 1 ELSE 0 END) AS CountPresentDays
+        INTO #AttSummary
+        FROM [HR].[Attendance]
+        WHERE AttendanceDate >= @MonthStart AND AttendanceDate <= @MonthEnd
+          AND (@EmployeeID IS NULL OR @EmployeeID <= 0 OR EmployeeID = @EmployeeID)
+        GROUP BY EmployeeID;
+
+        IF OBJECT_ID('tempdb..#EmpMonthState') IS NOT NULL DROP TABLE #EmpMonthState;
+
+        SELECT
+            e.EmployeeID,
+            TermCalc.TerminationDate,
+            CASE
+                WHEN TermCalc.TerminationDate >= @MonthStart AND TermCalc.TerminationDate <= @MonthEnd THEN 1
+                ELSE 0
+            END AS IsTerminatedInThisMonth,
+            CASE
+                WHEN TermCalc.TerminationDate >= @MonthStart AND TermCalc.TerminationDate <= @MonthEnd THEN
+                    CASE
+                        WHEN DAY(TermCalc.TerminationDate) >= @StandardMonthlyDays THEN 0.0
+                        ELSE (@StandardMonthlyDays - DAY(TermCalc.TerminationDate))
+                    END
+                ELSE 0.0
+            END AS UnworkedTerminationDays,
+            CASE
+                WHEN e.HireDate > @MonthStart AND e.HireDate <= @MonthEnd THEN
+                    CASE
+                        WHEN DAY(e.HireDate) - 1 >= @StandardMonthlyDays THEN @StandardMonthlyDays
+                        ELSE CAST((DAY(e.HireDate) - 1) AS DECIMAL(5,2))
+                    END
+                ELSE 0.0
+            END AS UnworkedHireDays,
+            CASE
+                WHEN EXISTS (
+                    SELECT 1 FROM [HR].[EmployeeLeaves] l
+                    WHERE l.EmployeeID = e.EmployeeID
+                      AND l.Status NOT IN ('Rejected', 'Cancelled')
+                      AND l.StartDate <= @MonthStart
+                      AND (l.ResumptionDate IS NULL OR l.ResumptionDate > @MonthEnd)
+                ) THEN 'AllMonthOnLeave'
+                WHEN EXISTS (
+                    SELECT 1 FROM [HR].[EmployeeLeaves] l
+                    WHERE l.EmployeeID = e.EmployeeID
+                      AND l.Status NOT IN ('Rejected', 'Cancelled')
+                      AND l.ResumptionDate >= @MonthStart AND l.ResumptionDate <= @MonthEnd
+                ) THEN 'ResumedInMonth'
+                WHEN EXISTS (
+                    SELECT 1 FROM [HR].[EmployeeLeaves] l
+                    WHERE l.EmployeeID = e.EmployeeID
+                      AND l.Status NOT IN ('Rejected', 'Cancelled')
+                      AND l.StartDate >= @MonthStart AND l.StartDate <= @MonthEnd
+                      AND (l.ResumptionDate IS NULL OR l.ResumptionDate > @MonthEnd)
+                ) THEN 'StartedLeaveInMonth'
+                WHEN EXISTS (
+                    SELECT 1 FROM [HR].[EmployeeLeaves] l
+                    WHERE l.EmployeeID = e.EmployeeID
+                      AND l.Status NOT IN ('Rejected', 'Cancelled')
+                      AND l.StartDate >= @MonthStart AND l.StartDate <= @MonthEnd
+                      AND l.ResumptionDate >= @MonthStart AND l.ResumptionDate <= @MonthEnd
+                ) THEN 'BothInMonth'
+                ELSE 'Normal'
+            END AS LeaveCase,
+            (
+                SELECT MIN(l.StartDate) FROM [HR].[EmployeeLeaves] l
+                WHERE l.EmployeeID = e.EmployeeID
+                  AND l.Status NOT IN ('Rejected', 'Cancelled')
+                  AND l.StartDate >= @MonthStart AND l.StartDate <= @MonthEnd
+            ) AS LeaveStartDateInMonth,
+            (
+                SELECT MAX(l.ResumptionDate) FROM [HR].[EmployeeLeaves] l
+                WHERE l.EmployeeID = e.EmployeeID
+                  AND l.Status NOT IN ('Rejected', 'Cancelled')
+                  AND l.ResumptionDate >= @MonthStart AND l.ResumptionDate <= @MonthEnd
+            ) AS ResumptionDateInMonth
+        INTO #EmpMonthState
+        FROM [HR].[Employees] e
+        CROSS APPLY (
+            SELECT TerminationDate = COALESCE(
+                e.EndDate,
+                -- اعتماد تسويات نهاية الخدمة المعتمدة فقط (Approved / Paid) وتجاهل المسودات
+                (SELECT MAX(s.EndDate)
+                 FROM [HR].[EndOfServiceSettlements] s
+                 WHERE s.EmployeeID = e.EmployeeID
+                   AND s.Status IN (N'Approved', N'Paid')),
+                CASE WHEN e.Status IN ('Terminated', 'Resigned') THEN CAST(ISNULL(e.UpdatedAt, e.CreatedAt) AS DATE) ELSE NULL END
+            )
+        ) TermCalc
+        WHERE
+            (@EmployeeID IS NULL OR @EmployeeID <= 0 OR e.EmployeeID = @EmployeeID)
+            AND (e.HireDate IS NULL OR e.HireDate <= @MonthEnd)
+            AND (
+                (TermCalc.TerminationDate IS NULL AND e.Status NOT IN ('Terminated', 'Resigned'))
+                OR
+                (TermCalc.TerminationDate IS NOT NULL AND TermCalc.TerminationDate >= @MonthStart)
+            );
+
+        INSERT INTO [HR].[PayrollDetails]
+        (
+            BatchID, EmployeeID, BasicSalary, HousingAllowance, TransportAllowance, OtherAllowances,
+            WorkingDays, AbsentDays, OvertimeHours, OvertimeAmount, OvertimeDays,
+            DeductionDays, DeductionAmount, DelayDeductions, AdvancesDeductions, NetSalary,
+            PaymentStatus, Notes
+        )
+        SELECT
+            @BatchID,
+            e.EmployeeID,
+            Calc.BasicSalary,
+            Calc.HousingAllowance,
+            Calc.TransportAllowance,
+            Calc.OtherAllowances,
+            Calc.EffectiveWorkingDays,
+            Calc.EffectiveAbsentDays,
+            Calc.OvertimeHours,
+            Calc.OvertimeAmount,
+            Calc.OvertimeDays,
+            Calc.DeductionDays,
+            Calc.DeductionAmount,
+            Calc.DelayDeductions,
+            0 AS AdvancesDeductions,
+            Calc.FinalNetSalary,
+            'Unpaid' AS PaymentStatus,
+            Calc.CalculationNotes
+        FROM [HR].[Employees] e
+        INNER JOIN #EmpMonthState ems ON e.EmployeeID = ems.EmployeeID
+        LEFT JOIN #AttSummary att ON e.EmployeeID = att.EmployeeID
+        CROSS APPLY (
+            SELECT
+                UnworkedLeaveDays = CASE
+                    WHEN ems.LeaveCase = 'AllMonthOnLeave' THEN @StandardMonthlyDays
+                    WHEN ems.LeaveCase = 'StartedLeaveInMonth' THEN
+                        CASE
+                            WHEN DAY(ems.LeaveStartDateInMonth) > @StandardMonthlyDays THEN 0
+                            ELSE (@StandardMonthlyDays - DAY(ems.LeaveStartDateInMonth) + 1)
+                        END
+                    WHEN ems.LeaveCase = 'ResumedInMonth' THEN
+                        CASE
+                            WHEN DAY(ems.ResumptionDateInMonth) - 1 < 0 THEN 0
+                            WHEN DAY(ems.ResumptionDateInMonth) - 1 > @StandardMonthlyDays THEN @StandardMonthlyDays
+                            ELSE DAY(ems.ResumptionDateInMonth) - 1
+                        END
+                    WHEN ems.LeaveCase = 'BothInMonth' THEN
+                        (CASE WHEN DAY(ems.LeaveStartDateInMonth) > @StandardMonthlyDays THEN 0 ELSE (@StandardMonthlyDays - DAY(ems.LeaveStartDateInMonth) + 1) END) +
+                        (CASE WHEN DAY(ems.ResumptionDateInMonth) - 1 < 0 THEN 0 WHEN DAY(ems.ResumptionDateInMonth) - 1 > @StandardMonthlyDays THEN @StandardMonthlyDays ELSE DAY(ems.ResumptionDateInMonth) - 1 END)
+                    ELSE 0.0
+                END,
+                TotAbsence = CASE
+                    WHEN ems.LeaveCase = 'AllMonthOnLeave' THEN 0
+                    WHEN ISNULL(att.TotAbsenceDeductionDays, 0) > 0 THEN ISNULL(att.TotAbsenceDeductionDays, 0)
+                    ELSE CAST(ISNULL(att.CountAbsentDays, 0) AS DECIMAL(5,2))
+                END,
+                TermNote = CASE
+                    WHEN ems.IsTerminatedInThisMonth = 1
+                    THEN N'إنهاء خدمة معتمد في ' + CONVERT(VARCHAR(10), ems.TerminationDate, 120) + N' (مستحق حتى تاريخ انتهاء الخدمة)'
+                    ELSE NULL
+                END,
+                HireNote = CASE
+                    WHEN e.HireDate > @MonthStart AND e.HireDate <= @MonthEnd
+                    THEN N'تعيين جديد في ' + CONVERT(VARCHAR(10), e.HireDate, 120)
+                    ELSE NULL
+                END,
+                LeaveNote = CASE
+                    WHEN ems.LeaveCase = 'AllMonthOnLeave' THEN N'في إجازة طوال الشهر (لم يباشر العمل بعد)'
+                    WHEN ems.LeaveCase = 'StartedLeaveInMonth' THEN N'إجازة بدأت في ' + CONVERT(VARCHAR(10), ems.LeaveStartDateInMonth, 120)
+                    WHEN ems.LeaveCase = 'ResumedInMonth' THEN N'مباشرة عمل في ' + CONVERT(VARCHAR(10), ems.ResumptionDateInMonth, 120)
+                    WHEN ems.LeaveCase = 'BothInMonth' THEN N'إجازة في ' + CONVERT(VARCHAR(10), ems.LeaveStartDateInMonth, 120) + N' ومباشرة في ' + CONVERT(VARCHAR(10), ems.ResumptionDateInMonth, 120)
+                    ELSE NULL
+                END
+        ) Stage1
+        CROSS APPLY (
+            SELECT
+                CalculationBaseSalary = CASE
+                    WHEN @CalculationBasis IN ('GrossTotal', 'BasicAndAllowances') THEN (e.BasicSalary + e.HousingAllowance + e.TransportAllowance + e.OtherAllowances)
+                    ELSE e.BasicSalary
+                END,
+                RawDeductionDays = ems.UnworkedTerminationDays + ems.UnworkedHireDays + Stage1.UnworkedLeaveDays + Stage1.TotAbsence,
+                CombinedNote = CASE
+                    WHEN Stage1.TermNote IS NOT NULL AND Stage1.LeaveNote IS NOT NULL THEN Stage1.TermNote + N' | ' + Stage1.LeaveNote
+                    WHEN Stage1.TermNote IS NOT NULL THEN Stage1.TermNote
+                    WHEN Stage1.HireNote IS NOT NULL AND Stage1.LeaveNote IS NOT NULL THEN Stage1.HireNote + N' | ' + Stage1.LeaveNote
+                    WHEN Stage1.HireNote IS NOT NULL THEN Stage1.HireNote
+                    ELSE Stage1.LeaveNote
+                END
+        ) RateBase
+        CROSS APPLY (
+            SELECT
+                TotalDeductionDays = CASE
+                    WHEN RateBase.RawDeductionDays > @StandardMonthlyDays THEN @StandardMonthlyDays
+                    ELSE RateBase.RawDeductionDays
+                END,
+                DayRate = RateBase.CalculationBaseSalary / @StandardMonthlyDays,
+                HourRate = RateBase.CalculationBaseSalary / @MonthlyWorkHours
+        ) Rates
+        CROSS APPLY (
+            SELECT
+                EffectiveWorkingDays = CASE
+                    WHEN (@StandardMonthlyDays - Rates.TotalDeductionDays) < 0 THEN 0
+                    ELSE CAST(ROUND(@StandardMonthlyDays - Rates.TotalDeductionDays, 0) AS INT)
+                END,
+                EffectiveAbsentDays = CAST(ROUND(Rates.TotalDeductionDays, 0) AS INT),
+                DeductionDays = Rates.TotalDeductionDays,
+                OvertimeHours = ISNULL(att.TotOvertimeHours, 0),
+                OvertimeDays = ISNULL(att.TotOvertimeDays, 0),
+                OvertimeAmount = ROUND(
+                    (ISNULL(att.TotOvertimeHours, 0) * (Rates.HourRate * @OvertimeHourMultiplier)) +
+                    (ISNULL(att.TotOvertimeDays, 0) * (Rates.DayRate * @OvertimeDayMultiplier)),
+                    3
+                ),
+                DeductionAmount = CASE
+                    WHEN ems.LeaveCase = 'AllMonthOnLeave' OR Rates.TotalDeductionDays >= @StandardMonthlyDays
+                    THEN (e.BasicSalary + e.HousingAllowance + e.TransportAllowance + e.OtherAllowances)
+                    ELSE ROUND(Rates.TotalDeductionDays * (Rates.DayRate * @AbsenceDayMultiplier), 3)
+                END,
+                DelayDeductions = CASE
+                    WHEN @EnableDelayDeduction = 1 AND ISNULL(att.TotDelayMinutes, 0) > @DelayGracePeriodMinutes
+                    THEN ROUND(((ISNULL(att.TotDelayMinutes, 0) - @DelayGracePeriodMinutes) / 60.0) * Rates.HourRate, 3)
+                    ELSE 0.0
+                END
+        ) Stage2
+        CROSS APPLY (
+            SELECT
+                BasicSalary = e.BasicSalary,
+                HousingAllowance = e.HousingAllowance,
+                TransportAllowance = e.TransportAllowance,
+                OtherAllowances = e.OtherAllowances,
+                EffectiveWorkingDays = Stage2.EffectiveWorkingDays,
+                EffectiveAbsentDays = Stage2.EffectiveAbsentDays,
+                OvertimeHours = Stage2.OvertimeHours,
+                OvertimeAmount = Stage2.OvertimeAmount,
+                OvertimeDays = Stage2.OvertimeDays,
+                DeductionDays = Stage2.DeductionDays,
+                DeductionAmount = Stage2.DeductionAmount,
+                DelayDeductions = Stage2.DelayDeductions,
+                CalculationNotes = RateBase.CombinedNote,
+                FinalNetSalary = CASE
+                    WHEN ((e.BasicSalary + e.HousingAllowance + e.TransportAllowance + e.OtherAllowances + Stage2.OvertimeAmount) - (Stage2.DeductionAmount + Stage2.DelayDeductions)) < 0 THEN 0
+                    ELSE ROUND(((e.BasicSalary + e.HousingAllowance + e.TransportAllowance + e.OtherAllowances + Stage2.OvertimeAmount) - (Stage2.DeductionAmount + Stage2.DelayDeductions)), 3)
+                END
+        ) Calc;
+
+        UPDATE [HR].[PayrollBatches]
+        SET TotalBasic = (SELECT ISNULL(SUM(BasicSalary), 0) FROM [HR].[PayrollDetails] WHERE BatchID = @BatchID),
+            TotalAllowances = (SELECT ISNULL(SUM(HousingAllowance + TransportAllowance + OtherAllowances), 0) FROM [HR].[PayrollDetails] WHERE BatchID = @BatchID),
+            TotalOvertime = (SELECT ISNULL(SUM(OvertimeAmount), 0) FROM [HR].[PayrollDetails] WHERE BatchID = @BatchID),
+            TotalDeductions = (SELECT ISNULL(SUM(DeductionAmount + DelayDeductions + AdvancesDeductions), 0) FROM [HR].[PayrollDetails] WHERE BatchID = @BatchID),
+            TotalNetSalary = (SELECT ISNULL(SUM(NetSalary), 0) FROM [HR].[PayrollDetails] WHERE BatchID = @BatchID)
+        WHERE BatchID = @BatchID;
+
+        IF OBJECT_ID('tempdb..#AttSummary') IS NOT NULL DROP TABLE #AttSummary;
+        IF OBJECT_ID('tempdb..#EmpMonthState') IS NOT NULL DROP TABLE #EmpMonthState;
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+
+        SELECT @BatchID AS BatchID;
+    END TRY
+    BEGIN CATCH
+        IF OBJECT_ID('tempdb..#AttSummary') IS NOT NULL DROP TABLE #AttSummary;
+        IF OBJECT_ID('tempdb..#EmpMonthState') IS NOT NULL DROP TABLE #EmpMonthState;
+
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() <> -1
+        BEGIN
+            ROLLBACK TRANSACTION SP_PayrollGen_Save;
+        END
+
+        DECLARE @ErrMsg   NVARCHAR(4000) = ERROR_MESSAGE(),
+                @ErrSev   INT            = ERROR_SEVERITY(),
+                @ErrState INT            = ERROR_STATE();
+        RAISERROR(@ErrMsg, @ErrSev, @ErrState);
+    END CATCH
+END
+GO
+
+
+-- ==============================================================================
+-- 87. تطوير نظام المغادرة والإجازات ومباشرة العمل (HR Leaves Two-Stage Workflow & Indexing)
+--    1) إضافة أعمدة التتبع والتدقيق (UserID / UserName / DeviceName / ApprovedAt / UpdatedAt)
+--    2) إنشاء الفهارس الموصى بها لتحسين البحث والفلترة واستعلامات الرواتب والحضور
+--    3) تطبيق معمارية SQL MVVM: Trigger مركزي + Sub-SPs أحادية المسؤولية + Transactions/Savepoints
+--    4) منع الحذف أو التعديل بعد الاعتماد النهائي (يُسمح فقط بتسجيل مباشرة العمل)
+--    5) حصر احتساب رصيد الإجازات والحضور ومسيرات الرواتب على الإجازات المعتمدة والمكتملة فقط (Approved / Completed)
+-- ==============================================================================
+
+-- 1) أعمدة التدقيق في جدول [HR].[EmployeeLeaves]
+IF COL_LENGTH('[HR].[EmployeeLeaves]', 'UserID') IS NULL
+    ALTER TABLE [HR].[EmployeeLeaves] ADD UserID INT NULL;
+IF COL_LENGTH('[HR].[EmployeeLeaves]', 'UserName') IS NULL
+    ALTER TABLE [HR].[EmployeeLeaves] ADD UserName NVARCHAR(150) NULL;
+IF COL_LENGTH('[HR].[EmployeeLeaves]', 'DeviceName') IS NULL
+    ALTER TABLE [HR].[EmployeeLeaves] ADD DeviceName NVARCHAR(120) NULL;
+IF COL_LENGTH('[HR].[EmployeeLeaves]', 'ApprovedAt') IS NULL
+    ALTER TABLE [HR].[EmployeeLeaves] ADD ApprovedAt DATETIME NULL;
+IF COL_LENGTH('[HR].[EmployeeLeaves]', 'UpdatedAt') IS NULL
+    ALTER TABLE [HR].[EmployeeLeaves] ADD UpdatedAt DATETIME NULL;
+GO
+
+-- 2) الفهارس الموصى بها (SQL Indexing Standard - Roll 8.3)
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_EmployeeLeaves_Emp_Status_Dates' AND object_id = OBJECT_ID(N'[HR].[EmployeeLeaves]'))
+BEGIN
+    CREATE NONCLUSTERED INDEX [IX_EmployeeLeaves_Emp_Status_Dates]
+    ON [HR].[EmployeeLeaves] ([EmployeeID], [Status], [StartDate], [EndDate])
+    INCLUDE ([ResumptionDate], [ExpectedReturnDate], [DaysCount], [LeaveTypeID], [ApprovedBy], [UserName]);
+END
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_EmployeeLeaves_Status_LeaveID' AND object_id = OBJECT_ID(N'[HR].[EmployeeLeaves]'))
+BEGIN
+    CREATE NONCLUSTERED INDEX [IX_EmployeeLeaves_Status_LeaveID]
+    ON [HR].[EmployeeLeaves] ([Status], [LeaveID] DESC)
+    INCLUDE ([EmployeeID], [LeaveTypeID], [StartDate], [EndDate], [ResumptionDate], [CreatedAt], [UserName], [DeviceName]);
+END
+GO
+
+-- 3) Sub-SP: تطبيق أثر تغيير حالة الإجازة على حالة الموظف (يُستدعى حصراً من التريجر)
+IF OBJECT_ID('[HR].[sp_Leave_OnStatusChange_ApplyEmployee_Sub]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_Leave_OnStatusChange_ApplyEmployee_Sub];
+GO
+CREATE PROCEDURE [HR].[sp_Leave_OnStatusChange_ApplyEmployee_Sub]
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF OBJECT_ID('tempdb..#TrgLeaveStateChanges') IS NULL
+        RETURN;
+
+    DECLARE @SavePointUsed BIT = 0;
+    IF @@TRANCOUNT > 0
+    BEGIN
+        SAVE TRANSACTION SP_LeaveApplyEmp_Save;
+        SET @SavePointUsed = 1;
+    END
+
+    BEGIN TRY
+        DECLARE @Today DATE = CAST(GETDATE() AS DATE);
+
+        -- عند الاعتماد النهائي للإجازة: إذا كانت سارية اليوم ولم تُباشر بعد، تصبح حالة الموظف OnLeave
+        UPDATE e
+        SET e.Status = N'OnLeave',
+            e.UpdatedAt = GETDATE()
+        FROM [HR].[Employees] e
+        INNER JOIN #TrgLeaveStateChanges t ON t.EmployeeID = e.EmployeeID
+        WHERE t.NewStatus = N'Approved'
+          AND t.ResumptionDate IS NULL
+          AND @Today BETWEEN t.StartDate AND t.EndDate
+          AND e.Status NOT IN (N'Terminated', N'Resigned');
+
+        -- عند تسجيل مباشرة العمل (Completed): إعادة حالة الموظف إلى Active إن لم يكن منتهي الخدمة
+        UPDATE e
+        SET e.Status = N'Active',
+            e.UpdatedAt = GETDATE()
+        FROM [HR].[Employees] e
+        INNER JOIN #TrgLeaveStateChanges t ON t.EmployeeID = e.EmployeeID
+        WHERE t.NewStatus = N'Completed'
+          AND e.Status NOT IN (N'Terminated', N'Resigned');
+    END TRY
+    BEGIN CATCH
+        IF @SavePointUsed = 1 AND XACT_STATE() = 1
+            ROLLBACK TRANSACTION SP_LeaveApplyEmp_Save;
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        RAISERROR(@ErrMsg, 16, 1);
+    END CATCH
+END
+GO
+
+-- 4) Trigger مركزي: حماية الإجازات المعتمدة والمكتملة من التعديل أو الحذف + مزامنة حالة الموظف تلقائياً
+IF OBJECT_ID('[HR].[trg_EmployeeLeaves_StatusChange]', 'TR') IS NOT NULL
+    DROP TRIGGER [HR].[trg_EmployeeLeaves_StatusChange];
+GO
+CREATE TRIGGER [HR].[trg_EmployeeLeaves_StatusChange]
+ON [HR].[EmployeeLeaves]
+AFTER INSERT, UPDATE, DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    -- أ) منع حذف أي إجازة معتمدة أو تمت مباشرتها
+    IF EXISTS (SELECT 1 FROM deleted) AND NOT EXISTS (SELECT 1 FROM inserted)
+    BEGIN
+        IF EXISTS (SELECT 1 FROM deleted WHERE ISNULL(Status, N'Draft') IN (N'Approved', N'Completed'))
+        BEGIN
+            RAISERROR(N'لا يمكن حذف إجازة تم اعتمادها أو تسجيل مباشرتها نهائياً.', 16, 1);
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+            RETURN;
+        END
+        RETURN;
+    END
+
+    -- ب) حماية السجلات المعتمدة والمكتملة عند التحديث
+    IF EXISTS (SELECT 1 FROM deleted) AND EXISTS (SELECT 1 FROM inserted)
+    BEGIN
+        -- منع أي تعديل على إجازة مكتملة (تمت مباشرتها)
+        IF EXISTS (SELECT 1 FROM deleted WHERE Status = N'Completed')
+        BEGIN
+            RAISERROR(N'تمت مباشرة العمل وإغلاق هذه الإجازة نهائياً ولا يمكن تعديلها.', 16, 1);
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+            RETURN;
+        END
+
+        -- الإجازة المعتمدة (Approved): يُسمح فقط بانتقالها إلى Completed (تسجيل مباشرة العمل) دون تغيير بيانات الإجازة الأساسية
+        IF EXISTS (
+            SELECT 1
+            FROM inserted i
+            INNER JOIN deleted d ON d.LeaveID = i.LeaveID
+            WHERE d.Status = N'Approved'
+              AND (
+                  i.Status <> N'Completed'
+                  OR i.EmployeeID <> d.EmployeeID
+                  OR i.LeaveTypeID <> d.LeaveTypeID
+                  OR i.StartDate <> d.StartDate
+                  OR i.EndDate <> d.EndDate
+                  OR i.DaysCount <> d.DaysCount
+                  OR i.ExpectedReturnDate <> d.ExpectedReturnDate
+                  OR ISNULL(i.Reason, N'') <> ISNULL(d.Reason, N'')
+              )
+        )
+        BEGIN
+            RAISERROR(N'تم اعتماد هذه الإجازة نهائياً ولا يمكن تعديل بياناتها أو التراجع عن الاعتماد (يُسمح فقط بتسجيل مباشرة العمل).', 16, 1);
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+            RETURN;
+        END
+    END
+
+    -- ج) تفويض تحديث حالة الموظف عند الاعتماد أو المباشرة إلى Sub-SP المتخصص
+    IF EXISTS (
+        SELECT 1
+        FROM inserted i
+        LEFT JOIN deleted d ON d.LeaveID = i.LeaveID
+        WHERE (i.Status = N'Approved' AND (d.LeaveID IS NULL OR ISNULL(d.Status, N'Draft') <> N'Approved'))
+           OR (i.Status = N'Completed' AND (d.LeaveID IS NULL OR ISNULL(d.Status, N'Draft') <> N'Completed'))
+    )
+    BEGIN
+        IF OBJECT_ID('tempdb..#TrgLeaveStateChanges') IS NOT NULL
+            DROP TABLE #TrgLeaveStateChanges;
+
+        CREATE TABLE #TrgLeaveStateChanges (
+            LeaveID        INT NOT NULL,
+            EmployeeID     INT NOT NULL,
+            OldStatus      NVARCHAR(50) NULL,
+            NewStatus      NVARCHAR(50) NOT NULL,
+            StartDate      DATE NOT NULL,
+            EndDate        DATE NOT NULL,
+            ResumptionDate DATE NULL
+        );
+
+        INSERT INTO #TrgLeaveStateChanges (LeaveID, EmployeeID, OldStatus, NewStatus, StartDate, EndDate, ResumptionDate)
+        SELECT i.LeaveID, i.EmployeeID, d.Status, i.Status, i.StartDate, i.EndDate, i.ResumptionDate
+        FROM inserted i
+        LEFT JOIN deleted d ON d.LeaveID = i.LeaveID
+        WHERE (i.Status = N'Approved' AND (d.LeaveID IS NULL OR ISNULL(d.Status, N'Draft') <> N'Approved'))
+           OR (i.Status = N'Completed' AND (d.LeaveID IS NULL OR ISNULL(d.Status, N'Draft') <> N'Completed'));
+
+        EXEC [HR].[sp_Leave_OnStatusChange_ApplyEmployee_Sub];
+
+        IF OBJECT_ID('tempdb..#TrgLeaveStateChanges') IS NOT NULL
+            DROP TABLE #TrgLeaveStateChanges;
+    END
+END
+GO
+
+-- 5) Sub-SP: التحقق من صحة مسودة الإجازة وعدم تداخلها أو قفلها
+IF OBJECT_ID('[HR].[sp_Leave_ValidateDraft_Sub]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_Leave_ValidateDraft_Sub];
+GO
+CREATE PROCEDURE [HR].[sp_Leave_ValidateDraft_Sub]
+    @LeaveID     INT,
+    @EmployeeID  INT,
+    @LeaveTypeID INT,
+    @StartDate   DATE,
+    @EndDate     DATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @EmpStatus NVARCHAR(50);
+    SELECT @EmpStatus = Status FROM [HR].[Employees] WHERE EmployeeID = @EmployeeID;
+
+    IF @EmpStatus IS NULL
+    BEGIN
+        RAISERROR(N'يرجى اختيار موظف صالح مسجل في النظام.', 16, 1);
+        RETURN;
+    END
+
+    IF @EmpStatus IN (N'Terminated', N'Resigned')
+    BEGIN
+        RAISERROR(N'لا يمكن تسجيل إجازة لموظف منتهي الخدمة أو مستقيل.', 16, 1);
+        RETURN;
+    END
+
+    IF NOT EXISTS (SELECT 1 FROM [HR].[LeaveTypes] WHERE LeaveTypeID = @LeaveTypeID)
+    BEGIN
+        RAISERROR(N'يرجى اختيار نوع إجازة صالح.', 16, 1);
+        RETURN;
+    END
+
+    IF @EndDate < @StartDate
+    BEGIN
+        RAISERROR(N'تاريخ انتهاء الإجازة لا يمكن أن يسبق تاريخ البدء.', 16, 1);
+        RETURN;
+    END
+
+    IF ISNULL(@LeaveID, 0) > 0
+    BEGIN
+        DECLARE @CurrentStatus NVARCHAR(50);
+        SELECT @CurrentStatus = Status FROM [HR].[EmployeeLeaves] WHERE LeaveID = @LeaveID;
+
+        IF @CurrentStatus IS NULL
+        BEGIN
+            RAISERROR(N'سجل الإجازة غير موجود.', 16, 1);
+            RETURN;
+        END
+
+        IF @CurrentStatus IN (N'Approved', N'Completed')
+        BEGIN
+            RAISERROR(N'تم اعتماد هذه الإجازة نهائياً ولا يمكن تعديلها.', 16, 1);
+            RETURN;
+        END
+    END
+
+    -- منع تداخل فترات الإجازة لنفس الموظف مع إجازة قائمة (مسودة أو معتمدة غير منتهية بالمباشرة قبل البدء)
+    IF EXISTS (
+        SELECT 1
+        FROM [HR].[EmployeeLeaves] l
+        WHERE l.EmployeeID = @EmployeeID
+          AND l.LeaveID <> ISNULL(@LeaveID, 0)
+          AND l.Status IN (N'Draft', N'Pending', N'Approved')
+          AND @StartDate <= l.EndDate
+          AND @EndDate >= l.StartDate
+    )
+    BEGIN
+        RAISERROR(N'تتعارض فترة الإجازة المحددة مع إجازة أخرى مسجلة لهذا الموظف (مسودة أو معتمدة).', 16, 1);
+        RETURN;
+    END
+END
+GO
+
+-- 6) Sub-SP + Coordinator: حفظ مسودة الإجازة (المرحلة الأولى فقط — Status = 'Draft')
+IF OBJECT_ID('[HR].[sp_Leave_SaveDraft_Sub]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_Leave_SaveDraft_Sub];
+GO
+CREATE PROCEDURE [HR].[sp_Leave_SaveDraft_Sub]
+    @LeaveID            INT OUTPUT,
+    @EmployeeID         INT,
+    @LeaveTypeID        INT,
+    @StartDate          DATE,
+    @EndDate            DATE,
+    @DaysCount          INT,
+    @Reason             NVARCHAR(MAX) = NULL,
+    @ExpectedReturnDate DATE,
+    @UserID             INT = NULL,
+    @UserName           NVARCHAR(150) = NULL,
+    @DeviceName         NVARCHAR(120) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    EXEC [HR].[sp_Leave_ValidateDraft_Sub]
+         @LeaveID     = @LeaveID,
+         @EmployeeID  = @EmployeeID,
+         @LeaveTypeID = @LeaveTypeID,
+         @StartDate   = @StartDate,
+         @EndDate     = @EndDate;
+
+    DECLARE @EffectiveDays INT = CASE WHEN ISNULL(@DaysCount, 0) <= 0 THEN DATEDIFF(DAY, @StartDate, @EndDate) + 1 ELSE @DaysCount END;
+    DECLARE @EffectiveExpected DATE = ISNULL(@ExpectedReturnDate, DATEADD(DAY, 1, @EndDate));
+
+    IF ISNULL(@LeaveID, 0) > 0 AND EXISTS (SELECT 1 FROM [HR].[EmployeeLeaves] WHERE LeaveID = @LeaveID)
+    BEGIN
+        UPDATE [HR].[EmployeeLeaves]
+        SET EmployeeID         = @EmployeeID,
+            LeaveTypeID        = @LeaveTypeID,
+            StartDate          = @StartDate,
+            EndDate            = @EndDate,
+            DaysCount          = @EffectiveDays,
+            Reason             = @Reason,
+            Status             = N'Draft',
+            ExpectedReturnDate = @EffectiveExpected,
+            UserID             = COALESCE(@UserID, UserID),
+            UserName           = COALESCE(NULLIF(@UserName, N''), UserName),
+            DeviceName         = COALESCE(NULLIF(@DeviceName, N''), DeviceName),
+            UpdatedAt          = GETDATE()
+        WHERE LeaveID = @LeaveID;
+    END
+    ELSE
+    BEGIN
+        INSERT INTO [HR].[EmployeeLeaves]
+        (
+            EmployeeID, LeaveTypeID, StartDate, EndDate, DaysCount, Reason,
+            Status, ExpectedReturnDate, ApprovedBy, CreatedAt,
+            UserID, UserName, DeviceName
+        )
+        VALUES
+        (
+            @EmployeeID, @LeaveTypeID, @StartDate, @EndDate, @EffectiveDays, @Reason,
+            N'Draft', @EffectiveExpected, NULL, GETDATE(),
+            @UserID, @UserName, @DeviceName
+        );
+
+        SET @LeaveID = SCOPE_IDENTITY();
+    END
+END
+GO
+
+IF OBJECT_ID('[HR].[sp_Leave_Save]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_Leave_Save];
+GO
+CREATE PROCEDURE [HR].[sp_Leave_Save]
+    @LeaveID            INT OUTPUT,
+    @EmployeeID         INT,
+    @LeaveTypeID        INT,
+    @StartDate          DATE,
+    @EndDate            DATE,
+    @DaysCount          INT,
+    @Reason             NVARCHAR(MAX) = NULL,
+    @Status             NVARCHAR(50) = N'Draft',
+    @ExpectedReturnDate DATE,
+    @ApprovedBy         NVARCHAR(100) = NULL,
+    @UserID             INT = NULL,
+    @UserName           NVARCHAR(150) = NULL,
+    @DeviceName         NVARCHAR(120) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @OwnTran BIT = 0;
+    DECLARE @EffectiveUser NVARCHAR(150) = COALESCE(NULLIF(LTRIM(RTRIM(ISNULL(@UserName, N''))), N''), NULLIF(LTRIM(RTRIM(ISNULL(@ApprovedBy, N''))), N''));
+
+    BEGIN TRY
+        IF @@TRANCOUNT = 0
+        BEGIN
+            BEGIN TRANSACTION;
+            SET @OwnTran = 1;
+        END
+        ELSE
+        BEGIN
+            SAVE TRANSACTION SP_LeaveSave_Savepoint;
+        END
+
+        EXEC [HR].[sp_Leave_SaveDraft_Sub]
+             @LeaveID            = @LeaveID OUTPUT,
+             @EmployeeID         = @EmployeeID,
+             @LeaveTypeID        = @LeaveTypeID,
+             @StartDate          = @StartDate,
+             @EndDate            = @EndDate,
+             @DaysCount          = @DaysCount,
+             @Reason             = @Reason,
+             @ExpectedReturnDate = @ExpectedReturnDate,
+             @UserID             = @UserID,
+             @UserName           = @EffectiveUser,
+             @DeviceName         = @DeviceName;
+
+        IF @OwnTran = 1 COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @OwnTran = 1 AND @@TRANCOUNT > 0
+            ROLLBACK TRANSACTION;
+        ELSE IF @OwnTran = 0 AND XACT_STATE() = 1
+            ROLLBACK TRANSACTION SP_LeaveSave_Savepoint;
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        RAISERROR(@ErrMsg, 16, 1);
+    END CATCH
+END
+GO
+
+-- 7) Sub-SP + Coordinator: الاعتماد النهائي للإجازة (المرحلة الثانية — غير قابل للتراجع)
+IF OBJECT_ID('[HR].[sp_Leave_Approve_Sub]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_Leave_Approve_Sub];
+GO
+CREATE PROCEDURE [HR].[sp_Leave_Approve_Sub]
+    @LeaveID    INT,
+    @ApprovedBy NVARCHAR(150) = NULL,
+    @UserID     INT = NULL,
+    @DeviceName NVARCHAR(120) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF ISNULL(@LeaveID, 0) <= 0
+    BEGIN
+        RAISERROR(N'يرجى حفظ الإجازة أولاً كمسودة قبل الاعتماد النهائي.', 16, 1);
+        RETURN;
+    END
+
+    DECLARE @Status NVARCHAR(50), @EmployeeID INT, @StartDate DATE, @EndDate DATE;
+    SELECT @Status = Status, @EmployeeID = EmployeeID, @StartDate = StartDate, @EndDate = EndDate
+    FROM [HR].[EmployeeLeaves]
+    WHERE LeaveID = @LeaveID;
+
+    IF @Status IS NULL
+    BEGIN
+        RAISERROR(N'سجل الإجازة المطلوب اعتماده غير موجود.', 16, 1);
+        RETURN;
+    END
+
+    IF @Status IN (N'Approved', N'Completed')
+    BEGIN
+        RAISERROR(N'هذه الإجازة معتمدة مسبقاً بالفعل.', 16, 1);
+        RETURN;
+    END
+
+    IF EXISTS (
+        SELECT 1
+        FROM [HR].[EmployeeLeaves] l
+        WHERE l.EmployeeID = @EmployeeID
+          AND l.LeaveID <> @LeaveID
+          AND l.Status = N'Approved'
+          AND @StartDate <= l.EndDate
+          AND @EndDate >= l.StartDate
+    )
+    BEGIN
+        RAISERROR(N'توجد إجازة معتمدة أخرى لنفس الموظف تتقاطع مع هذه الفترة.', 16, 1);
+        RETURN;
+    END
+
+    UPDATE [HR].[EmployeeLeaves]
+    SET Status     = N'Approved',
+        ApprovedBy = COALESCE(NULLIF(@ApprovedBy, N''), ApprovedBy, UserName),
+        ApprovedAt = GETDATE(),
+        UserID     = COALESCE(@UserID, UserID),
+        DeviceName = COALESCE(NULLIF(@DeviceName, N''), DeviceName),
+        UpdatedAt  = GETDATE()
+    WHERE LeaveID = @LeaveID;
+END
+GO
+
+IF OBJECT_ID('[HR].[sp_Leave_Approve]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_Leave_Approve];
+GO
+CREATE PROCEDURE [HR].[sp_Leave_Approve]
+    @LeaveID    INT,
+    @ApprovedBy NVARCHAR(150) = NULL,
+    @UserID     INT = NULL,
+    @DeviceName NVARCHAR(120) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @OwnTran BIT = 0;
+
+    BEGIN TRY
+        IF @@TRANCOUNT = 0
+        BEGIN
+            BEGIN TRANSACTION;
+            SET @OwnTran = 1;
+        END
+        ELSE
+        BEGIN
+            SAVE TRANSACTION SP_LeaveApprove_Savepoint;
+        END
+
+        EXEC [HR].[sp_Leave_Approve_Sub]
+             @LeaveID    = @LeaveID,
+             @ApprovedBy = @ApprovedBy,
+             @UserID     = @UserID,
+             @DeviceName = @DeviceName;
+
+        IF @OwnTran = 1 COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @OwnTran = 1 AND @@TRANCOUNT > 0
+            ROLLBACK TRANSACTION;
+        ELSE IF @OwnTran = 0 AND XACT_STATE() = 1
+            ROLLBACK TRANSACTION SP_LeaveApprove_Savepoint;
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        RAISERROR(@ErrMsg, 16, 1);
+    END CATCH
+END
+GO
+
+-- 8) Sub-SP + Coordinator: حذف مسودة إجازة غير معتمدة فقط
+IF OBJECT_ID('[HR].[sp_Leave_Delete_Sub]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_Leave_Delete_Sub];
+GO
+CREATE PROCEDURE [HR].[sp_Leave_Delete_Sub]
+    @LeaveID INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF ISNULL(@LeaveID, 0) <= 0
+    BEGIN
+        RAISERROR(N'رقم سجل الإجازة غير صالح.', 16, 1);
+        RETURN;
+    END
+
+    DECLARE @Status NVARCHAR(50);
+    SELECT @Status = Status FROM [HR].[EmployeeLeaves] WHERE LeaveID = @LeaveID;
+
+    IF @Status IS NULL
+    BEGIN
+        RAISERROR(N'سجل الإجازة غير موجود أو تم حذفه مسبقاً.', 16, 1);
+        RETURN;
+    END
+
+    IF @Status IN (N'Approved', N'Completed')
+    BEGIN
+        RAISERROR(N'لا يمكن حذف إجازة بعد اعتمادها أو تسجيل مباشرتها نهائياً.', 16, 1);
+        RETURN;
+    END
+
+    DELETE FROM [HR].[EmployeeLeaves] WHERE LeaveID = @LeaveID;
+END
+GO
+
+IF OBJECT_ID('[HR].[sp_Leave_Delete]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_Leave_Delete];
+GO
+CREATE PROCEDURE [HR].[sp_Leave_Delete]
+    @LeaveID INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @OwnTran BIT = 0;
+
+    BEGIN TRY
+        IF @@TRANCOUNT = 0
+        BEGIN
+            BEGIN TRANSACTION;
+            SET @OwnTran = 1;
+        END
+        ELSE
+        BEGIN
+            SAVE TRANSACTION SP_LeaveDelete_Savepoint;
+        END
+
+        EXEC [HR].[sp_Leave_Delete_Sub] @LeaveID = @LeaveID;
+
+        IF @OwnTran = 1 COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @OwnTran = 1 AND @@TRANCOUNT > 0
+            ROLLBACK TRANSACTION;
+        ELSE IF @OwnTran = 0 AND XACT_STATE() = 1
+            ROLLBACK TRANSACTION SP_LeaveDelete_Savepoint;
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        RAISERROR(@ErrMsg, 16, 1);
+    END CATCH
+END
+GO
+
+-- 9) Sub-SP + Coordinator: تسجيل واعتماد مباشرة العمل (مقصور على الإجازات المعتمدة فقط)
+IF OBJECT_ID('[HR].[sp_Leave_RecordResumption_Sub]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_Leave_RecordResumption_Sub];
+GO
+CREATE PROCEDURE [HR].[sp_Leave_RecordResumption_Sub]
+    @LeaveID          INT,
+    @ActualReturnDate DATE,
+    @ResumptionDate   DATE,
+    @ResumptionNotes  NVARCHAR(MAX) = NULL,
+    @DelayDays        INT = NULL,
+    @UserID           INT = NULL,
+    @UserName         NVARCHAR(150) = NULL,
+    @DeviceName       NVARCHAR(120) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @ExpectedReturnDate DATE, @StartDate DATE, @CurrentStatus NVARCHAR(50);
+
+    SELECT @ExpectedReturnDate = ExpectedReturnDate,
+           @StartDate          = StartDate,
+           @CurrentStatus      = Status
+    FROM [HR].[EmployeeLeaves]
+    WHERE LeaveID = @LeaveID;
+
+    IF @CurrentStatus IS NULL
+    BEGIN
+        RAISERROR(N'سجل الإجازة غير موجود.', 16, 1);
+        RETURN;
+    END
+
+    IF @CurrentStatus <> N'Approved'
+    BEGIN
+        IF @CurrentStatus = N'Completed'
+            RAISERROR(N'تم تسجيل مباشرة العمل لهذه الإجازة مسبقاً ولا يمكن تعديلها.', 16, 1);
+        ELSE
+            RAISERROR(N'يجب اعتماد الإجازة نهائياً أولاً قبل تسجيل مباشرة العمل.', 16, 1);
+        RETURN;
+    END
+
+    IF @ActualReturnDate < @StartDate
+    BEGIN
+        RAISERROR(N'تاريخ مباشرة العمل لا يمكن أن يسبق تاريخ بداية الإجازة.', 16, 1);
+        RETURN;
+    END
+
+    DECLARE @EffectiveDelayDays INT;
+    IF @DelayDays IS NOT NULL AND @DelayDays >= 0
+        SET @EffectiveDelayDays = @DelayDays;
+    ELSE IF @ActualReturnDate > @ExpectedReturnDate
+        SET @EffectiveDelayDays = DATEDIFF(DAY, @ExpectedReturnDate, @ActualReturnDate);
+    ELSE
+        SET @EffectiveDelayDays = 0;
+
+    UPDATE [HR].[EmployeeLeaves]
+    SET ActualReturnDate = @ActualReturnDate,
+        ResumptionDate   = @ResumptionDate,
+        DelayDays        = @EffectiveDelayDays,
+        ResumptionNotes  = @ResumptionNotes,
+        Status           = N'Completed',
+        UserID           = COALESCE(@UserID, UserID),
+        UserName         = COALESCE(NULLIF(@UserName, N''), UserName),
+        DeviceName       = COALESCE(NULLIF(@DeviceName, N''), DeviceName),
+        UpdatedAt        = GETDATE()
+    WHERE LeaveID = @LeaveID;
+END
+GO
+
+IF OBJECT_ID('[HR].[sp_Leave_RecordResumption]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_Leave_RecordResumption];
+GO
+CREATE PROCEDURE [HR].[sp_Leave_RecordResumption]
+    @LeaveID          INT,
+    @ActualReturnDate DATE,
+    @ResumptionDate   DATE,
+    @ResumptionNotes  NVARCHAR(MAX) = NULL,
+    @DelayDays        INT = NULL,
+    @UserID           INT = NULL,
+    @UserName         NVARCHAR(150) = NULL,
+    @DeviceName       NVARCHAR(120) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @OwnTran BIT = 0;
+
+    BEGIN TRY
+        IF @@TRANCOUNT = 0
+        BEGIN
+            BEGIN TRANSACTION;
+            SET @OwnTran = 1;
+        END
+        ELSE
+        BEGIN
+            SAVE TRANSACTION SP_LeaveResumption_Savepoint;
+        END
+
+        EXEC [HR].[sp_Leave_RecordResumption_Sub]
+             @LeaveID          = @LeaveID,
+             @ActualReturnDate = @ActualReturnDate,
+             @ResumptionDate   = @ResumptionDate,
+             @ResumptionNotes  = @ResumptionNotes,
+             @DelayDays        = @DelayDays,
+             @UserID           = @UserID,
+             @UserName         = @UserName,
+             @DeviceName       = @DeviceName;
+
+        IF @OwnTran = 1 COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @OwnTran = 1 AND @@TRANCOUNT > 0
+            ROLLBACK TRANSACTION;
+        ELSE IF @OwnTran = 0 AND XACT_STATE() = 1
+            ROLLBACK TRANSACTION SP_LeaveResumption_Savepoint;
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        RAISERROR(@ErrMsg, 16, 1);
+    END CATCH
+END
+GO
+
+-- 10) ترقية [HR].[sp_Leave_GetAll] مع دعم البحث الموحد وفلتر الحالة وترتيب الكروت وتفاصيل المستخدم والجهاز
+IF OBJECT_ID('[HR].[sp_Leave_GetAll]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_Leave_GetAll];
+GO
+CREATE PROCEDURE [HR].[sp_Leave_GetAll]
+    @PageNumber INT = 1,
+    @PageSize   INT = 10,
+    @EmployeeID INT = NULL,
+    @Status     NVARCHAR(50) = NULL,
+    @SearchText NVARCHAR(150) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF ISNULL(@PageNumber, 0) < 1 SET @PageNumber = 1;
+    IF ISNULL(@PageSize, 0) < 1 SET @PageSize = 10;
+
+    DECLARE @Offset INT = (@PageNumber - 1) * @PageSize;
+    DECLARE @CleanStatus NVARCHAR(50) = LTRIM(RTRIM(ISNULL(@Status, N'')));
+    DECLARE @CleanSearch NVARCHAR(150) = LTRIM(RTRIM(ISNULL(@SearchText, N'')));
+
+    SELECT COUNT(1) AS TotalCount
+    FROM [HR].[EmployeeLeaves] l
+    INNER JOIN [HR].[Employees] e ON l.EmployeeID = e.EmployeeID
+    INNER JOIN [HR].[LeaveTypes] t ON l.LeaveTypeID = t.LeaveTypeID
+    WHERE (@EmployeeID IS NULL OR @EmployeeID <= 0 OR l.EmployeeID = @EmployeeID)
+      AND (
+          @CleanStatus IN (N'', N'ALL')
+          OR (@CleanStatus = N'Draft' AND l.Status IN (N'Draft', N'Pending'))
+          OR l.Status = @CleanStatus
+      )
+      AND (
+          @CleanSearch = N''
+          OR e.FullName LIKE N'%' + @CleanSearch + N'%'
+          OR ISNULL(e.EmployeeCode, N'') LIKE N'%' + @CleanSearch + N'%'
+          OR ISNULL(e.Department, N'') LIKE N'%' + @CleanSearch + N'%'
+          OR t.TypeName LIKE N'%' + @CleanSearch + N'%'
+          OR ISNULL(l.UserName, N'') LIKE N'%' + @CleanSearch + N'%'
+          OR ISNULL(l.ApprovedBy, N'') LIKE N'%' + @CleanSearch + N'%'
+          OR CAST(l.LeaveID AS NVARCHAR(20)) LIKE N'%' + @CleanSearch + N'%'
+      );
+
+    SELECT
+        l.LeaveID,
+        l.EmployeeID,
+        l.LeaveTypeID,
+        l.StartDate,
+        l.EndDate,
+        l.DaysCount,
+        l.Reason,
+        CASE WHEN l.Status = N'Pending' THEN N'Draft' ELSE l.Status END AS Status,
+        l.ExpectedReturnDate,
+        l.ActualReturnDate,
+        l.ResumptionDate,
+        l.DelayDays,
+        l.ResumptionNotes,
+        l.ApprovedBy,
+        l.CreatedAt,
+        l.UserID,
+        COALESCE(NULLIF(l.UserName, N''), NULLIF(l.ApprovedBy, N''), N'System') AS UserName,
+        l.DeviceName,
+        l.ApprovedAt,
+        l.UpdatedAt,
+        e.EmployeeCode,
+        e.FullName AS EmployeeName,
+        e.Department,
+        t.TypeName AS LeaveTypeName
+    FROM [HR].[EmployeeLeaves] l
+    INNER JOIN [HR].[Employees] e ON l.EmployeeID = e.EmployeeID
+    INNER JOIN [HR].[LeaveTypes] t ON l.LeaveTypeID = t.LeaveTypeID
+    WHERE (@EmployeeID IS NULL OR @EmployeeID <= 0 OR l.EmployeeID = @EmployeeID)
+      AND (
+          @CleanStatus IN (N'', N'ALL')
+          OR (@CleanStatus = N'Draft' AND l.Status IN (N'Draft', N'Pending'))
+          OR l.Status = @CleanStatus
+      )
+      AND (
+          @CleanSearch = N''
+          OR e.FullName LIKE N'%' + @CleanSearch + N'%'
+          OR ISNULL(e.EmployeeCode, N'') LIKE N'%' + @CleanSearch + N'%'
+          OR ISNULL(e.Department, N'') LIKE N'%' + @CleanSearch + N'%'
+          OR t.TypeName LIKE N'%' + @CleanSearch + N'%'
+          OR ISNULL(l.UserName, N'') LIKE N'%' + @CleanSearch + N'%'
+          OR ISNULL(l.ApprovedBy, N'') LIKE N'%' + @CleanSearch + N'%'
+          OR CAST(l.LeaveID AS NVARCHAR(20)) LIKE N'%' + @CleanSearch + N'%'
+      )
+    ORDER BY l.LeaveID DESC
+    OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY;
+END
+GO
+
+-- 11) ترقية إجراءات الحضور لحصر الإجازات على المعتمدة والمكتملة فقط (Approved / Completed)
+IF OBJECT_ID('[HR].[sp_Attendance_GetByDate]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_Attendance_GetByDate];
+GO
+CREATE PROCEDURE [HR].[sp_Attendance_GetByDate]
+    @AttendanceDate DATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT
+        e.EmployeeID,
+        e.EmployeeCode,
+        e.FullName AS EmployeeName,
+        e.Department,
+        e.JobTitle,
+        ISNULL(a.AttendanceID, 0) AS AttendanceID,
+        ISNULL(a.AttendanceDate, @AttendanceDate) AS AttendanceDate,
+        a.CheckIn,
+        a.CheckOut,
+        ISNULL(a.WorkHours, 8.0) AS WorkHours,
+        ISNULL(a.OvertimeHours, 0.0) AS OvertimeHours,
+        ISNULL(a.OvertimeDays, 0.0) AS OvertimeDays,
+        ISNULL(a.DelayMinutes, 0) AS DelayMinutes,
+        ISNULL(a.AbsenceDeductionDays, 0.0) AS AbsenceDeductionDays,
+        ISNULL(a.Status, 'Present') AS Status,
+        a.Notes
+    FROM [HR].[Employees] e
+    LEFT JOIN [HR].[Attendance] a ON e.EmployeeID = a.EmployeeID AND CAST(a.AttendanceDate AS DATE) = CAST(@AttendanceDate AS DATE)
+    WHERE e.Status <> 'Terminated' AND e.Status <> 'Resigned'
+      AND (e.HireDate IS NULL OR e.HireDate <= @AttendanceDate)
+      -- استبعاد الموظفين الذين في إجازة معتمدة حالياً ولم تسجل لهم مباشرة عمل بعد
+      AND NOT EXISTS (
+          SELECT 1
+          FROM [HR].[EmployeeLeaves] l
+          WHERE l.EmployeeID = e.EmployeeID
+            AND l.Status IN (N'Approved', N'Completed')
+            AND l.StartDate <= @AttendanceDate
+            AND (
+                l.ResumptionDate IS NULL
+                OR @AttendanceDate < l.ResumptionDate
+            )
+      )
+    ORDER BY e.EmployeeID ASC;
+END
+GO
+
+IF OBJECT_ID('[HR].[sp_Attendance_GetOnLeave]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_Attendance_GetOnLeave];
+GO
+CREATE PROCEDURE [HR].[sp_Attendance_GetOnLeave]
+    @AttendanceDate DATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT
+        l.LeaveID,
+        e.EmployeeID,
+        e.EmployeeCode,
+        e.FullName AS EmployeeName,
+        e.Department,
+        e.JobTitle,
+        t.TypeName AS LeaveTypeName,
+        l.StartDate,
+        l.EndDate,
+        l.ExpectedReturnDate,
+        l.DaysCount,
+        l.Status AS LeaveStatus,
+        l.Reason
+    FROM [HR].[EmployeeLeaves] l
+    INNER JOIN [HR].[Employees] e ON l.EmployeeID = e.EmployeeID
+    INNER JOIN [HR].[LeaveTypes] t ON l.LeaveTypeID = t.LeaveTypeID
+    WHERE e.Status <> 'Terminated' AND e.Status <> 'Resigned'
+      AND l.Status IN (N'Approved', N'Completed')
+      AND l.StartDate <= @AttendanceDate
+      AND (
+          l.ResumptionDate IS NULL
+          OR @AttendanceDate < l.ResumptionDate
+      )
+    ORDER BY l.StartDate ASC;
+END
+GO
+
+IF OBJECT_ID('[HR].[sp_Attendance_Save]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_Attendance_Save];
+GO
+CREATE PROCEDURE [HR].[sp_Attendance_Save]
+    @EmployeeID           INT,
+    @AttendanceDate       DATE,
+    @CheckIn              TIME = NULL,
+    @CheckOut             TIME = NULL,
+    @WorkHours            DECIMAL(5,2) = 8.0,
+    @OvertimeHours        DECIMAL(5,2) = 0.0,
+    @OvertimeDays         DECIMAL(5,2) = 0.0,
+    @DelayMinutes         INT = 0,
+    @AbsenceDeductionDays DECIMAL(5,2) = 0.0,
+    @Status               NVARCHAR(50) = 'Present',
+    @Notes                NVARCHAR(MAX) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    -- منع تسجيل أو تعديل حضور لموظف في إجازة معتمدة قائمة قبل مباشرة العمل
+    IF EXISTS (
+        SELECT 1
+        FROM [HR].[EmployeeLeaves] l
+        WHERE l.EmployeeID = @EmployeeID
+          AND l.Status IN (N'Approved', N'Completed')
+          AND l.StartDate <= @AttendanceDate
+          AND (l.ResumptionDate IS NULL OR @AttendanceDate < l.ResumptionDate)
+    )
+    BEGIN
+        RETURN;
+    END
+
+    IF EXISTS (SELECT 1 FROM [HR].[Attendance] WHERE EmployeeID = @EmployeeID AND CAST(AttendanceDate AS DATE) = CAST(@AttendanceDate AS DATE))
+    BEGIN
+        UPDATE [HR].[Attendance]
+        SET CheckIn = @CheckIn,
+            CheckOut = @CheckOut,
+            WorkHours = @WorkHours,
+            OvertimeHours = @OvertimeHours,
+            OvertimeDays = @OvertimeDays,
+            DelayMinutes = @DelayMinutes,
+            AbsenceDeductionDays = @AbsenceDeductionDays,
+            Status = @Status,
+            Notes = @Notes
+        WHERE EmployeeID = @EmployeeID AND CAST(AttendanceDate AS DATE) = CAST(@AttendanceDate AS DATE);
+    END
+    ELSE
+    BEGIN
+        INSERT INTO [HR].[Attendance] (EmployeeID, AttendanceDate, CheckIn, CheckOut, WorkHours, OvertimeHours, OvertimeDays, DelayMinutes, AbsenceDeductionDays, Status, Notes)
+        VALUES (@EmployeeID, CAST(@AttendanceDate AS DATE), @CheckIn, @CheckOut, @WorkHours, @OvertimeHours, @OvertimeDays, @DelayMinutes, @AbsenceDeductionDays, @Status, @Notes);
+    END
+END
+GO
+
+-- 12) ترقية [HR].[sp_Payroll_GenerateBatch] لاحتساب الإجازات وإنهاء الخدمة المعتمدة فقط (Approved / Completed / Paid)
+IF OBJECT_ID('[HR].[sp_Payroll_GenerateBatch]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_Payroll_GenerateBatch];
+GO
+CREATE PROCEDURE [HR].[sp_Payroll_GenerateBatch]
+    @Month      INT,
+    @Year       INT,
+    @User       NVARCHAR(100) = NULL,
+    @EmployeeID INT = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION SP_PayrollGen_Save;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        DECLARE @BatchID INT;
+
+        DECLARE @StandardMonthlyDays DECIMAL(5,2) = 30.0;
+        DECLARE @DailyWorkHours DECIMAL(5,2) = 8.0;
+        DECLARE @OvertimeHourMultiplier DECIMAL(5,2) = 1.5;
+        DECLARE @OvertimeDayMultiplier DECIMAL(5,2) = 1.5;
+        DECLARE @CalculationBasis NVARCHAR(50) = 'BasicOnly';
+        DECLARE @EnableDelayDeduction BIT = 1;
+        DECLARE @DelayGracePeriodMinutes INT = 0;
+        DECLARE @AbsenceDayMultiplier DECIMAL(5,2) = 1.0;
+
+        SELECT TOP 1
+            @StandardMonthlyDays = CAST(ISNULL(StandardMonthlyDays, 30) AS DECIMAL(5,2)),
+            @DailyWorkHours = ISNULL(DailyWorkHours, 8.0),
+            @OvertimeHourMultiplier = ISNULL(OvertimeHourMultiplier, 1.5),
+            @OvertimeDayMultiplier = ISNULL(OvertimeDayMultiplier, 1.5),
+            @CalculationBasis = ISNULL(CalculationBasis, 'BasicOnly'),
+            @EnableDelayDeduction = ISNULL(EnableDelayDeduction, 1),
+            @DelayGracePeriodMinutes = ISNULL(DelayGracePeriodMinutes, 0),
+            @AbsenceDayMultiplier = ISNULL(AbsenceDayMultiplier, 1.0)
+        FROM [HR].[PayrollSettings] WHERE SettingID = 1;
+
+        IF @StandardMonthlyDays <= 0 SET @StandardMonthlyDays = 30.0;
+        IF @DailyWorkHours <= 0 SET @DailyWorkHours = 8.0;
+        IF @AbsenceDayMultiplier <= 0 SET @AbsenceDayMultiplier = 1.0;
+        IF @OvertimeHourMultiplier <= 0 SET @OvertimeHourMultiplier = 1.5;
+        IF @OvertimeDayMultiplier <= 0 SET @OvertimeDayMultiplier = 1.5;
+
+        DECLARE @MonthlyWorkHours DECIMAL(7,2) = @StandardMonthlyDays * @DailyWorkHours;
+        IF @MonthlyWorkHours <= 0 SET @MonthlyWorkHours = 240.0;
+
+        DECLARE @MonthStart DATE = DATEFROMPARTS(@Year, @Month, 1);
+        DECLARE @MonthEnd DATE = EOMONTH(@MonthStart);
+
+        DECLARE @ExistingStatus NVARCHAR(50);
+        SELECT @BatchID = BatchID, @ExistingStatus = Status
+        FROM [HR].[PayrollBatches]
+        WHERE Month = @Month AND Year = @Year;
+
+        IF @BatchID IS NOT NULL AND @ExistingStatus = 'Approved'
+        BEGIN
+            RAISERROR(N'لا يمكن توليد مسير رواتب جديد لشهر قد تم اعتماد مسير الرواتب له! يجب إلغاء الاعتماد أولاً قبل توليد مسير رواتب جديد لنفس الشهر.', 16, 1);
+        END
+
+        IF @BatchID IS NULL
+        BEGIN
+            INSERT INTO [HR].[PayrollBatches] (Month, Year, BatchDate, Status, Notes)
+            VALUES (@Month, @Year, GETDATE(), 'Draft', N'مسير رواتب شهر ' + CAST(@Month AS NVARCHAR) + '/' + CAST(@Year AS NVARCHAR));
+
+            SET @BatchID = SCOPE_IDENTITY();
+        END
+        ELSE
+        BEGIN
+            IF @EmployeeID IS NULL OR @EmployeeID <= 0
+                DELETE FROM [HR].[PayrollDetails] WHERE BatchID = @BatchID;
+            ELSE
+                DELETE FROM [HR].[PayrollDetails] WHERE BatchID = @BatchID AND EmployeeID = @EmployeeID;
+        END
+
+        IF OBJECT_ID('tempdb..#AttSummary') IS NOT NULL DROP TABLE #AttSummary;
+        SELECT
+            EmployeeID,
+            ISNULL(SUM(WorkHours), 0) AS TotWorkHours,
+            ISNULL(SUM(OvertimeHours), 0) AS TotOvertimeHours,
+            ISNULL(SUM(OvertimeDays), 0) AS TotOvertimeDays,
+            ISNULL(SUM(DelayMinutes), 0) AS TotDelayMinutes,
+            ISNULL(SUM(AbsenceDeductionDays), 0) AS TotAbsenceDeductionDays,
+            SUM(CASE WHEN Status = 'Absent' THEN 1 ELSE 0 END) AS CountAbsentDays,
+            SUM(CASE WHEN Status IN ('Present', 'Holiday') OR WorkHours > 0 THEN 1 ELSE 0 END) AS CountPresentDays
+        INTO #AttSummary
+        FROM [HR].[Attendance]
+        WHERE AttendanceDate >= @MonthStart AND AttendanceDate <= @MonthEnd
+          AND (@EmployeeID IS NULL OR @EmployeeID <= 0 OR EmployeeID = @EmployeeID)
+        GROUP BY EmployeeID;
+
+        IF OBJECT_ID('tempdb..#EmpMonthState') IS NOT NULL DROP TABLE #EmpMonthState;
+
+        SELECT
+            e.EmployeeID,
+            TermCalc.TerminationDate,
+            CASE
+                WHEN TermCalc.TerminationDate >= @MonthStart AND TermCalc.TerminationDate <= @MonthEnd THEN 1
+                ELSE 0
+            END AS IsTerminatedInThisMonth,
+            CASE
+                WHEN TermCalc.TerminationDate >= @MonthStart AND TermCalc.TerminationDate <= @MonthEnd THEN
+                    CASE
+                        WHEN DAY(TermCalc.TerminationDate) >= @StandardMonthlyDays THEN 0.0
+                        ELSE (@StandardMonthlyDays - DAY(TermCalc.TerminationDate))
+                    END
+                ELSE 0.0
+            END AS UnworkedTerminationDays,
+            CASE
+                WHEN e.HireDate > @MonthStart AND e.HireDate <= @MonthEnd THEN
+                    CASE
+                        WHEN DAY(e.HireDate) - 1 >= @StandardMonthlyDays THEN @StandardMonthlyDays
+                        ELSE CAST((DAY(e.HireDate) - 1) AS DECIMAL(5,2))
+                    END
+                ELSE 0.0
+            END AS UnworkedHireDays,
+            CASE
+                WHEN EXISTS (
+                    SELECT 1 FROM [HR].[EmployeeLeaves] l
+                    WHERE l.EmployeeID = e.EmployeeID
+                      AND l.Status IN (N'Approved', N'Completed')
+                      AND l.StartDate <= @MonthStart
+                      AND (l.ResumptionDate IS NULL OR l.ResumptionDate > @MonthEnd)
+                ) THEN 'AllMonthOnLeave'
+                WHEN EXISTS (
+                    SELECT 1 FROM [HR].[EmployeeLeaves] l
+                    WHERE l.EmployeeID = e.EmployeeID
+                      AND l.Status IN (N'Approved', N'Completed')
+                      AND l.ResumptionDate >= @MonthStart AND l.ResumptionDate <= @MonthEnd
+                ) THEN 'ResumedInMonth'
+                WHEN EXISTS (
+                    SELECT 1 FROM [HR].[EmployeeLeaves] l
+                    WHERE l.EmployeeID = e.EmployeeID
+                      AND l.Status IN (N'Approved', N'Completed')
+                      AND l.StartDate >= @MonthStart AND l.StartDate <= @MonthEnd
+                      AND (l.ResumptionDate IS NULL OR l.ResumptionDate > @MonthEnd)
+                ) THEN 'StartedLeaveInMonth'
+                WHEN EXISTS (
+                    SELECT 1 FROM [HR].[EmployeeLeaves] l
+                    WHERE l.EmployeeID = e.EmployeeID
+                      AND l.Status IN (N'Approved', N'Completed')
+                      AND l.StartDate >= @MonthStart AND l.StartDate <= @MonthEnd
+                      AND l.ResumptionDate >= @MonthStart AND l.ResumptionDate <= @MonthEnd
+                ) THEN 'BothInMonth'
+                ELSE 'Normal'
+            END AS LeaveCase,
+            (
+                SELECT MIN(l.StartDate) FROM [HR].[EmployeeLeaves] l
+                WHERE l.EmployeeID = e.EmployeeID
+                  AND l.Status IN (N'Approved', N'Completed')
+                  AND l.StartDate >= @MonthStart AND l.StartDate <= @MonthEnd
+            ) AS LeaveStartDateInMonth,
+            (
+                SELECT MAX(l.ResumptionDate) FROM [HR].[EmployeeLeaves] l
+                WHERE l.EmployeeID = e.EmployeeID
+                  AND l.Status IN (N'Approved', N'Completed')
+                  AND l.ResumptionDate >= @MonthStart AND l.ResumptionDate <= @MonthEnd
+            ) AS ResumptionDateInMonth
+        INTO #EmpMonthState
+        FROM [HR].[Employees] e
+        CROSS APPLY (
+            SELECT TerminationDate = COALESCE(
+                e.EndDate,
+                (SELECT MAX(s.EndDate)
+                 FROM [HR].[EndOfServiceSettlements] s
+                 WHERE s.EmployeeID = e.EmployeeID
+                   AND s.Status IN (N'Approved', N'Paid')),
+                CASE WHEN e.Status IN ('Terminated', 'Resigned') THEN CAST(ISNULL(e.UpdatedAt, e.CreatedAt) AS DATE) ELSE NULL END
+            )
+        ) TermCalc
+        WHERE
+            (@EmployeeID IS NULL OR @EmployeeID <= 0 OR e.EmployeeID = @EmployeeID)
+            AND (e.HireDate IS NULL OR e.HireDate <= @MonthEnd)
+            AND (
+                (TermCalc.TerminationDate IS NULL AND e.Status NOT IN ('Terminated', 'Resigned'))
+                OR
+                (TermCalc.TerminationDate IS NOT NULL AND TermCalc.TerminationDate >= @MonthStart)
+            );
+
+        INSERT INTO [HR].[PayrollDetails]
+        (
+            BatchID, EmployeeID, BasicSalary, HousingAllowance, TransportAllowance, OtherAllowances,
+            WorkingDays, AbsentDays, OvertimeHours, OvertimeAmount, OvertimeDays,
+            DeductionDays, DeductionAmount, DelayDeductions, AdvancesDeductions, NetSalary,
+            PaymentStatus, Notes
+        )
+        SELECT
+            @BatchID,
+            e.EmployeeID,
+            Calc.BasicSalary,
+            Calc.HousingAllowance,
+            Calc.TransportAllowance,
+            Calc.OtherAllowances,
+            Calc.EffectiveWorkingDays,
+            Calc.EffectiveAbsentDays,
+            Calc.OvertimeHours,
+            Calc.OvertimeAmount,
+            Calc.OvertimeDays,
+            Calc.DeductionDays,
+            Calc.DeductionAmount,
+            Calc.DelayDeductions,
+            0 AS AdvancesDeductions,
+            Calc.FinalNetSalary,
+            'Unpaid' AS PaymentStatus,
+            Calc.CalculationNotes
+        FROM [HR].[Employees] e
+        INNER JOIN #EmpMonthState ems ON e.EmployeeID = ems.EmployeeID
+        LEFT JOIN #AttSummary att ON e.EmployeeID = att.EmployeeID
+        CROSS APPLY (
+            SELECT
+                UnworkedLeaveDays = CASE
+                    WHEN ems.LeaveCase = 'AllMonthOnLeave' THEN @StandardMonthlyDays
+                    WHEN ems.LeaveCase = 'StartedLeaveInMonth' THEN
+                        CASE
+                            WHEN DAY(ems.LeaveStartDateInMonth) > @StandardMonthlyDays THEN 0
+                            ELSE (@StandardMonthlyDays - DAY(ems.LeaveStartDateInMonth) + 1)
+                        END
+                    WHEN ems.LeaveCase = 'ResumedInMonth' THEN
+                        CASE
+                            WHEN DAY(ems.ResumptionDateInMonth) - 1 < 0 THEN 0
+                            WHEN DAY(ems.ResumptionDateInMonth) - 1 > @StandardMonthlyDays THEN @StandardMonthlyDays
+                            ELSE DAY(ems.ResumptionDateInMonth) - 1
+                        END
+                    WHEN ems.LeaveCase = 'BothInMonth' THEN
+                        (CASE WHEN DAY(ems.LeaveStartDateInMonth) > @StandardMonthlyDays THEN 0 ELSE (@StandardMonthlyDays - DAY(ems.LeaveStartDateInMonth) + 1) END) +
+                        (CASE WHEN DAY(ems.ResumptionDateInMonth) - 1 < 0 THEN 0 WHEN DAY(ems.ResumptionDateInMonth) - 1 > @StandardMonthlyDays THEN @StandardMonthlyDays ELSE DAY(ems.ResumptionDateInMonth) - 1 END)
+                    ELSE 0.0
+                END,
+                TotAbsence = CASE
+                    WHEN ems.LeaveCase = 'AllMonthOnLeave' THEN 0
+                    WHEN ISNULL(att.TotAbsenceDeductionDays, 0) > 0 THEN ISNULL(att.TotAbsenceDeductionDays, 0)
+                    ELSE CAST(ISNULL(att.CountAbsentDays, 0) AS DECIMAL(5,2))
+                END,
+                TermNote = CASE
+                    WHEN ems.IsTerminatedInThisMonth = 1
+                    THEN N'إنهاء خدمة معتمد في ' + CONVERT(VARCHAR(10), ems.TerminationDate, 120) + N' (مستحق حتى تاريخ انتهاء الخدمة)'
+                    ELSE NULL
+                END,
+                HireNote = CASE
+                    WHEN e.HireDate > @MonthStart AND e.HireDate <= @MonthEnd
+                    THEN N'تعيين جديد في ' + CONVERT(VARCHAR(10), e.HireDate, 120)
+                    ELSE NULL
+                END,
+                LeaveNote = CASE
+                    WHEN ems.LeaveCase = 'AllMonthOnLeave' THEN N'في إجازة معتمدة طوال الشهر (لم يباشر العمل بعد)'
+                    WHEN ems.LeaveCase = 'StartedLeaveInMonth' THEN N'إجازة معتمدة بدأت في ' + CONVERT(VARCHAR(10), ems.LeaveStartDateInMonth, 120)
+                    WHEN ems.LeaveCase = 'ResumedInMonth' THEN N'مباشرة عمل معتمدة في ' + CONVERT(VARCHAR(10), ems.ResumptionDateInMonth, 120)
+                    WHEN ems.LeaveCase = 'BothInMonth' THEN N'إجازة معتمدة في ' + CONVERT(VARCHAR(10), ems.LeaveStartDateInMonth, 120) + N' ومباشرة في ' + CONVERT(VARCHAR(10), ems.ResumptionDateInMonth, 120)
+                    ELSE NULL
+                END
+        ) Stage1
+        CROSS APPLY (
+            SELECT
+                CalculationBaseSalary = CASE
+                    WHEN @CalculationBasis IN ('GrossTotal', 'BasicAndAllowances') THEN (e.BasicSalary + e.HousingAllowance + e.TransportAllowance + e.OtherAllowances)
+                    ELSE e.BasicSalary
+                END,
+                RawDeductionDays = ems.UnworkedTerminationDays + ems.UnworkedHireDays + Stage1.UnworkedLeaveDays + Stage1.TotAbsence,
+                CombinedNote = CASE
+                    WHEN Stage1.TermNote IS NOT NULL AND Stage1.LeaveNote IS NOT NULL THEN Stage1.TermNote + N' | ' + Stage1.LeaveNote
+                    WHEN Stage1.TermNote IS NOT NULL THEN Stage1.TermNote
+                    WHEN Stage1.HireNote IS NOT NULL AND Stage1.LeaveNote IS NOT NULL THEN Stage1.HireNote + N' | ' + Stage1.LeaveNote
+                    WHEN Stage1.HireNote IS NOT NULL THEN Stage1.HireNote
+                    ELSE Stage1.LeaveNote
+                END
+        ) RateBase
+        CROSS APPLY (
+            SELECT
+                TotalDeductionDays = CASE
+                    WHEN RateBase.RawDeductionDays > @StandardMonthlyDays THEN @StandardMonthlyDays
+                    ELSE RateBase.RawDeductionDays
+                END,
+                DayRate = RateBase.CalculationBaseSalary / @StandardMonthlyDays,
+                HourRate = RateBase.CalculationBaseSalary / @MonthlyWorkHours
+        ) Rates
+        CROSS APPLY (
+            SELECT
+                EffectiveWorkingDays = CASE
+                    WHEN (@StandardMonthlyDays - Rates.TotalDeductionDays) < 0 THEN 0
+                    ELSE CAST(ROUND(@StandardMonthlyDays - Rates.TotalDeductionDays, 0) AS INT)
+                END,
+                EffectiveAbsentDays = CAST(ROUND(Rates.TotalDeductionDays, 0) AS INT),
+                DeductionDays = Rates.TotalDeductionDays,
+                OvertimeHours = ISNULL(att.TotOvertimeHours, 0),
+                OvertimeDays = ISNULL(att.TotOvertimeDays, 0),
+                OvertimeAmount = ROUND(
+                    (ISNULL(att.TotOvertimeHours, 0) * (Rates.HourRate * @OvertimeHourMultiplier)) +
+                    (ISNULL(att.TotOvertimeDays, 0) * (Rates.DayRate * @OvertimeDayMultiplier)),
+                    3
+                ),
+                DeductionAmount = CASE
+                    WHEN ems.LeaveCase = 'AllMonthOnLeave' OR Rates.TotalDeductionDays >= @StandardMonthlyDays
+                    THEN (e.BasicSalary + e.HousingAllowance + e.TransportAllowance + e.OtherAllowances)
+                    ELSE ROUND(Rates.TotalDeductionDays * (Rates.DayRate * @AbsenceDayMultiplier), 3)
+                END,
+                DelayDeductions = CASE
+                    WHEN @EnableDelayDeduction = 1 AND ISNULL(att.TotDelayMinutes, 0) > @DelayGracePeriodMinutes
+                    THEN ROUND(((ISNULL(att.TotDelayMinutes, 0) - @DelayGracePeriodMinutes) / 60.0) * Rates.HourRate, 3)
+                    ELSE 0.0
+                END
+        ) Stage2
+        CROSS APPLY (
+            SELECT
+                BasicSalary = e.BasicSalary,
+                HousingAllowance = e.HousingAllowance,
+                TransportAllowance = e.TransportAllowance,
+                OtherAllowances = e.OtherAllowances,
+                EffectiveWorkingDays = Stage2.EffectiveWorkingDays,
+                EffectiveAbsentDays = Stage2.EffectiveAbsentDays,
+                OvertimeHours = Stage2.OvertimeHours,
+                OvertimeAmount = Stage2.OvertimeAmount,
+                OvertimeDays = Stage2.OvertimeDays,
+                DeductionDays = Stage2.DeductionDays,
+                DeductionAmount = Stage2.DeductionAmount,
+                DelayDeductions = Stage2.DelayDeductions,
+                CalculationNotes = RateBase.CombinedNote,
+                FinalNetSalary = CASE
+                    WHEN ((e.BasicSalary + e.HousingAllowance + e.TransportAllowance + e.OtherAllowances + Stage2.OvertimeAmount) - (Stage2.DeductionAmount + Stage2.DelayDeductions)) < 0 THEN 0
+                    ELSE ROUND(((e.BasicSalary + e.HousingAllowance + e.TransportAllowance + e.OtherAllowances + Stage2.OvertimeAmount) - (Stage2.DeductionAmount + Stage2.DelayDeductions)), 3)
+                END
+        ) Calc;
+
+        UPDATE [HR].[PayrollBatches]
+        SET TotalBasic = (SELECT ISNULL(SUM(BasicSalary), 0) FROM [HR].[PayrollDetails] WHERE BatchID = @BatchID),
+            TotalAllowances = (SELECT ISNULL(SUM(HousingAllowance + TransportAllowance + OtherAllowances), 0) FROM [HR].[PayrollDetails] WHERE BatchID = @BatchID),
+            TotalOvertime = (SELECT ISNULL(SUM(OvertimeAmount), 0) FROM [HR].[PayrollDetails] WHERE BatchID = @BatchID),
+            TotalDeductions = (SELECT ISNULL(SUM(DeductionAmount + DelayDeductions + AdvancesDeductions), 0) FROM [HR].[PayrollDetails] WHERE BatchID = @BatchID),
+            TotalNetSalary = (SELECT ISNULL(SUM(NetSalary), 0) FROM [HR].[PayrollDetails] WHERE BatchID = @BatchID)
+        WHERE BatchID = @BatchID;
+
+        IF OBJECT_ID('tempdb..#AttSummary') IS NOT NULL DROP TABLE #AttSummary;
+        IF OBJECT_ID('tempdb..#EmpMonthState') IS NOT NULL DROP TABLE #EmpMonthState;
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+
+        SELECT @BatchID AS BatchID;
+    END TRY
+    BEGIN CATCH
+        IF OBJECT_ID('tempdb..#AttSummary') IS NOT NULL DROP TABLE #AttSummary;
+        IF OBJECT_ID('tempdb..#EmpMonthState') IS NOT NULL DROP TABLE #EmpMonthState;
+
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() <> -1
+        BEGIN
+            ROLLBACK TRANSACTION SP_PayrollGen_Save;
+        END
+
+        DECLARE @ErrMsg   NVARCHAR(4000) = ERROR_MESSAGE(),
+                @ErrSev   INT            = ERROR_SEVERITY(),
+                @ErrState INT            = ERROR_STATE();
+        RAISERROR(@ErrMsg, @ErrSev, @ErrState);
+    END CATCH
+END
+GO
+
+
+-- ==============================================================================
+-- 88. التدقيق الذري الموحد لتعديلات الوصفات والمكونات (Triggers + Sub-SPs + Indexes)
+--    1) توحيد التسجيل عبر [Inventory].[sp_Maintenance_LogAudit_Sub]
+--    2) ربط [Inventory].[sp_Recipe_Save_XML] و[Inventory].[sp_Recipe_Delete] بمقارنة ذكية
+--       (إنشاء وصفة، تعديل وصفة، استبدال مكوّن من صفحة الوصفات، حذف وصفة) بدون ضجيج
+--    3) إضافة Triggers أمان على [Inventory].[Recipes] و[Inventory].[RecipeDetails]
+--       تستخدم نفس الـ SP الموحد مع حارس SESSION_CONTEXT(N'SkipRecipeAuditTrigger') لمنع التكرار
+--    4) الفهارس الموصى بها لتحسين أداء الاستعلام والمقارنة والربط
+-- ==============================================================================
+
+-- 1) الفهارس المغطية الموصى بها لجداول الوصفات والتفاصيل وسجل الصيانة
+IF OBJECT_ID('[Inventory].[RecipeDetails]', 'U') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_RecipeDetails_RecipeID_Ingredient' AND object_id = OBJECT_ID(N'[Inventory].[RecipeDetails]'))
+BEGIN
+    CREATE NONCLUSTERED INDEX [IX_RecipeDetails_RecipeID_Ingredient]
+    ON [Inventory].[RecipeDetails] ([RecipeID], [IngredientProductID])
+    INCLUDE ([Qty], [Cost]);
+END
+GO
+
+IF OBJECT_ID('[Inventory].[Recipes]', 'U') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Recipes_WarehouseID_ProductID' AND object_id = OBJECT_ID(N'[Inventory].[Recipes]'))
+BEGIN
+    CREATE NONCLUSTERED INDEX [IX_Recipes_WarehouseID_ProductID]
+    ON [Inventory].[Recipes] ([WarehouseID], [ProductID])
+    INCLUDE ([YieldQty], [TotalCost], [BatchTotalCost]);
+END
+GO
+
+-- 2) Sub-SP موحّد لتسجيل عمليات التدقيق في [Inventory].[MaintenanceAuditLog]
+IF OBJECT_ID('[Inventory].[sp_Maintenance_LogAudit_Sub]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Maintenance_LogAudit_Sub];
+GO
+CREATE PROCEDURE [Inventory].[sp_Maintenance_LogAudit_Sub]
+    @ActionType       NVARCHAR(50),
+    @PrimaryProductID INT = NULL,
+    @TargetProductID  INT = NULL,
+    @AffectedCount    INT = 0,
+    @DetailsJson      NVARCHAR(MAX) = NULL,
+    @Notes            NVARCHAR(500) = NULL,
+    @UserID           INT = NULL,
+    @UserName         NVARCHAR(150) = NULL,
+    @DeviceName       NVARCHAR(120) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @SavePointUsed BIT = 0;
+    IF @@TRANCOUNT > 0
+    BEGIN
+        SAVE TRANSACTION SP_MaintLogAudit_Save;
+        SET @SavePointUsed = 1;
+    END
+
+    BEGIN TRY
+        DECLARE @CleanAction NVARCHAR(50) = NULLIF(LTRIM(RTRIM(ISNULL(@ActionType, N''))), N'');
+        IF @CleanAction IS NULL SET @CleanAction = N'RecipeEdit';
+
+        DECLARE @ResolvedUserID INT = CASE WHEN ISNULL(@UserID, 0) > 0 THEN @UserID ELSE NULL END;
+        DECLARE @ResolvedUserName NVARCHAR(150) = NULLIF(LTRIM(RTRIM(ISNULL(@UserName, N''))), N'');
+
+        IF @ResolvedUserName IS NULL AND @ResolvedUserID IS NOT NULL
+        BEGIN
+            SELECT TOP 1
+                @ResolvedUserName = COALESCE(NULLIF(LTRIM(RTRIM(ISNULL(u.FullName, N''))), N''), NULLIF(LTRIM(RTRIM(ISNULL(u.Username, N''))), N''))
+            FROM [Security].[Users] u
+            WHERE u.UserID = @ResolvedUserID;
+        END
+
+        IF @ResolvedUserName IS NULL
+            SET @ResolvedUserName = COALESCE(NULLIF(LTRIM(RTRIM(ISNULL(SUSER_SNAME(), N''))), N''), N'System');
+
+        DECLARE @ResolvedDevice NVARCHAR(120) = COALESCE(
+            NULLIF(LTRIM(RTRIM(ISNULL(@DeviceName, N''))), N''),
+            NULLIF(LTRIM(RTRIM(ISNULL(HOST_NAME(), N''))), N''),
+            N'Server'
+        );
+
+        INSERT INTO [Inventory].[MaintenanceAuditLog]
+            (ActionType, PrimaryProductID, TargetProductID, AffectedCount, DetailsJson, Notes, UserID, UserName, DeviceName)
+        VALUES
+            (@CleanAction,
+             CASE WHEN ISNULL(@PrimaryProductID, 0) > 0 THEN @PrimaryProductID ELSE NULL END,
+             CASE WHEN ISNULL(@TargetProductID, 0) > 0 THEN @TargetProductID ELSE NULL END,
+             ISNULL(@AffectedCount, 0),
+             @DetailsJson,
+             @Notes,
+             @ResolvedUserID,
+             @ResolvedUserName,
+             @ResolvedDevice);
+    END TRY
+    BEGIN CATCH
+        IF @SavePointUsed = 1 AND XACT_STATE() = 1
+            ROLLBACK TRANSACTION SP_MaintLogAudit_Save;
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        RAISERROR(@ErrMsg, 16, 1);
+    END CATCH
+END
+GO
+
+-- 3) توحيد التسجيل في إجراءات مركز الصيانة واستخدام حارس SESSION_CONTEXT لمنع ازدواجية الـ Trigger
+IF OBJECT_ID('[Inventory].[sp_Maintenance_SetExcludeFromRecipeAudit]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Maintenance_SetExcludeFromRecipeAudit];
+GO
+CREATE PROCEDURE [Inventory].[sp_Maintenance_SetExcludeFromRecipeAudit]
+    @ProductIDsJson NVARCHAR(MAX),
+    @Exclude        BIT = 1,
+    @Notes          NVARCHAR(300) = NULL,
+    @UserID         INT = NULL,
+    @UserName       NVARCHAR(150) = NULL,
+    @DeviceName     NVARCHAR(120) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    IF ISJSON(ISNULL(@ProductIDsJson, N'')) <> 1
+    BEGIN
+        RAISERROR(N'قائمة الأصناف المحددة غير صالحة.', 16, 1);
+        RETURN;
+    END
+
+    DECLARE @IDs TABLE (ProductID INT PRIMARY KEY);
+    INSERT INTO @IDs (ProductID)
+    SELECT DISTINCT TRY_CAST([value] AS INT)
+    FROM OPENJSON(@ProductIDsJson)
+    WHERE TRY_CAST([value] AS INT) > 0;
+
+    IF NOT EXISTS (SELECT 1 FROM @IDs)
+    BEGIN
+        RAISERROR(N'يرجى تحديد صنف واحد على الأقل لتنفيذ الإجراء.', 16, 1);
+        RETURN;
+    END
+
+    DECLARE @OwnTran BIT = 0;
+    DECLARE @Affected INT = 0;
+
+    BEGIN TRY
+        IF @@TRANCOUNT = 0
+        BEGIN
+            BEGIN TRANSACTION;
+            SET @OwnTran = 1;
+        END
+        ELSE
+        BEGIN
+            SAVE TRANSACTION SP_Maint_SetExclude;
+        END
+
+        UPDATE p
+        SET p.ExcludeFromRecipeAudit = @Exclude
+        FROM [Inventory].[Products] p
+        INNER JOIN @IDs i ON i.ProductID = p.ProductID;
+
+        SET @Affected = @@ROWCOUNT;
+
+        DECLARE @ActType NVARCHAR(50) = CASE WHEN @Exclude = 1 THEN N'ExcludeAudit' ELSE N'IncludeAudit' END;
+        DECLARE @ActNote NVARCHAR(500) = ISNULL(@Notes, CASE WHEN @Exclude = 1 THEN N'وسم كصنف بيع مباشر مستبعد من رقابة الوصفات' ELSE N'إعادة تضمين في رقابة الوصفات' END);
+        DECLARE @DetailsSnapshot NVARCHAR(MAX) = (
+            SELECT
+                p.ProductID AS [رقم الصنف],
+                p.ProductName AS [اسم الصنف],
+                CASE WHEN @Exclude = 1 THEN N'مستبعد من الرقابة' ELSE N'مشمول بالرقابة' END AS [الحالة الجديدة]
+            FROM [Inventory].[Products] p
+            INNER JOIN @IDs i ON i.ProductID = p.ProductID
+            FOR JSON PATH
+        );
+
+        EXEC [Inventory].[sp_Maintenance_LogAudit_Sub]
+             @ActionType    = @ActType,
+             @AffectedCount = @Affected,
+             @DetailsJson   = @DetailsSnapshot,
+             @Notes         = @ActNote,
+             @UserID        = @UserID,
+             @UserName      = @UserName,
+             @DeviceName    = @DeviceName;
+
+        IF @OwnTran = 1 COMMIT TRANSACTION;
+
+        SELECT @Affected AS AffectedCount;
+    END TRY
+    BEGIN CATCH
+        IF @OwnTran = 1 AND @@TRANCOUNT > 0
+            ROLLBACK TRANSACTION;
+        ELSE IF @OwnTran = 0 AND XACT_STATE() = 1
+            ROLLBACK TRANSACTION SP_Maint_SetExclude;
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        RAISERROR(@ErrMsg, 16, 1);
+    END CATCH
+END
+GO
+
+IF OBJECT_ID('[Inventory].[sp_Maintenance_AppendIngredientsToRecipe_Sub_Apply]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Maintenance_AppendIngredientsToRecipe_Sub_Apply];
+GO
+CREATE PROCEDURE [Inventory].[sp_Maintenance_AppendIngredientsToRecipe_Sub_Apply]
+    @TargetProductID INT,
+    @WarehouseID     INT = NULL,
+    @ItemsJson       NVARCHAR(MAX),
+    @UserID          INT = NULL,
+    @UserName        NVARCHAR(150) = NULL,
+    @DeviceName      NVARCHAR(120) = NULL,
+    @OutRecipeID     INT = NULL OUTPUT,
+    @OutAddedCount   INT = NULL OUTPUT,
+    @OutUpdatedCount INT = NULL OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF @TargetProductID IS NULL OR @TargetProductID <= 0
+       OR NOT EXISTS (SELECT 1 FROM [Inventory].[Products] WHERE ProductID = @TargetProductID AND ISNULL(IsActive, 1) = 1)
+    BEGIN
+        RAISERROR(N'المنتج الهدف غير موجود أو غير مفعل.', 16, 1);
+        RETURN;
+    END
+
+    IF ISJSON(ISNULL(@ItemsJson, N'')) <> 1
+    BEGIN
+        RAISERROR(N'بيانات المكونات المطلوب إضافتها غير صالحة.', 16, 1);
+        RETURN;
+    END
+
+    DECLARE @ValidItems TABLE (
+        IngredientProductID INT PRIMARY KEY,
+        Qty DECIMAL(18, 4) NOT NULL
+    );
+
+    INSERT INTO @ValidItems (IngredientProductID, Qty)
+    SELECT
+        j.IngredientProductID,
+        SUM(j.Qty)
+    FROM OPENJSON(@ItemsJson)
+    WITH (
+        IngredientProductID INT '$.IngredientProductID',
+        Qty DECIMAL(18, 4) '$.Qty'
+    ) j
+    INNER JOIN [Inventory].[Products] p ON p.ProductID = j.IngredientProductID AND ISNULL(p.IsActive, 1) = 1
+    WHERE j.IngredientProductID > 0 AND ISNULL(j.Qty, 0) > 0
+    GROUP BY j.IngredientProductID;
+
+    IF NOT EXISTS (SELECT 1 FROM @ValidItems)
+    BEGIN
+        RAISERROR(N'يرجى إدخال كميات موجبة أكبر من صفر للمكونات المحددة.', 16, 1);
+        RETURN;
+    END
+
+    IF EXISTS (SELECT 1 FROM @ValidItems WHERE IngredientProductID = @TargetProductID)
+    BEGIN
+        RAISERROR(N'لا يمكن إضافة الصنف كمكون لنفسه.', 16, 1);
+        RETURN;
+    END
+
+    DECLARE @HasCycle BIT = 0;
+    ;WITH ReachableCheck AS (
+        SELECT rd.IngredientProductID AS NodeID, 1 AS Depth
+        FROM [Inventory].[Recipes] r
+        INNER JOIN [Inventory].[RecipeDetails] rd ON rd.RecipeID = r.RecipeID
+        WHERE r.ProductID IN (SELECT IngredientProductID FROM @ValidItems)
+        UNION ALL
+        SELECT rd2.IngredientProductID, rf.Depth + 1
+        FROM ReachableCheck rf
+        INNER JOIN [Inventory].[Recipes] r2 ON r2.ProductID = rf.NodeID
+        INNER JOIN [Inventory].[RecipeDetails] rd2 ON rd2.RecipeID = r2.RecipeID
+        WHERE rf.Depth < 8 AND rf.NodeID <> @TargetProductID
+    )
+    SELECT @HasCycle = 1
+    WHERE EXISTS (SELECT 1 FROM ReachableCheck WHERE NodeID = @TargetProductID);
+
+    IF @HasCycle = 1
+    BEGIN
+        RAISERROR(N'لا يمكن الإضافة لأنها ستُحدث اعتماداً دائرياً بين الوصفات.', 16, 1);
+        RETURN;
+    END
+
+    DECLARE @SyncWh INT = NULLIF(@WarehouseID, 0);
+    DECLARE @RecipeMode NVARCHAR(40) = N'AvgCostPrice';
+    EXEC [Settings].[sp_InventoryCostingSettings_Get]
+         @ReturnResultSet = 0,
+         @RecipeCostCalculationMode = @RecipeMode OUTPUT;
+
+    DECLARE @PrevSkip INT = TRY_CAST(SESSION_CONTEXT(N'SkipRecipeAuditTrigger') AS INT);
+
+    BEGIN TRY
+        EXEC sys.sp_set_session_context @key = N'SkipRecipeAuditTrigger', @value = 1;
+
+        SELECT TOP 1
+            @OutRecipeID = RecipeID,
+            @SyncWh = COALESCE(@SyncWh, WarehouseID)
+        FROM [Inventory].[Recipes]
+        WHERE ProductID = @TargetProductID;
+
+        IF @OutRecipeID IS NULL
+        BEGIN
+            INSERT INTO [Inventory].[Recipes] (ProductID, TotalCost, BatchTotalCost, YieldQty, WarehouseID, UserID, Notes, CreatedDate)
+            VALUES (@TargetProductID, 0, 0, 1, @SyncWh, @UserID, N'تم إنشاؤها من مركز صيانة الأصناف', GETDATE());
+            SET @OutRecipeID = SCOPE_IDENTITY();
+        END
+
+        UPDATE rd
+        SET rd.Qty = rd.Qty + vi.Qty
+        FROM [Inventory].[RecipeDetails] rd
+        INNER JOIN @ValidItems vi ON vi.IngredientProductID = rd.IngredientProductID
+        WHERE rd.RecipeID = @OutRecipeID;
+        SET @OutUpdatedCount = @@ROWCOUNT;
+
+        INSERT INTO [Inventory].[RecipeDetails] (RecipeID, IngredientProductID, Qty, Cost)
+        SELECT
+            @OutRecipeID,
+            vi.IngredientProductID,
+            vi.Qty,
+            CAST(
+                CASE
+                    WHEN @RecipeMode = N'LastPurchasePrice'
+                         THEN COALESCE(NULLIF(p.PurchasePrice, 0),
+                                       (SELECT TOP 1 ps.AvgCostPrice FROM [Inventory].[ProductStock] ps WHERE ps.ProductID = vi.IngredientProductID AND ps.AvgCostPrice > 0 ORDER BY ps.StockID DESC),
+                                       0)
+                    ELSE COALESCE((SELECT TOP 1 ps.AvgCostPrice FROM [Inventory].[ProductStock] ps WHERE ps.ProductID = vi.IngredientProductID AND (@SyncWh IS NULL OR ps.WarehouseID = @SyncWh) AND ps.AvgCostPrice > 0 ORDER BY ps.StockID DESC),
+                                  NULLIF(p.PurchasePrice, 0),
+                                  0)
+                END AS DECIMAL(18, 3)
+            )
+        FROM @ValidItems vi
+        INNER JOIN [Inventory].[Products] p ON p.ProductID = vi.IngredientProductID
+        WHERE NOT EXISTS (
+            SELECT 1 FROM [Inventory].[RecipeDetails] rd
+            WHERE rd.RecipeID = @OutRecipeID AND rd.IngredientProductID = vi.IngredientProductID
+        );
+        SET @OutAddedCount = @@ROWCOUNT;
+
+        UPDATE p
+        SET p.ExcludeFromRecipeAudit = 0
+        FROM [Inventory].[Products] p
+        INNER JOIN @ValidItems vi ON vi.IngredientProductID = p.ProductID
+        WHERE ISNULL(p.ExcludeFromRecipeAudit, 0) = 1;
+
+        EXEC [Inventory].[sp_Update_Manufactured_Costs] @WarehouseID = @SyncWh;
+
+        DECLARE @TotalAffected INT = ISNULL(@OutAddedCount, 0) + ISNULL(@OutUpdatedCount, 0);
+        DECLARE @AppendNote NVARCHAR(500) = N'إدراج/دمج مكونات في الوصفة رقم ' + CAST(@OutRecipeID AS NVARCHAR(20));
+        DECLARE @AppendDetails NVARCHAR(MAX) = (
+            SELECT
+                @OutRecipeID AS [رقم الوصفة],
+                vi.IngredientProductID AS [رقم الصنف],
+                p.ProductName AS [المكوّن],
+                vi.Qty AS [الكمية المضافة]
+            FROM @ValidItems vi
+            INNER JOIN [Inventory].[Products] p ON p.ProductID = vi.IngredientProductID
+            FOR JSON PATH
+        );
+
+        EXEC [Inventory].[sp_Maintenance_LogAudit_Sub]
+             @ActionType      = N'AppendToRecipe',
+             @TargetProductID = @TargetProductID,
+             @AffectedCount   = @TotalAffected,
+             @DetailsJson     = @AppendDetails,
+             @Notes           = @AppendNote,
+             @UserID          = @UserID,
+             @UserName        = @UserName,
+             @DeviceName      = @DeviceName;
+
+        IF ISNULL(@PrevSkip, 0) = 0
+            EXEC sys.sp_set_session_context @key = N'SkipRecipeAuditTrigger', @value = 0;
+    END TRY
+    BEGIN CATCH
+        IF ISNULL(@PrevSkip, 0) = 0
+            EXEC sys.sp_set_session_context @key = N'SkipRecipeAuditTrigger', @value = 0;
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        RAISERROR(@ErrMsg, 16, 1);
+    END CATCH
+END
+GO
+
+IF OBJECT_ID('[Inventory].[sp_Maintenance_ExecuteIngredientSwap_Sub_Apply]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Maintenance_ExecuteIngredientSwap_Sub_Apply];
+GO
+CREATE PROCEDURE [Inventory].[sp_Maintenance_ExecuteIngredientSwap_Sub_Apply]
+    @OldProductID    INT,
+    @NewProductID    INT,
+    @ConversionRatio DECIMAL(18, 6) = 1,
+    @RecipeIDsJson   NVARCHAR(MAX),
+    @UserID          INT = NULL,
+    @UserName        NVARCHAR(150) = NULL,
+    @DeviceName      NVARCHAR(120) = NULL,
+    @OutSwappedCount INT = NULL OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF @OldProductID IS NULL OR @OldProductID <= 0 OR @NewProductID IS NULL OR @NewProductID <= 0
+    BEGIN
+        RAISERROR(N'يرجى تحديد كل من الصنف القديم والبديل.', 16, 1);
+        RETURN;
+    END
+
+    IF @OldProductID = @NewProductID
+    BEGIN
+        RAISERROR(N'لا يمكن استبدال الصنف بنفسه.', 16, 1);
+        RETURN;
+    END
+
+    IF ISNULL(@ConversionRatio, 0) <= 0
+    BEGIN
+        RAISERROR(N'معامل التحويل يجب أن يكون أكبر من صفر.', 16, 1);
+        RETURN;
+    END
+
+    IF NOT EXISTS (SELECT 1 FROM [Inventory].[Products] WHERE ProductID = @NewProductID AND ISNULL(IsActive, 1) = 1)
+    BEGIN
+        RAISERROR(N'الصنف البديل غير موجود أو غير مفعل.', 16, 1);
+        RETURN;
+    END
+
+    IF ISJSON(ISNULL(@RecipeIDsJson, N'')) <> 1
+    BEGIN
+        RAISERROR(N'قائمة الوصفات المختارة للاستبدال غير صالحة.', 16, 1);
+        RETURN;
+    END
+
+    DECLARE @TargetRecipes TABLE (
+        RecipeID INT PRIMARY KEY,
+        ProductID INT NOT NULL
+    );
+
+    INSERT INTO @TargetRecipes (RecipeID, ProductID)
+    SELECT DISTINCT r.RecipeID, r.ProductID
+    FROM OPENJSON(@RecipeIDsJson) j
+    INNER JOIN [Inventory].[Recipes] r ON r.RecipeID = TRY_CAST(j.[value] AS INT)
+    INNER JOIN [Inventory].[RecipeDetails] rd ON rd.RecipeID = r.RecipeID AND rd.IngredientProductID = @OldProductID;
+
+    IF NOT EXISTS (SELECT 1 FROM @TargetRecipes)
+    BEGIN
+        RAISERROR(N'لم يتم العثور على وصفات مختارة تحتوي على الصنف القديم.', 16, 1);
+        RETURN;
+    END
+
+    DECLARE @HasCycle BIT = 0;
+    ;WITH ReachableFromNew AS (
+        SELECT @NewProductID AS NodeID, 0 AS Depth
+        UNION ALL
+        SELECT rd.IngredientProductID, rf.Depth + 1
+        FROM ReachableFromNew rf
+        INNER JOIN [Inventory].[Recipes] r2 ON r2.ProductID = rf.NodeID
+        INNER JOIN [Inventory].[RecipeDetails] rd ON rd.RecipeID = r2.RecipeID
+        WHERE rf.Depth < 8
+    )
+    SELECT @HasCycle = 1
+    WHERE EXISTS (
+        SELECT 1 FROM ReachableFromNew rf
+        INNER JOIN @TargetRecipes tr ON tr.ProductID = rf.NodeID
+    );
+
+    IF @HasCycle = 1
+    BEGIN
+        RAISERROR(N'عملية الاستبدال ستُنشئ اعتماداً دائرياً في إحدى الوصفات المختارة.', 16, 1);
+        RETURN;
+    END
+
+    DECLARE @RecipeMode NVARCHAR(40) = N'AvgCostPrice';
+    EXEC [Settings].[sp_InventoryCostingSettings_Get]
+         @ReturnResultSet = 0,
+         @RecipeCostCalculationMode = @RecipeMode OUTPUT;
+
+    DECLARE @NewUnitCost DECIMAL(18, 3) = 0;
+    SELECT TOP 1
+        @NewUnitCost = CAST(
+            CASE
+                WHEN @RecipeMode = N'LastPurchasePrice'
+                     THEN COALESCE(NULLIF(p.PurchasePrice, 0),
+                                   (SELECT TOP 1 ps.AvgCostPrice FROM [Inventory].[ProductStock] ps WHERE ps.ProductID = p.ProductID AND ps.AvgCostPrice > 0 ORDER BY ps.StockID DESC),
+                                   0)
+                ELSE COALESCE((SELECT TOP 1 ps.AvgCostPrice FROM [Inventory].[ProductStock] ps WHERE ps.ProductID = p.ProductID AND ps.AvgCostPrice > 0 ORDER BY ps.StockID DESC),
+                              NULLIF(p.PurchasePrice, 0),
+                              0)
+            END AS DECIMAL(18, 3)
+        )
+    FROM [Inventory].[Products] p
+    WHERE p.ProductID = @NewProductID;
+
+    DECLARE @OldName NVARCHAR(200) = (SELECT TOP 1 ProductName FROM [Inventory].[Products] WHERE ProductID = @OldProductID);
+    DECLARE @NewName NVARCHAR(200) = (SELECT TOP 1 ProductName FROM [Inventory].[Products] WHERE ProductID = @NewProductID);
+
+    DECLARE @SnapshotJson NVARCHAR(MAX) = (
+        SELECT
+            r.RecipeID AS [رقم الوصفة],
+            pr.ProductName AS [الوصفة والمنتج],
+            ISNULL(@OldName, N'') AS [المكوّن القديم],
+            rd.Qty AS [الكمية السابقة],
+            rd.Cost AS [التكلفة السابقة],
+            ISNULL(@NewName, N'') AS [المكوّن البديل],
+            CAST(rd.Qty * @ConversionRatio AS DECIMAL(18, 4)) AS [الكمية الجديدة],
+            @NewUnitCost AS [التكلفة الجديدة],
+            @ConversionRatio AS [معامل التحويل]
+        FROM @TargetRecipes tr
+        INNER JOIN [Inventory].[Recipes] r ON r.RecipeID = tr.RecipeID
+        INNER JOIN [Inventory].[Products] pr ON pr.ProductID = r.ProductID
+        INNER JOIN [Inventory].[RecipeDetails] rd ON rd.RecipeID = r.RecipeID AND rd.IngredientProductID = @OldProductID
+        FOR JSON PATH
+    );
+
+    DECLARE @PrevSkip INT = TRY_CAST(SESSION_CONTEXT(N'SkipRecipeAuditTrigger') AS INT);
+
+    BEGIN TRY
+        EXEC sys.sp_set_session_context @key = N'SkipRecipeAuditTrigger', @value = 1;
+
+        UPDATE rdNew
+        SET rdNew.Qty = rdNew.Qty + (rdOld.Qty * @ConversionRatio)
+        FROM [Inventory].[RecipeDetails] rdNew
+        INNER JOIN @TargetRecipes tr ON tr.RecipeID = rdNew.RecipeID
+        INNER JOIN [Inventory].[RecipeDetails] rdOld ON rdOld.RecipeID = tr.RecipeID AND rdOld.IngredientProductID = @OldProductID
+        WHERE rdNew.IngredientProductID = @NewProductID;
+
+        DELETE rdOld
+        FROM [Inventory].[RecipeDetails] rdOld
+        INNER JOIN @TargetRecipes tr ON tr.RecipeID = rdOld.RecipeID
+        WHERE rdOld.IngredientProductID = @OldProductID
+          AND EXISTS (
+              SELECT 1 FROM [Inventory].[RecipeDetails] rdNew
+              WHERE rdNew.RecipeID = rdOld.RecipeID AND rdNew.IngredientProductID = @NewProductID
+          );
+
+        UPDATE rd
+        SET rd.IngredientProductID = @NewProductID,
+            rd.Qty = rd.Qty * @ConversionRatio,
+            rd.Cost = @NewUnitCost
+        FROM [Inventory].[RecipeDetails] rd
+        INNER JOIN @TargetRecipes tr ON tr.RecipeID = rd.RecipeID
+        WHERE rd.IngredientProductID = @OldProductID;
+
+        SELECT @OutSwappedCount = COUNT(*) FROM @TargetRecipes;
+
+        EXEC [Inventory].[sp_Update_Manufactured_Costs] @WarehouseID = NULL;
+
+        DECLARE @SwapNote NVARCHAR(500) = N'استبدال مكون وصفة (معامل التحويل: ' + CAST(@ConversionRatio AS NVARCHAR(30)) + N') في ' + CAST(ISNULL(@OutSwappedCount, 0) AS NVARCHAR(20)) + N' وصفة';
+        EXEC [Inventory].[sp_Maintenance_LogAudit_Sub]
+             @ActionType       = N'SwapIngredient',
+             @PrimaryProductID = @OldProductID,
+             @TargetProductID  = @NewProductID,
+             @AffectedCount    = @OutSwappedCount,
+             @DetailsJson      = @SnapshotJson,
+             @Notes            = @SwapNote,
+             @UserID           = @UserID,
+             @UserName         = @UserName,
+             @DeviceName       = @DeviceName;
+
+        IF ISNULL(@PrevSkip, 0) = 0
+            EXEC sys.sp_set_session_context @key = N'SkipRecipeAuditTrigger', @value = 0;
+    END TRY
+    BEGIN CATCH
+        IF ISNULL(@PrevSkip, 0) = 0
+            EXEC sys.sp_set_session_context @key = N'SkipRecipeAuditTrigger', @value = 0;
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        RAISERROR(@ErrMsg, 16, 1);
+    END CATCH
+END
+GO
+
+-- 4) Sub-SP: مقارنة التغييرات الذكية قبل وبعد حفظ الوصفة من صفحة إدارة الوصفات (إنشاء / استبدال / تعديل)
+IF OBJECT_ID('[Inventory].[sp_Recipe_AuditSaveDiff_Sub]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Recipe_AuditSaveDiff_Sub];
+GO
+CREATE PROCEDURE [Inventory].[sp_Recipe_AuditSaveDiff_Sub]
+    @RecipeID   INT,
+    @ProductID  INT,
+    @UserID     INT = NULL,
+    @DeviceName NVARCHAR(120) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF OBJECT_ID('tempdb..#BeforeRecipeHeader') IS NULL
+       OR OBJECT_ID('tempdb..#BeforeRecipeDetails') IS NULL
+        RETURN;
+
+    DECLARE @RecipeName NVARCHAR(200) = (SELECT TOP 1 ProductName FROM [Inventory].[Products] WHERE ProductID = @ProductID);
+
+    DECLARE @HadRecipe BIT = 0;
+    DECLARE @OldWarehouseID INT = NULL, @OldYield DECIMAL(18,4) = NULL, @OldNotes NVARCHAR(500) = NULL;
+    SELECT TOP 1
+        @HadRecipe = 1,
+        @OldWarehouseID = WarehouseID,
+        @OldYield = YieldQty,
+        @OldNotes = Notes
+    FROM #BeforeRecipeHeader;
+
+    DECLARE @NewWarehouseID INT = NULL, @NewYield DECIMAL(18,4) = NULL, @NewNotes NVARCHAR(500) = NULL, @NewUnitCost DECIMAL(18,3) = 0;
+    SELECT TOP 1
+        @NewWarehouseID = WarehouseID,
+        @NewYield = YieldQty,
+        @NewNotes = Notes,
+        @NewUnitCost = ISNULL(TotalCost, 0)
+    FROM [Inventory].[Recipes]
+    WHERE RecipeID = @RecipeID;
+
+    -- أ) حالة إنشاء وصفة جديدة
+    IF @HadRecipe = 0
+    BEGIN
+        DECLARE @CreateCount INT = (SELECT COUNT(*) FROM [Inventory].[RecipeDetails] WHERE RecipeID = @RecipeID);
+        DECLARE @CreateJson NVARCHAR(MAX) = (
+            SELECT
+                @RecipeID AS [رقم الوصفة],
+                ISNULL(@RecipeName, N'') AS [المنتج],
+                rd.IngredientProductID AS [رقم المكوّن],
+                p.ProductName AS [المكوّن],
+                rd.Qty AS [الكمية],
+                rd.Cost AS [التكلفة],
+                @NewYield AS [كمية الإنتاج]
+            FROM [Inventory].[RecipeDetails] rd
+            INNER JOIN [Inventory].[Products] p ON p.ProductID = rd.IngredientProductID
+            WHERE rd.RecipeID = @RecipeID
+            FOR JSON PATH
+        );
+        DECLARE @CreateNote NVARCHAR(500) = N'إنشاء وصفة جديدة للمنتج (' + ISNULL(@RecipeName, N'') + N') بعدد ' + CAST(ISNULL(@CreateCount, 0) AS NVARCHAR(20)) + N' مكوّن';
+
+        EXEC [Inventory].[sp_Maintenance_LogAudit_Sub]
+             @ActionType      = N'RecipeCreate',
+             @TargetProductID = @ProductID,
+             @AffectedCount   = @CreateCount,
+             @DetailsJson     = @CreateJson,
+             @Notes           = @CreateNote,
+             @UserID          = @UserID,
+             @DeviceName      = @DeviceName;
+        RETURN;
+    END
+
+    -- ب) استخراج المكونات المضافة، المحذوفة، والمعدّلة كمياتها/تكلفتها
+    DECLARE @Removed TABLE (
+        RowIdx INT IDENTITY(1,1) PRIMARY KEY,
+        IngredientProductID INT NOT NULL,
+        ProductName NVARCHAR(200) NULL,
+        Qty DECIMAL(18,4) NOT NULL,
+        Cost DECIMAL(18,3) NOT NULL
+    );
+
+    DECLARE @Added TABLE (
+        RowIdx INT IDENTITY(1,1) PRIMARY KEY,
+        IngredientProductID INT NOT NULL,
+        ProductName NVARCHAR(200) NULL,
+        Qty DECIMAL(18,4) NOT NULL,
+        Cost DECIMAL(18,3) NOT NULL
+    );
+
+    DECLARE @Modified TABLE (
+        IngredientProductID INT PRIMARY KEY,
+        ProductName NVARCHAR(200) NULL,
+        OldQty DECIMAL(18,4) NOT NULL,
+        NewQty DECIMAL(18,4) NOT NULL,
+        OldCost DECIMAL(18,3) NOT NULL,
+        NewCost DECIMAL(18,3) NOT NULL
+    );
+
+    INSERT INTO @Removed (IngredientProductID, ProductName, Qty, Cost)
+    SELECT b.IngredientProductID, p.ProductName, b.Qty, b.Cost
+    FROM #BeforeRecipeDetails b
+    LEFT JOIN [Inventory].[RecipeDetails] a ON a.RecipeID = @RecipeID AND a.IngredientProductID = b.IngredientProductID
+    LEFT JOIN [Inventory].[Products] p ON p.ProductID = b.IngredientProductID
+    WHERE a.IngredientProductID IS NULL
+    ORDER BY b.IngredientProductID;
+
+    INSERT INTO @Added (IngredientProductID, ProductName, Qty, Cost)
+    SELECT a.IngredientProductID, p.ProductName, a.Qty, a.Cost
+    FROM [Inventory].[RecipeDetails] a
+    LEFT JOIN #BeforeRecipeDetails b ON b.IngredientProductID = a.IngredientProductID
+    LEFT JOIN [Inventory].[Products] p ON p.ProductID = a.IngredientProductID
+    WHERE a.RecipeID = @RecipeID AND b.IngredientProductID IS NULL
+    ORDER BY a.IngredientProductID;
+
+    INSERT INTO @Modified (IngredientProductID, ProductName, OldQty, NewQty, OldCost, NewCost)
+    SELECT a.IngredientProductID, p.ProductName, b.Qty, a.Qty, b.Cost, a.Cost
+    FROM [Inventory].[RecipeDetails] a
+    INNER JOIN #BeforeRecipeDetails b ON b.IngredientProductID = a.IngredientProductID
+    LEFT JOIN [Inventory].[Products] p ON p.ProductID = a.IngredientProductID
+    WHERE a.RecipeID = @RecipeID
+      AND (a.Qty <> b.Qty OR ISNULL(a.Cost, 0) <> ISNULL(b.Cost, 0));
+
+    DECLARE @HeaderChanged BIT = CASE
+        WHEN ISNULL(@OldWarehouseID, 0) <> ISNULL(@NewWarehouseID, 0)
+          OR ISNULL(@OldYield, 0) <> ISNULL(@NewYield, 0)
+          OR ISNULL(@OldNotes, N'') <> ISNULL(@NewNotes, N'')
+        THEN 1 ELSE 0
+    END;
+
+    DECLARE @RemCnt INT = (SELECT COUNT(*) FROM @Removed);
+    DECLARE @AddCnt INT = (SELECT COUNT(*) FROM @Added);
+    DECLARE @ModCnt INT = (SELECT COUNT(*) FROM @Modified);
+
+    -- لا يوجد أي تغيير فعلي
+    IF @RemCnt = 0 AND @AddCnt = 0 AND @ModCnt = 0 AND @HeaderChanged = 0
+        RETURN;
+
+    DECLARE @Pairs TABLE (
+        RowIdx INT NOT NULL PRIMARY KEY,
+        OldProductID INT NULL,
+        OldProductName NVARCHAR(200) NULL,
+        OldQty DECIMAL(18,4) NULL,
+        OldCost DECIMAL(18,3) NULL,
+        NewProductID INT NULL,
+        NewProductName NVARCHAR(200) NULL,
+        NewQty DECIMAL(18,4) NULL,
+        NewCost DECIMAL(18,3) NULL
+    );
+
+    DECLARE @PairCnt INT = CASE WHEN @RemCnt < @AddCnt THEN @RemCnt ELSE @AddCnt END;
+    INSERT INTO @Pairs (RowIdx, OldProductID, OldProductName, OldQty, OldCost, NewProductID, NewProductName, NewQty, NewCost)
+    SELECT
+        r.RowIdx,
+        r.IngredientProductID, r.ProductName, r.Qty, r.Cost,
+        a.IngredientProductID, a.ProductName, a.Qty, a.Cost
+    FROM @Removed r
+    INNER JOIN @Added a ON a.RowIdx = r.RowIdx
+    WHERE r.RowIdx <= @PairCnt;
+
+    DECLARE @ActionType NVARCHAR(50) = CASE WHEN @PairCnt > 0 THEN N'RecipeSwap' ELSE N'RecipeEdit' END;
+    DECLARE @PrimaryPID INT = NULL;
+    DECLARE @TargetPID INT = @ProductID;
+
+    IF @PairCnt = 1 AND @RemCnt = 1 AND @AddCnt = 1
+    BEGIN
+        SELECT TOP 1 @PrimaryPID = OldProductID, @TargetPID = NewProductID FROM @Pairs;
+    END
+    ELSE IF @PairCnt > 0
+    BEGIN
+        SELECT TOP 1 @PrimaryPID = OldProductID FROM @Pairs ORDER BY RowIdx;
+        SET @TargetPID = @ProductID;
+    END
+
+    DECLARE @DiffJson NVARCHAR(MAX) = (
+        SELECT * FROM (
+            SELECT
+                N'استبدال مكوّن' AS [نوع التغيير],
+                @RecipeID AS [رقم الوصفة],
+                ISNULL(@RecipeName, N'') AS [الوصفة والمنتج],
+                ISNULL(p.OldProductName, N'') AS [الصنف القديم],
+                p.OldQty AS [الكمية السابقة],
+                p.OldCost AS [التكلفة السابقة],
+                ISNULL(p.NewProductName, N'') AS [الصنف البديل والمضاف],
+                p.NewQty AS [الكمية الجديدة],
+                p.NewCost AS [التكلفة الجديدة]
+            FROM @Pairs p
+
+            UNION ALL
+
+            SELECT
+                N'حذف مكوّن' AS [نوع التغيير],
+                @RecipeID AS [رقم الوصفة],
+                ISNULL(@RecipeName, N'') AS [الوصفة والمنتج],
+                ISNULL(r.ProductName, N'') AS [الصنف القديم],
+                r.Qty AS [الكمية السابقة],
+                r.Cost AS [التكلفة السابقة],
+                N'' AS [الصنف البديل والمضاف],
+                CAST(NULL AS DECIMAL(18,4)) AS [الكمية الجديدة],
+                CAST(NULL AS DECIMAL(18,3)) AS [التكلفة الجديدة]
+            FROM @Removed r
+            WHERE r.RowIdx > @PairCnt
+
+            UNION ALL
+
+            SELECT
+                N'إضافة مكوّن' AS [نوع التغيير],
+                @RecipeID AS [رقم الوصفة],
+                ISNULL(@RecipeName, N'') AS [الوصفة والمنتج],
+                N'' AS [الصنف القديم],
+                CAST(NULL AS DECIMAL(18,4)) AS [الكمية السابقة],
+                CAST(NULL AS DECIMAL(18,3)) AS [التكلفة السابقة],
+                ISNULL(a.ProductName, N'') AS [الصنف البديل والمضاف],
+                a.Qty AS [الكمية الجديدة],
+                a.Cost AS [التكلفة الجديدة]
+            FROM @Added a
+            WHERE a.RowIdx > @PairCnt
+
+            UNION ALL
+
+            SELECT
+                N'تعديل كمية وتكلفة' AS [نوع التغيير],
+                @RecipeID AS [رقم الوصفة],
+                ISNULL(@RecipeName, N'') AS [الوصفة والمنتج],
+                ISNULL(m.ProductName, N'') AS [الصنف القديم],
+                m.OldQty AS [الكمية السابقة],
+                m.OldCost AS [التكلفة السابقة],
+                ISNULL(m.ProductName, N'') AS [الصنف البديل والمضاف],
+                m.NewQty AS [الكمية الجديدة],
+                m.NewCost AS [التكلفة الجديدة]
+            FROM @Modified m
+
+            UNION ALL
+
+            SELECT
+                N'تعديل رأس الوصفة' AS [نوع التغيير],
+                @RecipeID AS [رقم الوصفة],
+                ISNULL(@RecipeName, N'') AS [الوصفة والمنتج],
+                N'المخزن: ' + CAST(ISNULL(@OldWarehouseID, 0) AS NVARCHAR(20)) + N' | الكمية: ' + CAST(ISNULL(@OldYield, 0) AS NVARCHAR(30)) AS [الصنف القديم],
+                @OldYield AS [الكمية السابقة],
+                CAST(NULL AS DECIMAL(18,3)) AS [التكلفة السابقة],
+                N'المخزن: ' + CAST(ISNULL(@NewWarehouseID, 0) AS NVARCHAR(20)) + N' | الكمية: ' + CAST(ISNULL(@NewYield, 0) AS NVARCHAR(30)) AS [الصنف البديل والمضاف],
+                @NewYield AS [الكمية الجديدة],
+                @NewUnitCost AS [التكلفة الجديدة]
+            WHERE @HeaderChanged = 1
+        ) DiffRows
+        FOR JSON PATH
+    );
+
+    DECLARE @ChangeCount INT = @RemCnt + @AddCnt + @ModCnt + CASE WHEN @HeaderChanged = 1 AND (@RemCnt + @AddCnt + @ModCnt) = 0 THEN 1 ELSE 0 END;
+    DECLARE @NotesText NVARCHAR(500);
+
+    IF @ActionType = N'RecipeSwap'
+    BEGIN
+        DECLARE @FirstOld NVARCHAR(200), @FirstNew NVARCHAR(200);
+        SELECT TOP 1 @FirstOld = OldProductName, @FirstNew = NewProductName FROM @Pairs ORDER BY RowIdx;
+        SET @NotesText = N'استبدال مكوّن في وصفة (' + ISNULL(@RecipeName, N'') + N'): ' + ISNULL(@FirstOld, N'') + N' ← ' + ISNULL(@FirstNew, N'');
+        IF @PairCnt > 1 OR @ModCnt > 0 OR @HeaderChanged = 1
+            SET @NotesText = LEFT(@NotesText + N' (+ تغييرات أخرى بالوصفة)', 500);
+    END
+    ELSE
+    BEGIN
+        SET @NotesText = N'تعديل وصفة (' + ISNULL(@RecipeName, N'') + N'): '
+            + CASE WHEN @AddCnt > 0 THEN N'إضافة ' + CAST(@AddCnt AS NVARCHAR(10)) + N' ' ELSE N'' END
+            + CASE WHEN @RemCnt > 0 THEN N'حذف ' + CAST(@RemCnt AS NVARCHAR(10)) + N' ' ELSE N'' END
+            + CASE WHEN @ModCnt > 0 THEN N'تعديل ' + CAST(@ModCnt AS NVARCHAR(10)) + N' ' ELSE N'' END
+            + CASE WHEN @HeaderChanged = 1 THEN N'تحديث رأس الوصفة' ELSE N'' END;
+    END
+
+    EXEC [Inventory].[sp_Maintenance_LogAudit_Sub]
+         @ActionType       = @ActionType,
+         @PrimaryProductID = @PrimaryPID,
+         @TargetProductID  = @TargetPID,
+         @AffectedCount    = @ChangeCount,
+         @DetailsJson      = @DiffJson,
+         @Notes            = @NotesText,
+         @UserID           = @UserID,
+         @DeviceName       = @DeviceName;
+END
+GO
+
+-- 5) ترقية [Inventory].[sp_Recipe_Save_XML] للالتقاط الذري قبل/بعد الحفظ + منع تكرار الـ Trigger
+IF OBJECT_ID('[Inventory].[sp_Recipe_Save_XML]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Recipe_Save_XML];
+GO
+CREATE PROCEDURE [Inventory].[sp_Recipe_Save_XML]
+    @ProductID   INT,
+    @Notes       NVARCHAR(500),
+    @DetailsXML  XML,
+    @WarehouseID INT            = NULL,
+    @YieldQty    DECIMAL(18, 4) = 1,
+    @UserID      INT            = NULL,
+    @DeviceName  NVARCHAR(120)  = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    IF ISNULL(@YieldQty, 0) <= 0
+        THROW 50320, N'يجب أن تكون الكمية المنتجة من الوصفة أكبر من صفر.', 1;
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    DECLARE @PrevSkip INT = TRY_CAST(SESSION_CONTEXT(N'SkipRecipeAuditTrigger') AS INT);
+
+    IF @TranCounter > 0
+        SAVE TRANSACTION sp_RecipeSaveXml_SP;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        IF EXISTS (
+            SELECT 1 FROM @DetailsXML.nodes('/Details/Detail') AS T(c)
+            WHERE T.c.value('(IngredientProductID)[1]', 'INT') = @ProductID
+        )
+            THROW 50321, N'عذراً، لا يمكن إضافة المنتج كمكوّن لنفسه في الوصفة.', 1;
+
+        IF @WarehouseID IS NOT NULL AND @WarehouseID <= 0
+            SET @WarehouseID = NULL;
+        IF @UserID IS NOT NULL AND @UserID <= 0
+            SET @UserID = NULL;
+
+        DECLARE @RecipeID INT;
+        DECLARE @ExistingWhID INT;
+        SELECT @RecipeID = RecipeID, @ExistingWhID = WarehouseID
+        FROM [Inventory].[Recipes]
+        WHERE ProductID = @ProductID;
+
+        DECLARE @ResolvedWhID INT = COALESCE(@WarehouseID, @ExistingWhID);
+
+        -- حفظ لقطة الحالة السابقة قبل التعديل أو الحذف
+        IF OBJECT_ID('tempdb..#BeforeRecipeHeader') IS NOT NULL DROP TABLE #BeforeRecipeHeader;
+        IF OBJECT_ID('tempdb..#BeforeRecipeDetails') IS NOT NULL DROP TABLE #BeforeRecipeDetails;
+
+        CREATE TABLE #BeforeRecipeHeader (
+            RecipeID    INT NOT NULL,
+            WarehouseID INT NULL,
+            YieldQty    DECIMAL(18, 4) NULL,
+            Notes       NVARCHAR(500) NULL
+        );
+
+        CREATE TABLE #BeforeRecipeDetails (
+            IngredientProductID INT NOT NULL,
+            Qty                 DECIMAL(18, 4) NOT NULL,
+            Cost                DECIMAL(18, 3) NOT NULL
+        );
+
+        IF @RecipeID IS NOT NULL
+        BEGIN
+            INSERT INTO #BeforeRecipeHeader (RecipeID, WarehouseID, YieldQty, Notes)
+            SELECT RecipeID, WarehouseID, YieldQty, Notes
+            FROM [Inventory].[Recipes]
+            WHERE RecipeID = @RecipeID;
+
+            INSERT INTO #BeforeRecipeDetails (IngredientProductID, Qty, Cost)
+            SELECT IngredientProductID, Qty, ISNULL(Cost, 0)
+            FROM [Inventory].[RecipeDetails]
+            WHERE RecipeID = @RecipeID;
+        END
+
+        EXEC sys.sp_set_session_context @key = N'SkipRecipeAuditTrigger', @value = 1;
+
+        IF @RecipeID IS NULL
+        BEGIN
+            INSERT INTO [Inventory].[Recipes] (ProductID, Notes, YieldQty, WarehouseID, UserID)
+            VALUES (@ProductID, @Notes, @YieldQty, @ResolvedWhID, @UserID);
+            SET @RecipeID = SCOPE_IDENTITY();
+        END
+        ELSE
+        BEGIN
+            UPDATE [Inventory].[Recipes]
+            SET Notes       = @Notes,
+                YieldQty    = @YieldQty,
+                WarehouseID = @ResolvedWhID,
+                UserID      = COALESCE(@UserID, UserID)
+            WHERE RecipeID = @RecipeID;
+        END
+
+        DELETE FROM [Inventory].[RecipeDetails] WHERE RecipeID = @RecipeID;
+
+        INSERT INTO [Inventory].[RecipeDetails] (RecipeID, IngredientProductID, Qty, Cost)
+        SELECT
+            @RecipeID,
+            T.c.value('(IngredientProductID)[1]', 'INT'),
+            T.c.value('(Qty)[1]', 'DECIMAL(18, 4)'),
+            ISNULL(T.c.value('(Cost)[1]', 'DECIMAL(18, 3)'), 0)
+        FROM @DetailsXML.nodes('/Details/Detail') AS T(c);
+
+        DECLARE @BatchTotalCost DECIMAL(18, 3) = 0;
+        SELECT @BatchTotalCost = ISNULL(SUM(RD.Qty * RD.Cost), 0)
+        FROM [Inventory].[RecipeDetails] RD
+        WHERE RD.RecipeID = @RecipeID;
+
+        DECLARE @UnitTotalCost DECIMAL(18, 3) = CAST(@BatchTotalCost / NULLIF(@YieldQty, 0) AS DECIMAL(18, 3));
+
+        UPDATE [Inventory].[Recipes]
+        SET BatchTotalCost = @BatchTotalCost,
+            TotalCost      = @UnitTotalCost
+        WHERE RecipeID = @RecipeID;
+
+        DECLARE @SyncWh INT = @ResolvedWhID;
+        IF @SyncWh IS NULL
+            SELECT TOP 1 @SyncWh = WarehouseID FROM [Settings].[Warehouses] ORDER BY WarehouseID ASC;
+
+        IF @SyncWh IS NOT NULL
+        BEGIN
+            IF EXISTS (SELECT 1 FROM [Inventory].[ProductStock] WHERE ProductID = @ProductID AND WarehouseID = @SyncWh)
+            BEGIN
+                UPDATE [Inventory].[ProductStock]
+                SET AvgCostPrice = @UnitTotalCost
+                WHERE ProductID = @ProductID AND WarehouseID = @SyncWh;
+            END
+            ELSE
+            BEGIN
+                INSERT INTO [Inventory].[ProductStock] (ProductID, WarehouseID, CurrentQty, AvgCostPrice)
+                VALUES (@ProductID, @SyncWh, 0, @UnitTotalCost);
+            END
+        END
+
+        EXEC [Inventory].[sp_Update_Manufactured_Costs] @WarehouseID = @SyncWh;
+
+        EXEC [Inventory].[sp_Recipe_AuditSaveDiff_Sub]
+             @RecipeID   = @RecipeID,
+             @ProductID  = @ProductID,
+             @UserID     = @UserID,
+             @DeviceName = @DeviceName;
+
+        IF OBJECT_ID('tempdb..#BeforeRecipeHeader') IS NOT NULL DROP TABLE #BeforeRecipeHeader;
+        IF OBJECT_ID('tempdb..#BeforeRecipeDetails') IS NOT NULL DROP TABLE #BeforeRecipeDetails;
+
+        IF ISNULL(@PrevSkip, 0) = 0
+            EXEC sys.sp_set_session_context @key = N'SkipRecipeAuditTrigger', @value = 0;
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+
+        SELECT @RecipeID AS RecipeID;
+    END TRY
+    BEGIN CATCH
+        IF OBJECT_ID('tempdb..#BeforeRecipeHeader') IS NOT NULL DROP TABLE #BeforeRecipeHeader;
+        IF OBJECT_ID('tempdb..#BeforeRecipeDetails') IS NOT NULL DROP TABLE #BeforeRecipeDetails;
+
+        IF ISNULL(@PrevSkip, 0) = 0
+            EXEC sys.sp_set_session_context @key = N'SkipRecipeAuditTrigger', @value = 0;
+
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() = 1
+        BEGIN
+            ROLLBACK TRANSACTION sp_RecipeSaveXml_SP;
+        END
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        DECLARE @ErrNum INT = CASE WHEN ERROR_NUMBER() >= 50000 THEN ERROR_NUMBER() ELSE 50322 END;
+        ;THROW @ErrNum, @ErrMsg, 1;
+    END CATCH
+END
+GO
+
+-- 6) ترقية [Inventory].[sp_Recipe_Delete] بتوثيق كامل للوصفة المحذوفة ومكوناتها قبل الحذف عبر Sub-SP الموحد
+IF OBJECT_ID('[Inventory].[sp_Recipe_Delete]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Recipe_Delete];
+GO
+CREATE PROCEDURE [Inventory].[sp_Recipe_Delete]
+    @RecipeID   INT,
+    @UserID     INT = NULL,
+    @DeviceName NVARCHAR(120) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @OwnTran BIT = 0;
+    DECLARE @PrevSkip INT = TRY_CAST(SESSION_CONTEXT(N'SkipRecipeAuditTrigger') AS INT);
+
+    BEGIN TRY
+        IF @@TRANCOUNT = 0
+        BEGIN
+            BEGIN TRANSACTION;
+            SET @OwnTran = 1;
+        END
+        ELSE
+        BEGIN
+            SAVE TRANSACTION sp_RecipeDelete_Save;
+        END
+
+        DECLARE @TargetProductID INT = NULL, @RecipeName NVARCHAR(200) = NULL;
+        SELECT TOP 1
+            @TargetProductID = r.ProductID,
+            @RecipeName = p.ProductName
+        FROM [Inventory].[Recipes] r
+        LEFT JOIN [Inventory].[Products] p ON p.ProductID = r.ProductID
+        WHERE r.RecipeID = @RecipeID;
+
+        DECLARE @DeletedDetailsCount INT = 0;
+        SELECT @DeletedDetailsCount = COUNT(*) FROM [Inventory].[RecipeDetails] WHERE RecipeID = @RecipeID;
+
+        DECLARE @DeleteSnapshotJson NVARCHAR(MAX) = (
+            SELECT
+                @RecipeID AS [رقم الوصفة],
+                ISNULL(@RecipeName, N'') AS [الوصفة والمنتج],
+                rd.IngredientProductID AS [رقم المكوّن],
+                ISNULL(ip.ProductName, N'') AS [المكوّن المحذوف],
+                rd.Qty AS [الكمية],
+                rd.Cost AS [التكلفة]
+            FROM [Inventory].[RecipeDetails] rd
+            LEFT JOIN [Inventory].[Products] ip ON ip.ProductID = rd.IngredientProductID
+            WHERE rd.RecipeID = @RecipeID
+            FOR JSON PATH
+        );
+
+        EXEC sys.sp_set_session_context @key = N'SkipRecipeAuditTrigger', @value = 1;
+
+        DELETE FROM [Inventory].[RecipeDetails] WHERE RecipeID = @RecipeID;
+        DELETE FROM [Inventory].[Recipes] WHERE RecipeID = @RecipeID;
+
+        IF @TargetProductID IS NOT NULL
+        BEGIN
+            DECLARE @DelNote NVARCHAR(500) = N'حذف وصفة المنتج (' + ISNULL(@RecipeName, N'') + N') رقم ' + CAST(@RecipeID AS NVARCHAR(20));
+            EXEC [Inventory].[sp_Maintenance_LogAudit_Sub]
+                 @ActionType      = N'RecipeDelete',
+                 @TargetProductID = @TargetProductID,
+                 @AffectedCount   = @DeletedDetailsCount,
+                 @DetailsJson     = @DeleteSnapshotJson,
+                 @Notes           = @DelNote,
+                 @UserID          = @UserID,
+                 @DeviceName      = @DeviceName;
+        END
+
+        IF ISNULL(@PrevSkip, 0) = 0
+            EXEC sys.sp_set_session_context @key = N'SkipRecipeAuditTrigger', @value = 0;
+
+        IF @OwnTran = 1 COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF ISNULL(@PrevSkip, 0) = 0
+            EXEC sys.sp_set_session_context @key = N'SkipRecipeAuditTrigger', @value = 0;
+
+        IF @OwnTran = 1 AND @@TRANCOUNT > 0
+            ROLLBACK TRANSACTION;
+        ELSE IF @OwnTran = 0 AND XACT_STATE() = 1
+            ROLLBACK TRANSACTION sp_RecipeDelete_Save;
+
+        THROW;
+    END CATCH
+END
+GO
+
+-- 7) Safety Triggers على [Inventory].[Recipes] و[Inventory].[RecipeDetails]
+--    تستدعي [Inventory].[sp_Maintenance_LogAudit_Sub] لأي تعديل مباشر خارج الإجراءات الموحدة
+IF OBJECT_ID('[Inventory].[trg_Recipes_Audit]', 'TR') IS NOT NULL
+    DROP TRIGGER [Inventory].[trg_Recipes_Audit];
+GO
+CREATE TRIGGER [Inventory].[trg_Recipes_Audit]
+ON [Inventory].[Recipes]
+AFTER INSERT, UPDATE, DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF TRY_CAST(SESSION_CONTEXT(N'SkipRecipeAuditTrigger') AS INT) = 1
+        RETURN;
+
+    -- تجاهل تحديثات التكلفة التلقائية الصرفة الناتجة عن إعادة تسعير المشتريات/التحويلات
+    IF EXISTS (SELECT 1 FROM inserted) AND EXISTS (SELECT 1 FROM deleted)
+    BEGIN
+        IF NOT EXISTS (
+            SELECT 1
+            FROM inserted i
+            INNER JOIN deleted d ON d.RecipeID = i.RecipeID
+            WHERE i.ProductID <> d.ProductID
+               OR ISNULL(i.WarehouseID, 0) <> ISNULL(d.WarehouseID, 0)
+               OR ISNULL(i.YieldQty, 0) <> ISNULL(d.YieldQty, 0)
+               OR ISNULL(i.Notes, N'') <> ISNULL(d.Notes, N'')
+        )
+            RETURN;
+    END
+
+    DECLARE @ActionType NVARCHAR(50) = N'RecipeEdit';
+    DECLARE @TargetProductID INT = NULL;
+    DECLARE @Affected INT = 0;
+    DECLARE @Json NVARCHAR(MAX) = NULL;
+    DECLARE @Note NVARCHAR(500) = NULL;
+
+    IF EXISTS (SELECT 1 FROM deleted) AND NOT EXISTS (SELECT 1 FROM inserted)
+    BEGIN
+        SET @ActionType = N'RecipeDelete';
+        SELECT TOP 1 @TargetProductID = ProductID FROM deleted;
+        SELECT @Affected = COUNT(*) FROM deleted;
+        SET @Json = (
+            SELECT d.RecipeID AS [رقم الوصفة], d.ProductID AS [رقم المنتج], ISNULL(p.ProductName, N'') AS [المنتج],
+                   d.YieldQty AS [كمية الإنتاج], d.WarehouseID AS [المخزن], d.TotalCost AS [تكلفة الوحدة]
+            FROM deleted d
+            LEFT JOIN [Inventory].[Products] p ON p.ProductID = d.ProductID
+            FOR JSON PATH
+        );
+        SET @Note = N'حذف مباشر لرأس وصفة من قاعدة البيانات';
+    END
+    ELSE IF EXISTS (SELECT 1 FROM inserted) AND NOT EXISTS (SELECT 1 FROM deleted)
+    BEGIN
+        SET @ActionType = N'RecipeCreate';
+        SELECT TOP 1 @TargetProductID = ProductID FROM inserted;
+        SELECT @Affected = COUNT(*) FROM inserted;
+        SET @Json = (
+            SELECT i.RecipeID AS [رقم الوصفة], i.ProductID AS [رقم المنتج], ISNULL(p.ProductName, N'') AS [المنتج],
+                   i.YieldQty AS [كمية الإنتاج], i.WarehouseID AS [المخزن]
+            FROM inserted i
+            LEFT JOIN [Inventory].[Products] p ON p.ProductID = i.ProductID
+            FOR JSON PATH
+        );
+        SET @Note = N'إنشاء مباشر لرأس وصفة';
+    END
+    ELSE IF EXISTS (SELECT 1 FROM inserted) AND EXISTS (SELECT 1 FROM deleted)
+    BEGIN
+        SET @ActionType = N'RecipeEdit';
+        SELECT TOP 1 @TargetProductID = ProductID FROM inserted;
+        SELECT @Affected = COUNT(*) FROM inserted;
+        SET @Json = (
+            SELECT i.RecipeID AS [رقم الوصفة], ISNULL(p.ProductName, N'') AS [المنتج],
+                   d.YieldQty AS [الكمية السابقة], i.YieldQty AS [الكمية الجديدة],
+                   d.WarehouseID AS [المخزن السابق], i.WarehouseID AS [المخزن الجديد],
+                   ISNULL(d.Notes, N'') AS [ملاحظات سابقة], ISNULL(i.Notes, N'') AS [ملاحظات جديدة]
+            FROM inserted i
+            INNER JOIN deleted d ON d.RecipeID = i.RecipeID
+            LEFT JOIN [Inventory].[Products] p ON p.ProductID = i.ProductID
+            FOR JSON PATH
+        );
+        SET @Note = N'تعديل مباشر لبيانات رأس الوصفة';
+    END
+
+    IF @Affected > 0
+    BEGIN
+        EXEC [Inventory].[sp_Maintenance_LogAudit_Sub]
+             @ActionType      = @ActionType,
+             @TargetProductID = @TargetProductID,
+             @AffectedCount   = @Affected,
+             @DetailsJson     = @Json,
+             @Notes           = @Note;
+    END
+END
+GO
+
+IF OBJECT_ID('[Inventory].[trg_RecipeDetails_Audit]', 'TR') IS NOT NULL
+    DROP TRIGGER [Inventory].[trg_RecipeDetails_Audit];
+GO
+CREATE TRIGGER [Inventory].[trg_RecipeDetails_Audit]
+ON [Inventory].[RecipeDetails]
+AFTER INSERT, UPDATE, DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF TRY_CAST(SESSION_CONTEXT(N'SkipRecipeAuditTrigger') AS INT) = 1
+        RETURN;
+
+    DECLARE @ActionType NVARCHAR(50) = N'RecipeEdit';
+    DECLARE @PrimaryPID INT = NULL;
+    DECLARE @TargetPID INT = NULL;
+    DECLARE @Affected INT = 0;
+    DECLARE @Json NVARCHAR(MAX) = NULL;
+    DECLARE @Note NVARCHAR(500) = NULL;
+
+    -- حالة UPDATE مباشر مع تغيير الصنف المكون -> استبدال من الوصفات (RecipeSwap)
+    IF EXISTS (SELECT 1 FROM inserted) AND EXISTS (SELECT 1 FROM deleted)
+    BEGIN
+        DECLARE @IsSwap BIT = CASE
+            WHEN EXISTS (SELECT 1 FROM inserted i INNER JOIN deleted d ON d.RecipeDetailID = i.RecipeDetailID WHERE i.IngredientProductID <> d.IngredientProductID)
+            THEN 1 ELSE 0
+        END;
+
+        SET @ActionType = CASE WHEN @IsSwap = 1 THEN N'RecipeSwap' ELSE N'RecipeEdit' END;
+
+        IF @IsSwap = 1
+        BEGIN
+            SELECT TOP 1 @PrimaryPID = d.IngredientProductID, @TargetPID = i.IngredientProductID
+            FROM inserted i INNER JOIN deleted d ON d.RecipeDetailID = i.RecipeDetailID
+            WHERE i.IngredientProductID <> d.IngredientProductID;
+            SET @Note = N'استبدال مكوّن مباشر داخل جدول تفاصيل الوصفات';
+        END
+        ELSE
+        BEGIN
+            SELECT TOP 1 @TargetPID = r.ProductID
+            FROM inserted i INNER JOIN [Inventory].[Recipes] r ON r.RecipeID = i.RecipeID;
+            SET @Note = N'تعديل كمية أو تكلفة مكوّن داخل جدول تفاصيل الوصفات';
+        END
+
+        SELECT @Affected = COUNT(*) FROM inserted;
+        SET @Json = (
+            SELECT
+                i.RecipeID AS [رقم الوصفة],
+                ISNULL(pr.ProductName, N'') AS [الوصفة],
+                ISNULL(pOld.ProductName, N'') AS [المكوّن السابق],
+                d.Qty AS [الكمية السابقة],
+                d.Cost AS [التكلفة السابقة],
+                ISNULL(pNew.ProductName, N'') AS [المكوّن الجديد],
+                i.Qty AS [الكمية الجديدة],
+                i.Cost AS [التكلفة الجديدة]
+            FROM inserted i
+            INNER JOIN deleted d ON d.RecipeDetailID = i.RecipeDetailID
+            LEFT JOIN [Inventory].[Recipes] r ON r.RecipeID = i.RecipeID
+            LEFT JOIN [Inventory].[Products] pr ON pr.ProductID = r.ProductID
+            LEFT JOIN [Inventory].[Products] pOld ON pOld.ProductID = d.IngredientProductID
+            LEFT JOIN [Inventory].[Products] pNew ON pNew.ProductID = i.IngredientProductID
+            FOR JSON PATH
+        );
+    END
+    ELSE IF EXISTS (SELECT 1 FROM inserted)
+    BEGIN
+        SET @ActionType = N'RecipeEdit';
+        SELECT TOP 1 @TargetPID = r.ProductID
+        FROM inserted i INNER JOIN [Inventory].[Recipes] r ON r.RecipeID = i.RecipeID;
+        SELECT @Affected = COUNT(*) FROM inserted;
+        SET @Json = (
+            SELECT i.RecipeID AS [رقم الوصفة], ISNULL(pr.ProductName, N'') AS [الوصفة],
+                   ISNULL(pi.ProductName, N'') AS [المكوّن المضاف], i.Qty AS [الكمية], i.Cost AS [التكلفة]
+            FROM inserted i
+            LEFT JOIN [Inventory].[Recipes] r ON r.RecipeID = i.RecipeID
+            LEFT JOIN [Inventory].[Products] pr ON pr.ProductID = r.ProductID
+            LEFT JOIN [Inventory].[Products] pi ON pi.ProductID = i.IngredientProductID
+            FOR JSON PATH
+        );
+        SET @Note = N'إضافة مكوّن مباشر إلى تفاصيل الوصفات';
+    END
+    ELSE IF EXISTS (SELECT 1 FROM deleted)
+    BEGIN
+        SET @ActionType = N'RecipeEdit';
+        SELECT TOP 1 @PrimaryPID = IngredientProductID FROM deleted;
+        SELECT TOP 1 @TargetPID = r.ProductID
+        FROM deleted d INNER JOIN [Inventory].[Recipes] r ON r.RecipeID = d.RecipeID;
+        SELECT @Affected = COUNT(*) FROM deleted;
+        SET @Json = (
+            SELECT d.RecipeID AS [رقم الوصفة], ISNULL(pr.ProductName, N'') AS [الوصفة],
+                   ISNULL(pd.ProductName, N'') AS [المكوّن المحذوف], d.Qty AS [الكمية], d.Cost AS [التكلفة]
+            FROM deleted d
+            LEFT JOIN [Inventory].[Recipes] r ON r.RecipeID = d.RecipeID
+            LEFT JOIN [Inventory].[Products] pr ON pr.ProductID = r.ProductID
+            LEFT JOIN [Inventory].[Products] pd ON pd.ProductID = d.IngredientProductID
+            FOR JSON PATH
+        );
+        SET @Note = N'حذف مكوّن مباشر من تفاصيل الوصفات';
+    END
+
+    IF @Affected > 0
+    BEGIN
+        EXEC [Inventory].[sp_Maintenance_LogAudit_Sub]
+             @ActionType       = @ActionType,
+             @PrimaryProductID = @PrimaryPID,
+             @TargetProductID  = @TargetPID,
+             @AffectedCount    = @Affected,
+             @DetailsJson      = @Json,
+             @Notes            = @Note;
+    END
+END
+GO
+
+-- 8) ترقية [Inventory].[sp_Maintenance_GetAuditLog] لشمول الأنواع الجديدة وإرجاع DetailsJson للفحص
+IF OBJECT_ID('[Inventory].[sp_Maintenance_GetAuditLog]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Maintenance_GetAuditLog];
+GO
+CREATE PROCEDURE [Inventory].[sp_Maintenance_GetAuditLog]
+    @Top        INT = 100,
+    @ActionType NVARCHAR(50) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF ISNULL(@Top, 0) <= 0 SET @Top = 100;
+    SET @ActionType = NULLIF(LTRIM(RTRIM(ISNULL(@ActionType, N''))), N'');
+    IF UPPER(@ActionType) = N'ALL' SET @ActionType = NULL;
+
+    SELECT TOP (@Top)
+        l.AuditID,
+        l.ActionType,
+        CASE l.ActionType
+            WHEN N'AppendToRecipe' THEN N'إلحاق بوصفة'
+            WHEN N'SwapIngredient' THEN N'استبدال مكوّن'
+            WHEN N'RecipeSwap'     THEN N'استبدال من الوصفات'
+            WHEN N'RecipeEdit'     THEN N'تعديل وصفة'
+            WHEN N'RecipeCreate'   THEN N'إنشاء وصفة'
+            WHEN N'RecipeDelete'   THEN N'حذف وصفة'
+            WHEN N'ExcludeAudit'   THEN N'استبعاد من الرقابة'
+            WHEN N'IncludeAudit'   THEN N'إعادة للرقابة'
+            WHEN N'RecalcCosts'    THEN N'إعادة تسعير'
+            ELSE l.ActionType
+        END AS ActionTypeArabic,
+        l.PrimaryProductID,
+        ISNULL(p1.ProductName, N'') AS PrimaryProductName,
+        l.TargetProductID,
+        ISNULL(p2.ProductName, N'') AS TargetProductName,
+        l.AffectedCount,
+        ISNULL(l.DetailsJson, N'') AS DetailsJson,
+        ISNULL(l.Notes, N'') AS Notes,
+        ISNULL(NULLIF(LTRIM(RTRIM(ISNULL(l.UserName, N''))), N''), N'-') AS UserName,
+        ISNULL(NULLIF(LTRIM(RTRIM(ISNULL(l.DeviceName, N''))), N''), N'-') AS DeviceName,
+        l.CreatedAt
+    FROM [Inventory].[MaintenanceAuditLog] l
+    LEFT JOIN [Inventory].[Products] p1 ON p1.ProductID = l.PrimaryProductID
+    LEFT JOIN [Inventory].[Products] p2 ON p2.ProductID = l.TargetProductID
+    WHERE (@ActionType IS NULL OR l.ActionType = @ActionType)
+    ORDER BY l.CreatedAt DESC, l.AuditID DESC;
+END
+GO
+
+
+-- ==============================================================================
+-- 89. توقيعات التقارير الديناميكية في إعدادات الشركة ([Settings].[CompanySettings])
+--    - إضافة EnableReportSignatures و ReportSignaturesJson
+--    - ترقية sp_CompanySettings_Get و sp_CompanySettings_Save بتوافق كامل للنسخ السابقة
+-- ==============================================================================
+
+IF COL_LENGTH('[Settings].[CompanySettings]', 'EnableReportSignatures') IS NULL
+    ALTER TABLE [Settings].[CompanySettings]
+    ADD [EnableReportSignatures] BIT NOT NULL CONSTRAINT [DF_CompanySettings_EnableReportSignatures] DEFAULT 0;
+
+IF COL_LENGTH('[Settings].[CompanySettings]', 'ReportSignaturesJson') IS NULL
+    ALTER TABLE [Settings].[CompanySettings]
+    ADD [ReportSignaturesJson] NVARCHAR(MAX) NULL;
+GO
+
+IF OBJECT_ID('[Settings].[sp_CompanySettings_Get]', 'P') IS NOT NULL
+    DROP PROCEDURE [Settings].[sp_CompanySettings_Get];
+GO
+CREATE PROCEDURE [Settings].[sp_CompanySettings_Get]
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT TOP 1
+        SettingID,
+        CompanyName,
+        Address,
+        Phone,
+        Email,
+        Logo,
+        ISNULL(UnifiedPartnerSearch, 1) AS UnifiedPartnerSearch,
+        ISNULL(CurrencySymbol, N'') AS CurrencySymbol,
+        ISNULL(UseDetailedInvoiceDesign, 0) AS UseDetailedInvoiceDesign,
+        ISNULL(UseCustomInvoiceDesign, 0) AS UseCustomInvoiceDesign,
+        ISNULL(ProductionMode, 0) AS ProductionMode,
+        ISNULL(EnableDailyOrders, 0) AS EnableDailyOrders,
+        DeliverySystemMode,
+        ISNULL(EnableSalesDiscounts, 0) AS EnableSalesDiscounts,
+        ISNULL(EnableHR, 0) AS EnableHR,
+        ISNULL(EnableTapIntegration, 0) AS EnableTapIntegration,
+        ISNULL(EnableMyFatoorahIntegration, 0) AS EnableMyFatoorahIntegration,
+        ISNULL(EnableUPaymentsIntegration, 0) AS EnableUPaymentsIntegration,
+        ISNULL(EnableTalabatIntegration, 0) AS EnableTalabatIntegration,
+        ISNULL(EnableJahezIntegration, 0) AS EnableJahezIntegration,
+        ISNULL(PromptSendPaymentLinkOnSave, 0) AS PromptSendPaymentLinkOnSave,
+        ISNULL(EnableReportSignatures, 0) AS EnableReportSignatures,
+        ISNULL(ReportSignaturesJson, N'') AS ReportSignaturesJson
+    FROM [Settings].[CompanySettings];
+END
+GO
+
+IF OBJECT_ID('[Settings].[sp_CompanySettings_Save]', 'P') IS NOT NULL
+    DROP PROCEDURE [Settings].[sp_CompanySettings_Save];
+GO
+CREATE PROCEDURE [Settings].[sp_CompanySettings_Save]
+    @CompanyName                 NVARCHAR(200),
+    @Address                     NVARCHAR(255) = NULL,
+    @Phone                       NVARCHAR(50) = NULL,
+    @Email                       NVARCHAR(100) = NULL,
+    @Logo                        VARBINARY(MAX) = NULL,
+    @UnifiedPartnerSearch        BIT = 1,
+    @CurrencySymbol              NVARCHAR(100) = NULL,
+    @UseDetailedInvoiceDesign    BIT = 0,
+    @UseCustomInvoiceDesign      BIT = 0,
+    @ProductionMode              BIT = 0,
+    @EnableDailyOrders           BIT = 0,
+    @DeliverySystemMode          NVARCHAR(50) = NULL,
+    @EnableSalesDiscounts        BIT = 0,
+    @EnableHR                    BIT = 0,
+    @EnableTapIntegration        BIT = NULL,
+    @EnableMyFatoorahIntegration BIT = NULL,
+    @EnableUPaymentsIntegration  BIT = NULL,
+    @EnableTalabatIntegration    BIT = NULL,
+    @EnableJahezIntegration      BIT = NULL,
+    @PromptSendPaymentLinkOnSave BIT = NULL,
+    @EnableReportSignatures      BIT = NULL,
+    @ReportSignaturesJson        NVARCHAR(MAX) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION sp_CompSet_SP;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        IF @ReportSignaturesJson IS NOT NULL AND LTRIM(RTRIM(@ReportSignaturesJson)) <> N'' AND ISJSON(@ReportSignaturesJson) <> 1
+            RAISERROR(N'تنسيق JSON الخاص بتوقيعات التقارير غير صالح.', 16, 1);
+
+        IF EXISTS (SELECT 1 FROM [Settings].[CompanySettings])
+        BEGIN
+            UPDATE [Settings].[CompanySettings]
+            SET CompanyName                 = @CompanyName,
+                Address                     = @Address,
+                Phone                       = @Phone,
+                Email                       = @Email,
+                Logo                        = @Logo,
+                UnifiedPartnerSearch        = @UnifiedPartnerSearch,
+                CurrencySymbol              = @CurrencySymbol,
+                UseDetailedInvoiceDesign    = @UseDetailedInvoiceDesign,
+                UseCustomInvoiceDesign      = @UseCustomInvoiceDesign,
+                ProductionMode              = @ProductionMode,
+                EnableDailyOrders           = @EnableDailyOrders,
+                DeliverySystemMode          = @DeliverySystemMode,
+                EnableSalesDiscounts        = @EnableSalesDiscounts,
+                EnableHR                    = @EnableHR,
+                EnableTapIntegration        = ISNULL(@EnableTapIntegration, EnableTapIntegration),
+                EnableMyFatoorahIntegration = ISNULL(@EnableMyFatoorahIntegration, EnableMyFatoorahIntegration),
+                EnableUPaymentsIntegration  = ISNULL(@EnableUPaymentsIntegration, EnableUPaymentsIntegration),
+                EnableTalabatIntegration    = ISNULL(@EnableTalabatIntegration, EnableTalabatIntegration),
+                EnableJahezIntegration      = ISNULL(@EnableJahezIntegration, EnableJahezIntegration),
+                PromptSendPaymentLinkOnSave = ISNULL(@PromptSendPaymentLinkOnSave, PromptSendPaymentLinkOnSave),
+                EnableReportSignatures      = ISNULL(@EnableReportSignatures, EnableReportSignatures),
+                ReportSignaturesJson        = CASE WHEN @ReportSignaturesJson IS NOT NULL THEN @ReportSignaturesJson ELSE ReportSignaturesJson END
+            WHERE SettingID = 1;
+        END
+        ELSE
+        BEGIN
+            INSERT INTO [Settings].[CompanySettings] (
+                SettingID, CompanyName, Address, Phone, Email, Logo,
+                UnifiedPartnerSearch, CurrencySymbol, UseDetailedInvoiceDesign,
+                UseCustomInvoiceDesign, ProductionMode, EnableDailyOrders,
+                DeliverySystemMode, EnableSalesDiscounts, EnableHR,
+                EnableTapIntegration, EnableMyFatoorahIntegration, EnableUPaymentsIntegration,
+                EnableTalabatIntegration, EnableJahezIntegration, PromptSendPaymentLinkOnSave,
+                EnableReportSignatures, ReportSignaturesJson
+            )
+            VALUES (
+                1, @CompanyName, @Address, @Phone, @Email, @Logo,
+                @UnifiedPartnerSearch, @CurrencySymbol, @UseDetailedInvoiceDesign,
+                @UseCustomInvoiceDesign, @ProductionMode, @EnableDailyOrders,
+                @DeliverySystemMode, @EnableSalesDiscounts, @EnableHR,
+                ISNULL(@EnableTapIntegration, 0), ISNULL(@EnableMyFatoorahIntegration, 0), ISNULL(@EnableUPaymentsIntegration, 0),
+                ISNULL(@EnableTalabatIntegration, 0), ISNULL(@EnableJahezIntegration, 0), ISNULL(@PromptSendPaymentLinkOnSave, 0),
+                ISNULL(@EnableReportSignatures, 0), @ReportSignaturesJson
+            );
+        END
+
+        IF @TranCounter = 0 COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0 AND @@TRANCOUNT > 0
+            ROLLBACK TRANSACTION;
+        ELSE IF @TranCounter > 0 AND XACT_STATE() = 1
+            ROLLBACK TRANSACTION sp_CompSet_SP;
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        RAISERROR(@ErrMsg, 16, 1);
+    END CATCH
+END
+GO
+
+
+-- =============================================
+-- 90. تطوير تقرير أرباح الأصناف والمنتجات للعرض والفلترة حسب المخازن + فهرس التغطية
+-- =============================================
+IF NOT EXISTS (
+    SELECT 1
+    FROM sys.indexes
+    WHERE name = N'IX_InvoiceHeader_InvDate_Warehouse_Covering'
+      AND object_id = OBJECT_ID(N'[Sales].[InvoiceHeader]')
+)
+BEGIN
+    CREATE NONCLUSTERED INDEX [IX_InvoiceHeader_InvDate_Warehouse_Covering]
+    ON [Sales].[InvoiceHeader] ([InvDate], [WarehouseID])
+    INCLUDE ([InvType], [IsPosted]);
+END
+GO
+
+IF OBJECT_ID(N'[Reports].[sp_Report_ProductProfits]', N'P') IS NOT NULL
+    DROP PROCEDURE [Reports].[sp_Report_ProductProfits];
+GO
+CREATE PROCEDURE [Reports].[sp_Report_ProductProfits]
+    @StartDate DATE,
+    @EndDate DATE,
+    @OrderBy NVARCHAR(50) = N'ProfitDesc',
+    @WarehouseID INT = 0,
+    @GroupByWarehouse BIT = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @StartDT DATETIME = CAST(@StartDate AS DATETIME);
+    DECLARE @EndDTNext DATETIME = DATEADD(DAY, 1, CAST(@EndDate AS DATETIME));
+    DECLARE @EffectiveWarehouseID INT = ISNULL(@WarehouseID, 0);
+
+    IF ISNULL(@GroupByWarehouse, 0) = 1
+    BEGIN
+        SELECT
+            p.ProductID,
+            ISNULL(p.Barcode, N'') AS Barcode,
+            ISNULL(p.ProductName, N'صنف غير معرف') AS ProductName,
+            ISNULL(u.UnitName, N'حبة') AS UnitName,
+            ISNULL(i.WarehouseID, 0) AS WarehouseID,
+            ISNULL(w.WarehouseName, N'المخزن / الفرع الرئيسي') AS WarehouseName,
+            ISNULL(SUM(d.Quantity), 0) AS TotalQtySold,
+            ISNULL(SUM(ISNULL(d.TotalPrice, ISNULL(d.Quantity, 1) * ISNULL(d.UnitPrice, 0))), 0) AS TotalRevenue,
+            ISNULL(SUM(ISNULL(d.Quantity, 1) * ISNULL(d.CostPrice, ISNULL(p.PurchasePrice, 0))), 0) AS TotalCost,
+            ISNULL(SUM(ISNULL(d.TotalPrice, ISNULL(d.Quantity, 1) * ISNULL(d.UnitPrice, 0)))
+                 - SUM(ISNULL(d.Quantity, 1) * ISNULL(d.CostPrice, ISNULL(p.PurchasePrice, 0))), 0) AS NetProfit,
+            CASE
+                WHEN ISNULL(SUM(ISNULL(d.TotalPrice, ISNULL(d.Quantity, 1) * ISNULL(d.UnitPrice, 0))), 0) > 0
+                THEN ((ISNULL(SUM(ISNULL(d.TotalPrice, ISNULL(d.Quantity, 1) * ISNULL(d.UnitPrice, 0))), 0)
+                     - ISNULL(SUM(ISNULL(d.Quantity, 1) * ISNULL(d.CostPrice, ISNULL(p.PurchasePrice, 0))), 0))
+                     / SUM(ISNULL(d.TotalPrice, ISNULL(d.Quantity, 1) * ISNULL(d.UnitPrice, 0)))) * 100
+                ELSE 0
+            END AS ProfitMarginPercent
+        FROM [Sales].[InvoiceDetails] d
+        INNER JOIN [Sales].[InvoiceHeader] i ON d.InvID = i.InvID
+        INNER JOIN [Inventory].[Products] p ON d.ProductID = p.ProductID
+        LEFT JOIN [Settings].[Units] u ON p.UnitID = u.UnitID
+        LEFT JOIN [Settings].[Warehouses] w ON i.WarehouseID = w.WarehouseID
+        WHERE i.InvDate >= @StartDT
+          AND i.InvDate < @EndDTNext
+          AND (i.InvType = 'Sales' OR i.InvType = 'Sale' OR i.InvType IS NULL OR i.InvType = '' OR i.InvType = N'مبيعات' OR i.InvType NOT LIKE '%Purchase%')
+          AND (@EffectiveWarehouseID = 0 OR i.WarehouseID = @EffectiveWarehouseID)
+        GROUP BY p.ProductID, p.Barcode, p.ProductName, u.UnitName, ISNULL(i.WarehouseID, 0), ISNULL(w.WarehouseName, N'المخزن / الفرع الرئيسي')
+        ORDER BY
+            CASE WHEN @OrderBy = N'QtyDesc' THEN ISNULL(SUM(d.Quantity), 0) END DESC,
+            CASE WHEN @OrderBy = N'RevenueDesc' THEN ISNULL(SUM(ISNULL(d.TotalPrice, ISNULL(d.Quantity, 1) * ISNULL(d.UnitPrice, 0))), 0) END DESC,
+            CASE WHEN @OrderBy NOT IN (N'QtyDesc', N'RevenueDesc') THEN ISNULL(SUM(ISNULL(d.TotalPrice, ISNULL(d.Quantity, 1) * ISNULL(d.UnitPrice, 0))) - SUM(ISNULL(d.Quantity, 1) * ISNULL(d.CostPrice, ISNULL(p.PurchasePrice, 0))), 0) END DESC;
+    END
+    ELSE
+    BEGIN
+        DECLARE @SingleWarehouseName NVARCHAR(200) = N'جميع الفروع والمخازن';
+        IF @EffectiveWarehouseID > 0
+        BEGIN
+            SELECT TOP 1 @SingleWarehouseName = ISNULL(WarehouseName, N'المخزن المحدد')
+            FROM [Settings].[Warehouses]
+            WHERE WarehouseID = @EffectiveWarehouseID;
+        END
+
+        SELECT
+            p.ProductID,
+            ISNULL(p.Barcode, N'') AS Barcode,
+            ISNULL(p.ProductName, N'صنف غير معرف') AS ProductName,
+            ISNULL(u.UnitName, N'حبة') AS UnitName,
+            @EffectiveWarehouseID AS WarehouseID,
+            @SingleWarehouseName AS WarehouseName,
+            ISNULL(SUM(d.Quantity), 0) AS TotalQtySold,
+            ISNULL(SUM(ISNULL(d.TotalPrice, ISNULL(d.Quantity, 1) * ISNULL(d.UnitPrice, 0))), 0) AS TotalRevenue,
+            ISNULL(SUM(ISNULL(d.Quantity, 1) * ISNULL(d.CostPrice, ISNULL(p.PurchasePrice, 0))), 0) AS TotalCost,
+            ISNULL(SUM(ISNULL(d.TotalPrice, ISNULL(d.Quantity, 1) * ISNULL(d.UnitPrice, 0)))
+                 - SUM(ISNULL(d.Quantity, 1) * ISNULL(d.CostPrice, ISNULL(p.PurchasePrice, 0))), 0) AS NetProfit,
+            CASE
+                WHEN ISNULL(SUM(ISNULL(d.TotalPrice, ISNULL(d.Quantity, 1) * ISNULL(d.UnitPrice, 0))), 0) > 0
+                THEN ((ISNULL(SUM(ISNULL(d.TotalPrice, ISNULL(d.Quantity, 1) * ISNULL(d.UnitPrice, 0))), 0)
+                     - ISNULL(SUM(ISNULL(d.Quantity, 1) * ISNULL(d.CostPrice, ISNULL(p.PurchasePrice, 0))), 0))
+                     / SUM(ISNULL(d.TotalPrice, ISNULL(d.Quantity, 1) * ISNULL(d.UnitPrice, 0)))) * 100
+                ELSE 0
+            END AS ProfitMarginPercent
+        FROM [Sales].[InvoiceDetails] d
+        INNER JOIN [Sales].[InvoiceHeader] i ON d.InvID = i.InvID
+        INNER JOIN [Inventory].[Products] p ON d.ProductID = p.ProductID
+        LEFT JOIN [Settings].[Units] u ON p.UnitID = u.UnitID
+        WHERE i.InvDate >= @StartDT
+          AND i.InvDate < @EndDTNext
+          AND (i.InvType = 'Sales' OR i.InvType = 'Sale' OR i.InvType IS NULL OR i.InvType = '' OR i.InvType = N'مبيعات' OR i.InvType NOT LIKE '%Purchase%')
+          AND (@EffectiveWarehouseID = 0 OR i.WarehouseID = @EffectiveWarehouseID)
+        GROUP BY p.ProductID, p.Barcode, p.ProductName, u.UnitName
+        ORDER BY
+            CASE WHEN @OrderBy = N'QtyDesc' THEN ISNULL(SUM(d.Quantity), 0) END DESC,
+            CASE WHEN @OrderBy = N'RevenueDesc' THEN ISNULL(SUM(ISNULL(d.TotalPrice, ISNULL(d.Quantity, 1) * ISNULL(d.UnitPrice, 0))), 0) END DESC,
+            CASE WHEN @OrderBy NOT IN (N'QtyDesc', N'RevenueDesc') THEN ISNULL(SUM(ISNULL(d.TotalPrice, ISNULL(d.Quantity, 1) * ISNULL(d.UnitPrice, 0))) - SUM(ISNULL(d.Quantity, 1) * ISNULL(d.CostPrice, ISNULL(p.PurchasePrice, 0))), 0) END DESC;
+    END
+END
+GO
+
+
+-- =============================================
+-- 91. إرجاع وحدة الصنف في كافة تقارير الأصناف والمنتجات
+-- =============================================
+IF OBJECT_ID(N'[Sales].[sp_Report_CustomerProductSales]', N'P') IS NOT NULL
+    DROP PROCEDURE [Sales].[sp_Report_CustomerProductSales];
+GO
+CREATE PROCEDURE [Sales].[sp_Report_CustomerProductSales]
+    @PartnerID INT, -- اختياري (إذا كان 0 يعرض للكل)
+    @StartDate DATETIME,
+    @EndDate   DATETIME
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT
+        p.PartnerName,
+        prod.ProductName,
+        ISNULL(u.UnitName, N'حبة') AS UnitName,
+        SUM(d.Quantity) AS TotalQty,
+        SUM(d.TotalPrice) AS TotalSalesValue,
+        SUM(d.Quantity * d.CostPrice) AS TotalCostValue,
+        SUM(d.TotalPrice) - SUM(d.Quantity * d.CostPrice) AS NetProfit
+    FROM [Sales].[InvoiceDetails] d
+    INNER JOIN [Sales].[InvoiceHeader] h ON d.InvID = h.InvID
+    INNER JOIN [Sales].[Partners] p ON h.PartnerID = p.PartnerID
+    INNER JOIN [Inventory].[Products] prod ON d.ProductID = prod.ProductID
+    LEFT JOIN [Settings].[Units] u ON prod.UnitID = u.UnitID
+    WHERE h.InvType = 'Sales' AND h.IsPosted = 1
+      AND (@PartnerID = 0 OR h.PartnerID = @PartnerID)
+      AND h.InvDate BETWEEN @StartDate AND @EndDate
+    GROUP BY p.PartnerName, prod.ProductName, u.UnitName
+    ORDER BY p.PartnerName, TotalSalesValue DESC;
+END
+GO
+
+IF OBJECT_ID(N'[Inventory].[sp_Wastage_Report]', N'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Wastage_Report];
+GO
+CREATE PROCEDURE [Inventory].[sp_Wastage_Report]
+    @StartDate   DATE,
+    @EndDate     DATE,
+    @WarehouseID INT = NULL,
+    @ProductID   INT = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT
+        h.WastageID,
+        h.WastageDate,
+        h.Notes,
+        h.IsPosted,
+        w.WarehouseName,
+        p.ProductName,
+        ISNULL(u.UnitName, N'حبة') AS UnitName,
+        ISNULL(p.Barcode, CAST(p.ProductID AS NVARCHAR)) AS ProductCode,
+        d.Quantity,
+        d.CostPrice,
+        d.Quantity * d.CostPrice AS TotalCost
+    FROM [Inventory].[WastageHeader] h
+    INNER JOIN [Inventory].[WastageDetails] d ON h.WastageID = d.WastageID
+    LEFT JOIN  [Settings].[Warehouses]      w ON h.WarehouseID = w.WarehouseID
+    LEFT JOIN  [Inventory].[Products]       p ON d.ProductID   = p.ProductID
+    LEFT JOIN  [Settings].[Units]           u ON p.UnitID      = u.UnitID
+    WHERE CAST(h.WastageDate AS DATE) BETWEEN @StartDate AND @EndDate
+      AND (@WarehouseID IS NULL OR h.WarehouseID = @WarehouseID)
+      AND (@ProductID   IS NULL OR d.ProductID   = @ProductID)
+    ORDER BY h.WastageDate DESC, h.WastageID;
+END
+GO
+
+IF OBJECT_ID(N'[Reports].[sp_Report_StockMovement]', N'P') IS NOT NULL
+    DROP PROCEDURE [Reports].[sp_Report_StockMovement];
+GO
+CREATE PROCEDURE [Reports].[sp_Report_StockMovement]
+    @ProductID   INT,
+    @WarehouseID INT = 0,
+    @StartDate   DATE,
+    @EndDate     DATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @OpeningBalance DECIMAL(18, 4) = ISNULL((
+        SELECT SUM(SM.QtyIn - SM.QtyOut)
+        FROM [Inventory].[StockMovements] SM
+        WHERE SM.ProductID = @ProductID
+          AND (@WarehouseID = 0 OR SM.WarehouseID = @WarehouseID)
+          AND CAST(SM.MovementDate AS DATE) < @StartDate
+    ), 0);
+
+    SELECT
+        SM.SourceID AS InvID,
+        ISNULL(SM.ReferenceNo, CAST(SM.SourceID AS NVARCHAR(50))) AS ReferenceNo,
+        SM.MovementDate AS TransactionDate,
+        CASE SM.SourceType
+            WHEN N'Purchase' THEN N'فاتورة مشتريات'
+            WHEN N'Sales' THEN N'فاتورة مبيعات'
+            WHEN N'SalesRecipeConsumption' THEN N'استهلاك إنتاجي (مبيعات)'
+            WHEN N'TransferIn' THEN N'تحويل مخزني (وارد)'
+            WHEN N'TransferOut' THEN N'تحويل مخزني (صادر)'
+            WHEN N'TransferRecipeConsumption' THEN N'استهلاك إنتاجي (تحويل)'
+            WHEN N'Wastage' THEN N'إهلاك بضاعة'
+            WHEN N'WastageRecipeConsumption' THEN N'إهلاك مكونات وصفة'
+            WHEN N'StockTake' THEN CASE WHEN SM.QtyIn > 0 THEN N'تسوية جرد (زيادة)' ELSE N'تسوية جرد (عجز)' END
+            ELSE SM.SourceType
+        END AS TransactionType,
+        ISNULL(w.WarehouseName, N'المخزن الرئيسي') AS WarehouseName,
+        ISNULL(mu.UnitName, N'حبة') AS UnitName,
+        ISNULL(pu.UnitName, N'') AS ParentUnitName,
+        CASE
+            WHEN SM.ParentProductID IS NOT NULL THEN
+                N'وصفة: ' + ISNULL(pp.ProductName, N'-')
+                + CASE WHEN NULLIF(LTRIM(RTRIM(ISNULL(pu.UnitName, N''))), N'') IS NOT NULL THEN N' (' + LTRIM(RTRIM(pu.UnitName)) + N')' ELSE N'' END
+                + N' (×' + CAST(CAST(ISNULL(SM.ParentQty, 0) AS DECIMAL(18, 2)) AS NVARCHAR(30)) + N') | ' + ISNULL(w.WarehouseName, N'')
+            WHEN SM.SourceType IN (N'Purchase', N'Sales') THEN
+                ISNULL(p.PartnerName, CASE WHEN SM.SourceType = N'Purchase' THEN N'مورد نقدي' ELSE N'عميل نقدي' END) + N' | ' + ISNULL(w.WarehouseName, N'')
+            ELSE
+                ISNULL(w.WarehouseName, N'') + CASE WHEN NULLIF(LTRIM(RTRIM(ISNULL(SM.Notes, N''))), N'') IS NOT NULL THEN N' - ' + LTRIM(RTRIM(SM.Notes)) ELSE N'' END
+        END AS PartnerName,
+        ISNULL(pp.ProductName, N'') AS ParentProductName,
+        ISNULL(NULLIF(LTRIM(RTRIM(ISNULL(SM.UserName, N''))), N''), N'-') AS CashierName,
+        SM.QtyIn,
+        SM.QtyOut,
+        CASE WHEN SM.SourceType IN (N'Purchase', N'Sales') THEN SM.UnitPrice ELSE SM.UnitCost END AS UnitPrice,
+        @OpeningBalance AS OpeningBalance,
+        CAST(@OpeningBalance + SUM(SM.QtyIn - SM.QtyOut) OVER (ORDER BY SM.MovementDate ASC, SM.MovementID ASC ROWS UNBOUNDED PRECEDING) AS DECIMAL(18, 4)) AS RunningBalance
+    FROM [Inventory].[StockMovements] SM
+    LEFT JOIN [Settings].[Warehouses] w ON SM.WarehouseID = w.WarehouseID
+    LEFT JOIN [Sales].[Partners] p ON SM.PartnerID = p.PartnerID
+    LEFT JOIN [Inventory].[Products] mp ON SM.ProductID = mp.ProductID
+    LEFT JOIN [Settings].[Units] mu ON mp.UnitID = mu.UnitID
+    LEFT JOIN [Inventory].[Products] pp ON SM.ParentProductID = pp.ProductID
+    LEFT JOIN [Settings].[Units] pu ON pp.UnitID = pu.UnitID
+    WHERE SM.ProductID = @ProductID
+      AND (@WarehouseID = 0 OR SM.WarehouseID = @WarehouseID)
+      AND CAST(SM.MovementDate AS DATE) BETWEEN @StartDate AND @EndDate
+    ORDER BY SM.MovementDate DESC, SM.MovementID DESC;
+END
+GO
+
+IF OBJECT_ID(N'[Reports].[sp_Report_RawRecipeConsumption]', N'P') IS NOT NULL
+    DROP PROCEDURE [Reports].[sp_Report_RawRecipeConsumption];
+GO
+CREATE PROCEDURE [Reports].[sp_Report_RawRecipeConsumption]
+    @StartDate    DATE,
+    @EndDate      DATE,
+    @ProductID    INT = 0,
+    @WarehouseID  INT = 0,
+    @SourceFilter NVARCHAR(30) = N'ALL'
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT
+        SM.MovementID,
+        SM.MovementDate,
+        SM.SourceType,
+        CASE SM.SourceType
+            WHEN N'SalesRecipeConsumption' THEN N'مبيعات (وصفة)'
+            WHEN N'TransferRecipeConsumption' THEN N'تحويل مخزني (وصفة)'
+            WHEN N'WastageRecipeConsumption' THEN N'هالك (وصفة)'
+            ELSE SM.SourceType
+        END AS SourceTypeLabel,
+        SM.SourceID,
+        ISNULL(SM.ReferenceNo, CAST(SM.SourceID AS NVARCHAR(50))) AS ReferenceNo,
+        SM.WarehouseID,
+        ISNULL(w.WarehouseName, N'المخزن الرئيسي') AS WarehouseName,
+        SM.ProductID AS RawProductID,
+        ISNULL(rawP.Barcode, N'') AS RawBarcode,
+        rawP.ProductName AS RawProductName,
+        ISNULL(u.UnitName, N'حبة') AS RawUnitName,
+        ISNULL(SM.ParentProductID, 0) AS ParentProductID,
+        ISNULL(parentP.ProductName, N'-') AS ParentProductName,
+        ISNULL(pu.UnitName, N'حبة') AS ParentUnitName,
+        ISNULL(parentP.ProductType, 2) AS ParentProductType,
+        CAST(ISNULL(SM.ParentQty, 0) AS DECIMAL(18, 4)) AS ParentQty,
+        CAST(ISNULL(SM.RecipeShareRatio, 0) AS DECIMAL(18, 6)) AS RecipeShareRatio,
+        CAST(SM.QtyOut AS DECIMAL(18, 4)) AS ConsumedQty,
+        CAST(SM.UnitCost AS DECIMAL(18, 3)) AS UnitCost,
+        CAST(SM.TotalValue AS DECIMAL(18, 3)) AS TotalCost,
+        CAST(ISNULL(SM.QtyOut * 100.0 / NULLIF(SUM(SM.QtyOut) OVER (PARTITION BY SM.ProductID), 0), 0) AS DECIMAL(18, 2)) AS SharePercent,
+        ISNULL(NULLIF(LTRIM(RTRIM(ISNULL(SM.UserName, N''))), N''), N'-') AS UserName
+    FROM [Inventory].[StockMovements] SM
+    INNER JOIN [Inventory].[Products] rawP ON SM.ProductID = rawP.ProductID
+    LEFT JOIN [Inventory].[Products] parentP ON SM.ParentProductID = parentP.ProductID
+    LEFT JOIN [Settings].[Warehouses] w ON SM.WarehouseID = w.WarehouseID
+    LEFT JOIN [Settings].[Units] u ON rawP.UnitID = u.UnitID
+    LEFT JOIN [Settings].[Units] pu ON parentP.UnitID = pu.UnitID
+    WHERE SM.SourceType IN (N'SalesRecipeConsumption', N'TransferRecipeConsumption', N'WastageRecipeConsumption')
+      AND CAST(SM.MovementDate AS DATE) BETWEEN @StartDate AND @EndDate
+      AND (@ProductID = 0 OR @ProductID IS NULL OR SM.ProductID = @ProductID)
+      AND (@WarehouseID = 0 OR @WarehouseID IS NULL OR SM.WarehouseID = @WarehouseID)
+      AND (
+            @SourceFilter = N'ALL'
+         OR (@SourceFilter = N'Sales' AND SM.SourceType = N'SalesRecipeConsumption')
+         OR (@SourceFilter = N'Transfer' AND SM.SourceType = N'TransferRecipeConsumption')
+         OR (@SourceFilter = N'Wastage' AND SM.SourceType = N'WastageRecipeConsumption')
+          )
+    ORDER BY SM.MovementDate DESC, SM.MovementID DESC;
+END
+GO
+
+
+-- =============================================
+-- 92. إضافة وحدة الصنف لتقرير الهالك التحليلي + دعم تفعيل التوقيعات عبر لوحة إدارة التراخيص
+-- =============================================
+IF OBJECT_ID(N'[Reports].[sp_Report_WastageAnalysis]', N'P') IS NOT NULL
+    DROP PROCEDURE [Reports].[sp_Report_WastageAnalysis];
+GO
+CREATE PROCEDURE [Reports].[sp_Report_WastageAnalysis]
+    @StartDate DATE,
+    @EndDate DATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT
+        p.ProductID,
+        p.Barcode,
+        p.ProductName,
+        ISNULL(c.CatName, N'عام') AS CategoryName,
+        ISNULL(u.UnitName, N'حبة') AS UnitName,
+        ISNULL(SUM(wd.Quantity), 0) AS TotalWastageQty,
+        ISNULL(SUM(wd.CostPrice * wd.Quantity), 0) AS TotalLossValue,
+        COUNT(DISTINCT wh.WastageID) AS IncidentsCount
+    FROM [Inventory].[WastageDetails] wd
+    INNER JOIN [Inventory].[WastageHeader] wh ON wd.WastageID = wh.WastageID
+    INNER JOIN [Inventory].[Products] p ON wd.ProductID = p.ProductID
+    LEFT JOIN [Settings].[Categories] c ON p.CategoryID = c.CatID
+    LEFT JOIN [Settings].[Units] u ON p.UnitID = u.UnitID
+    WHERE CAST(wh.WastageDate AS DATE) BETWEEN @StartDate AND @EndDate
+    GROUP BY p.ProductID, p.Barcode, p.ProductName, c.CatName, u.UnitName
+    ORDER BY TotalLossValue DESC;
+END
+GO
+
+IF OBJECT_ID(N'[Settings].[sp_CompanySettings_Save_Ctrl]', N'P') IS NOT NULL
+    DROP PROCEDURE [Settings].[sp_CompanySettings_Save_Ctrl];
+GO
+CREATE PROCEDURE [Settings].[sp_CompanySettings_Save_Ctrl]
+    @ProductionMode BIT = NULL,
+    @UseCustomInvoiceDesign BIT = NULL,
+    @UseDetailedInvoiceDesign BIT = NULL,
+    @UnifiedPartnerSearch BIT = NULL,
+    @CompanyName NVARCHAR(250) = NULL,
+    @CurrencySymbol NVARCHAR(50) = NULL,
+    @Address NVARCHAR(500) = NULL,
+    @Phone NVARCHAR(50) = NULL,
+    @Email NVARCHAR(150) = NULL,
+    @EnableDailyOrders BIT = NULL,
+    @DeliverySystemMode NVARCHAR(50) = NULL,
+    @EnableSalesDiscounts BIT = NULL,
+    @EnableHR BIT = NULL,
+    @EnableTapIntegration BIT = NULL,
+    @EnableMyFatoorahIntegration BIT = NULL,
+    @EnableUPaymentsIntegration BIT = NULL,
+    @EnableTalabatIntegration BIT = NULL,
+    @EnableJahezIntegration BIT = NULL,
+    @PromptSendPaymentLinkOnSave BIT = NULL,
+    @EnableReportSignatures BIT = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION sp_CompSetCtrl_SP;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        UPDATE [Settings].[CompanySettings]
+        SET ProductionMode = ISNULL(@ProductionMode, ProductionMode),
+            UseCustomInvoiceDesign = ISNULL(@UseCustomInvoiceDesign, UseCustomInvoiceDesign),
+            UseDetailedInvoiceDesign = ISNULL(@UseDetailedInvoiceDesign, UseDetailedInvoiceDesign),
+            UnifiedPartnerSearch = ISNULL(@UnifiedPartnerSearch, UnifiedPartnerSearch),
+            CompanyName = COALESCE(@CompanyName, CompanyName),
+            CurrencySymbol = COALESCE(@CurrencySymbol, CurrencySymbol),
+            Address = COALESCE(@Address, Address),
+            Phone = COALESCE(@Phone, Phone),
+            Email = COALESCE(@Email, Email),
+            EnableDailyOrders = ISNULL(@EnableDailyOrders, EnableDailyOrders),
+            DeliverySystemMode = COALESCE(@DeliverySystemMode, DeliverySystemMode),
+            EnableSalesDiscounts = ISNULL(@EnableSalesDiscounts, EnableSalesDiscounts),
+            EnableHR = ISNULL(@EnableHR, EnableHR),
+            EnableTapIntegration = ISNULL(@EnableTapIntegration, EnableTapIntegration),
+            EnableMyFatoorahIntegration = ISNULL(@EnableMyFatoorahIntegration, EnableMyFatoorahIntegration),
+            EnableUPaymentsIntegration = ISNULL(@EnableUPaymentsIntegration, EnableUPaymentsIntegration),
+            EnableTalabatIntegration = ISNULL(@EnableTalabatIntegration, EnableTalabatIntegration),
+            EnableJahezIntegration = ISNULL(@EnableJahezIntegration, EnableJahezIntegration),
+            PromptSendPaymentLinkOnSave = ISNULL(@PromptSendPaymentLinkOnSave, PromptSendPaymentLinkOnSave),
+            EnableReportSignatures = ISNULL(@EnableReportSignatures, EnableReportSignatures);
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() <> -1
+        BEGIN
+            ROLLBACK TRANSACTION sp_CompSetCtrl_SP;
+        END
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        RAISERROR(@ErrMsg, 16, 1);
+    END CATCH
+END
+GO
+
+
+-- =============================================
+-- 93. توحيد احتساب التكلفة المعتمدة في مركز الصيانة مع سياسة تسعير الوصفات في إعدادات المخازن
+-- =============================================
+IF NOT EXISTS (
+    SELECT 1
+    FROM sys.indexes
+    WHERE name = N'IX_ProductStock_Product_Updated_Costs'
+      AND object_id = OBJECT_ID(N'[Inventory].[ProductStock]')
+)
+BEGIN
+    CREATE NONCLUSTERED INDEX [IX_ProductStock_Product_Updated_Costs]
+    ON [Inventory].[ProductStock] ([ProductID], [UpdatedAt] DESC, [StockID] DESC)
+    INCLUDE ([WarehouseID], [LastPurchasePrice], [AvgCostPrice], [CurrentQty]);
+END
+GO
+
+IF OBJECT_ID(N'[Inventory].[fn_ResolveRecipeIngredientCost]', N'IF') IS NOT NULL
+    DROP FUNCTION [Inventory].[fn_ResolveRecipeIngredientCost];
+GO
+CREATE FUNCTION [Inventory].[fn_ResolveRecipeIngredientCost]
+(
+    @ProductID   INT,
+    @WarehouseID INT = 0,
+    @RecipeMode  NVARCHAR(40) = N'AvgCostPrice'
+)
+RETURNS TABLE
+AS
+RETURN
+(
+    SELECT TOP 1
+        CAST(ISNULL(StockSummary.TotalQty, 0) AS DECIMAL(18, 3)) AS CurrentStock,
+        CAST(
+            CASE
+                WHEN ISNULL(@WarehouseID, 0) > 0 THEN ISNULL(WhStock.WhAvgCost, 0)
+                WHEN ISNULL(StockSummary.WeightedQty, 0) > 0 THEN StockSummary.WeightedValue / StockSummary.WeightedQty
+                ELSE ISNULL(StockSummary.MaxAvgCost, 0)
+            END AS DECIMAL(18, 3)
+        ) AS EffectiveAvgCost,
+        CAST(
+            CASE
+                WHEN @RecipeMode = N'LastPurchasePrice' AND ISNULL(p.ProductType, 1) IN (0, 1) THEN
+                    CASE
+                        WHEN ISNULL(@WarehouseID, 0) > 0 THEN
+                            COALESCE(
+                                NULLIF(WhStock.WhLastPurchase, 0),
+                                NULLIF(LatestLast.LastCost, 0),
+                                NULLIF(WhStock.WhAvgCost, 0),
+                                NULLIF(LatestAvg.AvgCost, 0),
+                                NULLIF(p.PurchasePrice, 0),
+                                0
+                            )
+                        ELSE
+                            COALESCE(
+                                NULLIF(LatestLast.LastCost, 0),
+                                NULLIF(LatestAvg.AvgCost, 0),
+                                CASE WHEN ISNULL(StockSummary.WeightedQty, 0) > 0 THEN NULLIF(StockSummary.WeightedValue / StockSummary.WeightedQty, 0) ELSE NULLIF(StockSummary.MaxAvgCost, 0) END,
+                                NULLIF(p.PurchasePrice, 0),
+                                0
+                            )
+                    END
+                ELSE
+                    CASE
+                        WHEN ISNULL(@WarehouseID, 0) > 0 THEN
+                            COALESCE(
+                                NULLIF(WhStock.WhAvgCost, 0),
+                                NULLIF(LatestAvg.AvgCost, 0),
+                                NULLIF(WhStock.WhLastPurchase, 0),
+                                NULLIF(LatestLast.LastCost, 0),
+                                NULLIF(p.PurchasePrice, 0),
+                                0
+                            )
+                        ELSE
+                            COALESCE(
+                                CASE WHEN ISNULL(StockSummary.WeightedQty, 0) > 0 THEN NULLIF(StockSummary.WeightedValue / StockSummary.WeightedQty, 0) ELSE NULLIF(StockSummary.MaxAvgCost, 0) END,
+                                NULLIF(LatestAvg.AvgCost, 0),
+                                NULLIF(LatestLast.LastCost, 0),
+                                NULLIF(p.PurchasePrice, 0),
+                                0
+                            )
+                    END
+            END AS DECIMAL(18, 3)
+        ) AS ResolvedUnitCost
+    FROM [Inventory].[Products] p
+    OUTER APPLY (
+        SELECT
+            SUM(ISNULL(ps.CurrentQty, 0)) AS TotalQty,
+            MAX(CASE WHEN ISNULL(ps.AvgCostPrice, 0) > 0 THEN ps.AvgCostPrice ELSE 0 END) AS MaxAvgCost,
+            SUM(CASE WHEN ISNULL(ps.CurrentQty, 0) > 0 AND ISNULL(ps.AvgCostPrice, 0) > 0
+                     THEN ps.CurrentQty * ps.AvgCostPrice ELSE 0 END) AS WeightedValue,
+            SUM(CASE WHEN ISNULL(ps.CurrentQty, 0) > 0 AND ISNULL(ps.AvgCostPrice, 0) > 0
+                     THEN ps.CurrentQty ELSE 0 END) AS WeightedQty
+        FROM [Inventory].[ProductStock] ps
+        WHERE ps.ProductID = p.ProductID
+          AND (ISNULL(@WarehouseID, 0) <= 0 OR ps.WarehouseID = @WarehouseID)
+    ) StockSummary
+    OUTER APPLY (
+        SELECT TOP 1
+            ISNULL(psW.AvgCostPrice, 0) AS WhAvgCost,
+            ISNULL(psW.LastPurchasePrice, 0) AS WhLastPurchase
+        FROM [Inventory].[ProductStock] psW
+        WHERE psW.ProductID = p.ProductID
+          AND psW.WarehouseID = @WarehouseID
+    ) WhStock
+    OUTER APPLY (
+        SELECT TOP 1 NULLIF(psL.LastPurchasePrice, 0) AS LastCost
+        FROM [Inventory].[ProductStock] psL
+        WHERE psL.ProductID = p.ProductID
+          AND ISNULL(psL.LastPurchasePrice, 0) > 0
+        ORDER BY ISNULL(psL.UpdatedAt, '19000101') DESC, psL.StockID DESC
+    ) LatestLast
+    OUTER APPLY (
+        SELECT TOP 1 NULLIF(psA.AvgCostPrice, 0) AS AvgCost
+        FROM [Inventory].[ProductStock] psA
+        WHERE psA.ProductID = p.ProductID
+          AND ISNULL(psA.AvgCostPrice, 0) > 0
+        ORDER BY ISNULL(psA.UpdatedAt, '19000101') DESC, psA.StockID DESC
+    ) LatestAvg
+    WHERE p.ProductID = @ProductID
+);
+GO
+
+IF OBJECT_ID(N'[Inventory].[sp_Maintenance_GetUnassignedRawAndRegular]', N'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Maintenance_GetUnassignedRawAndRegular];
+GO
+CREATE PROCEDURE [Inventory].[sp_Maintenance_GetUnassignedRawAndRegular]
+    @IncludeExcluded   BIT = 0,
+    @ProductTypeFilter INT = -1,       -- -1 = الكل (0 + 1)، 0 = خام فقط، 1 = عادي فقط
+    @WarehouseID       INT = 0,        -- 0 = جميع المخازن
+    @SearchText        NVARCHAR(150) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @RecipeMode NVARCHAR(40) = N'AvgCostPrice';
+    EXEC [Settings].[sp_InventoryCostingSettings_Get]
+         @ReturnResultSet = 0,
+         @RecipeCostCalculationMode = @RecipeMode OUTPUT;
+
+    SET @SearchText = NULLIF(LTRIM(RTRIM(ISNULL(@SearchText, N''))), N'');
+
+    SELECT
+        p.ProductID,
+        p.ProductName,
+        ISNULL(p.ProductNameEn, N'') AS ProductNameEn,
+        ISNULL(p.Barcode, N'') AS Barcode,
+        ISNULL(p.ProductType, 1) AS ProductType,
+        CASE ISNULL(p.ProductType, 1)
+            WHEN 0 THEN N'مادة خام'
+            ELSE N'صنف عادي'
+        END AS ProductTypeName,
+        p.CategoryID,
+        ISNULL(c.CatName, N'بدون تصنيف') AS CategoryName,
+        p.UnitID,
+        ISNULL(u.UnitName, N'') AS UnitName,
+        CAST(ISNULL(p.PurchasePrice, 0) AS DECIMAL(18, 3)) AS PurchasePrice,
+        CAST(ISNULL(p.SalePrice, 0) AS DECIMAL(18, 3)) AS SalePrice,
+        ISNULL(rc.CurrentStock, 0) AS CurrentStock,
+        ISNULL(rc.EffectiveAvgCost, 0) AS AvgCostPrice,
+        ISNULL(rc.ResolvedUnitCost, 0) AS ResolvedUnitCost,
+        CAST(ISNULL(p.ExcludeFromRecipeAudit, 0) AS BIT) AS ExcludeFromRecipeAudit,
+        CAST(ISNULL(p.IsActive, 1) AS BIT) AS IsActive
+    FROM [Inventory].[Products] p
+    LEFT JOIN [Settings].[Categories] c ON c.CatID = p.CategoryID
+    LEFT JOIN [Settings].[Units] u ON u.UnitID = p.UnitID
+    OUTER APPLY [Inventory].[fn_ResolveRecipeIngredientCost](p.ProductID, ISNULL(@WarehouseID, 0), @RecipeMode) rc
+    WHERE ISNULL(p.IsActive, 1) = 1
+      AND ISNULL(p.ProductType, 1) IN (0, 1)
+      AND (@ProductTypeFilter = -1 OR ISNULL(p.ProductType, 1) = @ProductTypeFilter)
+      AND (@IncludeExcluded = 1 OR ISNULL(p.ExcludeFromRecipeAudit, 0) = 0)
+      AND NOT EXISTS (
+          SELECT 1
+          FROM [Inventory].[RecipeDetails] rd
+          WHERE rd.IngredientProductID = p.ProductID
+      )
+      AND (
+            @SearchText IS NULL
+         OR p.ProductName LIKE N'%' + @SearchText + N'%'
+         OR ISNULL(p.ProductNameEn, N'') LIKE N'%' + @SearchText + N'%'
+         OR ISNULL(p.Barcode, N'') LIKE N'%' + @SearchText + N'%'
+         OR ISNULL(c.CatName, N'') LIKE N'%' + @SearchText + N'%'
+      )
+    ORDER BY ISNULL(p.ExcludeFromRecipeAudit, 0) ASC, ISNULL(p.ProductType, 1) ASC, p.ProductName ASC;
+END
+GO
+
+IF OBJECT_ID(N'[Inventory].[sp_Maintenance_AppendIngredientsToRecipe_Sub_Apply]', N'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Maintenance_AppendIngredientsToRecipe_Sub_Apply];
+GO
+CREATE PROCEDURE [Inventory].[sp_Maintenance_AppendIngredientsToRecipe_Sub_Apply]
+    @TargetProductID INT,
+    @WarehouseID     INT = NULL,
+    @ItemsJson       NVARCHAR(MAX),
+    @UserID          INT = NULL,
+    @UserName        NVARCHAR(150) = NULL,
+    @DeviceName      NVARCHAR(120) = NULL,
+    @OutRecipeID     INT = NULL OUTPUT,
+    @OutAddedCount   INT = NULL OUTPUT,
+    @OutUpdatedCount INT = NULL OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF @TargetProductID IS NULL OR @TargetProductID <= 0
+       OR NOT EXISTS (SELECT 1 FROM [Inventory].[Products] WHERE ProductID = @TargetProductID AND ISNULL(IsActive, 1) = 1)
+    BEGIN
+        RAISERROR(N'المنتج الهدف غير موجود أو غير مفعل.', 16, 1);
+        RETURN;
+    END
+
+    IF ISJSON(ISNULL(@ItemsJson, N'')) <> 1
+    BEGIN
+        RAISERROR(N'بيانات المكونات المطلوب إضافتها غير صالحة.', 16, 1);
+        RETURN;
+    END
+
+    DECLARE @ValidItems TABLE (
+        IngredientProductID INT PRIMARY KEY,
+        Qty DECIMAL(18, 4) NOT NULL
+    );
+
+    INSERT INTO @ValidItems (IngredientProductID, Qty)
+    SELECT
+        j.IngredientProductID,
+        SUM(j.Qty)
+    FROM OPENJSON(@ItemsJson)
+    WITH (
+        IngredientProductID INT '$.IngredientProductID',
+        Qty DECIMAL(18, 4) '$.Qty'
+    ) j
+    INNER JOIN [Inventory].[Products] p ON p.ProductID = j.IngredientProductID AND ISNULL(p.IsActive, 1) = 1
+    WHERE j.IngredientProductID > 0 AND ISNULL(j.Qty, 0) > 0
+    GROUP BY j.IngredientProductID;
+
+    IF NOT EXISTS (SELECT 1 FROM @ValidItems)
+    BEGIN
+        RAISERROR(N'يرجى إدخال كميات موجبة أكبر من صفر للمكونات المحددة.', 16, 1);
+        RETURN;
+    END
+
+    IF EXISTS (SELECT 1 FROM @ValidItems WHERE IngredientProductID = @TargetProductID)
+    BEGIN
+        RAISERROR(N'لا يمكن إضافة الصنف كمكون لنفسه.', 16, 1);
+        RETURN;
+    END
+
+    DECLARE @HasCycle BIT = 0;
+    ;WITH ReachableCheck AS (
+        SELECT rd.IngredientProductID AS NodeID, 1 AS Depth
+        FROM [Inventory].[Recipes] r
+        INNER JOIN [Inventory].[RecipeDetails] rd ON rd.RecipeID = r.RecipeID
+        WHERE r.ProductID IN (SELECT IngredientProductID FROM @ValidItems)
+        UNION ALL
+        SELECT rd2.IngredientProductID, rf.Depth + 1
+        FROM ReachableCheck rf
+        INNER JOIN [Inventory].[Recipes] r2 ON r2.ProductID = rf.NodeID
+        INNER JOIN [Inventory].[RecipeDetails] rd2 ON rd2.RecipeID = r2.RecipeID
+        WHERE rf.Depth < 8 AND rf.NodeID <> @TargetProductID
+    )
+    SELECT @HasCycle = 1
+    WHERE EXISTS (SELECT 1 FROM ReachableCheck WHERE NodeID = @TargetProductID);
+
+    IF @HasCycle = 1
+    BEGIN
+        RAISERROR(N'لا يمكن الإضافة لأنها ستُحدث اعتماداً دائرياً بين الوصفات.', 16, 1);
+        RETURN;
+    END
+
+    DECLARE @SyncWh INT = NULLIF(@WarehouseID, 0);
+    DECLARE @RecipeMode NVARCHAR(40) = N'AvgCostPrice';
+    EXEC [Settings].[sp_InventoryCostingSettings_Get]
+         @ReturnResultSet = 0,
+         @RecipeCostCalculationMode = @RecipeMode OUTPUT;
+
+    DECLARE @PrevSkip INT = TRY_CAST(SESSION_CONTEXT(N'SkipRecipeAuditTrigger') AS INT);
+
+    BEGIN TRY
+        EXEC sys.sp_set_session_context @key = N'SkipRecipeAuditTrigger', @value = 1;
+
+        SELECT TOP 1
+            @OutRecipeID = RecipeID,
+            @SyncWh = COALESCE(@SyncWh, WarehouseID)
+        FROM [Inventory].[Recipes]
+        WHERE ProductID = @TargetProductID;
+
+        IF @OutRecipeID IS NULL
+        BEGIN
+            INSERT INTO [Inventory].[Recipes] (ProductID, TotalCost, BatchTotalCost, YieldQty, WarehouseID, UserID, Notes, CreatedDate)
+            VALUES (@TargetProductID, 0, 0, 1, @SyncWh, @UserID, N'تم إنشاؤها من مركز صيانة الأصناف', GETDATE());
+            SET @OutRecipeID = SCOPE_IDENTITY();
+        END
+
+        UPDATE rd
+        SET rd.Qty = rd.Qty + vi.Qty
+        FROM [Inventory].[RecipeDetails] rd
+        INNER JOIN @ValidItems vi ON vi.IngredientProductID = rd.IngredientProductID
+        WHERE rd.RecipeID = @OutRecipeID;
+        SET @OutUpdatedCount = @@ROWCOUNT;
+
+        INSERT INTO [Inventory].[RecipeDetails] (RecipeID, IngredientProductID, Qty, Cost)
+        SELECT
+            @OutRecipeID,
+            vi.IngredientProductID,
+            vi.Qty,
+            ISNULL(rc.ResolvedUnitCost, 0)
+        FROM @ValidItems vi
+        OUTER APPLY [Inventory].[fn_ResolveRecipeIngredientCost](vi.IngredientProductID, ISNULL(@SyncWh, 0), @RecipeMode) rc
+        WHERE NOT EXISTS (
+            SELECT 1 FROM [Inventory].[RecipeDetails] rd
+            WHERE rd.RecipeID = @OutRecipeID AND rd.IngredientProductID = vi.IngredientProductID
+        );
+        SET @OutAddedCount = @@ROWCOUNT;
+
+        UPDATE p
+        SET p.ExcludeFromRecipeAudit = 0
+        FROM [Inventory].[Products] p
+        INNER JOIN @ValidItems vi ON vi.IngredientProductID = p.ProductID
+        WHERE ISNULL(p.ExcludeFromRecipeAudit, 0) = 1;
+
+        EXEC [Inventory].[sp_Update_Manufactured_Costs] @WarehouseID = @SyncWh;
+
+        DECLARE @TotalAffected INT = ISNULL(@OutAddedCount, 0) + ISNULL(@OutUpdatedCount, 0);
+        DECLARE @AppendNote NVARCHAR(500) = N'إدراج/دمج مكونات في الوصفة رقم ' + CAST(@OutRecipeID AS NVARCHAR(20));
+        DECLARE @AppendDetails NVARCHAR(MAX) = (
+            SELECT
+                @OutRecipeID AS [رقم الوصفة],
+                vi.IngredientProductID AS [رقم الصنف],
+                p.ProductName AS [المكوّن],
+                vi.Qty AS [الكمية المضافة]
+            FROM @ValidItems vi
+            INNER JOIN [Inventory].[Products] p ON p.ProductID = vi.IngredientProductID
+            FOR JSON PATH
+        );
+
+        EXEC [Inventory].[sp_Maintenance_LogAudit_Sub]
+             @ActionType      = N'AppendToRecipe',
+             @TargetProductID = @TargetProductID,
+             @AffectedCount   = @TotalAffected,
+             @DetailsJson     = @AppendDetails,
+             @Notes           = @AppendNote,
+             @UserID          = @UserID,
+             @UserName        = @UserName,
+             @DeviceName      = @DeviceName;
+
+        IF ISNULL(@PrevSkip, 0) = 0
+            EXEC sys.sp_set_session_context @key = N'SkipRecipeAuditTrigger', @value = 0;
+    END TRY
+    BEGIN CATCH
+        IF ISNULL(@PrevSkip, 0) = 0
+            EXEC sys.sp_set_session_context @key = N'SkipRecipeAuditTrigger', @value = 0;
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        RAISERROR(@ErrMsg, 16, 1);
+    END CATCH
+END
+GO
+
+IF OBJECT_ID(N'[Inventory].[sp_Maintenance_PreviewIngredientSwap]', N'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Maintenance_PreviewIngredientSwap];
+GO
+CREATE PROCEDURE [Inventory].[sp_Maintenance_PreviewIngredientSwap]
+    @OldProductID    INT,
+    @NewProductID    INT,
+    @ConversionRatio DECIMAL(18, 6) = 1
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF @OldProductID IS NULL OR @OldProductID <= 0 OR @NewProductID IS NULL OR @NewProductID <= 0
+    BEGIN
+        RAISERROR(N'يرجى اختيار كل من الصنف القديم والبديل.', 16, 1);
+        RETURN;
+    END
+
+    IF @OldProductID = @NewProductID
+    BEGIN
+        RAISERROR(N'الصنف البديل يجب أن يكون مختلفاً عن الصنف القديم.', 16, 1);
+        RETURN;
+    END
+
+    IF ISNULL(@ConversionRatio, 0) <= 0
+        SET @ConversionRatio = 1;
+
+    DECLARE @RecipeMode NVARCHAR(40) = N'AvgCostPrice';
+    EXEC [Settings].[sp_InventoryCostingSettings_Get]
+         @ReturnResultSet = 0,
+         @RecipeCostCalculationMode = @RecipeMode OUTPUT;
+
+    ;WITH ReachableFromNew AS (
+        SELECT @NewProductID AS NodeID, 0 AS Depth
+        UNION ALL
+        SELECT rd.IngredientProductID, rf.Depth + 1
+        FROM ReachableFromNew rf
+        INNER JOIN [Inventory].[Recipes] r2 ON r2.ProductID = rf.NodeID
+        INNER JOIN [Inventory].[RecipeDetails] rd ON rd.RecipeID = r2.RecipeID
+        WHERE rf.Depth < 8
+    )
+    SELECT
+        r.RecipeID,
+        r.ProductID AS RecipeProductID,
+        rp.ProductName AS RecipeProductName,
+        r.WarehouseID,
+        ISNULL(w.WarehouseName, N'الكل') AS WarehouseName,
+        CAST(ISNULL(NULLIF(r.YieldQty, 0), 1) AS DECIMAL(18, 4)) AS YieldQty,
+        CAST(rd.Qty AS DECIMAL(18, 4)) AS OldQty,
+        CAST(rd.Qty * @ConversionRatio AS DECIMAL(18, 4)) AS NewQty,
+        CAST(ISNULL(rd.Cost, 0) AS DECIMAL(18, 3)) AS OldUnitCost,
+        CAST(ISNULL(rc.ResolvedUnitCost, 0) AS DECIMAL(18, 3)) AS NewUnitCost,
+        CAST(ISNULL(r.BatchTotalCost, 0) AS DECIMAL(18, 3)) AS CurrentBatchTotalCost,
+        CAST(
+            ISNULL(r.BatchTotalCost, 0)
+            - (rd.Qty * ISNULL(rd.Cost, 0))
+            + ((rd.Qty * @ConversionRatio) * ISNULL(rc.ResolvedUnitCost, 0))
+            AS DECIMAL(18, 3)
+        ) AS ProjectedBatchTotalCost,
+        CAST(
+            ((rd.Qty * @ConversionRatio) * ISNULL(rc.ResolvedUnitCost, 0)) - (rd.Qty * ISNULL(rd.Cost, 0))
+            AS DECIMAL(18, 3)
+        ) AS CostDelta,
+        CAST(CASE WHEN EXISTS (SELECT 1 FROM ReachableFromNew rf WHERE rf.NodeID = r.ProductID) THEN 1 ELSE 0 END AS BIT) AS WouldCreateCycle,
+        CAST(CASE WHEN EXISTS (SELECT 1 FROM [Inventory].[RecipeDetails] rd2 WHERE rd2.RecipeID = r.RecipeID AND rd2.IngredientProductID = @NewProductID) THEN 1 ELSE 0 END AS BIT) AS TargetAlreadyContainsNew,
+        CAST(CASE WHEN EXISTS (SELECT 1 FROM ReachableFromNew rf WHERE rf.NodeID = r.ProductID) THEN 0 ELSE 1 END AS BIT) AS IsSelected
+    FROM [Inventory].[RecipeDetails] rd
+    INNER JOIN [Inventory].[Recipes] r ON r.RecipeID = rd.RecipeID
+    INNER JOIN [Inventory].[Products] rp ON rp.ProductID = r.ProductID
+    LEFT JOIN [Settings].[Warehouses] w ON w.WarehouseID = r.WarehouseID
+    OUTER APPLY [Inventory].[fn_ResolveRecipeIngredientCost](@NewProductID, ISNULL(r.WarehouseID, 0), @RecipeMode) rc
+    WHERE rd.IngredientProductID = @OldProductID
+    ORDER BY rp.ProductName ASC;
+END
+GO
+
+IF OBJECT_ID(N'[Inventory].[sp_Maintenance_ExecuteIngredientSwap_Sub_Apply]', N'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Maintenance_ExecuteIngredientSwap_Sub_Apply];
+GO
+CREATE PROCEDURE [Inventory].[sp_Maintenance_ExecuteIngredientSwap_Sub_Apply]
+    @OldProductID    INT,
+    @NewProductID    INT,
+    @ConversionRatio DECIMAL(18, 6) = 1,
+    @RecipeIDsJson   NVARCHAR(MAX),
+    @UserID          INT = NULL,
+    @UserName        NVARCHAR(150) = NULL,
+    @DeviceName      NVARCHAR(120) = NULL,
+    @OutSwappedCount INT = NULL OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF @OldProductID IS NULL OR @OldProductID <= 0 OR @NewProductID IS NULL OR @NewProductID <= 0
+    BEGIN
+        RAISERROR(N'يرجى تحديد كل من الصنف القديم والبديل.', 16, 1);
+        RETURN;
+    END
+
+    IF @OldProductID = @NewProductID
+    BEGIN
+        RAISERROR(N'لا يمكن استبدال الصنف بنفسه.', 16, 1);
+        RETURN;
+    END
+
+    IF ISNULL(@ConversionRatio, 0) <= 0
+    BEGIN
+        RAISERROR(N'معامل التحويل يجب أن يكون أكبر من صفر.', 16, 1);
+        RETURN;
+    END
+
+    IF NOT EXISTS (SELECT 1 FROM [Inventory].[Products] WHERE ProductID = @NewProductID AND ISNULL(IsActive, 1) = 1)
+    BEGIN
+        RAISERROR(N'الصنف البديل غير موجود أو غير مفعل.', 16, 1);
+        RETURN;
+    END
+
+    IF ISJSON(ISNULL(@RecipeIDsJson, N'')) <> 1
+    BEGIN
+        RAISERROR(N'قائمة الوصفات المختارة للاستبدال غير صالحة.', 16, 1);
+        RETURN;
+    END
+
+    DECLARE @TargetRecipes TABLE (
+        RecipeID INT PRIMARY KEY,
+        ProductID INT NOT NULL
+    );
+
+    INSERT INTO @TargetRecipes (RecipeID, ProductID)
+    SELECT DISTINCT r.RecipeID, r.ProductID
+    FROM OPENJSON(@RecipeIDsJson) j
+    INNER JOIN [Inventory].[Recipes] r ON r.RecipeID = TRY_CAST(j.[value] AS INT)
+    INNER JOIN [Inventory].[RecipeDetails] rd ON rd.RecipeID = r.RecipeID AND rd.IngredientProductID = @OldProductID;
+
+    IF NOT EXISTS (SELECT 1 FROM @TargetRecipes)
+    BEGIN
+        RAISERROR(N'لم يتم العثور على وصفات مختارة تحتوي على الصنف القديم.', 16, 1);
+        RETURN;
+    END
+
+    DECLARE @HasCycle BIT = 0;
+    ;WITH ReachableFromNew AS (
+        SELECT @NewProductID AS NodeID, 0 AS Depth
+        UNION ALL
+        SELECT rd.IngredientProductID, rf.Depth + 1
+        FROM ReachableFromNew rf
+        INNER JOIN [Inventory].[Recipes] r2 ON r2.ProductID = rf.NodeID
+        INNER JOIN [Inventory].[RecipeDetails] rd ON rd.RecipeID = r2.RecipeID
+        WHERE rf.Depth < 8
+    )
+    SELECT @HasCycle = 1
+    WHERE EXISTS (
+        SELECT 1 FROM ReachableFromNew rf
+        INNER JOIN @TargetRecipes tr ON tr.ProductID = rf.NodeID
+    );
+
+    IF @HasCycle = 1
+    BEGIN
+        RAISERROR(N'عملية الاستبدال ستُنشئ اعتماداً دائرياً في إحدى الوصفات المختارة.', 16, 1);
+        RETURN;
+    END
+
+    DECLARE @RecipeMode NVARCHAR(40) = N'AvgCostPrice';
+    EXEC [Settings].[sp_InventoryCostingSettings_Get]
+         @ReturnResultSet = 0,
+         @RecipeCostCalculationMode = @RecipeMode OUTPUT;
+
+    DECLARE @OldName NVARCHAR(200) = (SELECT TOP 1 ProductName FROM [Inventory].[Products] WHERE ProductID = @OldProductID);
+    DECLARE @NewName NVARCHAR(200) = (SELECT TOP 1 ProductName FROM [Inventory].[Products] WHERE ProductID = @NewProductID);
+
+    DECLARE @SnapshotJson NVARCHAR(MAX) = (
+        SELECT
+            r.RecipeID AS [رقم الوصفة],
+            pr.ProductName AS [الوصفة والمنتج],
+            ISNULL(@OldName, N'') AS [المكوّن القديم],
+            rd.Qty AS [الكمية السابقة],
+            rd.Cost AS [التكلفة السابقة],
+            ISNULL(@NewName, N'') AS [المكوّن البديل],
+            CAST(rd.Qty * @ConversionRatio AS DECIMAL(18, 4)) AS [الكمية الجديدة],
+            ISNULL(rc.ResolvedUnitCost, 0) AS [التكلفة الجديدة],
+            @ConversionRatio AS [معامل التحويل]
+        FROM @TargetRecipes tr
+        INNER JOIN [Inventory].[Recipes] r ON r.RecipeID = tr.RecipeID
+        INNER JOIN [Inventory].[Products] pr ON pr.ProductID = r.ProductID
+        INNER JOIN [Inventory].[RecipeDetails] rd ON rd.RecipeID = r.RecipeID AND rd.IngredientProductID = @OldProductID
+        OUTER APPLY [Inventory].[fn_ResolveRecipeIngredientCost](@NewProductID, ISNULL(r.WarehouseID, 0), @RecipeMode) rc
+        FOR JSON PATH
+    );
+
+    DECLARE @PrevSkip INT = TRY_CAST(SESSION_CONTEXT(N'SkipRecipeAuditTrigger') AS INT);
+
+    BEGIN TRY
+        EXEC sys.sp_set_session_context @key = N'SkipRecipeAuditTrigger', @value = 1;
+
+        UPDATE rdNew
+        SET rdNew.Qty = rdNew.Qty + (rdOld.Qty * @ConversionRatio)
+        FROM [Inventory].[RecipeDetails] rdNew
+        INNER JOIN @TargetRecipes tr ON tr.RecipeID = rdNew.RecipeID
+        INNER JOIN [Inventory].[RecipeDetails] rdOld ON rdOld.RecipeID = tr.RecipeID AND rdOld.IngredientProductID = @OldProductID
+        WHERE rdNew.IngredientProductID = @NewProductID;
+
+        DELETE rdOld
+        FROM [Inventory].[RecipeDetails] rdOld
+        INNER JOIN @TargetRecipes tr ON tr.RecipeID = rdOld.RecipeID
+        WHERE rdOld.IngredientProductID = @OldProductID
+          AND EXISTS (
+              SELECT 1 FROM [Inventory].[RecipeDetails] rdNew
+              WHERE rdNew.RecipeID = rdOld.RecipeID AND rdNew.IngredientProductID = @NewProductID
+          );
+
+        UPDATE rd
+        SET rd.IngredientProductID = @NewProductID,
+            rd.Qty = rd.Qty * @ConversionRatio,
+            rd.Cost = ISNULL(rc.ResolvedUnitCost, 0)
+        FROM [Inventory].[RecipeDetails] rd
+        INNER JOIN @TargetRecipes tr ON tr.RecipeID = rd.RecipeID
+        INNER JOIN [Inventory].[Recipes] r ON r.RecipeID = tr.RecipeID
+        OUTER APPLY [Inventory].[fn_ResolveRecipeIngredientCost](@NewProductID, ISNULL(r.WarehouseID, 0), @RecipeMode) rc
+        WHERE rd.IngredientProductID = @OldProductID;
+
+        SELECT @OutSwappedCount = COUNT(*) FROM @TargetRecipes;
+
+        EXEC [Inventory].[sp_Update_Manufactured_Costs] @WarehouseID = NULL;
+
+        DECLARE @SwapNote NVARCHAR(500) = N'استبدال مكون وصفة (معامل التحويل: ' + CAST(@ConversionRatio AS NVARCHAR(30)) + N') في ' + CAST(ISNULL(@OutSwappedCount, 0) AS NVARCHAR(20)) + N' وصفة';
+        EXEC [Inventory].[sp_Maintenance_LogAudit_Sub]
+             @ActionType       = N'SwapIngredient',
+             @PrimaryProductID = @OldProductID,
+             @TargetProductID  = @NewProductID,
+             @AffectedCount    = @OutSwappedCount,
+             @DetailsJson      = @SnapshotJson,
+             @Notes            = @SwapNote,
+             @UserID           = @UserID,
+             @UserName         = @UserName,
+             @DeviceName       = @DeviceName;
+
+        IF ISNULL(@PrevSkip, 0) = 0
+            EXEC sys.sp_set_session_context @key = N'SkipRecipeAuditTrigger', @value = 0;
+    END TRY
+    BEGIN CATCH
+        IF ISNULL(@PrevSkip, 0) = 0
+            EXEC sys.sp_set_session_context @key = N'SkipRecipeAuditTrigger', @value = 0;
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        RAISERROR(@ErrMsg, 16, 1);
+    END CATCH
+END
+GO
+
+
+
+-- ============================================================================================================
+-- 94. التكامل الذري بين استبدال مكوّن الوصفات في مركز الصيانة وإنشاء واعتماد بطاقة جرد تسوية الرصيد السالب
+--     - تغطية الاستعلام بفهرس [IX_StockTakeDetails_StockTakeID_Covering]
+--     - دالة موحدة [Inventory].[fn_Maintenance_ComputeSwapStockTakeLines] لمعاينة وتنفيذ سطور الجرد
+--     - إجراء [Inventory].[sp_Maintenance_GetSwapStockTakePreview] لمعاينة بطاقة الجرد المصغرة بالمخزن المحدد
+--     - إجراء فرعي [Inventory].[sp_Maintenance_ApplySwapStockTake_Sub] يستدعي sp_StockTake_Save_XML ثم sp_StockTake_Approve
+--     - ترقية المنسق [Inventory].[sp_Maintenance_ExecuteIngredientSwap] لتنفيذ الاستبدال والجرد في معاملة ذرية واحدة
+-- ============================================================================================================
+
+IF OBJECT_ID('[Inventory].[StockTakeDetails]', 'U') IS NOT NULL
+   AND NOT EXISTS (
+       SELECT 1 FROM sys.indexes
+       WHERE name = N'IX_StockTakeDetails_StockTakeID_Covering'
+         AND object_id = OBJECT_ID('[Inventory].[StockTakeDetails]')
+   )
+BEGIN
+    CREATE NONCLUSTERED INDEX [IX_StockTakeDetails_StockTakeID_Covering]
+    ON [Inventory].[StockTakeDetails] ([StockTakeID])
+    INCLUDE ([ProductID], [SystemQuantity], [ActualQuantity], [DifferenceQuantity], [CostPrice], [DifferenceValue]);
+END
+GO
+
+IF OBJECT_ID(N'[Inventory].[fn_Maintenance_ComputeSwapStockTakeLines]', N'IF') IS NOT NULL
+    DROP FUNCTION [Inventory].[fn_Maintenance_ComputeSwapStockTakeLines];
+GO
+CREATE FUNCTION [Inventory].[fn_Maintenance_ComputeSwapStockTakeLines]
+(
+    @OldProductID    INT,
+    @NewProductID    INT,
+    @WarehouseID     INT,
+    @ConversionRatio DECIMAL(18, 6),
+    @StockTakeMode   NVARCHAR(40)
+)
+RETURNS TABLE
+AS
+RETURN
+(
+    SELECT
+        v.LineOrder,
+        v.RoleLabel,
+        w.WarehouseID,
+        w.WarehouseName,
+        v.ProductID,
+        v.ProductName,
+        v.Barcode,
+        v.UnitName,
+        CAST(v.SystemQuantity AS DECIMAL(18, 3))                                    AS SystemQuantity,
+        CAST(v.DeductedQty AS DECIMAL(18, 3))                                       AS DeductedQty,
+        CAST(v.ActualQuantity AS DECIMAL(18, 3))                                    AS ActualQuantity,
+        CAST(v.ActualQuantity - v.SystemQuantity AS DECIMAL(18, 3))                 AS DifferenceQuantity,
+        CAST(v.CostPrice AS DECIMAL(18, 3))                                         AS CostPrice,
+        CAST((v.ActualQuantity - v.SystemQuantity) * v.CostPrice AS DECIMAL(18, 3)) AS DifferenceValue,
+        CAST(CASE WHEN BaseVals.OldBookQty < 0 THEN 1 ELSE 0 END AS BIT)            AS HasNegativeOldStock,
+        BaseVals.EffectiveRatio                                                     AS ConversionRatio
+    FROM [Settings].[Warehouses] w
+    INNER JOIN [Inventory].[Products] pOld ON pOld.ProductID = @OldProductID
+    LEFT JOIN [Settings].[Units] uOld      ON uOld.UnitID = pOld.UnitID
+    LEFT JOIN [Inventory].[ProductStock] psOld
+           ON psOld.ProductID = pOld.ProductID
+          AND psOld.WarehouseID = @WarehouseID
+    OUTER APPLY [Inventory].[fn_ResolveRecipeIngredientCost](pOld.ProductID, @WarehouseID, @StockTakeMode) costOld
+    INNER JOIN [Inventory].[Products] pNew ON pNew.ProductID = @NewProductID
+    LEFT JOIN [Settings].[Units] uNew      ON uNew.UnitID = pNew.UnitID
+    LEFT JOIN [Inventory].[ProductStock] psNew
+           ON psNew.ProductID = pNew.ProductID
+          AND psNew.WarehouseID = @WarehouseID
+    OUTER APPLY [Inventory].[fn_ResolveRecipeIngredientCost](pNew.ProductID, @WarehouseID, @StockTakeMode) costNew
+    CROSS APPLY (
+        SELECT
+            CAST(ISNULL(psOld.CurrentQty, 0) AS DECIMAL(18, 3)) AS OldBookQty,
+            CAST(ISNULL(psNew.CurrentQty, 0) AS DECIMAL(18, 3)) AS NewBookQty,
+            CASE WHEN ISNULL(@ConversionRatio, 0) <= 0 THEN CAST(1 AS DECIMAL(18, 6)) ELSE @ConversionRatio END AS EffectiveRatio
+    ) BaseVals
+    CROSS APPLY (
+        SELECT
+            CASE
+                WHEN BaseVals.OldBookQty < 0
+                THEN CAST(ROUND(ABS(BaseVals.OldBookQty) * BaseVals.EffectiveRatio, 3) AS DECIMAL(18, 3))
+                ELSE CAST(0 AS DECIMAL(18, 3))
+            END AS DeductedQtyFromNew
+    ) CalcVals
+    CROSS APPLY (
+        VALUES
+            (
+                1,
+                N'الصنف القديم (تصفير السالب)',
+                pOld.ProductID,
+                pOld.ProductName,
+                ISNULL(pOld.Barcode, N''),
+                ISNULL(uOld.UnitName, N''),
+                BaseVals.OldBookQty,
+                CAST(0 AS DECIMAL(18, 3)),
+                CASE WHEN BaseVals.OldBookQty < 0 THEN CAST(0 AS DECIMAL(18, 3)) ELSE BaseVals.OldBookQty END,
+                ISNULL(costOld.ResolvedUnitCost, 0)
+            ),
+            (
+                2,
+                N'الصنف البديل (خصم السالب)',
+                pNew.ProductID,
+                pNew.ProductName,
+                ISNULL(pNew.Barcode, N''),
+                ISNULL(uNew.UnitName, N''),
+                BaseVals.NewBookQty,
+                CalcVals.DeductedQtyFromNew,
+                CAST(BaseVals.NewBookQty - CalcVals.DeductedQtyFromNew AS DECIMAL(18, 3)),
+                ISNULL(costNew.ResolvedUnitCost, 0)
+            )
+    ) v(LineOrder, RoleLabel, ProductID, ProductName, Barcode, UnitName, SystemQuantity, DeductedQty, ActualQuantity, CostPrice)
+    WHERE w.WarehouseID = @WarehouseID
+);
+GO
+
+IF OBJECT_ID('[Inventory].[sp_Maintenance_GetSwapStockTakePreview]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Maintenance_GetSwapStockTakePreview];
+GO
+CREATE PROCEDURE [Inventory].[sp_Maintenance_GetSwapStockTakePreview]
+    @OldProductID    INT,
+    @NewProductID    INT,
+    @WarehouseID     INT,
+    @ConversionRatio DECIMAL(18, 6) = 1
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF ISNULL(@OldProductID, 0) <= 0 OR ISNULL(@NewProductID, 0) <= 0
+    BEGIN
+        RAISERROR(N'يرجى تحديد كل من الصنف القديم والصنف البديل قبل معاينة التسوية.', 16, 1);
+        RETURN;
+    END
+
+    IF @OldProductID = @NewProductID
+    BEGIN
+        RAISERROR(N'لا يمكن استبدال الصنف بنفسه.', 16, 1);
+        RETURN;
+    END
+
+    IF ISNULL(@WarehouseID, 0) <= 0 OR NOT EXISTS (SELECT 1 FROM [Settings].[Warehouses] WHERE WarehouseID = @WarehouseID)
+    BEGIN
+        RAISERROR(N'يرجى تحديد مخزن محدد وصالح من شريط المخازن لمعاينة بطاقة الجرد.', 16, 1);
+        RETURN;
+    END
+
+    DECLARE @StockTakeMode NVARCHAR(40) = N'AvgCostPrice';
+    EXEC [Settings].[sp_InventoryCostingSettings_Get]
+         @ReturnResultSet   = 0,
+         @StockTakeCostMode = @StockTakeMode OUTPUT;
+
+    SELECT
+        LineOrder,
+        RoleLabel,
+        WarehouseID,
+        WarehouseName,
+        ProductID,
+        ProductName,
+        Barcode,
+        UnitName,
+        SystemQuantity,
+        DeductedQty,
+        ActualQuantity,
+        DifferenceQuantity,
+        CostPrice,
+        DifferenceValue,
+        HasNegativeOldStock,
+        ConversionRatio,
+        @StockTakeMode AS StockTakeCostMode
+    FROM [Inventory].[fn_Maintenance_ComputeSwapStockTakeLines](
+        @OldProductID,
+        @NewProductID,
+        @WarehouseID,
+        @ConversionRatio,
+        @StockTakeMode
+    )
+    ORDER BY LineOrder;
+END
+GO
+
+IF OBJECT_ID('[Inventory].[sp_Maintenance_ApplySwapStockTake_Sub]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Maintenance_ApplySwapStockTake_Sub];
+GO
+CREATE PROCEDURE [Inventory].[sp_Maintenance_ApplySwapStockTake_Sub]
+    @OldProductID        INT,
+    @NewProductID        INT,
+    @WarehouseID         INT,
+    @ConversionRatio     DECIMAL(18, 6) = 1,
+    @SwappedRecipesCount INT            = 0,
+    @UserID              INT            = NULL,
+    @UserName            NVARCHAR(150)  = NULL,
+    @DeviceName          NVARCHAR(120)  = NULL,
+    @OutStockTakeID      INT            = NULL OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    SET @OutStockTakeID = NULL;
+
+    IF ISNULL(@OldProductID, 0) <= 0 OR ISNULL(@NewProductID, 0) <= 0 OR @OldProductID = @NewProductID
+        THROW 50380, N'بيانات الأصناف غير صالحة لإنشاء بطاقة جرد التسوية.', 1;
+
+    IF ISNULL(@WarehouseID, 0) <= 0 OR NOT EXISTS (SELECT 1 FROM [Settings].[Warehouses] WHERE WarehouseID = @WarehouseID)
+        THROW 50381, N'يجب تحديد مخزن محدد لإنشاء واعتماد بطاقة جرد تسوية الرصيد السالب.', 1;
+
+    DECLARE @StockTakeMode NVARCHAR(40) = N'AvgCostPrice';
+    EXEC [Settings].[sp_InventoryCostingSettings_Get]
+         @ReturnResultSet   = 0,
+         @StockTakeCostMode = @StockTakeMode OUTPUT;
+
+    DECLARE @Lines TABLE (
+        LineOrder           INT            NOT NULL,
+        RoleLabel           NVARCHAR(100)  NOT NULL,
+        WarehouseID         INT            NOT NULL,
+        WarehouseName       NVARCHAR(200)  NOT NULL,
+        ProductID           INT            NOT NULL,
+        ProductName         NVARCHAR(200)  NOT NULL,
+        Barcode             NVARCHAR(100)  NOT NULL,
+        UnitName            NVARCHAR(100)  NOT NULL,
+        SystemQuantity      DECIMAL(18, 3) NOT NULL,
+        DeductedQty         DECIMAL(18, 3) NOT NULL,
+        ActualQuantity      DECIMAL(18, 3) NOT NULL,
+        DifferenceQuantity  DECIMAL(18, 3) NOT NULL,
+        CostPrice           DECIMAL(18, 3) NOT NULL,
+        DifferenceValue     DECIMAL(18, 3) NOT NULL,
+        HasNegativeOldStock BIT            NOT NULL,
+        ConversionRatio     DECIMAL(18, 6) NOT NULL
+    );
+
+    INSERT INTO @Lines
+    SELECT
+        LineOrder, RoleLabel, WarehouseID, WarehouseName,
+        ProductID, ProductName, Barcode, UnitName,
+        SystemQuantity, DeductedQty, ActualQuantity,
+        DifferenceQuantity, CostPrice, DifferenceValue,
+        HasNegativeOldStock, ConversionRatio
+    FROM [Inventory].[fn_Maintenance_ComputeSwapStockTakeLines](
+        @OldProductID,
+        @NewProductID,
+        @WarehouseID,
+        @ConversionRatio,
+        @StockTakeMode
+    )
+    ORDER BY LineOrder;
+
+    -- إذا لم يعد الرصيد الدفتري للصنف القديم سالباً فلا حاجة لإصدار ورقة جرد فارغة
+    IF NOT EXISTS (SELECT 1 FROM @Lines WHERE HasNegativeOldStock = 1)
+    BEGIN
+        SET @OutStockTakeID = NULL;
+        RETURN;
+    END
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION SP_Maint_SwapSt;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        DECLARE @EffectiveUserID INT = ISNULL(NULLIF(@UserID, 0), ISNULL((SELECT TOP 1 UserID FROM [Security].[Users] ORDER BY UserID ASC), 1));
+        DECLARE @OldProdName NVARCHAR(200) = ISNULL((SELECT TOP 1 ProductName FROM @Lines WHERE LineOrder = 1), N'');
+        DECLARE @NewProdName NVARCHAR(200) = ISNULL((SELECT TOP 1 ProductName FROM @Lines WHERE LineOrder = 2), N'');
+        DECLARE @WhName      NVARCHAR(200) = ISNULL((SELECT TOP 1 WarehouseName FROM @Lines), N'');
+
+        DECLARE @TotalDiffValue DECIMAL(18, 3) = ISNULL((SELECT SUM(DifferenceValue) FROM @Lines), 0);
+        DECLARE @StockTakeNotes NVARCHAR(500) = N'تسوية جرد مع استبدال مكوّن: '
+            + LEFT(@OldProdName, 80) + N' -> ' + LEFT(@NewProdName, 80)
+            + N' (' + CAST(ISNULL(@SwappedRecipesCount, 0) AS NVARCHAR(20)) + N' وصفة)';
+
+        DECLARE @DetailsXml XML = (
+            SELECT
+                ProductID      AS [@ProductID],
+                SystemQuantity AS [@SystemQuantity],
+                ActualQuantity AS [@ActualQuantity],
+                CostPrice      AS [@CostPrice]
+            FROM @Lines
+            ORDER BY LineOrder
+            FOR XML PATH('Item'), ROOT('Details'), TYPE
+        );
+
+        DECLARE @CreatedStockTakeID INT = 0;
+        DECLARE @Now DATETIME = GETDATE();
+
+        EXEC [Inventory].[sp_StockTake_Save_XML]
+             @StockTakeID          = @CreatedStockTakeID OUTPUT,
+             @StockTakeDate        = @Now,
+             @UserID               = @EffectiveUserID,
+             @WarehouseID          = @WarehouseID,
+             @TotalDifferenceValue = @TotalDiffValue,
+             @Notes                = @StockTakeNotes,
+             @DetailsXml           = @DetailsXml,
+             @UserName             = @UserName,
+             @DeviceName           = @DeviceName;
+
+        EXEC [Inventory].[sp_StockTake_Approve]
+             @StockTakeID = @CreatedStockTakeID,
+             @ApprovedBy  = @EffectiveUserID;
+
+        SET @OutStockTakeID = @CreatedStockTakeID;
+
+        DECLARE @StAuditJson NVARCHAR(MAX) = (
+            SELECT
+                @CreatedStockTakeID AS [رقم الجرد],
+                WarehouseName       AS [المخزن],
+                RoleLabel           AS [البند],
+                ProductName         AS [الصنف],
+                UnitName            AS [الوحدة],
+                SystemQuantity      AS [الرصيد الدفتري],
+                DeductedQty         AS [المخصوم],
+                ActualQuantity      AS [الكمية الفعلية],
+                DifferenceQuantity  AS [كمية التسوية],
+                CostPrice           AS [تكلفة الوحدة],
+                DifferenceValue     AS [قيمة التسوية]
+            FROM @Lines
+            ORDER BY LineOrder
+            FOR JSON PATH
+        );
+
+        DECLARE @AuditNote NVARCHAR(500) = N'حفظ واعتماد بطاقة جرد #' + CAST(@CreatedStockTakeID AS NVARCHAR(20))
+            + N' في مخزن ' + @WhName + N' بالتزامن مع استبدال المكوّن';
+
+        EXEC [Inventory].[sp_Maintenance_LogAudit_Sub]
+             @ActionType       = N'SwapStockTake',
+             @PrimaryProductID = @OldProductID,
+             @TargetProductID  = @NewProductID,
+             @AffectedCount    = 2,
+             @DetailsJson      = @StAuditJson,
+             @Notes            = @AuditNote,
+             @UserID           = @EffectiveUserID,
+             @UserName         = @UserName,
+             @DeviceName       = @DeviceName;
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() = 1
+        BEGIN
+            ROLLBACK TRANSACTION SP_Maint_SwapSt;
+        END
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        DECLARE @ErrNum INT = CASE WHEN ERROR_NUMBER() >= 50000 THEN ERROR_NUMBER() ELSE 50382 END;
+        ;THROW @ErrNum, @ErrMsg, 1;
+    END CATCH
+END
+GO
+
+IF OBJECT_ID('[Inventory].[sp_Maintenance_ExecuteIngredientSwap]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Maintenance_ExecuteIngredientSwap];
+GO
+CREATE PROCEDURE [Inventory].[sp_Maintenance_ExecuteIngredientSwap]
+    @OldProductID    INT,
+    @NewProductID    INT,
+    @ConversionRatio DECIMAL(18, 6) = 1,
+    @RecipeIDsJson   NVARCHAR(MAX),
+    @UserID          INT            = NULL,
+    @UserName        NVARCHAR(150)  = NULL,
+    @DeviceName      NVARCHAR(120)  = NULL,
+    @ApplyStockTake  BIT            = 0,
+    @WarehouseID     INT            = NULL,
+    @OutStockTakeID  INT            = NULL OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @OwnTran BIT = 0;
+    DECLARE @SwappedCount INT = 0;
+    DECLARE @StockTakeID INT = NULL;
+    SET @OutStockTakeID = NULL;
+
+    BEGIN TRY
+        IF @@TRANCOUNT = 0
+        BEGIN
+            BEGIN TRANSACTION;
+            SET @OwnTran = 1;
+        END
+        ELSE
+        BEGIN
+            SAVE TRANSACTION SP_Maint_Swap;
+        END
+
+        EXEC [Inventory].[sp_Maintenance_ExecuteIngredientSwap_Sub_Apply]
+             @OldProductID    = @OldProductID,
+             @NewProductID    = @NewProductID,
+             @ConversionRatio = @ConversionRatio,
+             @RecipeIDsJson   = @RecipeIDsJson,
+             @UserID          = @UserID,
+             @UserName        = @UserName,
+             @DeviceName      = @DeviceName,
+             @OutSwappedCount = @SwappedCount OUTPUT;
+
+        IF ISNULL(@ApplyStockTake, 0) = 1
+        BEGIN
+            EXEC [Inventory].[sp_Maintenance_ApplySwapStockTake_Sub]
+                 @OldProductID        = @OldProductID,
+                 @NewProductID        = @NewProductID,
+                 @WarehouseID         = @WarehouseID,
+                 @ConversionRatio     = @ConversionRatio,
+                 @SwappedRecipesCount = @SwappedCount,
+                 @UserID              = @UserID,
+                 @UserName            = @UserName,
+                 @DeviceName          = @DeviceName,
+                 @OutStockTakeID      = @StockTakeID OUTPUT;
+
+            SET @OutStockTakeID = @StockTakeID;
+        END
+
+        IF @OwnTran = 1 COMMIT TRANSACTION;
+
+        SELECT
+            ISNULL(@SwappedCount, 0) AS SwappedRecipesCount,
+            @StockTakeID             AS StockTakeID,
+            CAST(CASE WHEN ISNULL(@StockTakeID, 0) > 0 THEN 1 ELSE 0 END AS BIT) AS AppliedStockTake;
+    END TRY
+    BEGIN CATCH
+        IF @OwnTran = 1 AND @@TRANCOUNT > 0
+            ROLLBACK TRANSACTION;
+        ELSE IF @OwnTran = 0 AND XACT_STATE() = 1
+            ROLLBACK TRANSACTION SP_Maint_Swap;
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        RAISERROR(@ErrMsg, 16, 1);
+    END CATCH
+END
+GO
+
+IF OBJECT_ID('[Inventory].[sp_Maintenance_GetAuditLog]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Maintenance_GetAuditLog];
+GO
+CREATE PROCEDURE [Inventory].[sp_Maintenance_GetAuditLog]
+    @Top        INT = 100,
+    @ActionType NVARCHAR(50) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF ISNULL(@Top, 0) <= 0 SET @Top = 100;
+    SET @ActionType = NULLIF(LTRIM(RTRIM(ISNULL(@ActionType, N''))), N'');
+    IF UPPER(@ActionType) = N'ALL' SET @ActionType = NULL;
+
+    SELECT TOP (@Top)
+        l.AuditID,
+        l.ActionType,
+        CASE l.ActionType
+            WHEN N'AppendToRecipe' THEN N'إلحاق بوصفة'
+            WHEN N'SwapIngredient' THEN N'استبدال مكوّن'
+            WHEN N'SwapStockTake'  THEN N'تسوية جرد مع الاستبدال'
+            WHEN N'RecipeSwap'     THEN N'استبدال من الوصفات'
+            WHEN N'RecipeEdit'     THEN N'تعديل وصفة'
+            WHEN N'RecipeCreate'   THEN N'إنشاء وصفة'
+            WHEN N'RecipeDelete'   THEN N'حذف وصفة'
+            WHEN N'ExcludeAudit'   THEN N'استبعاد من الرقابة'
+            WHEN N'IncludeAudit'   THEN N'إعادة للرقابة'
+            WHEN N'RecalcCosts'    THEN N'إعادة تسعير'
+            ELSE l.ActionType
+        END AS ActionTypeArabic,
+        l.PrimaryProductID,
+        ISNULL(p1.ProductName, N'') AS PrimaryProductName,
+        l.TargetProductID,
+        ISNULL(p2.ProductName, N'') AS TargetProductName,
+        l.AffectedCount,
+        ISNULL(l.DetailsJson, N'') AS DetailsJson,
+        ISNULL(l.Notes, N'') AS Notes,
+        ISNULL(NULLIF(LTRIM(RTRIM(ISNULL(l.UserName, N''))), N''), N'-') AS UserName,
+        ISNULL(NULLIF(LTRIM(RTRIM(ISNULL(l.DeviceName, N''))), N''), N'-') AS DeviceName,
+        l.CreatedAt
+    FROM [Inventory].[MaintenanceAuditLog] l
+    LEFT JOIN [Inventory].[Products] p1 ON p1.ProductID = l.PrimaryProductID
+    LEFT JOIN [Inventory].[Products] p2 ON p2.ProductID = l.TargetProductID
+    WHERE (@ActionType IS NULL OR l.ActionType = @ActionType)
+    ORDER BY l.CreatedAt DESC, l.AuditID DESC;
+END
+GO
+
+
+-- ============================================================================================================
+-- 95. إصلاح خطأ SQL #3930 (The current transaction cannot be committed) في sp_Recipe_Save_XML عند تعديل الوصفة
+--     - إصلاح ترتيب BEGIN CATCH بحيث يُلتقط الخطأ الحقيقي ويُنفذ ROLLBACK قبل أي DROP TABLE أو كتابة على tempdb
+--     - تجميع المكونات حسب IngredientProductID في sp_Recipe_AuditSaveDiff_Sub وإزالة PRIMARY KEY على الصنف في @Modified
+--       لمنع تعارض المفاتيح عند وجود نفس المكوّن مكرراً في الوصفة قبل أو بعد التعديل
+-- ============================================================================================================
+
+IF OBJECT_ID('[Inventory].[sp_Recipe_AuditSaveDiff_Sub]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Recipe_AuditSaveDiff_Sub];
+GO
+CREATE PROCEDURE [Inventory].[sp_Recipe_AuditSaveDiff_Sub]
+    @RecipeID   INT,
+    @ProductID  INT,
+    @UserID     INT = NULL,
+    @DeviceName NVARCHAR(120) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF OBJECT_ID('tempdb..#BeforeRecipeHeader') IS NULL
+       OR OBJECT_ID('tempdb..#BeforeRecipeDetails') IS NULL
+        RETURN;
+
+    DECLARE @RecipeName NVARCHAR(200) = (SELECT TOP 1 ProductName FROM [Inventory].[Products] WHERE ProductID = @ProductID);
+
+    DECLARE @HadRecipe BIT = 0;
+    DECLARE @OldWarehouseID INT = NULL, @OldYield DECIMAL(18,4) = NULL, @OldNotes NVARCHAR(500) = NULL;
+    SELECT TOP 1
+        @HadRecipe = 1,
+        @OldWarehouseID = WarehouseID,
+        @OldYield = YieldQty,
+        @OldNotes = Notes
+    FROM #BeforeRecipeHeader;
+
+    DECLARE @NewWarehouseID INT = NULL, @NewYield DECIMAL(18,4) = NULL, @NewNotes NVARCHAR(500) = NULL, @NewUnitCost DECIMAL(18,3) = 0;
+    SELECT TOP 1
+        @NewWarehouseID = WarehouseID,
+        @NewYield = YieldQty,
+        @NewNotes = Notes,
+        @NewUnitCost = ISNULL(TotalCost, 0)
+    FROM [Inventory].[Recipes]
+    WHERE RecipeID = @RecipeID;
+
+    -- أ) حالة إنشاء وصفة جديدة
+    IF @HadRecipe = 0
+    BEGIN
+        DECLARE @CreateCount INT = (SELECT COUNT(*) FROM [Inventory].[RecipeDetails] WHERE RecipeID = @RecipeID);
+        DECLARE @CreateJson NVARCHAR(MAX) = (
+            SELECT
+                @RecipeID AS [رقم الوصفة],
+                ISNULL(@RecipeName, N'') AS [المنتج],
+                rd.IngredientProductID AS [رقم المكوّن],
+                ISNULL(p.ProductName, N'') AS [المكوّن],
+                rd.Qty AS [الكمية],
+                rd.Cost AS [التكلفة],
+                @NewYield AS [كمية الإنتاج]
+            FROM [Inventory].[RecipeDetails] rd
+            LEFT JOIN [Inventory].[Products] p ON p.ProductID = rd.IngredientProductID
+            WHERE rd.RecipeID = @RecipeID
+            FOR JSON PATH
+        );
+        DECLARE @CreateNote NVARCHAR(500) = LEFT(N'إنشاء وصفة جديدة للمنتج (' + ISNULL(@RecipeName, N'') + N') بعدد ' + CAST(ISNULL(@CreateCount, 0) AS NVARCHAR(20)) + N' مكوّن', 500);
+
+        EXEC [Inventory].[sp_Maintenance_LogAudit_Sub]
+             @ActionType      = N'RecipeCreate',
+             @TargetProductID = @ProductID,
+             @AffectedCount   = @CreateCount,
+             @DetailsJson     = @CreateJson,
+             @Notes           = @CreateNote,
+             @UserID          = @UserID,
+             @DeviceName      = @DeviceName;
+        RETURN;
+    END
+
+    -- ب) تجميع المكونات قبل وبعد الحفظ لمنع أي تعارض مفتاح عند تكرار نفس الصنف في أكثر من سطر بالوصفة
+    DECLARE @BeforeAgg TABLE (
+        IngredientProductID INT NOT NULL PRIMARY KEY,
+        Qty  DECIMAL(18,4) NOT NULL,
+        Cost DECIMAL(18,3) NOT NULL
+    );
+
+    DECLARE @AfterAgg TABLE (
+        IngredientProductID INT NOT NULL PRIMARY KEY,
+        Qty  DECIMAL(18,4) NOT NULL,
+        Cost DECIMAL(18,3) NOT NULL
+    );
+
+    INSERT INTO @BeforeAgg (IngredientProductID, Qty, Cost)
+    SELECT IngredientProductID, SUM(Qty), MAX(ISNULL(Cost, 0))
+    FROM #BeforeRecipeDetails
+    GROUP BY IngredientProductID;
+
+    INSERT INTO @AfterAgg (IngredientProductID, Qty, Cost)
+    SELECT IngredientProductID, SUM(Qty), MAX(ISNULL(Cost, 0))
+    FROM [Inventory].[RecipeDetails]
+    WHERE RecipeID = @RecipeID
+    GROUP BY IngredientProductID;
+
+    DECLARE @Removed TABLE (
+        RowIdx INT IDENTITY(1,1) PRIMARY KEY,
+        IngredientProductID INT NOT NULL,
+        ProductName NVARCHAR(200) NULL,
+        Qty DECIMAL(18,4) NOT NULL,
+        Cost DECIMAL(18,3) NOT NULL
+    );
+
+    DECLARE @Added TABLE (
+        RowIdx INT IDENTITY(1,1) PRIMARY KEY,
+        IngredientProductID INT NOT NULL,
+        ProductName NVARCHAR(200) NULL,
+        Qty DECIMAL(18,4) NOT NULL,
+        Cost DECIMAL(18,3) NOT NULL
+    );
+
+    DECLARE @Modified TABLE (
+        RowIdx INT IDENTITY(1,1) PRIMARY KEY,
+        IngredientProductID INT NOT NULL,
+        ProductName NVARCHAR(200) NULL,
+        OldQty DECIMAL(18,4) NOT NULL,
+        NewQty DECIMAL(18,4) NOT NULL,
+        OldCost DECIMAL(18,3) NOT NULL,
+        NewCost DECIMAL(18,3) NOT NULL
+    );
+
+    INSERT INTO @Removed (IngredientProductID, ProductName, Qty, Cost)
+    SELECT b.IngredientProductID, p.ProductName, b.Qty, b.Cost
+    FROM @BeforeAgg b
+    LEFT JOIN @AfterAgg a ON a.IngredientProductID = b.IngredientProductID
+    LEFT JOIN [Inventory].[Products] p ON p.ProductID = b.IngredientProductID
+    WHERE a.IngredientProductID IS NULL
+    ORDER BY b.IngredientProductID;
+
+    INSERT INTO @Added (IngredientProductID, ProductName, Qty, Cost)
+    SELECT a.IngredientProductID, p.ProductName, a.Qty, a.Cost
+    FROM @AfterAgg a
+    LEFT JOIN @BeforeAgg b ON b.IngredientProductID = a.IngredientProductID
+    LEFT JOIN [Inventory].[Products] p ON p.ProductID = a.IngredientProductID
+    WHERE b.IngredientProductID IS NULL
+    ORDER BY a.IngredientProductID;
+
+    INSERT INTO @Modified (IngredientProductID, ProductName, OldQty, NewQty, OldCost, NewCost)
+    SELECT a.IngredientProductID, p.ProductName, b.Qty, a.Qty, b.Cost, a.Cost
+    FROM @AfterAgg a
+    INNER JOIN @BeforeAgg b ON b.IngredientProductID = a.IngredientProductID
+    LEFT JOIN [Inventory].[Products] p ON p.ProductID = a.IngredientProductID
+    WHERE (a.Qty <> b.Qty OR ISNULL(a.Cost, 0) <> ISNULL(b.Cost, 0));
+
+    DECLARE @HeaderChanged BIT = CASE
+        WHEN ISNULL(@OldWarehouseID, 0) <> ISNULL(@NewWarehouseID, 0)
+          OR ISNULL(@OldYield, 0) <> ISNULL(@NewYield, 0)
+          OR ISNULL(@OldNotes, N'') <> ISNULL(@NewNotes, N'')
+        THEN 1 ELSE 0
+    END;
+
+    DECLARE @RemCnt INT = (SELECT COUNT(*) FROM @Removed);
+    DECLARE @AddCnt INT = (SELECT COUNT(*) FROM @Added);
+    DECLARE @ModCnt INT = (SELECT COUNT(*) FROM @Modified);
+
+    IF @RemCnt = 0 AND @AddCnt = 0 AND @ModCnt = 0 AND @HeaderChanged = 0
+        RETURN;
+
+    DECLARE @Pairs TABLE (
+        RowIdx INT NOT NULL PRIMARY KEY,
+        OldProductID INT NULL,
+        OldProductName NVARCHAR(200) NULL,
+        OldQty DECIMAL(18,4) NULL,
+        OldCost DECIMAL(18,3) NULL,
+        NewProductID INT NULL,
+        NewProductName NVARCHAR(200) NULL,
+        NewQty DECIMAL(18,4) NULL,
+        NewCost DECIMAL(18,3) NULL
+    );
+
+    DECLARE @PairCnt INT = CASE WHEN @RemCnt < @AddCnt THEN @RemCnt ELSE @AddCnt END;
+    INSERT INTO @Pairs (RowIdx, OldProductID, OldProductName, OldQty, OldCost, NewProductID, NewProductName, NewQty, NewCost)
+    SELECT
+        r.RowIdx,
+        r.IngredientProductID, r.ProductName, r.Qty, r.Cost,
+        a.IngredientProductID, a.ProductName, a.Qty, a.Cost
+    FROM @Removed r
+    INNER JOIN @Added a ON a.RowIdx = r.RowIdx
+    WHERE r.RowIdx <= @PairCnt;
+
+    DECLARE @ActionType NVARCHAR(50) = CASE WHEN @PairCnt > 0 THEN N'RecipeSwap' ELSE N'RecipeEdit' END;
+    DECLARE @PrimaryPID INT = NULL;
+    DECLARE @TargetPID INT = @ProductID;
+
+    IF @PairCnt = 1 AND @RemCnt = 1 AND @AddCnt = 1
+    BEGIN
+        SELECT TOP 1 @PrimaryPID = OldProductID, @TargetPID = NewProductID FROM @Pairs;
+    END
+    ELSE IF @PairCnt > 0
+    BEGIN
+        SELECT TOP 1 @PrimaryPID = OldProductID FROM @Pairs ORDER BY RowIdx;
+        SET @TargetPID = @ProductID;
+    END
+
+    DECLARE @DiffJson NVARCHAR(MAX) = (
+        SELECT * FROM (
+            SELECT
+                N'استبدال مكوّن' AS [نوع التغيير],
+                @RecipeID AS [رقم الوصفة],
+                ISNULL(@RecipeName, N'') AS [الوصفة والمنتج],
+                ISNULL(p.OldProductName, N'') AS [الصنف القديم],
+                p.OldQty AS [الكمية السابقة],
+                p.OldCost AS [التكلفة السابقة],
+                ISNULL(p.NewProductName, N'') AS [الصنف البديل والمضاف],
+                p.NewQty AS [الكمية الجديدة],
+                p.NewCost AS [التكلفة الجديدة]
+            FROM @Pairs p
+
+            UNION ALL
+
+            SELECT
+                N'حذف مكوّن' AS [نوع التغيير],
+                @RecipeID AS [رقم الوصفة],
+                ISNULL(@RecipeName, N'') AS [الوصفة والمنتج],
+                ISNULL(r.ProductName, N'') AS [الصنف القديم],
+                r.Qty AS [الكمية السابقة],
+                r.Cost AS [التكلفة السابقة],
+                N'' AS [الصنف البديل والمضاف],
+                CAST(NULL AS DECIMAL(18,4)) AS [الكمية الجديدة],
+                CAST(NULL AS DECIMAL(18,3)) AS [التكلفة الجديدة]
+            FROM @Removed r
+            WHERE r.RowIdx > @PairCnt
+
+            UNION ALL
+
+            SELECT
+                N'إضافة مكوّن' AS [نوع التغيير],
+                @RecipeID AS [رقم الوصفة],
+                ISNULL(@RecipeName, N'') AS [الوصفة والمنتج],
+                N'' AS [الصنف القديم],
+                CAST(NULL AS DECIMAL(18,4)) AS [الكمية السابقة],
+                CAST(NULL AS DECIMAL(18,3)) AS [التكلفة السابقة],
+                ISNULL(a.ProductName, N'') AS [الصنف البديل والمضاف],
+                a.Qty AS [الكمية الجديدة],
+                a.Cost AS [التكلفة الجديدة]
+            FROM @Added a
+            WHERE a.RowIdx > @PairCnt
+
+            UNION ALL
+
+            SELECT
+                N'تعديل كمية وتكلفة' AS [نوع التغيير],
+                @RecipeID AS [رقم الوصفة],
+                ISNULL(@RecipeName, N'') AS [الوصفة والمنتج],
+                ISNULL(m.ProductName, N'') AS [الصنف القديم],
+                m.OldQty AS [الكمية السابقة],
+                m.OldCost AS [التكلفة السابقة],
+                ISNULL(m.ProductName, N'') AS [الصنف البديل والمضاف],
+                m.NewQty AS [الكمية الجديدة],
+                m.NewCost AS [التكلفة الجديدة]
+            FROM @Modified m
+
+            UNION ALL
+
+            SELECT
+                N'تعديل رأس الوصفة' AS [نوع التغيير],
+                @RecipeID AS [رقم الوصفة],
+                ISNULL(@RecipeName, N'') AS [الوصفة والمنتج],
+                N'المخزن: ' + CAST(ISNULL(@OldWarehouseID, 0) AS NVARCHAR(20)) + N' | الكمية: ' + CAST(ISNULL(@OldYield, 0) AS NVARCHAR(30)) AS [الصنف القديم],
+                @OldYield AS [الكمية السابقة],
+                CAST(NULL AS DECIMAL(18,3)) AS [التكلفة السابقة],
+                N'المخزن: ' + CAST(ISNULL(@NewWarehouseID, 0) AS NVARCHAR(20)) + N' | الكمية: ' + CAST(ISNULL(@NewYield, 0) AS NVARCHAR(30)) AS [الصنف البديل والمضاف],
+                @NewYield AS [الكمية الجديدة],
+                @NewUnitCost AS [التكلفة الجديدة]
+            WHERE @HeaderChanged = 1
+        ) DiffRows
+        FOR JSON PATH
+    );
+
+    DECLARE @ChangeCount INT = @RemCnt + @AddCnt + @ModCnt + CASE WHEN @HeaderChanged = 1 AND (@RemCnt + @AddCnt + @ModCnt) = 0 THEN 1 ELSE 0 END;
+    DECLARE @NotesText NVARCHAR(500);
+
+    IF @ActionType = N'RecipeSwap'
+    BEGIN
+        DECLARE @FirstOld NVARCHAR(200), @FirstNew NVARCHAR(200);
+        SELECT TOP 1 @FirstOld = OldProductName, @FirstNew = NewProductName FROM @Pairs ORDER BY RowIdx;
+        SET @NotesText = LEFT(
+            N'استبدال مكوّن في وصفة (' + ISNULL(@RecipeName, N'') + N'): ' + ISNULL(@FirstOld, N'') + N' <- ' + ISNULL(@FirstNew, N'')
+            + CASE WHEN @PairCnt > 1 OR @ModCnt > 0 OR @HeaderChanged = 1 THEN N' (+ تغييرات أخرى بالوصفة)' ELSE N'' END,
+            500);
+    END
+    ELSE
+    BEGIN
+        SET @NotesText = LEFT(
+            N'تعديل وصفة (' + ISNULL(@RecipeName, N'') + N'): '
+            + CASE WHEN @AddCnt > 0 THEN N'إضافة ' + CAST(@AddCnt AS NVARCHAR(10)) + N' ' ELSE N'' END
+            + CASE WHEN @RemCnt > 0 THEN N'حذف ' + CAST(@RemCnt AS NVARCHAR(10)) + N' ' ELSE N'' END
+            + CASE WHEN @ModCnt > 0 THEN N'تعديل ' + CAST(@ModCnt AS NVARCHAR(10)) + N' ' ELSE N'' END
+            + CASE WHEN @HeaderChanged = 1 THEN N'تحديث رأس الوصفة' ELSE N'' END,
+            500);
+    END
+
+    EXEC [Inventory].[sp_Maintenance_LogAudit_Sub]
+         @ActionType       = @ActionType,
+         @PrimaryProductID = @PrimaryPID,
+         @TargetProductID  = @TargetPID,
+         @AffectedCount    = @ChangeCount,
+         @DetailsJson      = @DiffJson,
+         @Notes            = @NotesText,
+         @UserID           = @UserID,
+         @DeviceName       = @DeviceName;
+END
+GO
+
+IF OBJECT_ID('[Inventory].[sp_Recipe_Save_XML]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Recipe_Save_XML];
+GO
+CREATE PROCEDURE [Inventory].[sp_Recipe_Save_XML]
+    @ProductID   INT,
+    @Notes       NVARCHAR(500),
+    @DetailsXML  XML,
+    @WarehouseID INT            = NULL,
+    @YieldQty    DECIMAL(18, 4) = 1,
+    @UserID      INT            = NULL,
+    @DeviceName  NVARCHAR(120)  = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    IF ISNULL(@YieldQty, 0) <= 0
+        THROW 50320, N'يجب أن تكون الكمية المنتجة من الوصفة أكبر من صفر.', 1;
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    DECLARE @PrevSkip INT = TRY_CAST(SESSION_CONTEXT(N'SkipRecipeAuditTrigger') AS INT);
+
+    IF @TranCounter > 0
+        SAVE TRANSACTION sp_RecipeSaveXml_SP;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        IF EXISTS (
+            SELECT 1 FROM @DetailsXML.nodes('/Details/Detail') AS T(c)
+            WHERE T.c.value('(IngredientProductID)[1]', 'INT') = @ProductID
+        )
+            THROW 50321, N'عذراً، لا يمكن إضافة المنتج كمكوّن لنفسه في الوصفة.', 1;
+
+        IF @WarehouseID IS NOT NULL AND @WarehouseID <= 0
+            SET @WarehouseID = NULL;
+        IF @UserID IS NOT NULL AND @UserID <= 0
+            SET @UserID = NULL;
+
+        DECLARE @RecipeID INT;
+        DECLARE @ExistingWhID INT;
+        SELECT @RecipeID = RecipeID, @ExistingWhID = WarehouseID
+        FROM [Inventory].[Recipes]
+        WHERE ProductID = @ProductID;
+
+        DECLARE @ResolvedWhID INT = COALESCE(@WarehouseID, @ExistingWhID);
+
+        IF OBJECT_ID('tempdb..#BeforeRecipeHeader') IS NOT NULL DROP TABLE #BeforeRecipeHeader;
+        IF OBJECT_ID('tempdb..#BeforeRecipeDetails') IS NOT NULL DROP TABLE #BeforeRecipeDetails;
+
+        CREATE TABLE #BeforeRecipeHeader (
+            RecipeID    INT NOT NULL,
+            WarehouseID INT NULL,
+            YieldQty    DECIMAL(18, 4) NULL,
+            Notes       NVARCHAR(500) NULL
+        );
+
+        CREATE TABLE #BeforeRecipeDetails (
+            IngredientProductID INT NOT NULL,
+            Qty                 DECIMAL(18, 4) NOT NULL,
+            Cost                DECIMAL(18, 3) NOT NULL
+        );
+
+        IF @RecipeID IS NOT NULL
+        BEGIN
+            INSERT INTO #BeforeRecipeHeader (RecipeID, WarehouseID, YieldQty, Notes)
+            SELECT RecipeID, WarehouseID, YieldQty, Notes
+            FROM [Inventory].[Recipes]
+            WHERE RecipeID = @RecipeID;
+
+            INSERT INTO #BeforeRecipeDetails (IngredientProductID, Qty, Cost)
+            SELECT IngredientProductID, Qty, ISNULL(Cost, 0)
+            FROM [Inventory].[RecipeDetails]
+            WHERE RecipeID = @RecipeID;
+        END
+
+        EXEC sys.sp_set_session_context @key = N'SkipRecipeAuditTrigger', @value = 1;
+
+        IF @RecipeID IS NULL
+        BEGIN
+            INSERT INTO [Inventory].[Recipes] (ProductID, Notes, YieldQty, WarehouseID, UserID)
+            VALUES (@ProductID, @Notes, @YieldQty, @ResolvedWhID, @UserID);
+            SET @RecipeID = SCOPE_IDENTITY();
+        END
+        ELSE
+        BEGIN
+            UPDATE [Inventory].[Recipes]
+            SET Notes       = @Notes,
+                YieldQty    = @YieldQty,
+                WarehouseID = @ResolvedWhID,
+                UserID      = COALESCE(@UserID, UserID)
+            WHERE RecipeID = @RecipeID;
+        END
+
+        DELETE FROM [Inventory].[RecipeDetails] WHERE RecipeID = @RecipeID;
+
+        INSERT INTO [Inventory].[RecipeDetails] (RecipeID, IngredientProductID, Qty, Cost)
+        SELECT
+            @RecipeID,
+            T.c.value('(IngredientProductID)[1]', 'INT'),
+            T.c.value('(Qty)[1]', 'DECIMAL(18, 4)'),
+            ISNULL(T.c.value('(Cost)[1]', 'DECIMAL(18, 3)'), 0)
+        FROM @DetailsXML.nodes('/Details/Detail') AS T(c);
+
+        DECLARE @BatchTotalCost DECIMAL(18, 3) = 0;
+        SELECT @BatchTotalCost = ISNULL(SUM(RD.Qty * RD.Cost), 0)
+        FROM [Inventory].[RecipeDetails] RD
+        WHERE RD.RecipeID = @RecipeID;
+
+        DECLARE @UnitTotalCost DECIMAL(18, 3) = CAST(@BatchTotalCost / NULLIF(@YieldQty, 0) AS DECIMAL(18, 3));
+
+        UPDATE [Inventory].[Recipes]
+        SET BatchTotalCost = @BatchTotalCost,
+            TotalCost      = @UnitTotalCost
+        WHERE RecipeID = @RecipeID;
+
+        DECLARE @SyncWh INT = @ResolvedWhID;
+        IF @SyncWh IS NULL
+            SELECT TOP 1 @SyncWh = WarehouseID FROM [Settings].[Warehouses] ORDER BY WarehouseID ASC;
+
+        IF @SyncWh IS NOT NULL
+        BEGIN
+            IF EXISTS (SELECT 1 FROM [Inventory].[ProductStock] WHERE ProductID = @ProductID AND WarehouseID = @SyncWh)
+            BEGIN
+                UPDATE [Inventory].[ProductStock]
+                SET AvgCostPrice = @UnitTotalCost
+                WHERE ProductID = @ProductID AND WarehouseID = @SyncWh;
+            END
+            ELSE
+            BEGIN
+                INSERT INTO [Inventory].[ProductStock] (ProductID, WarehouseID, CurrentQty, AvgCostPrice)
+                VALUES (@ProductID, @SyncWh, 0, @UnitTotalCost);
+            END
+        END
+
+        EXEC [Inventory].[sp_Update_Manufactured_Costs] @WarehouseID = @SyncWh;
+
+        EXEC [Inventory].[sp_Recipe_AuditSaveDiff_Sub]
+             @RecipeID   = @RecipeID,
+             @ProductID  = @ProductID,
+             @UserID     = @UserID,
+             @DeviceName = @DeviceName;
+
+        IF OBJECT_ID('tempdb..#BeforeRecipeHeader') IS NOT NULL DROP TABLE #BeforeRecipeHeader;
+        IF OBJECT_ID('tempdb..#BeforeRecipeDetails') IS NOT NULL DROP TABLE #BeforeRecipeDetails;
+
+        IF ISNULL(@PrevSkip, 0) = 0
+            EXEC sys.sp_set_session_context @key = N'SkipRecipeAuditTrigger', @value = 0;
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+
+        SELECT @RecipeID AS RecipeID;
+    END TRY
+    BEGIN CATCH
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        DECLARE @ErrNum INT = CASE WHEN ERROR_NUMBER() >= 50000 THEN ERROR_NUMBER() ELSE 50322 END;
+
+        -- يجب التراجع أولاً قبل أي أمر يكتب في سجل المعاملة (مثل DROP TABLE #...) لمنع خطأ SQL 3930
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() = 1
+        BEGIN
+            ROLLBACK TRANSACTION sp_RecipeSaveXml_SP;
+        END
+
+        IF XACT_STATE() <> -1
+        BEGIN
+            IF OBJECT_ID('tempdb..#BeforeRecipeHeader') IS NOT NULL DROP TABLE #BeforeRecipeHeader;
+            IF OBJECT_ID('tempdb..#BeforeRecipeDetails') IS NOT NULL DROP TABLE #BeforeRecipeDetails;
+            IF ISNULL(@PrevSkip, 0) = 0
+                EXEC sys.sp_set_session_context @key = N'SkipRecipeAuditTrigger', @value = 0;
+        END
+
+        ;THROW @ErrNum, @ErrMsg, 1;
+    END CATCH
+END
+GO

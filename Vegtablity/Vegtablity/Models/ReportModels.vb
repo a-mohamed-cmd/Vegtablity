@@ -9,6 +9,8 @@ Namespace Models
         Public Property Barcode As String
         Public Property ProductName As String
         Public Property UnitName As String
+        Public Property WarehouseID As Integer
+        Public Property WarehouseName As String = "جميع الفروع والمخازن"
         Public Property TotalQtySold As Decimal
         Public Property TotalRevenue As Decimal
         Public Property TotalCost As Decimal
@@ -245,6 +247,8 @@ Namespace Models
         Public Property InvID As Integer
         Public Property ReferenceNo As String = ""
         Public Property ParentProductName As String = ""
+        Public Property UnitName As String = ""
+        Public Property ParentUnitName As String = ""
         Public Property OpeningBalance As Decimal
         Public Property PartnerName As String = "-"
         Public Property CashierName As String = "-"
@@ -601,6 +605,7 @@ Namespace Models
     Public Class ReportCustomerProductSale
         Public Property PartnerName As String
         Public Property ProductName As String
+        Public Property UnitName As String = ""
         Public Property TotalQty As Decimal
         Public Property TotalSalesValue As Decimal
         Public Property TotalCostValue As Decimal
@@ -616,6 +621,7 @@ Namespace Models
         Public Property WarehouseName As String
         Public Property ProductCode As String
         Public Property ProductName As String
+        Public Property UnitName As String = ""
         Public Property Quantity As Decimal
         Public Property CostPrice As Decimal
         Public Property TotalCost As Decimal
@@ -741,12 +747,58 @@ Namespace Models
         Public Property HorizontalAlign As String = "Right" ' Right, Center, Left
     End Class
 
+    Public Class ReportColumnOption
+        Implements Global.System.ComponentModel.INotifyPropertyChanged
+
+        Public Event PropertyChanged As Global.System.ComponentModel.PropertyChangedEventHandler Implements Global.System.ComponentModel.INotifyPropertyChanged.PropertyChanged
+
+        Private Sub OnPropertyChanged(propName As String)
+            RaiseEvent PropertyChanged(Me, New Global.System.ComponentModel.PropertyChangedEventArgs(propName))
+        End Sub
+
+        Public Property ColumnIndex As Integer
+        Public Property ColumnKey As String = ""
+        Public Property Title As String = ""
+        Public Property CanHide As Boolean = True
+        Public Property IsTotalColumn As Boolean = False
+
+        Private _isVisible As Boolean = True
+        Public Property IsVisible As Boolean
+            Get
+                Return _isVisible
+            End Get
+            Set(value As Boolean)
+                If _isVisible = value Then Return
+                _isVisible = value
+                OnPropertyChanged(NameOf(IsVisible))
+            End Set
+        End Property
+    End Class
+
     Public Class ReportRowItem
         Public Property RowNumber As Integer
         Public Property IsEvenRow As Boolean
         Public Property RawItem As Object
         Public Property SearchableText As String = ""
         Public Property Cells As New List(Of ReportCellInfo)()
+        Public Property AllCells As New List(Of ReportCellInfo)()
+    End Class
+
+    Public NotInheritable Class ReportFormatHelper
+        Private Sub New()
+        End Sub
+
+        ''' <summary>
+        ''' يدمج وحدة القياس بجانب اسم الصنف أو المنتج في التقارير والملفات المصدرة دون تكرار.
+        ''' </summary>
+        Public Shared Function WithUnit(productName As String, unitName As String) As String
+            Dim name As String = If(productName, "").Trim()
+            Dim unit As String = If(unitName, "").Trim()
+            If String.IsNullOrEmpty(name) Then Return ""
+            If String.IsNullOrEmpty(unit) OrElse unit = "-" OrElse name = "-" Then Return name
+            If name.Contains($"({unit})") Then Return name
+            Return $"{name} ({unit})"
+        End Function
     End Class
 
     Public Class ReportNavItem

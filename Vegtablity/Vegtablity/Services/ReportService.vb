@@ -13,14 +13,30 @@ Namespace Services
         End Sub
 
         ' 1. Product Profits
-        Public Function GetProductProfits(startDate As DateTime, endDate As DateTime, orderBy As String) As List(Of ReportProductProfit)
+        Public Function GetProductProfits(startDate As DateTime, endDate As DateTime, orderBy As String,
+                                          Optional warehouseId As Integer = 0,
+                                          Optional groupByWarehouse As Boolean = False) As List(Of ReportProductProfit)
             Try
                 Using conn As IDbConnection = _dbHelper.GetConnection()
-                    Return conn.Query(Of ReportProductProfit)(
-                        StoredProcedures.SP_REPORT_PRODUCTPROFITS,
-                        New With {.StartDate = startDate, .EndDate = endDate, .OrderBy = orderBy},
-                        commandType:=CommandType.StoredProcedure
-                    ).AsList()
+                    Try
+                        Return conn.Query(Of ReportProductProfit)(
+                            StoredProcedures.SP_REPORT_PRODUCTPROFITS,
+                            New With {
+                                .StartDate = startDate,
+                                .EndDate = endDate,
+                                .OrderBy = orderBy,
+                                .WarehouseID = warehouseId,
+                                .GroupByWarehouse = groupByWarehouse
+                            },
+                            commandType:=CommandType.StoredProcedure
+                        ).AsList()
+                    Catch sqlEx As System.Data.SqlClient.SqlException When sqlEx.Number = 8145
+                        Return conn.Query(Of ReportProductProfit)(
+                            StoredProcedures.SP_REPORT_PRODUCTPROFITS,
+                            New With {.StartDate = startDate, .EndDate = endDate, .OrderBy = orderBy},
+                            commandType:=CommandType.StoredProcedure
+                        ).AsList()
+                    End Try
                 End Using
             Catch ex As Exception
                 Throw New Exception("Error loading product profits report: " & ex.Message, ex)

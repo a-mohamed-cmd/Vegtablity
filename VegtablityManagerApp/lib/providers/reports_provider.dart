@@ -39,6 +39,15 @@ class ReportsProvider with ChangeNotifier {
   List<ProductProfitModel> _productProfits = [];
   List<ProductProfitModel> get productProfits => _productProfits;
 
+  List<WarehouseModel> _warehouses = [];
+  List<WarehouseModel> get warehouses => _warehouses;
+
+  int _selectedProductWarehouseId = 0;
+  int get selectedProductWarehouseId => _selectedProductWarehouseId;
+
+  bool _groupProductProfitsByWarehouse = false;
+  bool get groupProductProfitsByWarehouse => _groupProductProfitsByWarehouse;
+
   List<InvoiceProfitModel> _invoiceProfits = [];
   List<InvoiceProfitModel> get invoiceProfits => _invoiceProfits;
 
@@ -115,9 +124,42 @@ class ReportsProvider with ChangeNotifier {
   void setSelectedCompany(CompanyInfoModel company) {
     if (_selectedCompany.id != company.id) {
       _selectedCompany = company;
+      _warehouses = [];
+      _selectedProductWarehouseId = 0;
       _persistCompany(company.id);
       notifyListeners();
       loadAllCurrentTab();
+    }
+  }
+
+  Future<void> setProductWarehouseFilter(int warehouseId) async {
+    if (_selectedProductWarehouseId == warehouseId) return;
+    _selectedProductWarehouseId = warehouseId;
+    await _reloadProductProfitsOnly();
+  }
+
+  Future<void> setGroupProductProfitsByWarehouse(bool value) async {
+    if (_groupProductProfitsByWarehouse == value) return;
+    _groupProductProfitsByWarehouse = value;
+    await _reloadProductProfitsOnly();
+  }
+
+  Future<void> _reloadProductProfitsOnly() async {
+    _isLoading = true;
+    notifyListeners();
+    try {
+      _productProfits = await _service.getProductProfits(
+        database: _selectedCompany.id,
+        startDate: startDateFormatted,
+        endDate: endDateFormatted,
+        warehouseId: _selectedProductWarehouseId,
+        groupByWarehouse: _groupProductProfitsByWarehouse,
+      );
+    } catch (err) {
+      _errorMessage = err.toString();
+    } finally {
+      _isLoading = false;
+      notifyListeners();
     }
   }
 
@@ -205,8 +247,15 @@ class ReportsProvider with ChangeNotifier {
               database: db, startDate: s, endDate: e);
           break;
         case 1: // أرباح الأصناف
+          if (_warehouses.isEmpty) {
+            _warehouses = await _service.getWarehouses(database: db);
+          }
           _productProfits = await _service.getProductProfits(
-              database: db, startDate: s, endDate: e);
+              database: db,
+              startDate: s,
+              endDate: e,
+              warehouseId: _selectedProductWarehouseId,
+              groupByWarehouse: _groupProductProfitsByWarehouse);
           break;
         case 2: // أرباح الفواتير
           _invoiceProfits = await _service.getInvoiceProfits(

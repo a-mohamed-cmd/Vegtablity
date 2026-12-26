@@ -1,0 +1,98 @@
+<UserControl x:Class="Controls.ReportColumnSelectorControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             FlowDirection="RightToLeft"
+             FontFamily="pack://application:,,,/Resources/Fonts/#Cairo, Cairo">
+
+    <Border Background="#F8FAFC"
+            BorderBrush="#CBD5E1"
+            BorderThickness="1"
+            CornerRadius="10"
+            Padding="12,9"
+            Margin="0,0,0,8">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- Card Header: Title + Show All + Close -->
+            <Grid Grid.Row="0" Margin="0,0,0,8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding HeaderTitle, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                               FontSize="12.5" FontWeight="Bold" Foreground="#0F172A" VerticalAlignment="Center"/>
+                    <TextBlock Text="  (حدد الأعمدة المطلوب عرضها في الشاشة والتصدير PDF / CSV)"
+                               FontSize="11" Foreground="#64748B" VerticalAlignment="Center"/>
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="👁️ إظهار الكل"
+                            Command="{Binding ShowAllCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                            Tag="إظهار جميع أعمدة التقرير"
+                            ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                            Background="#EFF6FF" Foreground="#1D4ED8" BorderBrush="#BFDBFE" BorderThickness="1"
+                            FontSize="11" FontWeight="Bold" Padding="9,3" Margin="0,0,6,0" Cursor="Hand">
+                        <Button.Resources>
+                            <Style TargetType="Border">
+                                <Setter Property="CornerRadius" Value="6"/>
+                            </Style>
+                        </Button.Resources>
+                    </Button>
+                    <Button Content="✕"
+                            Command="{Binding CloseCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                            Tag="إخفاء بطاقة التحكم في الأعمدة لتوسيع الجدول"
+                            ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                            Background="#FEE2E2" Foreground="#DC2626" BorderBrush="#FECACA" BorderThickness="1"
+                            FontSize="11" FontWeight="Bold" Width="26" Height="24" Padding="0" Cursor="Hand">
+                        <Button.Resources>
+                            <Style TargetType="Border">
+                                <Setter Property="CornerRadius" Value="6"/>
+                            </Style>
+                        </Button.Resources>
+                    </Button>
+                </StackPanel>
+            </Grid>
+
+            <!-- Toggleable Column Chips -->
+            <ItemsControl Grid.Row="1"
+                          ItemsSource="{Binding ColumnsSource, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel Orientation="Horizontal"/>
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border CornerRadius="7" Padding="8,4" Margin="0,2,6,2" BorderThickness="1">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Background" Value="White"/>
+                                    <Setter Property="BorderBrush" Value="#CBD5E1"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsVisible}" Value="True">
+                                            <Setter Property="Background" Value="#EFF6FF"/>
+                                            <Setter Property="BorderBrush" Value="#93C5FD"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <CheckBox IsChecked="{Binding IsVisible, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                      IsEnabled="{Binding CanHide}"
+                                      Content="{Binding Title}"
+                                      FontSize="12"
+                                      FontWeight="SemiBold"
+                                      Foreground="#1E293B"
+                                      VerticalContentAlignment="Center"
+                                      Cursor="Hand"/>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </Grid>
+    </Border>
+</UserControl>

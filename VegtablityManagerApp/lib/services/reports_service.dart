@@ -30,12 +30,32 @@ class ReportsService {
     return DashboardSummaryModel.empty(database);
   }
 
+  // 1.5 جلب قائمة المخازن والفروع للتصفية
+  Future<List<WarehouseModel>> getWarehouses({required String database}) async {
+    try {
+      final response = await _client.dio.get(
+        '/reports/warehouses',
+        queryParameters: {'database': database},
+      );
+      if (response.statusCode == 200 && response.data is List) {
+        return (response.data as List)
+            .map((i) => WarehouseModel.fromJson(i as Map<String, dynamic>))
+            .toList();
+      }
+    } catch (e) {
+      debugPrint('Error loading warehouses: $e');
+    }
+    return [];
+  }
+
   // 2. أرباح الأصناف
   Future<List<ProductProfitModel>> getProductProfits({
     required String database,
     required String startDate,
     required String endDate,
     String orderBy = 'ProfitDESC',
+    int warehouseId = 0,
+    bool groupByWarehouse = false,
   }) async {
     try {
       final response = await _client.dio.get(
@@ -45,6 +65,8 @@ class ReportsService {
           'start_date': startDate,
           'end_date': endDate,
           'order_by': orderBy,
+          'warehouse_id': warehouseId,
+          'group_by_warehouse': groupByWarehouse,
         },
       );
       if (response.statusCode == 200 && response.data is List) {

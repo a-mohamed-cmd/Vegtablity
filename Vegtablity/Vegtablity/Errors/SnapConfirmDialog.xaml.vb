@@ -30,7 +30,7 @@ Namespace Errors
                 MessageTextBlock.Text = extractedSummary
                 ConfirmJsonTableBorder.Visibility = Visibility.Visible
                 ConfirmJsonDataGrid.ItemsSource = jsonTable.DefaultView
-                Me.Width = 560
+                Me.Width = If(jsonTable.Columns.Count > 4, 700, 560)
             Else
                 MessageTextBlock.Text = If(message, "").Trim()
                 ConfirmJsonTableBorder.Visibility = Visibility.Collapsed

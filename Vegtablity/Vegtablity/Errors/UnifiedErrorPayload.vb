@@ -143,23 +143,25 @@ Namespace Errors
             Dim dt As New DataTable("JsonData")
 
             If dictRows.Count = rowsList.Count Then
-                Dim colNames As New List(Of String)()
+                Dim rawToSafe As New Dictionary(Of String, String)(StringComparer.Ordinal)
+                Dim rawKeys As New List(Of String)()
                 For Each d In dictRows
                     For Each kObj In d.Keys
                         Dim colName = Convert.ToString(kObj)
-                        If Not String.IsNullOrWhiteSpace(colName) AndAlso Not colNames.Contains(colName) Then
-                            colNames.Add(colName)
+                        If Not String.IsNullOrWhiteSpace(colName) AndAlso Not rawToSafe.ContainsKey(colName) Then
+                            Dim safeName = SanitizeDataGridColumnName(colName, dt)
+                            rawToSafe(colName) = safeName
+                            rawKeys.Add(colName)
+                            dt.Columns.Add(safeName, GetType(String))
                         End If
                     Next
                 Next
-                If colNames.Count = 0 Then Return Nothing
-                For Each col In colNames
-                    dt.Columns.Add(col, GetType(String))
-                Next
+                If rawKeys.Count = 0 Then Return Nothing
                 For Each d In dictRows
                     Dim row = dt.NewRow()
-                    For Each col In colNames
-                        row(col) = If(d.Contains(col), FormatJsonCellValue(d(col)), "")
+                    For Each rawKey In rawKeys
+                        Dim safeName = rawToSafe(rawKey)
+                        row(safeName) = If(d.Contains(rawKey), FormatJsonCellValue(d(rawKey)), "")
                     Next
                     dt.Rows.Add(row)
                 Next
@@ -171,6 +173,28 @@ Namespace Errors
                 dt.Rows.Add(FormatJsonCellValue(item))
             Next
             Return dt
+        End Function
+
+        Private Shared Function SanitizeDataGridColumnName(rawName As String, existingTable As DataTable) As String
+            ' WPF DataGrid AutoGenerateColumns uses PropertyPath where "/", ".", "[", "]", "^", "(", ")" break binding resolution
+            Dim cleaned = rawName.Trim().
+                Replace(" / ", " - ").
+                Replace("/", " - ").
+                Replace("\", " - ").
+                Replace(".", " · ").
+                Replace("[", "").
+                Replace("]", "").
+                Replace("^", "").
+                Replace("(", "").
+                Replace(")", "")
+            If String.IsNullOrWhiteSpace(cleaned) Then cleaned = "عمود"
+            Dim candidate = cleaned
+            Dim idx = 2
+            While existingTable IsNot Nothing AndAlso existingTable.Columns.Contains(candidate)
+                candidate = $"{cleaned} ({idx})"
+                idx += 1
+            End While
+            Return candidate
         End Function
 
         Private Shared Function FormatJsonCellValue(val As Object) As String

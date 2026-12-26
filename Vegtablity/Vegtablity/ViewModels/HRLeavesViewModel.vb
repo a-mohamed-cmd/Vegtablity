@@ -1,17 +1,23 @@
 Imports System
 Imports System.Collections.ObjectModel
-Imports System.Windows
+Imports System.Linq
 Imports System.Windows.Input
 Imports Vegtablity.Helpers
 Imports Vegtablity.Models.HR
 Imports Vegtablity.Services
 
 Namespace ViewModels
+    Public Class LeaveLookupOption
+        Public Property Key As String
+        Public Property DisplayText As String
+    End Class
+
     Public Class HRLeavesViewModel
         Inherits BaseViewModel
 
         Private ReadOnly _hrService As New HRService()
         Private ReadOnly _printer As New HRDocumentPrinter()
+        Private _isSelectingFromHistory As Boolean = False
 
         ' === Pagination Properties ===
         Private _currentPage As Integer = 1
@@ -60,13 +66,50 @@ Namespace ViewModels
             End Get
         End Property
 
-        ' === Collections & Models ===
+        ' === Collections ===
         Public Property Leaves As ObservableCollection(Of EmployeeLeave)
         Public Property EmployeesList As ObservableCollection(Of Employee)
         Public Property FilteredEmployees As ObservableCollection(Of Employee)
         Public Property LeaveTypesList As ObservableCollection(Of LeaveType)
+        Public Property FilteredLeaveTypes As ObservableCollection(Of LeaveType)
+        Public Property StatusFiltersList As ObservableCollection(Of LeaveLookupOption)
+        Public Property FilteredStatusFilters As ObservableCollection(Of LeaveLookupOption)
 
-        ' === Mode & UI State ===
+        ' === Search & Status Filter (Unified History Filter) ===
+        Private _historySearchText As String = String.Empty
+        Public Property HistorySearchText As String
+            Get
+                Return _historySearchText
+            End Get
+            Set(value As String)
+                If SetProperty(_historySearchText, value) Then
+                    OnPropertyChanged(NameOf(HasHistorySearch))
+                    CurrentPage = 1
+                    LoadLeaves()
+                End If
+            End Set
+        End Property
+
+        Public ReadOnly Property HasHistorySearch As Boolean
+            Get
+                Return Not String.IsNullOrWhiteSpace(HistorySearchText)
+            End Get
+        End Property
+
+        Private _selectedStatusFilter As LeaveLookupOption
+        Public Property SelectedStatusFilter As LeaveLookupOption
+            Get
+                Return _selectedStatusFilter
+            End Get
+            Set(value As LeaveLookupOption)
+                If SetProperty(_selectedStatusFilter, value) Then
+                    CurrentPage = 1
+                    LoadLeaves()
+                End If
+            End Set
+        End Property
+
+        ' === Mode & Separation State ===
         Private _isEditMode As Boolean = False
         Public Property IsEditMode As Boolean
             Get
@@ -79,37 +122,77 @@ Namespace ViewModels
             End Set
         End Property
 
+        Public ReadOnly Property ShowLeaveFormView As Boolean
+            Get
+                Return NewLeave Is Nothing OrElse NewLeave.LeaveID <= 0 OrElse NewLeave.IsDraft
+            End Get
+        End Property
+
+        Public ReadOnly Property ShowResumptionView As Boolean
+            Get
+                Return NewLeave IsNot Nothing AndAlso NewLeave.LeaveID > 0 AndAlso Not NewLeave.IsDraft
+            End Get
+        End Property
+
+        Public ReadOnly Property IsLeaveFieldsEditable As Boolean
+            Get
+                Return ShowLeaveFormView AndAlso ((NewLeave IsNot Nothing AndAlso NewLeave.LeaveID > 0 AndAlso CanEdit) OrElse ((NewLeave Is Nothing OrElse NewLeave.LeaveID <= 0) AndAlso CanAdd))
+            End Get
+        End Property
+
+        Public ReadOnly Property IsResumptionEditable As Boolean
+            Get
+                Return SelectedLeave IsNot Nothing AndAlso SelectedLeave.IsApprovedOnly AndAlso CanEdit
+            End Get
+        End Property
+
+        Public ReadOnly Property IsResumptionCompletedReadOnly As Boolean
+            Get
+                Return SelectedLeave IsNot Nothing AndAlso SelectedLeave.IsCompleted
+            End Get
+        End Property
+
+        Public ReadOnly Property EditorStageSummary As String
+            Get
+                If NewLeave Is Nothing OrElse NewLeave.LeaveID <= 0 Then
+                    Return "المرحلة 1: إنشاء طلب إجازة جديد (سيُحفظ كمسودة قابلة للتعديل والحذف قبل الاعتماد)"
+                ElseIf NewLeave.IsDraft Then
+                    Return $"المرحلة 1: تعديل مسودة الإجازة #{NewLeave.LeaveID} — يمكنك الحفظ أو الاعتماد النهائي أو الحذف"
+                ElseIf NewLeave.IsApprovedOnly Then
+                    Return $"المرحلة 2: إجازة معتمدة #{NewLeave.LeaveID} (مقفلة) — شاشة تسجيل مباشرة العمل للموظف"
+                End If
+                Return $"مغلقة نهائياً #{NewLeave.LeaveID}: تم اعتماد الإجازة ومباشرة العمل (قراءة وطباعة فقط)"
+            End Get
+        End Property
+
+        Public ReadOnly Property ResumptionHeaderBadge As String
+            Get
+                If IsResumptionEditable Then
+                    Return "⏳ إجازة معتمدة نهائياً — بانتظار تسجيل مباشرة العمل"
+                End If
+                Return "✅ تمت مباشرة العمل وإغلاق الإجازة نهائياً (قراءة فقط)"
+            End Get
+        End Property
+
         Public ReadOnly Property FormTitle As String
             Get
                 If IsEditMode AndAlso NewLeave IsNot Nothing AndAlso NewLeave.LeaveID > 0 Then
-                    Return $"✏️ تعديل بيانات الإجازة (رقم السجل: #{NewLeave.LeaveID})"
-                Else
-                    Return "🏖️ تقديم طلب إجازة جديد"
+                    Return $"✏️ تعديل مسودة الإجازة (#{NewLeave.LeaveID})"
                 End If
+                Return "🏖️ تسجيل طلب إجازة جديدة (مسودة)"
             End Get
         End Property
 
-        Public ReadOnly Property SaveButtonText As String
+        Public ReadOnly Property SaveButtonTag As String
             Get
-                If IsEditMode Then
-                    Return "💾 حفظ التعديلات على الإجازة"
-                Else
-                    Return "✈️ تسجيل واعتماد الإجازة"
+                If NewLeave IsNot Nothing AndAlso NewLeave.LeaveID > 0 Then
+                    Return "حفظ تعديلات مسودة الإجازة"
                 End If
+                Return "حفظ طلب الإجازة كمسودة (المرحلة الأولى)"
             End Get
         End Property
 
-        Public ReadOnly Property SaveButtonBackground As String
-            Get
-                If IsEditMode Then
-                    Return "#059669"
-                Else
-                    Return "#4F46E5"
-                End If
-            End Get
-        End Property
-
-        ' === Permissions ===
+        ' === Permissions & Validation-Driven Button Visibility (Rule 7.7) ===
         Public ReadOnly Property CanAdd As Boolean
             Get
                 Return CurrentPermissions Is Nothing OrElse CurrentPermissions.CanAdd
@@ -134,22 +217,61 @@ Namespace ViewModels
             End Get
         End Property
 
+        Public ReadOnly Property CanNewVisible As Boolean
+            Get
+                Return CanAdd
+            End Get
+        End Property
+
+        Public ReadOnly Property CanSaveDraftVisible As Boolean
+            Get
+                Return ShowLeaveFormView AndAlso IsLeaveFieldsEditable
+            End Get
+        End Property
+
+        Public ReadOnly Property CanApproveVisible As Boolean
+            Get
+                Return NewLeave IsNot Nothing AndAlso NewLeave.LeaveID > 0 AndAlso NewLeave.IsDraft AndAlso CanEdit
+            End Get
+        End Property
+
+        Public ReadOnly Property CanDeleteDraftVisible As Boolean
+            Get
+                Return NewLeave IsNot Nothing AndAlso NewLeave.LeaveID > 0 AndAlso NewLeave.IsDraft AndAlso CanDelete
+            End Get
+        End Property
+
+        Public ReadOnly Property CanPrintLeaveVisible As Boolean
+            Get
+                Return NewLeave IsNot Nothing AndAlso NewLeave.LeaveID > 0 AndAlso CanPrint
+            End Get
+        End Property
+
+        Public ReadOnly Property CanPrintCommencementVisible As Boolean
+            Get
+                Return NewLeave IsNot Nothing AndAlso NewLeave.LeaveID > 0 AndAlso NewLeave.IsCompleted AndAlso CanPrint
+            End Get
+        End Property
+
+        Public ReadOnly Property CanRecordResumptionVisible As Boolean
+            Get
+                Return SelectedLeave IsNot Nothing AndAlso SelectedLeave.IsApprovedOnly AndAlso CanEdit
+            End Get
+        End Property
+
         Public ReadOnly Property CanSaveLeave As Boolean
             Get
-                If IsEditMode Then
-                    Return CanEdit
-                Else
-                    Return CanAdd
-                End If
+                Return CanSaveDraftVisible
             End Get
         End Property
 
         Public ReadOnly Property CanRecordResumption As Boolean
             Get
-                Return CanEdit AndAlso SelectedLeave IsNot Nothing
+                Return CanRecordResumptionVisible
             End Get
         End Property
 
+        ' === Employee & Leave Type Searchable Selections ===
         Private _selectedEmployeeForLeave As Employee
         Public Property SelectedEmployeeForLeave As Employee
             Get
@@ -158,19 +280,16 @@ Namespace ViewModels
             Set(value As Employee)
                 If SetProperty(_selectedEmployeeForLeave, value) Then
                     If value IsNot Nothing Then
-                        If NewLeave IsNot Nothing Then
+                        If NewLeave IsNot Nothing AndAlso ShowLeaveFormView Then
                             NewLeave.EmployeeID = value.EmployeeID
-                            NewLeave.EmployeeCode = value.EmployeeCode
                             NewLeave.EmployeeName = value.FullName
+                            NewLeave.EmployeeCode = value.EmployeeCode
                             NewLeave.Department = value.Department
                         End If
                         LoadLeaveBalance(value.EmployeeID)
                     Else
-                        If NewLeave IsNot Nothing AndAlso Not IsEditMode Then
+                        If NewLeave IsNot Nothing AndAlso ShowLeaveFormView Then
                             NewLeave.EmployeeID = 0
-                            NewLeave.EmployeeCode = String.Empty
-                            NewLeave.EmployeeName = String.Empty
-                            NewLeave.Department = String.Empty
                         End If
                         AccruedDays = 0
                         UsedDays = 0
@@ -180,23 +299,20 @@ Namespace ViewModels
             End Set
         End Property
 
-        Public Sub FilterEmployees(query As String)
-            If String.IsNullOrWhiteSpace(query) Then
-                FilteredEmployees.Clear()
-                For Each emp In EmployeesList
-                    FilteredEmployees.Add(emp)
-                Next
-            Else
-                Dim q = query.Trim().ToLower()
-                FilteredEmployees.Clear()
-                For Each emp In EmployeesList.Where(Function(e) (e.FullName IsNot Nothing AndAlso e.FullName.ToLower().Contains(q)) OrElse
-                                                                (e.EmployeeCode IsNot Nothing AndAlso e.EmployeeCode.ToLower().Contains(q)) OrElse
-                                                                (e.JobTitle IsNot Nothing AndAlso e.JobTitle.ToLower().Contains(q)) OrElse
-                                                                (e.Department IsNot Nothing AndAlso e.Department.ToLower().Contains(q)))
-                    FilteredEmployees.Add(emp)
-                Next
-            End If
-        End Sub
+        Private _selectedLeaveType As LeaveType
+        Public Property SelectedLeaveType As LeaveType
+            Get
+                Return _selectedLeaveType
+            End Get
+            Set(value As LeaveType)
+                If SetProperty(_selectedLeaveType, value) Then
+                    If value IsNot Nothing AndAlso NewLeave IsNot Nothing AndAlso ShowLeaveFormView Then
+                        NewLeave.LeaveTypeID = value.LeaveTypeID
+                        NewLeave.LeaveTypeName = value.TypeName
+                    End If
+                End If
+            End Set
+        End Property
 
         Private _selectedLeave As EmployeeLeave
         Public Property SelectedLeave As EmployeeLeave
@@ -208,23 +324,23 @@ Namespace ViewModels
                     If value IsNot Nothing Then
                         LoadSelectedLeaveDetails(value)
                     End If
-                    NotifyStateChanged()
                 End If
             End Set
         End Property
 
-        ' === New / Edit Leave Request Model ===
         Private _newLeave As EmployeeLeave
         Public Property NewLeave As EmployeeLeave
             Get
                 Return _newLeave
             End Get
             Set(value As EmployeeLeave)
-                SetProperty(_newLeave, value)
+                If SetProperty(_newLeave, value) Then
+                    NotifyStateChanged()
+                End If
             End Set
         End Property
 
-        ' === Resumption Model ===
+        ' === Resumption Properties ===
         Private _resumptionActualDate As DateTime = DateTime.Today
         Public Property ResumptionActualDate As DateTime
             Get
@@ -237,7 +353,7 @@ Namespace ViewModels
             End Set
         End Property
 
-        Private _resumptionNotes As String = ""
+        Private _resumptionNotes As String
         Public Property ResumptionNotes As String
             Get
                 Return _resumptionNotes
@@ -253,11 +369,11 @@ Namespace ViewModels
                 Return _delayDaysCount
             End Get
             Set(value As Integer)
-                SetProperty(_delayDaysCount, value)
+                SetProperty(_delayDaysCount, Math.Max(0, value))
             End Set
         End Property
 
-        ' === Balance Summary ===
+        ' === Employee Leave Balance Properties ===
         Private _accruedDays As Decimal = 0
         Public Property AccruedDays As Decimal
             Get
@@ -293,30 +409,45 @@ Namespace ViewModels
         Public Property PreviousPageCommand As ICommand
         Public Property NewLeaveCommand As ICommand
         Public Property SaveLeaveCommand As ICommand
+        Public Property ApproveLeaveCommand As ICommand
+        Public Property DeleteLeaveCommand As ICommand
         Public Property RecordResumptionCommand As ICommand
         Public Property PrintLeaveCommand As ICommand
         Public Property PrintCommencementCommand As ICommand
         Public Property RefreshCommand As ICommand
+        Public Property ClearSearchCommand As ICommand
 
         ' === Events ===
-        Public Event RequestSnackbar As Action(Of String)
         Public Event RequestClearDropdown As Action
         Public Event RequestExpandSidePanel As Action
+        Public Event SyncDropdownsRequested As EventHandler
 
         Public Sub New()
             Leaves = New ObservableCollection(Of EmployeeLeave)()
             EmployeesList = New ObservableCollection(Of Employee)()
             FilteredEmployees = New ObservableCollection(Of Employee)()
             LeaveTypesList = New ObservableCollection(Of LeaveType)()
+            FilteredLeaveTypes = New ObservableCollection(Of LeaveType)()
+            StatusFiltersList = New ObservableCollection(Of LeaveLookupOption) From {
+                New LeaveLookupOption With {.Key = "ALL", .DisplayText = "الكل (جميع الحالات)"},
+                New LeaveLookupOption With {.Key = "Draft", .DisplayText = "🕒 مسودات غير معتمدة"},
+                New LeaveLookupOption With {.Key = "Approved", .DisplayText = "⏳ معتمدة (بانتظار المباشرة)"},
+                New LeaveLookupOption With {.Key = "Completed", .DisplayText = "✓ تمت المباشرة وأُغلقت"}
+            }
+            FilteredStatusFilters = New ObservableCollection(Of LeaveLookupOption)(StatusFiltersList)
+            _selectedStatusFilter = StatusFiltersList.First()
 
             NextPageCommand = New RelayCommand(AddressOf GoToNextPage, Function() HasNextPage)
             PreviousPageCommand = New RelayCommand(AddressOf GoToPreviousPage, Function() HasPreviousPage)
-            NewLeaveCommand = New RelayCommand(AddressOf ExecuteNewLeave)
-            SaveLeaveCommand = New RelayCommand(AddressOf SaveLeave)
-            RecordResumptionCommand = New RelayCommand(AddressOf RecordResumption)
-            PrintLeaveCommand = New RelayCommand(AddressOf PrintLeave)
-            PrintCommencementCommand = New RelayCommand(AddressOf PrintCommencement)
+            NewLeaveCommand = New RelayCommand(AddressOf ExecuteNewLeave, Function() CanNewVisible)
+            SaveLeaveCommand = New RelayCommand(AddressOf SaveLeave, Function() CanSaveDraftVisible)
+            ApproveLeaveCommand = New RelayCommand(AddressOf ApproveLeave, AddressOf CanExecuteApprove)
+            DeleteLeaveCommand = New RelayCommand(AddressOf DeleteLeave, AddressOf CanExecuteDelete)
+            RecordResumptionCommand = New RelayCommand(AddressOf RecordResumption, Function() CanRecordResumptionVisible)
+            PrintLeaveCommand = New RelayCommand(AddressOf PrintLeave, AddressOf CanExecutePrintLeave)
+            PrintCommencementCommand = New RelayCommand(AddressOf PrintCommencement, AddressOf CanExecutePrintCommencement)
             RefreshCommand = New RelayCommand(Sub() LoadLeaves())
+            ClearSearchCommand = New RelayCommand(Sub() HistorySearchText = String.Empty, Function() HasHistorySearch)
 
             LoadPermissions("HRLeaves")
             ResetNewLeave()
@@ -329,40 +460,87 @@ Namespace ViewModels
             NotifyStateChanged()
         End Sub
 
+        Public Sub FilterEmployees(searchText As String)
+            If EmployeesList Is Nothing Then Return
+            Dim q = If(searchText, String.Empty).Trim().ToLower()
+            FilteredEmployees.Clear()
+            For Each emp In EmployeesList
+                If String.IsNullOrEmpty(q) OrElse
+                   (emp.FullName IsNot Nothing AndAlso emp.FullName.ToLower().Contains(q)) OrElse
+                   (emp.EmployeeCode IsNot Nothing AndAlso emp.EmployeeCode.ToLower().Contains(q)) OrElse
+                   (emp.Department IsNot Nothing AndAlso emp.Department.ToLower().Contains(q)) Then
+                    FilteredEmployees.Add(emp)
+                End If
+            Next
+        End Sub
+
+        Public Sub FilterLeaveTypes(searchText As String)
+            If LeaveTypesList Is Nothing Then Return
+            Dim q = If(searchText, String.Empty).Trim().ToLower()
+            FilteredLeaveTypes.Clear()
+            For Each lt In LeaveTypesList
+                If String.IsNullOrEmpty(q) OrElse (lt.TypeName IsNot Nothing AndAlso lt.TypeName.ToLower().Contains(q)) Then
+                    FilteredLeaveTypes.Add(lt)
+                End If
+            Next
+        End Sub
+
+        Public Sub FilterStatusOptions(searchText As String)
+            If StatusFiltersList Is Nothing Then Return
+            Dim q = If(searchText, String.Empty).Trim().ToLower()
+            FilteredStatusFilters.Clear()
+            For Each opt In StatusFiltersList
+                If String.IsNullOrEmpty(q) OrElse opt.DisplayText.ToLower().Contains(q) Then
+                    FilteredStatusFilters.Add(opt)
+                End If
+            Next
+        End Sub
+
         Private Sub LoadInitialData()
             Try
-                Dim empRes = _hrService.GetEmployeesPaged(1, 1000)
+                Dim emps = _hrService.GetEmployeesPaged(1, 500, "Active").Data
                 EmployeesList.Clear()
                 FilteredEmployees.Clear()
-                For Each emp In empRes.Data
-                    EmployeesList.Add(emp)
-                    FilteredEmployees.Add(emp)
+                For Each e In emps
+                    EmployeesList.Add(e)
+                    FilteredEmployees.Add(e)
                 Next
 
-                Dim ltList = _hrService.GetLeaveTypes()
+                Dim types = _hrService.GetLeaveTypes()
                 LeaveTypesList.Clear()
-                For Each lt In ltList
-                    LeaveTypesList.Add(lt)
+                FilteredLeaveTypes.Clear()
+                For Each t In types
+                    LeaveTypesList.Add(t)
+                    FilteredLeaveTypes.Add(t)
                 Next
 
-                If LeaveTypesList.Any() AndAlso NewLeave IsNot Nothing Then
-                    NewLeave.LeaveTypeID = LeaveTypesList.First().LeaveTypeID
+                If LeaveTypesList.Any() Then
+                    If NewLeave IsNot Nothing AndAlso NewLeave.LeaveTypeID <= 0 Then
+                        NewLeave.LeaveTypeID = LeaveTypesList.First().LeaveTypeID
+                    End If
+                    _selectedLeaveType = LeaveTypesList.FirstOrDefault(Function(x) NewLeave IsNot Nothing AndAlso x.LeaveTypeID = NewLeave.LeaveTypeID)
+                    OnPropertyChanged(NameOf(SelectedLeaveType))
                 End If
+                RaiseEvent SyncDropdownsRequested(Me, EventArgs.Empty)
             Catch
             End Try
         End Sub
 
         Private Sub LoadLeaves()
             Try
-                Dim result = _hrService.GetLeavesPaged(CurrentPage, PageSize)
+                Dim statusKey As String = If(SelectedStatusFilter IsNot Nothing, SelectedStatusFilter.Key, "ALL")
+                Dim result = _hrService.GetLeavesPaged(CurrentPage, PageSize, Nothing, statusKey, HistorySearchText)
                 Leaves.Clear()
                 For Each l In result.Data
+                    l.CanApprovePermission = CanEdit
+                    l.CanDeletePermission = CanDelete
+                    l.CanPrintPermission = CanPrint
                     Leaves.Add(l)
                 Next
                 TotalRecords = result.TotalCount
                 NotifyPaginationChanged()
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "تعذر جلب سجل الإجازات")
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.HR.LeaveLoadError)
             End Try
         End Sub
 
@@ -378,18 +556,20 @@ Namespace ViewModels
         End Sub
 
         Private Sub ResetNewLeave()
+            Dim defaultType = LeaveTypesList?.FirstOrDefault()
             NewLeave = New EmployeeLeave With {
                 .LeaveID = 0,
                 .StartDate = DateTime.Today.AddDays(1),
                 .EndDate = DateTime.Today.AddDays(7),
                 .ExpectedReturnDate = DateTime.Today.AddDays(8),
                 .DaysCount = 7,
-                .Status = "Approved",
-                .Reason = String.Empty
+                .Status = "Draft",
+                .Reason = String.Empty,
+                .LeaveTypeID = If(defaultType IsNot Nothing, defaultType.LeaveTypeID, 0),
+                .LeaveTypeName = If(defaultType IsNot Nothing, defaultType.TypeName, String.Empty)
             }
-            If LeaveTypesList IsNot Nothing AndAlso LeaveTypesList.Any() Then
-                NewLeave.LeaveTypeID = LeaveTypesList.First().LeaveTypeID
-            End If
+            _selectedLeaveType = defaultType
+            OnPropertyChanged(NameOf(SelectedLeaveType))
         End Sub
 
         Public Sub ExecuteNewLeave(parameter As Object)
@@ -402,6 +582,7 @@ Namespace ViewModels
             _selectedEmployeeForLeave = Nothing
             OnPropertyChanged(NameOf(SelectedEmployeeForLeave))
             FilterEmployees(String.Empty)
+            FilterLeaveTypes(String.Empty)
 
             AccruedDays = 0
             UsedDays = 0
@@ -413,66 +594,95 @@ Namespace ViewModels
 
             NotifyStateChanged()
             RaiseEvent RequestClearDropdown()
+            RaiseEvent SyncDropdownsRequested(Me, EventArgs.Empty)
             RaiseEvent RequestExpandSidePanel()
-            RaiseEvent RequestSnackbar("📄 تم تفريغ الحقول لإضافة سجل جديد")
+            If parameter IsNot Nothing Then
+                Errors.SnapMessageService.ShowInfo(Errors.SystemMessages.HR.LeaveNewCleared, "طلب إجازة جديد")
+            End If
         End Sub
 
         Private Sub LoadSelectedLeaveDetails(leave As EmployeeLeave)
-            If leave Is Nothing Then Return
+            If leave Is Nothing OrElse _isSelectingFromHistory Then Return
+            _isSelectingFromHistory = True
+            Try
+                IsEditMode = True
 
-            IsEditMode = True
-
-            ' 1. Synchronize Employee in Dropdown
-            FilterEmployees(String.Empty)
-            Dim emp = EmployeesList.FirstOrDefault(Function(e) e.EmployeeID = leave.EmployeeID)
-            If emp Is Nothing AndAlso leave.EmployeeID > 0 Then
-                emp = _hrService.GetEmployeeById(leave.EmployeeID)
-                If emp IsNot Nothing Then
-                    EmployeesList.Add(emp)
-                    FilteredEmployees.Add(emp)
+                ' 1. Sync Employee in Dropdown
+                FilterEmployees(String.Empty)
+                Dim emp = EmployeesList.FirstOrDefault(Function(e) e.EmployeeID = leave.EmployeeID)
+                If emp Is Nothing AndAlso leave.EmployeeID > 0 Then
+                    emp = _hrService.GetEmployeeById(leave.EmployeeID)
+                    If emp IsNot Nothing Then
+                        EmployeesList.Add(emp)
+                        FilteredEmployees.Add(emp)
+                    End If
                 End If
-            End If
-            SelectedEmployeeForLeave = emp
+                _selectedEmployeeForLeave = emp
+                OnPropertyChanged(NameOf(SelectedEmployeeForLeave))
 
-            ' 2. Populate Leave Form Data for Editing
-            NewLeave = New EmployeeLeave With {
-                .LeaveID = leave.LeaveID,
-                .EmployeeID = leave.EmployeeID,
-                .EmployeeCode = leave.EmployeeCode,
-                .EmployeeName = leave.EmployeeName,
-                .Department = leave.Department,
-                .LeaveTypeID = leave.LeaveTypeID,
-                .LeaveTypeName = leave.LeaveTypeName,
-                .StartDate = leave.StartDate,
-                .EndDate = leave.EndDate,
-                .DaysCount = leave.DaysCount,
-                .Reason = leave.Reason,
-                .Status = leave.Status,
-                .ExpectedReturnDate = leave.ExpectedReturnDate,
-                .ActualReturnDate = leave.ActualReturnDate,
-                .ResumptionDate = leave.ResumptionDate,
-                .DelayDays = leave.DelayDays,
-                .ResumptionNotes = leave.ResumptionNotes,
-                .ApprovedBy = leave.ApprovedBy,
-                .CreatedAt = leave.CreatedAt
-            }
+                ' 2. Sync Leave Type
+                FilterLeaveTypes(String.Empty)
+                _selectedLeaveType = LeaveTypesList.FirstOrDefault(Function(lt) lt.LeaveTypeID = leave.LeaveTypeID)
+                OnPropertyChanged(NameOf(SelectedLeaveType))
 
-            ' 3. Populate Resumption Data
-            ResumptionActualDate = If(leave.ActualReturnDate.HasValue, leave.ActualReturnDate.Value, If(leave.ResumptionDate.HasValue, leave.ResumptionDate.Value, DateTime.Today))
-            ResumptionNotes = If(leave.ResumptionNotes, String.Empty)
-            CalculateResumptionDelay()
+                ' 3. Populate Leave Model (Triggers ShowLeaveFormView vs ShowResumptionView separation)
+                NewLeave = New EmployeeLeave With {
+                    .LeaveID = leave.LeaveID,
+                    .EmployeeID = leave.EmployeeID,
+                    .EmployeeCode = leave.EmployeeCode,
+                    .EmployeeName = leave.EmployeeName,
+                    .Department = leave.Department,
+                    .LeaveTypeID = leave.LeaveTypeID,
+                    .LeaveTypeName = leave.LeaveTypeName,
+                    .StartDate = leave.StartDate,
+                    .EndDate = leave.EndDate,
+                    .DaysCount = leave.DaysCount,
+                    .Reason = leave.Reason,
+                    .Status = leave.Status,
+                    .ExpectedReturnDate = leave.ExpectedReturnDate,
+                    .ActualReturnDate = leave.ActualReturnDate,
+                    .ResumptionDate = leave.ResumptionDate,
+                    .DelayDays = leave.DelayDays,
+                    .ResumptionNotes = leave.ResumptionNotes,
+                    .ApprovedBy = leave.ApprovedBy,
+                    .CreatedAt = leave.CreatedAt,
+                    .UserID = leave.UserID,
+                    .UserName = leave.UserName,
+                    .DeviceName = leave.DeviceName,
+                    .ApprovedAt = leave.ApprovedAt,
+                    .UpdatedAt = leave.UpdatedAt
+                }
 
-            ' 4. Load Balance
-            LoadLeaveBalance(leave.EmployeeID)
+                ' 4. Populate Resumption Fields (only visible when Approved/Completed)
+                _resumptionActualDate = If(leave.ActualReturnDate.HasValue, leave.ActualReturnDate.Value, If(leave.ResumptionDate.HasValue, leave.ResumptionDate.Value, DateTime.Today))
+                OnPropertyChanged(NameOf(ResumptionActualDate))
+                ResumptionNotes = If(leave.ResumptionNotes, String.Empty)
+                If leave.IsCompleted Then
+                    DelayDaysCount = leave.DelayDays
+                Else
+                    CalculateResumptionDelay()
+                End If
 
-            ' 5. Notify UI & Expand side panel if collapsed
-            NotifyStateChanged()
-            RaiseEvent RequestExpandSidePanel()
+                ' 5. Load Balance
+                LoadLeaveBalance(leave.EmployeeID)
+
+                ' 6. Notify UI, sync SearchableDropdown display texts & expand panel
+                NotifyStateChanged()
+                RaiseEvent SyncDropdownsRequested(Me, EventArgs.Empty)
+                RaiseEvent RequestExpandSidePanel()
+            Finally
+                _isSelectingFromHistory = False
+            End Try
         End Sub
 
         Private Sub SaveLeave(parameter As Object)
             If NewLeave Is Nothing OrElse NewLeave.EmployeeID <= 0 Then
                 Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.LeaveSelectEmployee, Errors.SystemMessages.Common.DefaultWarningTitle, "HRLeavesViewModel")
+                Return
+            End If
+
+            If NewLeave.LeaveTypeID <= 0 Then
+                Errors.SnapMessageService.ShowWarning("يرجى اختيار نوع الإجازة أولاً.", Errors.SystemMessages.Common.DefaultWarningTitle, "HRLeavesViewModel")
                 Return
             End If
 
@@ -482,6 +692,10 @@ Namespace ViewModels
             End If
 
             Dim isUpdate = (NewLeave.LeaveID > 0)
+            If isUpdate AndAlso Not NewLeave.IsDraft Then
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.LeaveAlreadyLocked, Errors.SystemMessages.Common.DefaultWarningTitle, "HRLeavesViewModel")
+                Return
+            End If
             If isUpdate AndAlso Not CanEdit Then
                 Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.LeaveNoEditPerm, Errors.SystemMessages.Common.InsufficientPermissionsTitle, "HRLeavesViewModel")
                 Return
@@ -491,38 +705,125 @@ Namespace ViewModels
                 Return
             End If
 
-            NewLeave.DaysCount = Math.Max(1, CInt((NewLeave.EndDate - NewLeave.StartDate).TotalDays) + 1)
-            NewLeave.ExpectedReturnDate = NewLeave.EndDate.AddDays(1)
-            NewLeave.ApprovedBy = If(Session.CurrentUser?.Username, "Admin")
+            NewLeave.DaysCount = Math.Max(1, CInt((NewLeave.EndDate.Date - NewLeave.StartDate.Date).TotalDays) + 1)
+            NewLeave.ExpectedReturnDate = NewLeave.EndDate.Date.AddDays(1)
+            NewLeave.Status = "Draft"
+            NewLeave.UserID = Session.CurrentUser?.UserID
+            NewLeave.UserName = If(Session.CurrentUser?.Username, "Admin")
+            NewLeave.DeviceName = Environment.MachineName
 
             Try
                 Dim savedId = _hrService.SaveLeave(NewLeave)
                 NewLeave.LeaveID = savedId
 
                 If isUpdate Then
-                    RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.LeaveUpdatedSuccess)
+                    Errors.SnapMessageService.ShowSuccess(Errors.SystemMessages.HR.LeaveUpdatedSuccess, "حفظ مسودة الإجازة")
                 Else
-                    RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.LeaveCreatedSuccess)
+                    Errors.SnapMessageService.ShowSuccess(Errors.SystemMessages.HR.LeaveCreatedSuccess, "حفظ مسودة الإجازة")
                 End If
 
                 LoadLeaves()
                 LoadLeaveBalance(NewLeave.EmployeeID)
 
-                If isUpdate Then
-                    _selectedLeave = Leaves.FirstOrDefault(Function(l) l.LeaveID = savedId)
-                    OnPropertyChanged(NameOf(SelectedLeave))
-                    NotifyStateChanged()
+                Dim savedItem = Leaves.FirstOrDefault(Function(l) l.LeaveID = savedId)
+                If savedItem IsNot Nothing Then
+                    SelectedLeave = savedItem
                 Else
-                    ExecuteNewLeave(Nothing)
+                    NotifyStateChanged()
                 End If
             Catch ex As Exception
                 Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.HR.LeaveSaveError)
             End Try
         End Sub
 
+        Private Function CanExecuteApprove(parameter As Object) As Boolean
+            Dim target = ResolveTargetLeave(parameter)
+            Return target IsNot Nothing AndAlso target.LeaveID > 0 AndAlso target.IsDraft AndAlso CanEdit
+        End Function
+
+        Private Sub ApproveLeave(parameter As Object)
+            Dim target = ResolveTargetLeave(parameter)
+            If target Is Nothing OrElse target.LeaveID <= 0 Then Return
+
+            If Not target.IsDraft Then
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.LeaveAlreadyLocked, Errors.SystemMessages.Common.DefaultWarningTitle, "HRLeavesViewModel")
+                Return
+            End If
+
+            If Not CanEdit Then
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.LeaveNoEditPerm, Errors.SystemMessages.Common.InsufficientPermissionsTitle, "HRLeavesViewModel")
+                Return
+            End If
+
+            Dim msg = $"هل أنت متأكد من الاعتماد النهائي لطلب الإجازة رقم #{target.LeaveID} للموظف ({target.EmployeeName})؟" & Environment.NewLine &
+                      "• مدة الإجازة: " & $"{target.StartDate:yyyy/MM/dd} إلى {target.EndDate:yyyy/MM/dd} ({target.DaysCount} يوم)." & Environment.NewLine &
+                      "• تنبيه: بعد الاعتماد النهائي لن يمكن تعديل بيانات الإجازة أو حذفها، وستُفعّل مباشرة في الحضور والرواتب وتظهر شاشة مباشرة العمل."
+            If Not Errors.SnapMessageService.Confirm(msg, "تأكيد الاعتماد النهائي للإجازة") Then Return
+
+            Try
+                _hrService.ApproveLeave(
+                    target.LeaveID,
+                    If(Session.CurrentUser?.Username, "Admin"),
+                    Session.CurrentUser?.UserID,
+                    Environment.MachineName)
+
+                Errors.SnapMessageService.ShowSuccess(Errors.SystemMessages.HR.LeaveApproveSuccess, "اعتماد الإجازة نهائياً")
+
+                Dim curId = target.LeaveID
+                LoadInitialData()
+                LoadLeaves()
+
+                Dim updated = Leaves.FirstOrDefault(Function(l) l.LeaveID = curId)
+                If updated IsNot Nothing Then
+                    SelectedLeave = updated
+                ElseIf NewLeave IsNot Nothing AndAlso NewLeave.LeaveID = curId Then
+                    NewLeave.Status = "Approved"
+                    NotifyStateChanged()
+                End If
+            Catch ex As Exception
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.HR.LeaveApproveError)
+            End Try
+        End Sub
+
+        Private Function CanExecuteDelete(parameter As Object) As Boolean
+            Dim target = ResolveTargetLeave(parameter)
+            Return target IsNot Nothing AndAlso target.LeaveID > 0 AndAlso target.IsDraft AndAlso CanDelete
+        End Function
+
+        Private Sub DeleteLeave(parameter As Object)
+            Dim target = ResolveTargetLeave(parameter)
+            If target Is Nothing OrElse target.LeaveID <= 0 Then Return
+
+            If Not target.IsDraft Then
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.LeaveAlreadyLocked, Errors.SystemMessages.Common.DefaultWarningTitle, "HRLeavesViewModel")
+                Return
+            End If
+
+            If Not CanDelete Then
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.Common.InsufficientPermissionsTitle, Errors.SystemMessages.Common.InsufficientPermissionsTitle, "HRLeavesViewModel")
+                Return
+            End If
+
+            If Not Errors.SnapMessageService.Confirm($"هل تريد حذف مسودة طلب الإجازة رقم #{target.LeaveID} للموظف ({target.EmployeeName}) نهائياً؟", "تأكيد حذف المسودة") Then
+                Return
+            End If
+
+            Try
+                Dim deletedId = target.LeaveID
+                _hrService.DeleteLeave(deletedId)
+                Errors.SnapMessageService.ShowSuccess(Errors.SystemMessages.HR.LeaveDeleteSuccess, "حذف المسودة")
+                LoadLeaves()
+                If NewLeave IsNot Nothing AndAlso NewLeave.LeaveID = deletedId Then
+                    ExecuteNewLeave(Nothing)
+                End If
+            Catch ex As Exception
+                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.HR.LeaveDeleteError)
+            End Try
+        End Sub
+
         Private Sub CalculateResumptionDelay()
             If SelectedLeave Is Nothing Then Return
-            Dim diff = CInt((ResumptionActualDate - SelectedLeave.ExpectedReturnDate).TotalDays)
+            Dim diff = CInt((ResumptionActualDate.Date - SelectedLeave.ExpectedReturnDate.Date).TotalDays)
             DelayDaysCount = Math.Max(0, diff)
         End Sub
 
@@ -532,15 +833,40 @@ Namespace ViewModels
                 Return
             End If
 
+            If Not SelectedLeave.IsApprovedOnly Then
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.LeaveResumptionNotApproved, Errors.SystemMessages.Common.DefaultWarningTitle, "HRLeavesViewModel")
+                Return
+            End If
+
             If Not CanEdit Then
                 Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.LeaveNoResumptionPerm, Errors.SystemMessages.Common.InsufficientPermissionsTitle, "HRLeavesViewModel")
                 Return
             End If
 
+            If ResumptionActualDate.Date < SelectedLeave.StartDate.Date Then
+                Errors.SnapMessageService.ShowWarning("تاريخ مباشرة العمل لا يمكن أن يسبق تاريخ بداية الإجازة.", Errors.SystemMessages.Common.DefaultWarningTitle, "HRLeavesViewModel")
+                Return
+            End If
+
+            Dim confirmMsg = $"هل تريد اعتماد مباشرة العمل للموظف ({SelectedLeave.EmployeeName}) عن الإجازة رقم #{SelectedLeave.LeaveID}؟" & Environment.NewLine &
+                             $"• تاريخ المباشرة الفعلي: {ResumptionActualDate:yyyy/MM/dd} | أيام التأخير: {DelayDaysCount} يوم" & Environment.NewLine &
+                             "• بعد تسجيل المباشرة ستُغلق الإجازة نهائياً وتعود حالة الموظف إلى نشط."
+            If Not Errors.SnapMessageService.Confirm(confirmMsg, "تأكيد اعتماد مباشرة العمل") Then Return
+
             Try
-                _hrService.RecordResumption(SelectedLeave.LeaveID, ResumptionActualDate, ResumptionActualDate, ResumptionNotes)
-                RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.LeaveResumptionSuccess)
+                _hrService.RecordResumption(
+                    SelectedLeave.LeaveID,
+                    ResumptionActualDate,
+                    ResumptionActualDate,
+                    ResumptionNotes,
+                    DelayDaysCount,
+                    Session.CurrentUser?.UserID,
+                    If(Session.CurrentUser?.Username, "Admin"),
+                    Environment.MachineName)
+
+                Errors.SnapMessageService.ShowSuccess(Errors.SystemMessages.HR.LeaveResumptionSuccess, "مباشرة العمل")
                 Dim curId = SelectedLeave.LeaveID
+                LoadInitialData()
                 LoadLeaves()
                 SelectedLeave = Leaves.FirstOrDefault(Function(l) l.LeaveID = curId)
             Catch ex As Exception
@@ -548,35 +874,70 @@ Namespace ViewModels
             End Try
         End Sub
 
+        Private Function CanExecutePrintLeave(parameter As Object) As Boolean
+            Dim target = ResolveTargetLeave(parameter)
+            Return target IsNot Nothing AndAlso target.LeaveID > 0 AndAlso CanPrint
+        End Function
+
         Private Sub PrintLeave(parameter As Object)
-            Dim l = If(TryCast(parameter, EmployeeLeave), SelectedLeave)
-            If l Is Nothing Then
+            Dim l = ResolveTargetLeave(parameter)
+            If l Is Nothing OrElse l.LeaveID <= 0 Then
                 Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.LeaveSelectToPrint, Errors.SystemMessages.Common.DefaultWarningTitle, "HRLeavesViewModel")
                 Return
             End If
             Dim emp = _hrService.GetEmployeeById(l.EmployeeID)
-            _printer.PrintLeaveApplication(emp, l, RemainingBalance)
+            Dim bal = _hrService.GetLeaveBalance(l.EmployeeID)
+            _printer.PrintLeaveApplication(emp, l, bal.RemainingBalance)
         End Sub
 
+        Private Function CanExecutePrintCommencement(parameter As Object) As Boolean
+            Dim target = ResolveTargetLeave(parameter)
+            Return target IsNot Nothing AndAlso target.LeaveID > 0 AndAlso target.IsCompleted AndAlso CanPrint
+        End Function
+
         Private Sub PrintCommencement(parameter As Object)
-            Dim l = If(TryCast(parameter, EmployeeLeave), SelectedLeave)
-            If l Is Nothing Then
+            Dim l = ResolveTargetLeave(parameter)
+            If l Is Nothing OrElse l.LeaveID <= 0 Then
                 Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.LeaveSelectForCommencement, Errors.SystemMessages.Common.DefaultWarningTitle, "HRLeavesViewModel")
+                Return
+            End If
+            If Not l.IsCompleted Then
+                Errors.SnapMessageService.ShowWarning("لم يتم تسجيل مباشرة العمل لهذه الإجازة بعد.", Errors.SystemMessages.Common.DefaultWarningTitle, "HRLeavesViewModel")
                 Return
             End If
             Dim emp = _hrService.GetEmployeeById(l.EmployeeID)
             _printer.PrintJobCommencement(emp, l, l.ResumptionNotes)
         End Sub
 
+        Private Function ResolveTargetLeave(parameter As Object) As EmployeeLeave
+            Dim passed = TryCast(parameter, EmployeeLeave)
+            If passed IsNot Nothing Then Return passed
+            If NewLeave IsNot Nothing AndAlso NewLeave.LeaveID > 0 Then Return NewLeave
+            Return SelectedLeave
+        End Function
+
         Private Sub NotifyStateChanged()
             OnPropertyChanged(NameOf(IsEditMode))
+            OnPropertyChanged(NameOf(ShowLeaveFormView))
+            OnPropertyChanged(NameOf(ShowResumptionView))
+            OnPropertyChanged(NameOf(IsLeaveFieldsEditable))
+            OnPropertyChanged(NameOf(IsResumptionEditable))
+            OnPropertyChanged(NameOf(IsResumptionCompletedReadOnly))
+            OnPropertyChanged(NameOf(EditorStageSummary))
+            OnPropertyChanged(NameOf(ResumptionHeaderBadge))
             OnPropertyChanged(NameOf(FormTitle))
-            OnPropertyChanged(NameOf(SaveButtonText))
-            OnPropertyChanged(NameOf(SaveButtonBackground))
+            OnPropertyChanged(NameOf(SaveButtonTag))
             OnPropertyChanged(NameOf(CanAdd))
             OnPropertyChanged(NameOf(CanEdit))
             OnPropertyChanged(NameOf(CanDelete))
             OnPropertyChanged(NameOf(CanPrint))
+            OnPropertyChanged(NameOf(CanNewVisible))
+            OnPropertyChanged(NameOf(CanSaveDraftVisible))
+            OnPropertyChanged(NameOf(CanApproveVisible))
+            OnPropertyChanged(NameOf(CanDeleteDraftVisible))
+            OnPropertyChanged(NameOf(CanPrintLeaveVisible))
+            OnPropertyChanged(NameOf(CanPrintCommencementVisible))
+            OnPropertyChanged(NameOf(CanRecordResumptionVisible))
             OnPropertyChanged(NameOf(CanSaveLeave))
             OnPropertyChanged(NameOf(CanRecordResumption))
             CommandManager.InvalidateRequerySuggested()

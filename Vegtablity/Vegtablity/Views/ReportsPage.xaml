@@ -130,7 +130,7 @@
         </Style>
     </UserControl.Resources>
 
-    <Grid Margin="14">
+    <Grid Margin="10">
         <Grid.ColumnDefinitions>
             <!-- Collapsible Sidebar Column (Auto width animated via SidebarBorder.MaxWidth) -->
             <ColumnDefinition Width="Auto"/>
@@ -143,12 +143,12 @@
         <!-- ======================================================= -->
         <Border x:Name="SidebarBorder"
                 Grid.Column="0"
-                Width="270"
-                MaxWidth="270"
-                Margin="0,0,12,0"
+                Width="235"
+                MaxWidth="235"
+                Margin="0,0,10,0"
                 ClipToBounds="True"
                 Style="{StaticResource CardBorder}"
-                Padding="10,12">
+                Padding="8,10">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
@@ -330,21 +330,23 @@
         <!-- ======================================================= -->
         <Grid Grid.Column="1">
             <Grid.RowDefinitions>
-                <!-- Row 0: Top Filter & Actions Card -->
+                <!-- Row 0: Compact Top Filter & Actions Card -->
                 <RowDefinition Height="Auto"/>
-                <!-- Row 1: Top Summary Bar (شريط الإجماليات أعلى كل تقرير) -->
+                <!-- Row 1: Toggleable Column Visibility Control Card (Hidden by default) -->
                 <RowDefinition Height="Auto"/>
-                <!-- Row 2: Custom UserControl Report Table -->
+                <!-- Row 2: Compact Summary Bar -->
+                <RowDefinition Height="Auto"/>
+                <!-- Row 3: Custom UserControl Report Table (Maximized Area) -->
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
 
             <!-- ─────────────────────────────────────────────────────── -->
-            <!-- ROW 0: TOP FILTER BAR & QUICK PRESETS & EXPORT ACTIONS  -->
+            <!-- ROW 0: COMPACT TOP FILTER BAR & QUICK PRESETS & ACTIONS -->
             <!-- ─────────────────────────────────────────────────────── -->
-            <Border Grid.Row="0" Style="{StaticResource CardBorder}" Margin="0,0,0,10" Padding="14,10">
+            <Border Grid.Row="0" Style="{StaticResource CardBorder}" Margin="0,0,0,6" Padding="10,7">
                 <StackPanel>
-                    <!-- Top Line: Expand Sidebar Button + Active Report Title + Quick Date Presets + Export Buttons -->
-                    <Grid Margin="0,0,0,10">
+                    <!-- Top Line: Expand Sidebar Button + Active Report Title + Quick Date Presets + Column Picker + Filter Toggle + Export -->
+                    <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="*"/>
@@ -356,39 +358,84 @@
                         <Button x:Name="BtnExpandSidebar"
                                 Grid.Column="0"
                                 Click="BtnToggleSidebar_Click"
-                                ToolTip="إظهار / طي القائمة الجانبية للتقارير"
+                                Tag="إظهار / طي القائمة الجانبية للتقارير"
+                                ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
                                 Style="{StaticResource PresetBtn}"
-                                Padding="10,6"
-                                Margin="0,0,10,0">
+                                Padding="8,4"
+                                Margin="0,0,8,0">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock x:Name="TxtToggleIcon" Text="☰" FontSize="13" FontWeight="Bold" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                                <TextBlock x:Name="TxtToggleLabel" Text="طي القائمة" FontSize="11.5" FontWeight="Bold" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="TxtToggleIcon" Text="☰" FontSize="12" FontWeight="Bold" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="TxtToggleLabel" Text="طي القائمة" FontSize="11" FontWeight="Bold" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
 
                         <!-- Active Report Title & Subtitle -->
                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                            <TextBlock Text="{Binding CurrentReportTitle}" FontSize="16" FontWeight="Bold" Foreground="#0F172A"/>
-                            <TextBlock Text="{Binding CurrentReportSubtitle}" FontSize="11" Foreground="#64748B" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="{Binding CurrentReportTitle}" FontSize="14.5" FontWeight="Bold" Foreground="#0F172A" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="{Binding CurrentReportSubtitle}" FontSize="10.5" Foreground="#64748B" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
 
                         <!-- Quick Date Range Presets -->
-                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0">
-                            <TextBlock Text="فترة سريعة:" VerticalAlignment="Center" FontSize="11.5" FontWeight="SemiBold" Foreground="#64748B" Margin="0,0,6,0"/>
-                            <Button Content="اليوم" Command="{Binding SetTodayRangeCommand}" Style="{StaticResource PresetBtn}"/>
-                            <Button Content="هذا الأسبوع" Command="{Binding SetWeekRangeCommand}" Style="{StaticResource PresetBtn}"/>
-                            <Button Content="هذا الشهر" Command="{Binding SetMonthRangeCommand}" Style="{StaticResource PresetBtn}"/>
-                            <Button Content="هذا العام" Command="{Binding SetYearRangeCommand}" Style="{StaticResource PresetBtn}"/>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0">
+                            <TextBlock Text="فترة سريعة:" VerticalAlignment="Center" FontSize="11" FontWeight="SemiBold" Foreground="#64748B" Margin="0,0,5,0"/>
+                            <Button Content="اليوم" Command="{Binding SetTodayRangeCommand}" Style="{StaticResource PresetBtn}" Padding="8,3" FontSize="11"/>
+                            <Button Content="الأسبوع" Command="{Binding SetWeekRangeCommand}" Style="{StaticResource PresetBtn}" Padding="8,3" FontSize="11"/>
+                            <Button Content="الشهر" Command="{Binding SetMonthRangeCommand}" Style="{StaticResource PresetBtn}" Padding="8,3" FontSize="11"/>
+                            <Button Content="العام" Command="{Binding SetYearRangeCommand}" Style="{StaticResource PresetBtn}" Padding="8,3" FontSize="11"/>
                         </StackPanel>
 
-                        <!-- Export Actions -->
+                        <!-- Actions: Columns Control + Collapse Filter Strip + Export PDF & Excel -->
                         <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
-                            <Button Content="📄 تصدير PDF" Style="{StaticResource PrimaryBtn}" Background="#E11D48" Margin="0,0,6,0" Click="BtnExportPdf_Click"/>
-                            <Button Content="📊 تصدير Excel" Style="{StaticResource PrimaryBtn}" Background="#10B981" Click="BtnExportCsv_Click"/>
+                            <Button Content="🎛️ الأعمدة"
+                                    Command="{Binding ToggleColumnPickerCommand}"
+                                    Visibility="{Binding CanShowColumnPickerButton, Converter={StaticResource BoolToVis}}"
+                                    Tag="التحكم في إظهار وإخفاء أعمدة التقرير والتصدير"
+                                    ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                    Margin="0,0,6,0"
+                                    Padding="9,4">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource PresetBtn}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsColumnPickerOpen}" Value="True">
+                                                <Setter Property="Background" Value="#2563EB"/>
+                                                <Setter Property="Foreground" Value="White"/>
+                                                <Setter Property="BorderBrush" Value="#2563EB"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+
+                            <Button Content="{Binding FilterToggleIcon}"
+                                    Command="{Binding ToggleFilterBarCommand}"
+                                    ToolTip="{Binding FilterToggleToolTip}"
+                                    Style="{StaticResource PresetBtn}"
+                                    Padding="8,4"
+                                    Margin="0,0,6,0"/>
+
+                            <Button Content="📄 PDF"
+                                    Style="{StaticResource PrimaryBtn}"
+                                    Background="#E11D48"
+                                    Padding="10,5"
+                                    FontSize="11.5"
+                                    Margin="0,0,5,0"
+                                    Tag="تصدير التقرير بصيغة PDF مع الأعمدة والتوقيعات المفعّلة"
+                                    ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                    Click="BtnExportPdf_Click"/>
+                            <Button Content="📊 Excel"
+                                    Style="{StaticResource PrimaryBtn}"
+                                    Background="#10B981"
+                                    Padding="10,5"
+                                    FontSize="11.5"
+                                    Tag="تصدير التقرير بصيغة CSV / Excel مع الأعمدة والتوقيعات المفعّلة"
+                                    ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                    Click="BtnExportCsv_Click"/>
                         </StackPanel>
                     </Grid>
 
-                    <Separator Background="#F1F5F9" Margin="0,0,0,10"/>
+                    <!-- Collapsible Filter Inputs Row -->
+                    <StackPanel Visibility="{Binding IsFilterBarExpanded, Converter={StaticResource BoolToVis}}">
+                        <Separator Background="#F1F5F9" Margin="0,7,0,7"/>
 
                     <!-- Bottom Line: Date Range Inputs + Contextual SearchableDropdowns + In-Report Search + Update Button -->
                     <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -551,6 +598,42 @@
                             </Button>
                         </StackPanel>
 
+                        <!-- Contextual Product Profit Warehouse Grouping Toggle (Tab 0) -->
+                        <StackPanel Orientation="Horizontal"
+                                    Margin="0,2,12,2"
+                                    VerticalAlignment="Center"
+                                    Visibility="{Binding ShowProductProfitGroupMode, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="نمط العرض:" VerticalAlignment="Center" Margin="0,0,6,0" FontWeight="Bold" FontSize="12" Foreground="#1E40AF"/>
+                            <Button Content="📦 مجمّع للأصناف" Command="{Binding SetProductProfitGroupModeCommand}" CommandParameter="0"
+                                    Tag="عرض إجمالي أرباح كل صنف" ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource PresetBtn}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding ProductProfitsByWarehouse}" Value="False">
+                                                <Setter Property="Background" Value="#2563EB"/>
+                                                <Setter Property="Foreground" Value="White"/>
+                                                <Setter Property="BorderBrush" Value="#2563EB"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                            <Button Content="🏬 تفصيل حسب المخازن" Command="{Binding SetProductProfitGroupModeCommand}" CommandParameter="1" Margin="0"
+                                    Tag="عرض وتقسيم أرباح كل صنف حسب كل مخزن أو فرع" ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource PresetBtn}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding ProductProfitsByWarehouse}" Value="True">
+                                                <Setter Property="Background" Value="#059669"/>
+                                                <Setter Property="Foreground" Value="White"/>
+                                                <Setter Property="BorderBrush" Value="#059669"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                        </StackPanel>
+
                         <!-- Contextual Product SearchableDropdown (Tab 7) -->
                         <StackPanel Orientation="Horizontal"
                                     Margin="0,2,12,2"
@@ -621,15 +704,26 @@
                             </StackPanel>
                         </Border>
                     </WrapPanel>
+                    </StackPanel>
                 </StackPanel>
             </Border>
 
             <!-- ─────────────────────────────────────────────────────── -->
-            <!-- ROW 1: TOP SUMMARY BAR ABOVE EVERY REPORT (شريط الإجمالي) -->
+            <!-- ROW 1: TOGGLEABLE COLUMN VISIBILITY CONTROL CARD         -->
             <!-- ─────────────────────────────────────────────────────── -->
-            <ItemsControl Grid.Row="1"
+            <controls:ReportColumnSelectorControl Grid.Row="1"
+                                                  HeaderTitle="🎛️ التحكم في أعمدة التقرير المعروضة"
+                                                  ColumnsSource="{Binding ReportColumns}"
+                                                  ShowAllCommand="{Binding ShowAllColumnsCommand}"
+                                                  CloseCommand="{Binding CloseColumnPickerCommand}"
+                                                  Visibility="{Binding IsColumnPickerOpen, Converter={StaticResource BoolToVis}}"/>
+
+            <!-- ─────────────────────────────────────────────────────── -->
+            <!-- ROW 2: COMPACT TOP SUMMARY BAR (شريط الإجمالي المختصر) -->
+            <!-- ─────────────────────────────────────────────────────── -->
+            <ItemsControl Grid.Row="2"
                           ItemsSource="{Binding SummaryMetrics}"
-                          Margin="0,0,0,10">
+                          Margin="0,0,0,6">
                 <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
                         <UniformGrid Rows="1"/>
@@ -640,9 +734,9 @@
                         <Border Background="{Binding BgColor}"
                                 BorderBrush="{Binding BorderColor}"
                                 BorderThickness="1"
-                                CornerRadius="10"
-                                Padding="14,10"
-                                Margin="4,0">
+                                CornerRadius="9"
+                                Padding="10,6"
+                                Margin="3,0">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto"/>
@@ -654,12 +748,12 @@
                                         Background="White"
                                         BorderBrush="{Binding BorderColor}"
                                         BorderThickness="1"
-                                        CornerRadius="9"
-                                        Width="40" Height="40"
-                                        Margin="0,0,12,0"
+                                        CornerRadius="8"
+                                        Width="32" Height="32"
+                                        Margin="0,0,9,0"
                                         VerticalAlignment="Center">
                                     <TextBlock Text="{Binding Icon}"
-                                               FontSize="18"
+                                               FontSize="15"
                                                HorizontalAlignment="Center"
                                                VerticalAlignment="Center"/>
                                 </Border>
@@ -667,18 +761,18 @@
                                 <!-- Metric Title, Total Value & Subtext -->
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                     <TextBlock Text="{Binding Title}"
-                                               FontSize="11.5"
+                                               FontSize="11"
                                                FontWeight="Bold"
                                                Foreground="#475569"
                                                TextTrimming="CharacterEllipsis"/>
                                     <TextBlock Text="{Binding ValueText}"
-                                               FontSize="18"
+                                               FontSize="15.5"
                                                FontWeight="ExtraBold"
                                                Foreground="{Binding AccentColor}"
-                                               Margin="0,1,0,1"
+                                               Margin="0,0,0,1"
                                                TextTrimming="CharacterEllipsis"/>
                                     <TextBlock Text="{Binding SubText}"
-                                               FontSize="10.5"
+                                               FontSize="10"
                                                FontWeight="SemiBold"
                                                Foreground="#64748B"
                                                TextTrimming="CharacterEllipsis"/>
@@ -690,9 +784,9 @@
             </ItemsControl>
 
             <!-- ─────────────────────────────────────────────────────── -->
-            <!-- ROW 2: CUSTOM USERCONTROL REPORT TABLE + PAGINATION BAR -->
+            <!-- ROW 3: CUSTOM USERCONTROL REPORT TABLE + PAGINATION BAR -->
             <!-- ─────────────────────────────────────────────────────── -->
-            <Border Grid.Row="2"
+            <Border Grid.Row="3"
                     Style="{StaticResource CardBorder}"
                     Padding="0"
                     ClipToBounds="True"
@@ -712,7 +806,7 @@
                             Background="#F8FAFC"
                             BorderBrush="#E2E8F0"
                             BorderThickness="0,0,0,2"
-                            Padding="10,10">
+                            Padding="10,8">
                         <Grid x:Name="ReportHeadersGrid" VerticalAlignment="Center"/>
                     </Border>
 
@@ -806,10 +900,10 @@
             </Border>
 
             <!-- ─────────────────────────────────────────────────────── -->
-            <!-- ROW 2 (TAB 16): DEDICATED JOURNAL DEBT AGING USERCONTROL -->
+            <!-- ROW 3 (TAB 16): DEDICATED JOURNAL DEBT AGING USERCONTROL -->
             <!-- ─────────────────────────────────────────────────────── -->
             <controls:JournalDebtAgingControl x:Name="JournalDebtAgingView"
-                                              Grid.Row="2"
+                                              Grid.Row="3"
                                               DataContext="{Binding JournalDebtAgingVM}"
                                               Visibility="{Binding DataContext.IsJournalDebtAgingTabSelected, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVis}}"/>
         </Grid>

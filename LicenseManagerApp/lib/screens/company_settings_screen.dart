@@ -30,6 +30,7 @@ class _CompanySettingsScreenState extends State<CompanySettingsScreen> {
   bool _enableTalabatIntegration = false;
   bool _enableJahezIntegration = false;
   bool _promptSendPaymentLinkOnSave = false;
+  bool _enableReportSignatures = false;
   String? _lastSyncedDb;
 
 
@@ -82,6 +83,7 @@ class _CompanySettingsScreenState extends State<CompanySettingsScreen> {
       _enableTalabatIntegration = settings['EnableTalabatIntegration'] == true || settings['EnableTalabatIntegration'] == 1 || settings['EnableTalabatIntegration'] == '1';
       _enableJahezIntegration = settings['EnableJahezIntegration'] == true || settings['EnableJahezIntegration'] == 1 || settings['EnableJahezIntegration'] == '1';
       _promptSendPaymentLinkOnSave = settings['PromptSendPaymentLinkOnSave'] == true || settings['PromptSendPaymentLinkOnSave'] == 1 || settings['PromptSendPaymentLinkOnSave'] == '1';
+      _enableReportSignatures = settings['EnableReportSignatures'] == true || settings['EnableReportSignatures'] == 1 || settings['EnableReportSignatures'] == '1';
       _deliverySystemModeController.text = settings['DeliverySystemMode']?.toString() ?? '';
 
       _lastSyncedDb = currentDb;
@@ -380,6 +382,20 @@ class _CompanySettingsScreenState extends State<CompanySettingsScreen> {
                                 value: _promptSendPaymentLinkOnSave,
                                 onChanged: (val) => setState(() => _promptSendPaymentLinkOnSave = val),
                               ),
+                              const Divider(color: Colors.white10),
+                              SwitchListTile(
+                                activeColor: Colors.teal,
+                                title: const Text(
+                                  "تفعيل التوقيعات الديناميكية في التقارير (EnableReportSignatures)",
+                                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15),
+                                ),
+                                subtitle: const Text(
+                                  "إظهار أو إخفاء كتل التوقيعات المخصصة في نهاية كافة التقارير المُصدّرة (PDF / CSV)",
+                                  style: TextStyle(color: Colors.grey, fontSize: 13),
+                                ),
+                                value: _enableReportSignatures,
+                                onChanged: (val) => setState(() => _enableReportSignatures = val),
+                              ),
                               const SizedBox(height: 12),
                               DropdownButtonFormField<String>(
                                 value: ['direct', 'temp_order'].contains(_deliverySystemModeController.text.trim())
@@ -493,6 +509,7 @@ class _CompanySettingsScreenState extends State<CompanySettingsScreen> {
                             'EnableTalabatIntegration': _enableTalabatIntegration,
                             'EnableJahezIntegration': _enableJahezIntegration,
                             'PromptSendPaymentLinkOnSave': _promptSendPaymentLinkOnSave,
+                            'EnableReportSignatures': _enableReportSignatures,
                             'DeliverySystemMode': _deliverySystemModeController.text.trim(),
                           };
 

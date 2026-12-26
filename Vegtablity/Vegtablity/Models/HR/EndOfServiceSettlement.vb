@@ -30,10 +30,19 @@ Namespace Models.HR
         Private _otherEntitlements As Decimal = 0
         Private _deductionsLoans As Decimal = 0
         Private _netSettlementAmount As Decimal = 0
-        Private _status As String = "Approved"
+        Private _status As String = "Draft"
         Private _notes As String
         Private _approvedBy As String
         Private _createdAt As DateTime = DateTime.Now
+        Private _userId As Integer?
+        Private _userName As String
+        Private _deviceName As String
+        Private _approvedAt As DateTime?
+        Private _updatedAt As DateTime?
+        Private _displayUserName As String
+        Private _canApprovePermission As Boolean = True
+        Private _canDeletePermission As Boolean = True
+        Private _canPrintPermission As Boolean = True
 
         Public Property SettlementID As Integer
             Get
@@ -42,6 +51,10 @@ Namespace Models.HR
             Set(value As Integer)
                 _settlementId = value
                 OnPropertyChanged(NameOf(SettlementID))
+                OnPropertyChanged(NameOf(IsDraft))
+                OnPropertyChanged(NameOf(CanCardApproveVisible))
+                OnPropertyChanged(NameOf(CanCardDeleteVisible))
+                OnPropertyChanged(NameOf(CanCardPrintVisible))
             End Set
         End Property
 
@@ -241,8 +254,13 @@ Namespace Models.HR
                 Return _status
             End Get
             Set(value As String)
-                _status = value
+                _status = If(String.IsNullOrWhiteSpace(value), "Draft", value)
                 OnPropertyChanged(NameOf(Status))
+                OnPropertyChanged(NameOf(IsApproved))
+                OnPropertyChanged(NameOf(IsDraft))
+                OnPropertyChanged(NameOf(IsEditable))
+                OnPropertyChanged(NameOf(CanCardApproveVisible))
+                OnPropertyChanged(NameOf(CanCardDeleteVisible))
             End Set
         End Property
 
@@ -253,6 +271,7 @@ Namespace Models.HR
             Set(value As String)
                 _notes = value
                 OnPropertyChanged(NameOf(Notes))
+                OnPropertyChanged(NameOf(HasNotes))
             End Set
         End Property
 
@@ -263,6 +282,7 @@ Namespace Models.HR
             Set(value As String)
                 _approvedBy = value
                 OnPropertyChanged(NameOf(ApprovedBy))
+                OnPropertyChanged(NameOf(CardUserDeviceText))
             End Set
         End Property
 
@@ -274,6 +294,164 @@ Namespace Models.HR
                 _createdAt = value
                 OnPropertyChanged(NameOf(CreatedAt))
             End Set
+        End Property
+
+        Public Property UserID As Integer?
+            Get
+                Return _userId
+            End Get
+            Set(value As Integer?)
+                _userId = value
+                OnPropertyChanged(NameOf(UserID))
+            End Set
+        End Property
+
+        Public Property UserName As String
+            Get
+                Return _userName
+            End Get
+            Set(value As String)
+                _userName = value
+                OnPropertyChanged(NameOf(UserName))
+                OnPropertyChanged(NameOf(CardUserDeviceText))
+            End Set
+        End Property
+
+        Public Property DeviceName As String
+            Get
+                Return _deviceName
+            End Get
+            Set(value As String)
+                _deviceName = value
+                OnPropertyChanged(NameOf(DeviceName))
+                OnPropertyChanged(NameOf(CardUserDeviceText))
+            End Set
+        End Property
+
+        Public Property ApprovedAt As DateTime?
+            Get
+                Return _approvedAt
+            End Get
+            Set(value As DateTime?)
+                _approvedAt = value
+                OnPropertyChanged(NameOf(ApprovedAt))
+            End Set
+        End Property
+
+        Public Property UpdatedAt As DateTime?
+            Get
+                Return _updatedAt
+            End Get
+            Set(value As DateTime?)
+                _updatedAt = value
+                OnPropertyChanged(NameOf(UpdatedAt))
+            End Set
+        End Property
+
+        Public Property DisplayUserName As String
+            Get
+                Return _displayUserName
+            End Get
+            Set(value As String)
+                _displayUserName = value
+                OnPropertyChanged(NameOf(DisplayUserName))
+                OnPropertyChanged(NameOf(CardUserDeviceText))
+            End Set
+        End Property
+
+        Public Property CanApprovePermission As Boolean
+            Get
+                Return _canApprovePermission
+            End Get
+            Set(value As Boolean)
+                _canApprovePermission = value
+                OnPropertyChanged(NameOf(CanCardApproveVisible))
+            End Set
+        End Property
+
+        Public Property CanDeletePermission As Boolean
+            Get
+                Return _canDeletePermission
+            End Get
+            Set(value As Boolean)
+                _canDeletePermission = value
+                OnPropertyChanged(NameOf(CanCardDeleteVisible))
+            End Set
+        End Property
+
+        Public Property CanPrintPermission As Boolean
+            Get
+                Return _canPrintPermission
+            End Get
+            Set(value As Boolean)
+                _canPrintPermission = value
+                OnPropertyChanged(NameOf(CanCardPrintVisible))
+            End Set
+        End Property
+
+        Public ReadOnly Property IsApproved As Boolean
+            Get
+                Return String.Equals(Status, "Approved", StringComparison.OrdinalIgnoreCase) OrElse
+                       String.Equals(Status, "Paid", StringComparison.OrdinalIgnoreCase)
+            End Get
+        End Property
+
+        Public ReadOnly Property IsDraft As Boolean
+            Get
+                Return SettlementID > 0 AndAlso Not IsApproved
+            End Get
+        End Property
+
+        Public ReadOnly Property IsEditable As Boolean
+            Get
+                Return Not IsApproved
+            End Get
+        End Property
+
+        Public ReadOnly Property DepartureReasonArabic As String
+            Get
+                Select Case DepartureReason
+                    Case "Resignation" : Return "استقالة"
+                    Case "Termination" : Return "إنهاء خدمة"
+                    Case "ContractExpiry" : Return "انتهاء عقد"
+                    Case "Retirement" : Return "تقاعد"
+                    Case Else : Return "تصفية"
+                End Select
+            End Get
+        End Property
+
+        Public ReadOnly Property HasNotes As Boolean
+            Get
+                Return Not String.IsNullOrWhiteSpace(Notes)
+            End Get
+        End Property
+
+        Public ReadOnly Property CardUserDeviceText As String
+            Get
+                Dim u = If(Not String.IsNullOrWhiteSpace(DisplayUserName), DisplayUserName.Trim(),
+                        If(Not String.IsNullOrWhiteSpace(UserName), UserName.Trim(),
+                        If(Not String.IsNullOrWhiteSpace(ApprovedBy), ApprovedBy.Trim(), "النظام")))
+                If String.IsNullOrWhiteSpace(DeviceName) Then Return $"👤 {u}"
+                Return $"👤 {u}  •  💻 {DeviceName.Trim()}"
+            End Get
+        End Property
+
+        Public ReadOnly Property CanCardApproveVisible As Boolean
+            Get
+                Return IsDraft AndAlso CanApprovePermission
+            End Get
+        End Property
+
+        Public ReadOnly Property CanCardDeleteVisible As Boolean
+            Get
+                Return IsDraft AndAlso CanDeletePermission
+            End Get
+        End Property
+
+        Public ReadOnly Property CanCardPrintVisible As Boolean
+            Get
+                Return SettlementID > 0 AndAlso CanPrintPermission
+            End Get
         End Property
 
         Public ReadOnly Property DurationDescription As String

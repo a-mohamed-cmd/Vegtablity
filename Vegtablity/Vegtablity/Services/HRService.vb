@@ -154,13 +154,14 @@ Namespace Services
             End Using
         End Function
 
-        Public Function GetLeavesPaged(pageNumber As Integer, pageSize As Integer, Optional employeeID As Integer? = Nothing, Optional status As String = Nothing) As (Data As List(Of EmployeeLeave), TotalCount As Integer)
+        Public Function GetLeavesPaged(pageNumber As Integer, pageSize As Integer, Optional employeeID As Integer? = Nothing, Optional status As String = Nothing, Optional searchText As String = Nothing) As (Data As List(Of EmployeeLeave), TotalCount As Integer)
             Using conn As IDbConnection = _dbHelper.GetConnection()
                 Dim p As New DynamicParameters()
                 p.Add("@PageNumber", pageNumber)
                 p.Add("@PageSize", pageSize)
                 p.Add("@EmployeeID", employeeID)
                 p.Add("@Status", status)
+                p.Add("@SearchText", searchText)
 
                 Using multi = conn.QueryMultiple(Helpers.StoredProcedures.SP_HR_LEAVE_GETALL, p, commandType:=CommandType.StoredProcedure)
                     Dim totalCount = multi.Read(Of Integer)().FirstOrDefault()
@@ -180,22 +181,48 @@ Namespace Services
                 p.Add("@EndDate", leave.EndDate)
                 p.Add("@DaysCount", leave.DaysCount)
                 p.Add("@Reason", leave.Reason)
-                p.Add("@Status", leave.Status)
+                p.Add("@Status", "Draft")
                 p.Add("@ExpectedReturnDate", leave.ExpectedReturnDate)
                 p.Add("@ApprovedBy", leave.ApprovedBy)
+                p.Add("@UserID", leave.UserID)
+                p.Add("@UserName", leave.UserName)
+                p.Add("@DeviceName", leave.DeviceName)
 
                 conn.Execute(Helpers.StoredProcedures.SP_HR_LEAVE_SAVE, p, commandType:=CommandType.StoredProcedure)
                 Return p.Get(Of Integer)("@LeaveID")
             End Using
         End Function
 
-        Public Sub RecordResumption(leaveID As Integer, actualReturnDate As DateTime, resumptionDate As DateTime, Optional notes As String = Nothing)
+        Public Sub ApproveLeave(leaveID As Integer, Optional approvedBy As String = Nothing, Optional userID As Integer? = Nothing, Optional deviceName As String = Nothing)
+            Using conn As IDbConnection = _dbHelper.GetConnection()
+                Dim p As New DynamicParameters()
+                p.Add("@LeaveID", leaveID)
+                p.Add("@ApprovedBy", approvedBy)
+                p.Add("@UserID", userID)
+                p.Add("@DeviceName", deviceName)
+                conn.Execute(Helpers.StoredProcedures.SP_HR_LEAVE_APPROVE, p, commandType:=CommandType.StoredProcedure)
+            End Using
+        End Sub
+
+        Public Sub DeleteLeave(leaveID As Integer)
+            Using conn As IDbConnection = _dbHelper.GetConnection()
+                Dim p As New DynamicParameters()
+                p.Add("@LeaveID", leaveID)
+                conn.Execute(Helpers.StoredProcedures.SP_HR_LEAVE_DELETE, p, commandType:=CommandType.StoredProcedure)
+            End Using
+        End Sub
+
+        Public Sub RecordResumption(leaveID As Integer, actualReturnDate As DateTime, resumptionDate As DateTime, Optional notes As String = Nothing, Optional delayDays As Integer? = Nothing, Optional userID As Integer? = Nothing, Optional userName As String = Nothing, Optional deviceName As String = Nothing)
             Using conn As IDbConnection = _dbHelper.GetConnection()
                 Dim p As New DynamicParameters()
                 p.Add("@LeaveID", leaveID)
                 p.Add("@ActualReturnDate", actualReturnDate)
                 p.Add("@ResumptionDate", resumptionDate)
                 p.Add("@ResumptionNotes", notes)
+                p.Add("@DelayDays", delayDays)
+                p.Add("@UserID", userID)
+                p.Add("@UserName", userName)
+                p.Add("@DeviceName", deviceName)
 
                 conn.Execute(Helpers.StoredProcedures.SP_HR_LEAVE_RECORDRESUMPTION, p, commandType:=CommandType.StoredProcedure)
             End Using
@@ -334,11 +361,16 @@ Namespace Services
         ' ============================================================
         ' 6. End of Service
         ' ============================================================
-        Public Function GetEndOfServiceSettlementsPaged(pageNumber As Integer, pageSize As Integer) As (Data As List(Of EndOfServiceSettlement), TotalCount As Integer)
+        Public Function GetEndOfServiceSettlementsPaged(pageNumber As Integer,
+                                                        pageSize As Integer,
+                                                        Optional statusFilter As String = "ALL",
+                                                        Optional searchText As String = Nothing) As (Data As List(Of EndOfServiceSettlement), TotalCount As Integer)
             Using conn As IDbConnection = _dbHelper.GetConnection()
                 Dim p As New DynamicParameters()
                 p.Add("@PageNumber", pageNumber)
                 p.Add("@PageSize", pageSize)
+                p.Add("@StatusFilter", If(String.IsNullOrWhiteSpace(statusFilter), "ALL", statusFilter.Trim()))
+                p.Add("@SearchText", If(String.IsNullOrWhiteSpace(searchText), Nothing, searchText.Trim()))
 
                 Using multi = conn.QueryMultiple(Helpers.StoredProcedures.SP_HR_ENDOFSERVICE_GETALL, p, commandType:=CommandType.StoredProcedure)
                     Dim totalCount = multi.Read(Of Integer)().FirstOrDefault()
@@ -348,7 +380,10 @@ Namespace Services
             End Using
         End Function
 
-        Public Function SaveEndOfServiceSettlement(s As EndOfServiceSettlement, Optional user As String = Nothing) As Integer
+        Public Function SaveEndOfServiceSettlement(s As EndOfServiceSettlement,
+                                                   Optional user As String = Nothing,
+                                                   Optional userId As Integer? = Nothing,
+                                                   Optional deviceName As String = Nothing) As Integer
             Using conn As IDbConnection = _dbHelper.GetConnection()
                 Dim p As New DynamicParameters()
                 p.Add("@SettlementID", s.SettlementID, dbType:=DbType.Int32, direction:=ParameterDirection.InputOutput)
@@ -367,14 +402,44 @@ Namespace Services
                 p.Add("@OtherEntitlements", s.OtherEntitlements)
                 p.Add("@DeductionsLoans", s.DeductionsLoans)
                 p.Add("@NetSettlementAmount", s.NetSettlementAmount)
-                p.Add("@Status", s.Status)
+                p.Add("@Status", "Draft")
                 p.Add("@Notes", s.Notes)
                 p.Add("@ApprovedBy", user)
+                p.Add("@UserID", userId)
+                p.Add("@UserName", user)
+                p.Add("@DeviceName", deviceName)
 
                 conn.Execute(Helpers.StoredProcedures.SP_HR_ENDOFSERVICE_SAVE, p, commandType:=CommandType.StoredProcedure)
-                Return p.Get(Of Integer)("@SettlementID")
+                Dim savedId = p.Get(Of Integer)("@SettlementID")
+                s.SettlementID = savedId
+                s.Status = "Draft"
+                Return savedId
             End Using
         End Function
+
+        Public Sub ApproveEndOfServiceSettlement(settlementId As Integer,
+                                                 Optional approvedBy As String = Nothing,
+                                                 Optional userId As Integer? = Nothing,
+                                                 Optional deviceName As String = Nothing)
+            Using conn As IDbConnection = _dbHelper.GetConnection()
+                Dim p As New DynamicParameters()
+                p.Add("@SettlementID", settlementId)
+                p.Add("@ApprovedBy", approvedBy)
+                p.Add("@UserID", userId)
+                p.Add("@DeviceName", deviceName)
+
+                conn.Execute(Helpers.StoredProcedures.SP_HR_ENDOFSERVICE_APPROVE, p, commandType:=CommandType.StoredProcedure)
+            End Using
+        End Sub
+
+        Public Sub DeleteEndOfServiceSettlement(settlementId As Integer)
+            Using conn As IDbConnection = _dbHelper.GetConnection()
+                conn.Execute(
+                    Helpers.StoredProcedures.SP_HR_ENDOFSERVICE_DELETE,
+                    New With {.SettlementID = settlementId},
+                    commandType:=CommandType.StoredProcedure)
+            End Using
+        End Sub
 
         ' ============================================================
         ' 8. Payroll Settings & Rules

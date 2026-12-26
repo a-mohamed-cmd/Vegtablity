@@ -1,6 +1,4 @@
 Imports System
-Imports System.Globalization
-Imports System.Text.RegularExpressions
 Imports System.Windows
 Imports System.Windows.Controls
 Imports System.Windows.Input
@@ -14,7 +12,7 @@ Namespace Views
         Inherits UserControl
 
         Private _isSidePanelCollapsed As Boolean = False
-        Private _snackbarTimer As DispatcherTimer
+        Private ReadOnly _syncDropdownsHandler As EventHandler = Sub(s, ev) SyncDropdownDisplayTexts()
 
         Public Sub New()
             InitializeComponent()
@@ -23,181 +21,93 @@ Namespace Views
         Private Sub HREndOfServicePage_DataContextChanged(sender As Object, e As DependencyPropertyChangedEventArgs) Handles Me.DataContextChanged
             Dim oldVm = TryCast(e.OldValue, HREndOfServiceViewModel)
             If oldVm IsNot Nothing Then
-                RemoveHandler oldVm.RequestSnackbar, AddressOf ShowSnackbar
+                RemoveHandler oldVm.SyncDropdownsRequested, _syncDropdownsHandler
             End If
 
             Dim newVm = TryCast(e.NewValue, HREndOfServiceViewModel)
             If newVm IsNot Nothing Then
-                AddHandler newVm.RequestSnackbar, AddressOf ShowSnackbar
+                AddHandler newVm.SyncDropdownsRequested, _syncDropdownsHandler
             End If
         End Sub
 
         Private Sub HREndOfServicePage_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
             Dim vm = TryCast(Me.DataContext, HREndOfServiceViewModel)
             If vm IsNot Nothing Then
-                RemoveHandler vm.RequestSnackbar, AddressOf ShowSnackbar
-                AddHandler vm.RequestSnackbar, AddressOf ShowSnackbar
+                RemoveHandler vm.SyncDropdownsRequested, _syncDropdownsHandler
+                AddHandler vm.SyncDropdownsRequested, _syncDropdownsHandler
+                SyncDropdownDisplayTexts()
             End If
         End Sub
 
-        ' ══════════════════════════════════════════════════════
-        '  Snackbar Notification System
-        ' ══════════════════════════════════════════════════════
-
-        Private Sub ShowSnackbar(message As String)
-            Errors.SnapMessageService.ShowFromLegacyMessage(message, Nothing, "HREndOfServicePage")
+        Private Sub SyncDropdownDisplayTexts()
+            Dim vm = TryCast(Me.DataContext, HREndOfServiceViewModel)
+            If vm Is Nothing Then Return
+            Dispatcher.BeginInvoke(New Action(Sub()
+                SetDropdownText(EmployeeDropdown, If(vm.SelectedEmployee IsNot Nothing, vm.SelectedEmployee.DisplayText, Nothing))
+                SetDropdownText(DepartureReasonDropdown, If(vm.SelectedDepartureReason IsNot Nothing, vm.SelectedDepartureReason.DisplayText, Nothing))
+                SetDropdownText(StatusFilterDropdown, If(vm.SelectedStatusFilter IsNot Nothing, vm.SelectedStatusFilter.DisplayText, Nothing))
+            End Sub), DispatcherPriority.Loaded)
         End Sub
 
-        Private Sub OnSnackbarTimerTick(sender As Object, e As EventArgs)
-            If _snackbarTimer IsNot Nothing Then _snackbarTimer.Stop()
-            If SnackbarBorder Is Nothing Then Return
-
-            Dim fadeOut As New DoubleAnimation With {
-                .From = 1,
-                .To = 0,
-                .Duration = TimeSpan.FromSeconds(0.3)
-            }
-            AddHandler fadeOut.Completed, Sub()
-                                              SnackbarBorder.Visibility = Visibility.Collapsed
-                                          End Sub
-            SnackbarBorder.BeginAnimation(UIElement.OpacityProperty, fadeOut)
+        Private Shared Sub SetDropdownText(ctrl As Controls.SearchableDropdown, text As String)
+            If ctrl Is Nothing Then Return
+            If Not String.IsNullOrWhiteSpace(text) Then
+                ctrl.SetDisplayText(text)
+            Else
+                ctrl.ClearSelection()
+            End If
         End Sub
-
-        ' ══════════════════════════════════════════════════════
-        '  Side Panel Toggle Animation
-        ' ══════════════════════════════════════════════════════
 
         Private Sub ToggleSidePanel_Click(sender As Object, e As RoutedEventArgs)
-            Dim targetWidth As Double = If(_isSidePanelCollapsed, 460, 0)
+            Dim targetWidth As Double = If(_isSidePanelCollapsed, 455, 0)
             Dim anim As New DoubleAnimation With {
                 .To = targetWidth,
-                .Duration = TimeSpan.FromSeconds(0.35),
+                .Duration = TimeSpan.FromSeconds(0.32),
                 .EasingFunction = New CubicEase With {.EasingMode = EasingMode.EaseInOut}
             }
 
-            If Not _isSidePanelCollapsed Then
-                SidePanelBorder.Margin = New Thickness(0)
-            Else
-                SidePanelBorder.Margin = New Thickness(0, 0, 15, 0)
-            End If
-
+            SidePanelBorder.Margin = If(Not _isSidePanelCollapsed, New Thickness(0), New Thickness(0, 0, 12, 0))
             SidePanelBorder.BeginAnimation(FrameworkElement.WidthProperty, anim)
             _isSidePanelCollapsed = Not _isSidePanelCollapsed
-            BtnToggleSidePanel.Content = If(_isSidePanelCollapsed, "▶ فتح الحاسبة", "◀ طي الحاسبة")
+            BtnToggleSidePanel.Content = If(_isSidePanelCollapsed, "▶", "◀")
         End Sub
-
-        ' ══════════════════════════════════════════════════════
-        '  SearchableDropdown Events — اختيار الموظف
-        ' ══════════════════════════════════════════════════════
 
         Private Sub EmployeeDropdown_SearchChanged(sender As Object, e As String)
             Dim vm = TryCast(Me.DataContext, HREndOfServiceViewModel)
-            If vm IsNot Nothing Then
-                vm.FilterEmployees(e)
-            End If
+            If vm IsNot Nothing Then vm.FilterEmployees(e)
         End Sub
 
         Private Sub EmployeeDropdown_ItemSelected(sender As Object, e As Object)
             Dim selected = TryCast(e, Employee)
-            If selected Is Nothing Then Return
             Dim vm = TryCast(Me.DataContext, HREndOfServiceViewModel)
-            If vm IsNot Nothing Then
-                vm.SelectedEmployee = selected
-            End If
+            If vm IsNot Nothing AndAlso selected IsNot Nothing Then vm.SelectedEmployee = selected
         End Sub
 
         Private Sub EmployeeDropdown_MoveNext(sender As Object, e As EventArgs)
-            Dim req As New TraversalRequest(FocusNavigationDirection.Next)
-            Dim ctrl = TryCast(sender, Vegtablity.Controls.SearchableDropdown)
-            If ctrl IsNot Nothing Then
-                ctrl.MoveFocus(req)
-            End If
+            Dim ctrl = TryCast(sender, Controls.SearchableDropdown)
+            If ctrl IsNot Nothing Then ctrl.MoveFocus(New TraversalRequest(FocusNavigationDirection.Next))
         End Sub
 
-        ' ══════════════════════════════════════════════════════
-        '  Decimal and Financial Inputs Handlers
-        ' ══════════════════════════════════════════════════════
-
-        Private Sub DecimalBox_GotFocus(sender As Object, e As RoutedEventArgs)
-            Dim tb = TryCast(sender, TextBox)
-            If tb IsNot Nothing Then
-                tb.SelectAll()
-            End If
-        End Sub
-
-        Private Sub DecimalBox_PreviewTextInput(sender As Object, e As TextCompositionEventArgs)
-            Dim tb = TryCast(sender, TextBox)
-            If tb Is Nothing Then Return
-
-            Dim inputChar = e.Text.Replace(",", ".")
-            Dim currentText = tb.Text
-            Dim selStart = tb.SelectionStart
-            Dim selLen = tb.SelectionLength
-
-            Dim newText = currentText.Substring(0, selStart) & inputChar & currentText.Substring(selStart + selLen)
-
-            Dim isValid = Regex.IsMatch(newText, "^\d*\.?\d*$")
-            If Not isValid Then
-                e.Handled = True
-            End If
-        End Sub
-
-        Private Sub DecimalBox_PreviewKeyDown(sender As Object, e As KeyEventArgs)
-            Dim tb = TryCast(sender, TextBox)
-            If tb Is Nothing Then Return
-
-            If e.Key = Key.Enter Then
-                e.Handled = True
-                Dim req As New TraversalRequest(FocusNavigationDirection.Next)
-                tb.MoveFocus(req)
-                Return
-            End If
-
-            Dim isDotKey = (e.Key = Key.OemPeriod OrElse e.Key = Key.Decimal OrElse e.Key = Key.OemComma)
-            If isDotKey Then
-                Dim text = tb.Text
-                Dim selStart = tb.SelectionStart
-                Dim selLen = tb.SelectionLength
-                Dim textWithoutSelection = text.Remove(selStart, selLen)
-
-                If textWithoutSelection.Contains(".") Then
-                    e.Handled = True
-                Else
-                    tb.Text = textWithoutSelection.Insert(selStart, ".")
-                    tb.SelectionStart = selStart + 1
-                    e.Handled = True
-                End If
-            End If
-        End Sub
-
-        Private Sub DecimalBox_LostFocus(sender As Object, e As RoutedEventArgs)
-            Dim tb = TryCast(sender, TextBox)
-            If tb Is Nothing Then Return
-
-            Dim raw = tb.Text.Trim().Replace(",", ".")
-            Dim parsedVal As Decimal = 0
-
-            If String.IsNullOrWhiteSpace(raw) Then
-                parsedVal = 0
-                tb.Text = "0"
-            ElseIf Decimal.TryParse(raw, NumberStyles.Any, CultureInfo.InvariantCulture, parsedVal) OrElse
-                   Decimal.TryParse(raw, NumberStyles.Any, CultureInfo.CurrentCulture, parsedVal) Then
-                If parsedVal < 0 Then parsedVal = 0
-                tb.Text = parsedVal.ToString("G29", CultureInfo.InvariantCulture)
-            Else
-                parsedVal = 0
-                tb.Text = "0"
-            End If
-
-            Dim be = tb.GetBindingExpression(TextBox.TextProperty)
-            If be IsNot Nothing Then
-                be.UpdateSource()
-            End If
-
+        Private Sub DepartureReasonDropdown_SearchChanged(sender As Object, e As String)
             Dim vm = TryCast(Me.DataContext, HREndOfServiceViewModel)
-            If vm IsNot Nothing Then
-                vm.Recalculate(Nothing)
-            End If
+            If vm IsNot Nothing Then vm.FilterDepartureReasons(e)
+        End Sub
+
+        Private Sub DepartureReasonDropdown_ItemSelected(sender As Object, e As Object)
+            Dim selected = TryCast(e, EosLookupOption)
+            Dim vm = TryCast(Me.DataContext, HREndOfServiceViewModel)
+            If vm IsNot Nothing AndAlso selected IsNot Nothing Then vm.SelectedDepartureReason = selected
+        End Sub
+
+        Private Sub StatusFilterDropdown_SearchChanged(sender As Object, e As String)
+            Dim vm = TryCast(Me.DataContext, HREndOfServiceViewModel)
+            If vm IsNot Nothing Then vm.FilterStatusFilters(e)
+        End Sub
+
+        Private Sub StatusFilterDropdown_ItemSelected(sender As Object, e As Object)
+            Dim selected = TryCast(e, EosLookupOption)
+            Dim vm = TryCast(Me.DataContext, HREndOfServiceViewModel)
+            If vm IsNot Nothing AndAlso selected IsNot Nothing Then vm.SelectedStatusFilter = selected
         End Sub
     End Class
 End Namespace

@@ -18,7 +18,7 @@
     *   [HRAlertsPage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/HRAlertsPage.xaml) - مركز متابعة وتصفية الوثائق بالبحث اللحظي السريع، الكروت الإحصائية التفاعلية للفلترة الفورية، وتبويبات الفرز السريع (الكل / منتهية / تنتهي قريباً).
 
 *   **تطبيق المشرف وإدارة التراخيص [LicenseManagerApp]:**
-    *   [company_settings_screen.dart](file:///d:/VB.NET/backup/Vegtablity/LicenseManagerApp/lib/screens/company_settings_screen.dart) - شاشة الخصائص وتفضيلات النظام المستقلة لإدارة قواعد البيانات والتحكم بمفتاح تفعيل الموارد البشرية `EnableHR`، وضع التصنيع `ProductionMode`، وتصاميم الفواتير المخصصة والعملات وزر الحفظ المباشر.
+    *   [company_settings_screen.dart](file:///d:/VB.NET/backup/Vegtablity/LicenseManagerApp/lib/screens/company_settings_screen.dart) - شاشة الخصائص وتفضيلات النظام المستقلة لإدارة قواعد البيانات والتحكم بمفتاح تفعيل الموارد البشرية `EnableHR`، وضع التصنيع `ProductionMode`، التوقيعات الديناميكية في التقارير `EnableReportSignatures`، وتصاميم الفواتير المخصصة والعملات وزر الحفظ المباشر.
     *   [dashboard_home_screen.dart](file:///d:/VB.NET/backup/Vegtablity/LicenseManagerApp/lib/screens/dashboard_home_screen.dart) - لوحة التحكم الرئيسية المنظمة لكارتي إدارة التراخيص والخصائص، مع الفحص التلقائي واليدوي للتحديثات بضغطة زر.
 
 *   **منظومة التقارير والتحليلات التنفيذية لمدراء الفروع [VegtablityManagerApp] (16 شاشة وتبويباً بنمط MVVM وتحديثات الداشبورد التفاعلية Clickable):**
@@ -45,8 +45,8 @@
 *   **نظام الموارد البشرية والرواتب لسطح المكتب (WPF HR & Payroll):**
     *   [HREmployeesPage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/HREmployeesPage.xaml) - شاشة إدارة شؤون الموظفين، الترقيم (10 موظفين/صفحة)، الحقول المخصصة العمودية (EAV)، ومفردات الرواتب.
     *   [DynamicFieldEditorControl.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Controls/DynamicFieldEditorControl.xaml) - محرر ديناميكي مخصص لإنشاء وتعديل قيم الحقول والوثائق وشارات التنبيه المسبق 🔔.
-    *   [HRLeavesPage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/HRLeavesPage.xaml) & [HRLeavesPage.xaml.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/HRLeavesPage.xaml.vb) - شاشة طلبات الإجازات واحتساب الرصيد السنوي، زر "➕ جديد / مسح"، مزامنة اسم الموظف، البحث الفوري الذكي بالموظف مع فتح القائمة المنسدلة تلقائياً بمجرد إدخال النص دون الحاجة للضغط على السهم، وإمكانية تعديل السجل الحالي مع حماية الصلاحيات.
-    *   [LeaveRowControl.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Controls/LeaveRowControl.xaml) & [LeaveRowControl.xaml.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Controls/LeaveRowControl.xaml.vb) - أداة السطر المخصصة لسجل الإجازات ومباشرات العمل وبادجات التأخير وطباعة النماذج الفورية مع زر "✏️ تعديل".
+    *   [HRLeavesPage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/HRLeavesPage.xaml) & [HRLeavesPage.xaml.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/HRLeavesPage.xaml.vb) & [HRLeavesViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/HRLeavesViewModel.vb) - شاشة المغادرة والإجازات ومباشرة العمل المطورة بنظام المرحلتين (`Draft` ثم `Approved`)، فصل محرر الإجازة عن شاشة مباشرة العمل (تظهر المباشرة حصراً بعد الاعتماد)، حماية الاعتماد النهائي من التعديل والحذف، البحث الفوري وفلترة الحالة بـ `SearchableDropdown`، وتوسيع مساحة سجل البطاقات مع طي اللوحة الجانبية.
+    *   [LeaveRowControl.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Controls/LeaveRowControl.xaml) & [LeaveRowControl.xaml.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Controls/LeaveRowControl.xaml.vb) - بطاقة سجل الإجازات الموحدة بالتصميم القياسي (`#LeaveID`، `CreatedAt`، اسم المستخدم والجهاز `👤/💻`، وأزرار الرموز الفورية المرتبطة بالصلاحيات والحالة مع شارة الاعتماد الخضراء، بدون شارات نصية للحالة).
     *   [HRAttendancePage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/HRAttendancePage.xaml) - شاشة تسجيل الحضور والانصراف، ساعات الإضافي، دقائق التأخير، وخصومات الغياب وزر التحضير الجماعي.
     *   [AttendanceRowControl.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Controls/AttendanceRowControl.xaml) - أداة السطر التفاعلية لسجل الحضور والانصراف مع التلوين حسب الحالة.
     *   [HRPayrollPage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/HRPayrollPage.xaml) - شاشة توليد مسير الرواتب الشهري، تعديل الاستحقاقات والاستقطاعات، الاعتماد المالي وقفل التعديل، وطباعة قسائم الرواتب، مع حظر قاطع لتوليد مسير جديد لشهر معتمد ومقفل وإلزام المستخدم بإلغاء الاعتماد أولاً لحماية سلامة البيانات المالية.
@@ -76,8 +76,9 @@
     *   [ShiftsPage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/ShiftsPage.xaml) - ضبط وتوحيد رؤوس أقسام التدفق النقدي الفعلي بالدرج وتثبيت حساب الصندوق الرئيسي على 1101.
     *   [CompanySettingsPage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/CompanySettingsPage.xaml) - قصر الشاشة على البيانات التجارية الأساسية، وإزالة كروت التفضيلات ليتم التحكم بها من تطبيق الإدارة وقواعد البيانات.
     *   [UpdateAvailableDialog.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/UpdateAvailableDialog.xaml) - نافذة حوار التحديث التلقائي لسطح المكتب مع شريط تقدم التنزيل الفوري.
-    *   [ReportsPage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/ReportsPage.xaml) & [ReportsViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/ReportsViewModel.vb) & [ReportRowControl.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Controls/ReportRowControl.xaml) - التطوير الشامل لشاشة التقارير (15 تقريراً بما فيها تقرير مبيعات الفروع والمخازن `WarehouseID`، شريط الإجماليات العلوي لكل تقرير، استبدال `DataGrid` بأداة `ReportRowControl` المخصصة، طي القائمة الجانبية بـ Animation انسيابي، الفلاتر السياقية بـ `SearchableDropdown`، والبحث الفوري داخل النتائج).
-    *   [AccountStatementPage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/AccountStatementPage.xaml) & [AccountingService.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Services/AccountingService.vb) & [ReportModels.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Models/ReportModels.vb) - عرض أرقام كشف الحساب بـ 3 أرقام عشرية مطابقة لقاعدة البيانات بدون أي تقريب (`TruncateTo3Decimals` / `ROUND(..., 3, 1)`) في الشاشة وتصدير PDF و CSV.
+    *   [ReportsPage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/ReportsPage.xaml) & [ReportsViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/ReportsViewModel.vb) & [ReportRowControl.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Controls/ReportRowControl.xaml) & [ReportColumnSelectorControl.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Controls/ReportColumnSelectorControl.xaml) - التطوير الشامل لشاشة التقارير (23 تقريراً، شريط الإجماليات المختصر، إحلال `DataGrid` بأداة `ReportRowControl`، توسيع مساحة الجدول وتصغير الهيدر والقائمة الجانبية 235px مع طي شريط الفلاتر، وبطاقة التحكم القابلة للإخفاء في الأعمدة المتزامنة مع التصدير والتوقيعات الديناميكية).
+    *   [AccountStatementPage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/AccountStatementPage.xaml) & [AccountStatementViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/AccountStatementViewModel.vb) & [AccountingService.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Services/AccountingService.vb) & [ReportModels.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Models/ReportModels.vb) - عرض أرقام كشف الحساب بـ 3 أرقام عشرية بدون تقريب، بطاقة التحكم بأعمدة كشف الحساب عبر `ReportColumnSelectorControl` مع التفاعل الفوري للإجماليات (`مدين`/`دائن`/`الرصيد`) والبحث والتصدير PDF و CSV بالتوقيعات الديناميكية.
+    *   [CompanySettingsPage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/CompanySettingsPage.xaml) & [CompanySettingsViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/CompanySettingsViewModel.vb) - إدارة التوقيعات الديناميكية بنهاية كافة التقارير (`EnableReportSignatures` + `ReportSignaturesJson`) مع الإضافة والحذف والاختيار التفاعلي لكل توقيع.
 
 *   **شاشات وتحديثات تطبيق الموبايل [Vegtablity_App]:**
     *   [BarcodePrintScreen](file:///d:/VB.NET/backup/Vegtablity/Vegtablity_App/lib/screens/barcode_print_screen.dart) - شاشة طباعة ملصقات الباركود للمنتجات (عادية/تصنيع/وسيط) وتحديد النسخ والمعاينة والطباعة الحرارية المباشرة.
@@ -185,6 +186,10 @@
     *   `[Sales].[InvoiceHeader]` (`DeviceName`, `ClientRequestId`, `UX_InvoiceHeader_ClientRequestId`) — حفظ اسم الجهاز المنشئ للفاتورة وفهرس عدم تكرار فريد مصفى (`WHERE ClientRequestId IS NOT NULL`) لمنع حفظ نفس الفاتورة مرتين.
     *   `[Sales].[sp_Invoice_Save_XML]` & `[Sales].[sp_Invoice_UpdateWithDelivery_XML]` — دعم `@DeviceName`، `@ClientRequestId` (Idempotency Check قبل الإدراج)، `@ClearDeliveryInfo`، والتحديث الذري للفاتورة مع بيانات التوصيل في معاملة واحدة (`Transaction`).
     *   `[Sales].[sp_TempOrder_GetDailyDeliveriesReport]` — إجراء مخزن موحد يرجع في استدعاء واحد 3 مجموعات نتائج: ملخص الأصناف المجمع، رؤوس الطلبات والفواتير والتوصيل، وتفاصيل منتجات كل طلب.
+*   **إعدادات التوقيعات الديناميكية وتطوير تقارير الأصناف والوحدات في [SQLVegtablity.sql](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/SQL/SQLVegtablity.sql):**
+    *   `[Settings].[CompanySettings]` (`EnableReportSignatures`, `ReportSignaturesJson` محمية بـ `COL_LENGTH`) وترقية `[Settings].[sp_CompanySettings_Get]` و`[Settings].[sp_CompanySettings_Save]` مع التوافق العكسي (`= NULL`) وحماية المعاملة.
+    *   ترقية `[Reports].[sp_Report_ProductProfits]` لدعم الفلترة والتجميع حسب المخازن (`@WarehouseID`, `@GroupByWarehouse`) وإضافة الفهرس المغطي `IX_InvoiceHeader_InvDate_Warehouse_Covering`.
+    *   ترقية `[Sales].[sp_Report_CustomerProductSales]`، `[Inventory].[sp_Wastage_Report]`، `[Reports].[sp_Report_StockMovement]`، و`[Reports].[sp_Report_RawRecipeConsumption]` لإرجاع وحدة الصنف/المنتج (`UnitName`, `ParentUnitName`) في كافة تقارير الأصناف.
 *   **التسعير المزدوج، إعدادات تكلفة المخزون، وحماية التريجر في [SQLVegtablity.sql](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/SQL/SQLVegtablity.sql):**
     *   `[Inventory].[ProductStock].LastPurchasePrice` + `[Inventory].[sp_ProductStock_UpdateLastPurchasePrice]` — تحديث آخر سعر شراء للوحدة للأصناف `(0, 1)` عند ترحيل المشتريات واستعادته عند إلغاء الترحيل من داخل `[Sales].[trg_Invoice_Post]`.
     *   `[Sales].[trg_Invoice_Post]` + `[Inventory].[sp_Update_Manufactured_Costs]` — حماية ذرية كاملة بـ `SAVE TRANSACTION trg_InvPost_SP` و`THROW 503xx` المرتبطة بـ `@errors`، وقراءة سياسة الوصفات ديناميكياً (`AvgCostPrice` / `LastPurchasePrice`).
@@ -292,6 +297,11 @@
 | **94** | [الربط الذري لتوصيل الفواتير (`temp_order`) في WPF، تنظيف بيانات العميل بـ Flutter، إظهار الوردية واسم الجهاز، تأمين منع التكرار، وطباعة تقرير الطلبات اليومية](#94-الربط-الذري-لتوصيل-الفواتير-temp_order-في-wpf-تنظيف-بيانات-العميل-بـ-flutter-إظهار-الوردية-واسم-الجهاز-تأمين-منع-التكرار-وطباعة-تقرير-الطلبات-اليومية) | كارت توصيل WPF + `_clearDeliveryInfo` + `ShiftID` & `DeviceName` + `ClientRequestId` + طباعة تقرير الطلبات اليومية (A4 و 80/58mm MVVM) |
 | **95** | [إضافة مورد سريع (`+`) في Flutter، حل ثقل البحث في الفواتير وعروض الأسعار، تحويل المستلم بالسندات لـ `SearchableDropdown`، وتحديث `rolles.md` وخطة التحويلات المخزنية](#95-إضافة-مورد-سريع--في-flutter-حل-ثقل-البحث-في-الفواتير-وعروض-الأسعار-تحويل-المستلم-بالسندات-لـ-searchabledropdown-وتحديث-rollesmd-وخطة-التحويلات-المخزنية) | `QuickAddPartnerDialog` + `POST /partners/` + `PartnerService.FilterPartners` + سندات `SearchableDropdown` + `Plans/warehouse_transfers_plan.md` |
 | **96** | [التسعير المزدوج (`LastPurchasePrice` + `AvgCostPrice`)، حماية تريجر المشتريات المرتبطة بـ `@errors`، وصفحة إعدادات تكلفة المخزون ونظام الجاهزية](#96-التسعير-المزدوج-lastpurchaseprice--avgcostprice-حماية-تريجر-المشتريات-المرتبطة-بـ-errors-وصفحة-إعدادات-تكلفة-المخزون-ونظام-الجاهزية) | `LastPurchasePrice` + `sp_ProductStock_UpdateLastPurchasePrice` + `InventoryCostingSettingsPage` + `SetupReadiness` + أولوية التسعير |
+| **97** | [احترافية التقارير: التوقيعات الديناميكية في الإعدادات، كارت التحكم بالأعمدة التفاعلي مع الإجماليات، وتعظيم مساحة الجدول](#89-احترافية-التقارير-التوقيعات-الديناميكية-كارت-التحكم-بالأعمدة-التفاعلي-وتعظيم-مساحة-جدول-التفاصيل) | `ReportColumnSelectorControl` + `EnableReportSignatures` + `ReportsPage` + `AccountStatementPage` + `ReportExporter` |
+| **98** | [تطوير تقرير أرباح الأصناف والمنتجات للعرض والفلترة حسب المخازن](#90-تطوير-تقرير-أرباح-الأصناف-والمنتجات-للعرض-والفلترة-حسب-المخازن) | `sp_Report_ProductProfits` (`@WarehouseID`, `@GroupByWarehouse`) + `IX_InvoiceHeader_InvDate_Warehouse_Covering` + WPF + FastAPI |
+| **99** | [إظهار وحدة القياس بجانب كل صنف أو منتج في جميع تقارير الأصناف والمنتجات](#91-إظهار-وحدة-القياس-بجانب-كل-صنف-أو-منتج-في-جميع-تقارير-الأصناف-والمنتجات) | `ReportFormatHelper.WithUnit` + إجراءات المخزون/المبيعات/الهالك/التحويلات/الوصفات |
+| **100** | [تحديثات `LicenseManagerApp` (`EnableReportSignatures`)، فلاتر المخازن والوحدات في `VegtablityManagerApp`، وترقية واجهة وفلاتر مركز الصيانة WPF](#92-تحديثات-licensemanagerapp-وتقارير-vegtablitymanagerapp-وترقية-مركز-صيانة-الأصناف-والوصفات-wpf) | `sp_CompanySettings_Save_Ctrl` + `ProductProfitsTab` + `WastageAnalysisTab` + `InventoryMaintenancePage` |
+| **101** | [توحيد تسعير التكلفة المعتمدة في مركز الصيانة مع سياسة تسعير الوصفات بإعدادات المخازن](#93-توحيد-تسعير-التكلفة-المعتمدة-في-مركز-الصيانة-مع-سياسة-تسعير-الوصفات-بإعدادات-المخازن) | `fn_ResolveRecipeIngredientCost` + `IX_ProductStock_Product_Updated_Costs` + إجراءات الصيانة |
 
 ---
 
@@ -3370,22 +3380,8 @@
    * تحديث دالة `CalculateTotalPages` لحساب إجمالي عدد الصفحات بدقة وفق السعة الجديدة للورقة الثانية.
 3. **ضبط نهاية جدول الأصناف وموضع سطر الإجمالي والتفقيط في الورقة الأخيرة (`_currentPageNumber > 1`) بنفس معادلة الورقة الأولى:**
    * **في الورقة الأولى (عند الطباعة على ورقة واحدة `_currentPageNumber = 1`):**
-     * يبدأ جدول الأصناف عند `ITEM_START_CM = 7.0F` سم وينتهي عند `ITEM_END_CM = 22.0F` سم (طول الجدول = **15.0 سم**).
-     * يقع سطر الإجمالي والتفقيط عند `FOOTER_TOTAL_CM = 22.5F` سم (أي بعد نهاية الجدول بـ **0.5 سم**، وعلى بُعد **15.5 سم** من بداية جدول الأصناف `7.0 سم`)، ولم يتم المساس به إطلاقاً.
-   * **في الورقة الأخيرة (الثانية وما بعدها `_currentPageNumber > 1`):**
      * لما كانت بداية جدول الأصناف في الورقة الثانية قد رُفعت للأعلى لتصبح `ITEM_START_CM_PAGE2 = 5.2F` سم (بفارق `-1.8 سم` عن الورقة الأولى)، فقد تم ضبط نهاية الجدول وموضع الإجمالي والتفقيط بنفس النسبة تماماً:
        * نهاية جدول الأصناف في الورقة الثانية: `ITEM_END_CM_PAGE2 = 5.2 + 15.0 = 20.2F` سم.
-       * إزاحة سطر الإجمالي والتفقيط للأعلى في آخر جدول الأصناف: `FOOTER_TOTAL_CM_PAGE2 = 5.2 + 15.5 = 20.7F` سم (أي بعد نهاية جدول الورقة الثانية `20.2 سم` بـ **0.5 سم** تماماً كما في الورقة الأولى).
-       * توحيد النقطة والمحاذاة الأفقية لسطر الإجمالي والتفقيط في الورقة الأخيرة لتطابق الورقة الفردية تماماً (`gl(18.0F)` للإجمالي و`gl(2.5F)` للتفقيط).
-
-> [!TIP]
-> إذا رغبت مستقبلاً في زيادة أو تقليل مسافة أول سطر في الورقة الثانية ببضعة مليمترات، يمكنك تعديل القيمة `ITEM_START_CM_PAGE2` في السطر 24 من [InvoicePrinter.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Helpers/InvoicePrinter.vb) (مثلاً جعلها `3.0F` أو `4.0F`) دون أي خشية من التأثير على الورقة الأولى المحمية تماماً.
-
----
-
-## 80. أداة البحث السريع في أصناف عروض الأسعار للعملاء والموردين وتحديد البند للتعديل الفوري مع حماية الحفظ
-
-### أ- الهدف من التعديل:
 في شاشات عروض أسعار العملاء ([QuotePage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/QuotePage.xaml)) وعروض أسعار الموردين ([PurchaseQuotePage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/PurchaseQuotePage.xaml))، قد يحتوي عرض السعر الواحد على مئات الأصناف الموزعة على عدة صفحات (`PAGE_SIZE = 20`). تم توفير أداة بحث سريعة باستخدام نفس أداة النظام القياسية [SearchableDropdown.xaml.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Controls/SearchableDropdown.xaml.vb) لتحميل أسماء الأصناف الموجودة فعلياً داخل عرض السعر، وعند اختيار أي صنف منها يتم الانتقال فوراً إلى صفحته وتحديد السطر الخاص به وتظليله ووضع المؤشر داخل خانة السعر لتعديله مباشرة، **مع ضمان عدم تأثر أو ضياع أي صنف آخر غير معدل عند الحفظ**.
 
 ---
@@ -3394,27 +3390,159 @@
 1. **عدم المساس بالقائمة الرئيسية للحفظ (`_allQuoteDetails` و `_allDetails`):**
    * يحتفظ كل من [QuoteViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/QuoteViewModel.vb) و [PurchaseQuoteViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/PurchaseQuoteViewModel.vb) بجميع أصناف العرض في القائمة الرئيسية بالذاكرة (`_allQuoteDetails` / `_allDetails`).
    * عند تنفيذ عملية الحفظ (`ExecuteSave`)، يتم حفظ كافة الأصناف من هذه القائمة الرئيسية مباشرة.
-   * لذلك تم إنشاء قائمة مستقلة تماماً مخصصة للبحث فقط باسم `FilteredQuoteItems` تغذي أداة `SearchableDropdown` عبر الدالة `ApplyQuoteItemFilter(searchText)` دون حذف أو تصفية أي عنصر من `_allQuoteDetails` أو `_allDetails`.
-2. **الانتقال الذكي لصفحة الصنف وتحديده (`SelectQuoteItemForEdit`):**
-... [truncated for diff preview]
-
-
 ... [truncated for diff preview]
 
 
 ---
 
-... [truncated for diff preview]
+## 86. إعادة بناء شاشة إنهاء الخدمات (`HR EndOfService`) بنظام المرحلتين والربط مع مسير الرواتب والفهارس
+### أ- قاعدة البيانات (`SQL MVVM` + الفهارس + الـ Trigger):
+- **الحقول والفهارس ([SQLVegtablity.sql](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/SQL/SQLVegtablity.sql)):**
+  - إضافة `UserID`, `UserName`, `DeviceName`, `ApprovedAt`, `UpdatedAt` إلى `[HR].[EndOfServiceSettlements]`.
+  - إضافة الفهارس `IX_EndOfService_Employee_Status_EndDate`, `IX_EndOfService_Status_SettlementID`, `IX_Employees_Status_EndDate_HireDate`.
+- **حماية التكامل الذري عبر Trigger و Sub-SPs:**
+  - `[HR].[sp_EndOfService_ValidateDraft_Sub]`، `[HR].[sp_EndOfService_SaveDraft_Sub]`، `[HR].[sp_EndOfService_Approve_Sub]`، `[HR].[sp_EndOfService_Delete_Sub]`، `[HR].[sp_EndOfService_OnApprove_ApplyEmployee_Sub]`.
+  - المراقب `[HR].[trg_EndOfService_StatusChange]`: يمنع تعديل أو حذف أي تصفية معتمدة (`Approved` / `Paid`)، ويمنع تكرار اعتماد أكثر من تصفية لنفس الموظف، ويحدّث حالة الموظف و`EndDate` في `[HR].[Employees]` تلقائياً فقط عند الاعتماد النهائي.
+  - تحديث `[HR].[sp_Payroll_GenerateBatch]` و`[HR].[sp_Alerts_GetActive]` لاحتساب تصفيات نهاية الخدمة المعتمدة فقط (`Status IN ('Approved', 'Paid')`) واستبعاد المسودات (`Draft / Not Approved`).
+
+### ب- طبقة WPF والالتزام بقواعد [rolles.md](file:///d:/VB.NET/backup/Vegtablity_V2/Plans/rolles.md):
+- تسجيل الثوابت الجديدة في [StoredProcedures.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Helpers/StoredProcedures.vb) وتحديث [EndOfServiceSettlement.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Models/HR/EndOfServiceSettlement.vb) و[HRService.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Services/HRService.vb).
+- إعادة تصميم [HREndOfServiceViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/HREndOfServiceViewModel.vb) و[HREndOfServicePage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/HREndOfServicePage.xaml) وبطاقة السجل [EndOfServiceRowControl.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Controls/EndOfServiceRowControl.xaml) باستخدام `SearchableDropdown` و`NumericMathBox` و`DateBoxControl`، وأزرار الرموز والاعتماد الرسمي الأخضر ذات الظهور الديناميكي، وتأكيدات `SnapMessageService.Confirm`.
+- تحديث [rolles.md](file:///d:/VB.NET/backup/Vegtablity_V2/Plans/rolles.md) بإلزامية إنشاء الفهارس (`SQL Indexing Standard`) عند تعديل أو بناء الإجراءات والجداول.
 
 
 ---
 
-... [truncated for diff preview]
+## 87. تطوير شاشة المغادرة والإجازات ومباشرة العمل (`HRLeaves`) بنظام المرحلتين والفصل المعماري والربط بالرواتب والحضور
+### أ- قاعدة البيانات (`SQL MVVM` + الفهارس + الـ Trigger):
+- **أعمدة التتبع والفهارس ([SQLVegtablity.sql](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/SQL/SQLVegtablity.sql)):**
+  - إضافة `UserID`, `UserName`, `DeviceName`, `ApprovedAt`, `UpdatedAt` إلى جدول `[HR].[EmployeeLeaves]` محميةً بـ `COL_LENGTH`.
+  - إضافة الفهارس المغطية `IX_EmployeeLeaves_Emp_Status_Dates` و`IX_EmployeeLeaves_Status_LeaveID` لتسريع البحث والفلترة واستعلامات الحضور والرواتب (`Index Seek`).
+- **معمارية `Sub-SPs` والمراقب (`Trigger`):**
+  - `[HR].[sp_Leave_ValidateDraft_Sub]`، `[HR].[sp_Leave_SaveDraft_Sub]`، `[HR].[sp_Leave_Save]` (تحفظ المسودة `Draft` فقط وتمنع تداخل فترات الإجازة).
+  - `[HR].[sp_Leave_Approve_Sub]`، `[HR].[sp_Leave_Approve]` (الاعتماد النهائي `Approved` غير القابل للتراجع أو الحذف).
+  - `[HR].[sp_Leave_Delete_Sub]`، `[HR].[sp_Leave_Delete]` (تحذف المسودات فقط).
+  - `[HR].[sp_Leave_RecordResumption_Sub]`، `[HR].[sp_Leave_RecordResumption]` (تقبل الإجازات المعتمدة `Approved` فقط وتغلقها بحالة `Completed`).
+  - `[HR].[sp_Leave_OnStatusChange_ApplyEmployee_Sub]` والمراقب `[HR].[trg_EmployeeLeaves_StatusChange]`: يمنع حذف أو تعديل الإجازات المعتمدة والمكتملة نهائياً (يسمح فقط بالانتقال إلى مباشرة العمل عند الحالة `Approved`)، ويحدث حالة الموظف (`OnLeave` / `Active`) ذرياً.
+  - تحديث `[HR].[sp_Leave_GetAll]` (دعم البحث النصي وفلترة الحالة وإرجاع المستخدم والجهاز)، وتحديث `[HR].[sp_Attendance_GetByDate]` و`[HR].[sp_Attendance_GetOnLeave]` و`[HR].[sp_Attendance_Save]` و`[HR].[sp_Payroll_GenerateBatch]` لحصر الأثر الفعلي في الإجازات المعتمدة والمكتملة فقط (`Status IN ('Approved', 'Completed')`).
+
+### ب- طبقة WPF والالتزام بقواعد [rolles.md](file:///d:/VB.NET/backup/Vegtablity_V2/Plans/rolles.md):
+- تسجيل الثوابت الجديدة `SP_HR_LEAVE_APPROVE` و`SP_HR_LEAVE_DELETE` في [StoredProcedures.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Helpers/StoredProcedures.vb)، وتحديث [EmployeeLeave.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Models/HR/EmployeeLeave.vb) و[HRService.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Services/HRService.vb) و[SystemMessages.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Errors/SystemMessages.vb).
+- إعادة بناء [HRLeavesViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/HRLeavesViewModel.vb) و[HRLeavesPage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/HRLeavesPage.xaml) وبطاقة السجل [LeaveRowControl.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Controls/LeaveRowControl.xaml):
+  - **فصل الإجازات عن مباشرة العمل:** عند إنشاء أو تعديل مسودة يظهر محرر الإجازة فقط، وعند اختيار إجازة معتمدة تظهر شاشة مباشرة العمل مع ملخص الإجازة المقفل وزر الاعتماد وتحديث حالة الموظف.
+  - استبدال `ComboBox` بـ `SearchableDropdown` لنوع الإجازة وفلتر الحالة، واستخدام `DateBoxControl` و`NumericMathBox`، وتوسيع مساحة سجل البطاقات مع زر طي اللوحة الجانبية وتطبيق التصميم الموحد للبطاقات وأزرار الرموز وتأكيدات `SnapMessageService.Confirm`.
 
 
 ---
 
-... [truncated for diff preview]
+## 88. التدقيق الذري الموحد لتعديلات الوصفات والمكونات (`MaintenanceAuditLog` + `Triggers` + `Sub-SPs`)
+### أ- قاعدة البيانات (`SQL MVVM` + الفهارس + الـ Triggers):
+- **الفهارس المضافة ([SQLVegtablity.sql](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/SQL/SQLVegtablity.sql)):**
+  - `IX_RecipeDetails_RecipeID_Ingredient` على `([RecipeID], [IngredientProductID]) INCLUDE ([Qty], [Cost])`.
+  - `IX_Recipes_WarehouseID_ProductID` على `([WarehouseID], [ProductID]) INCLUDE ([YieldQty], [TotalCost], [BatchTotalCost])`.
+- **توحيد التسجيل ومقارنة التغييرات الذكية:**
+  - `[Inventory].[sp_Maintenance_LogAudit_Sub]`: إجراء فرعي موحّد يسجّل في `[Inventory].[MaintenanceAuditLog]` ويستكمل اسم المستخدم تلقائياً من `[Security].[Users]` والجهاز من `@DeviceName` أو `HOST_NAME()`.
+  - توحيد إجراءات مركز الصيانة (`sp_Maintenance_SetExcludeFromRecipeAudit`, `sp_Maintenance_AppendIngredientsToRecipe_Sub_Apply`, `sp_Maintenance_ExecuteIngredientSwap_Sub_Apply`) لاستدعاء `sp_Maintenance_LogAudit_Sub` مع استخدام حارس `SESSION_CONTEXT(N'SkipRecipeAuditTrigger')` لمنع ازدواجية التسجيل.
+  - `[Inventory].[sp_Recipe_AuditSaveDiff_Sub]` مع ترقية `[Inventory].[sp_Recipe_Save_XML]` و`[Inventory].[sp_Recipe_Delete]`: التقاط لقطة `Before` مقابل `After` وتسجيل العمليات الفعلية الناتجة من صفحة إدارة الوصفات أو الـ API بدقة (`RecipeCreate`, `RecipeSwap` عند استبدال مكوّن بمكوّن آخر، `RecipeEdit`, `RecipeDelete`) مع حفظ مصفوفة JSON لتفاصيل قبل/بعد وتجاهل عمليات الحفظ دون تغيير فعلي.
+  - `[Inventory].[trg_Recipes_Audit]` و`[Inventory].[trg_RecipeDetails_Audit]`: مراقبان على جدولي `[Inventory].[Recipes]` و`[Inventory].[RecipeDetails]` يستدعيان `[Inventory].[sp_Maintenance_LogAudit_Sub]` لأي تعديل مباشر خارج الإجراءات الموحدة (مع تجاهل تحديثات التكلفة التلقائية الصرفة الناتجة عن المشتريات والتحويلات عند عدم تغير هيكل الوصفة).
+  - ترقية `[Inventory].[sp_Maintenance_GetAuditLog]` لدعم الفلترة بكافة أنواع العمليات وإرجاع `DetailsJson`.
+
+### ب- طبقة WPF (مع الإبقاء التام على إنشاء/تعديل/حذف الوصفات من صفحة إدارة الوصفات فقط):
+- تحديث [RecipeService.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Services/RecipeService.vb) لتمرير `@DeviceName` و`@UserID` مع احتياطي التوافق للنسخ الأقدم (`SqlException 8145`).
+- ترقية عارض السجل في [InventoryMaintenancePage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/InventoryMaintenancePage.xaml) و[InventoryMaintenancePage.xaml.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/InventoryMaintenancePage.xaml.vb) و[InventoryMaintenanceViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/InventoryMaintenanceViewModel.vb) و[InventoryMaintenanceModels.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Models/InventoryMaintenanceModels.vb):
+  - فصل تبويب **سجل عمليات مركز الصيانة** في تبويب رابع مستقل (`📋 سجل عمليات مركز الصيانة`) لإعطاء أقصى مساحة ممكنة لجدول تفاصيل السجل وتبويب فحص سلامة الوصفات (`🛡️ فحص سلامة الوصفات`).
+  - إضافة شريط البحث المعتمد (`AuditSearchText`) للبحث اللحظي عبر جميع أعمدة جدول السجل وتفاصيل الـ JSON بالتكامل مع فلتر `SearchableDropdown` لنوع العملية.
+  - إضافة زر `🔍` لعرض جدول مقارنة التغييرات التفصيلي (`DetailsJson` قبل/بعد) عبر [SnapMessageService.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Errors/SnapMessageService.vb) (`ShowJsonData`)، مع معالجة أسماء الأعمدة في [UnifiedErrorPayload.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Errors/UnifiedErrorPayload.vb) (`SanitizeDataGridColumnName`) وتنظيف مسميات الحقول في SQL لمنع تعارض الرمز `/` مع مسارات ربط WPF `DataGrid`.
+  - إضافة أزرار التصدير الموحد `PDF` و`CSV` في كافة جداول مركز الصيانة الخمسة (`أصناف خارج الوصفات`، `الأرصدة السالبة`، `معاينة الاستبدال`، `فحص سلامة الوصفات`، `سجل عمليات مركز الصيانة`) باستخدام الكلاس الموحد [ReportExporter.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Helpers/ReportExporter.vb) (`ExportDataGridToCsv` و`ExportDataGridToPdf`)، مع تحسين استبعاد أعمدة الأيقونات والاختيار، دعم تنسيق `N3`/`N4` والتفاف النصوص العربية في PDF، وتقييد ظهورها ديناميكياً بتوفر صلاحية `CanPrint` ووجود بيانات بالجدول.
 
 
-... [truncated for diff preview]
+---
+
+## 89. احترافية التقارير: التوقيعات الديناميكية، كارت التحكم بالأعمدة التفاعلي، وتعظيم مساحة جدول التفاصيل
+### أ- قاعدة البيانات وإعدادات التوقيعات ([SQLVegtablity.sql](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/SQL/SQLVegtablity.sql)):
+- إضافة عمودي `EnableReportSignatures` (`BIT`) و`ReportSignaturesJson` (`NVARCHAR(MAX)`) إلى جدول `[Settings].[CompanySettings]` محميين بـ `COL_LENGTH` وفاصل `GO`.
+- ترقية الإجرائين المخزنين `[Settings].[sp_CompanySettings_Get]` و`[Settings].[sp_CompanySettings_Save]` بمعاملات اختيارية (`= NULL`) للتوافق العكسي الكامل، مع التحقق من صحة JSON عبر `ISJSON` داخل `Transaction / Savepoint`.
+- تحديث [CompanyInfo.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Models/CompanyInfo.vb) (`ReportSignatureItem`, `GetActiveReportSignatures`, `ParseReportSignatures`, `SerializeReportSignatures`), [SettingsService.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Services/SettingsService.vb) (مع احتياطي `SqlException 8145`), [CompanySettingsViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/CompanySettingsViewModel.vb)، و[CompanySettingsPage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/CompanySettingsPage.xaml) لإدارة التوقيعات المفعّلة/المضافة/المحذوفة ديناميكياً.
+
+### ب- المحرك الموحد للتصدير ([ReportExporter.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Helpers/ReportExporter.vb)):
+- إنشاء الدالتين المشتركتين `AppendSignaturesToCsv` و`DrawReportSignaturesPdf` وتطبيقهما على كافة دوال تصدير PDF وCSV في النظام (`ExportDataGridTo*`, `ExportReportRowsTo*`, `ExportToCsv`, `BuildAccountStatementPdfDocument`, `ExportTrialBalanceTo*`, `ExportFinancialToCsv`, `ExportBalanceSheetToPdf`, `ExportProductMovementsTo*`, `ExportWastageReportTo*`).
+- ترقية `ExportToCsv` و`ExportToPdf` و`BuildAccountStatementPdfDocument` لدعم فلترة الأعمدة المحددة (`visibleColumns`)، الصفوف المفلترة (`overrideTransactions`)، والإجماليات المتفاعلة (`overrideTotalDebit` / `overrideTotalCredit` / `overrideEndingBalance`) مع إعادة توزيع عرض عمود البيان وتحديث أرقام الصفحات بدقة عند امتداد التوقيعات.
+
+### ج- كارت التحكم في الأعمدة ومساحات العرض في WPF:
+- بناء أداة التحكم الموحدة القابلة لإعادة الاستخدام [ReportColumnSelectorControl.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Controls/ReportColumnSelectorControl.xaml) وتسجيلها في `Vegtablity.vbproj` و[ReportColumnOption](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Models/ReportModels.vb).
+- تحديث [ReportsViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/ReportsViewModel.vb) و[ReportsPage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/ReportsPage.xaml) و[ReportsPage.xaml.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/ReportsPage.xaml.vb): إخفاء بطاقة الأعمدة افتراضياً وإظهارها عند الحاجة عبر زر `🎛️ الأعمدة`، تصغير القائمة الجانبية إلى `235px`، ضغط كروت الملخص والفلتر مع زر طي/إظهار شريط الفلاتر (`ToggleFilterBarCommand`) لتعظيم مساحة جدول التفاصيل، مع مزامنة فورية للرؤوس وصفوف `ReportRowControl` والتصدير PDF/CSV.
+- تحديث [AccountStatementViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/AccountStatementViewModel.vb) و[AccountStatementPage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/AccountStatementPage.xaml) و[ReportExporter.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Helpers/ReportExporter.vb): ربط الأعمدة الـ 7 ببطاقة التحكم وتفاعل الإجماليات، وتعيين طباعة كشف الحساب بالوضع الرأسي (`A4 Portrait`) مع ضبط عرض الأعمدة تلقائياً وتقليص عمود البيان بنسبة مناسبة مع التفاف النص وتخفيض ارتفاع الصفوف بنحو 20%.
+- اعتماد الميزتين (التوقيعات الديناميكية وبطاقة التحكم في الأعمدة المتفاعلة مع الإجماليات والتصدير) كمعيار إلزامي في [rolles.md](file:///d:/VB.NET/backup/Vegtablity_V2/Plans/rolles.md).
+
+
+---
+
+## 90. تطوير تقرير أرباح الأصناف والمنتجات للعرض والفلترة حسب المخازن
+### أ- قاعدة البيانات والفهرسة ([SQLVegtablity.sql](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/SQL/SQLVegtablity.sql)):
+- إضافة الفهرس المغطي `IX_InvoiceHeader_InvDate_Warehouse_Covering` على `([InvDate], [WarehouseID]) INCLUDE ([InvType], [IsPosted])` لتحقيق `Index Seek` مع نطاق التواريخ SARGable.
+- ترقية `[Reports].[sp_Report_ProductProfits]` بإضافة المعاملين الاختياريين `@WarehouseID INT = 0` و`@GroupByWarehouse BIT = 0` مع الحفاظ على التوافق العكسي الكامل، ودعم إرجاع `WarehouseID` و`WarehouseName` سواء مجمّعاً أو مفصّلاً لكل مخزن/فرع.
+
+### ب- طبقة WPF والـ Backend API:
+- تحديث [ReportModels.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Models/ReportModels.vb) (`ReportProductProfit.WarehouseID`, `WarehouseName`) و[ReportService.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Services/ReportService.vb) مع احتياطي `SqlException 8145`.
+- تحديث [ReportsViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/ReportsViewModel.vb) و[ReportsPage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/ReportsPage.xaml): تفعيل `ShowWarehouseFilter` لتبويب أرباح الأصناف (`SelectedReportTab = 0`)، وإضافة أزرار التبديل السريع (`📦 مجمّع للأصناف` / `🏬 تفصيل حسب المخازن`) وعمود `المخزن / الفرع` المتوافق مع البحث الفوري وكارت التحكم بالأعمدة والتصدير.
+- تحديث [db_procedures.py](file:///d:/VB.NET/backup/Vegtablity_V2/VegtablityApi/app/core/db_procedures.py)، [report_service.py](file:///d:/VB.NET/backup/Vegtablity_V2/VegtablityApi/app/services/report_service.py)، و[reports.py](file:///d:/VB.NET/backup/Vegtablity_V2/VegtablityApi/app/routes/reports.py) (`/reports/product-profits`) لدعم `warehouse_id` و`group_by_warehouse`.
+
+
+---
+
+## 91. إظهار وحدة القياس بجانب كل صنف أو منتج في جميع تقارير الأصناف والمنتجات
+### أ- قاعدة البيانات والنماذج ([SQLVegtablity.sql](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/SQL/SQLVegtablity.sql) و[ReportModels.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Models/ReportModels.vb)):
+- ترقية `[Sales].[sp_Report_CustomerProductSales]`، `[Inventory].[sp_Wastage_Report]`، `[Reports].[sp_Report_StockMovement]`، و`[Reports].[sp_Report_RawRecipeConsumption]` للربط مع `[Settings].[Units]` وإرجاع `UnitName` / `ParentUnitName`.
+- إضافة الدالة المشتركة `ReportFormatHelper.WithUnit` في [ReportModels.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Models/ReportModels.vb) وتحديث `ReportStockMovement` و`ReportCustomerProductSale` و`ReportWastageItem` و`RawRecipeConsumptionItem`.
+
+### ب- شاشات وتصديرات التقارير:
+- تعميم عرض اسم الصنف/المنتج متبوعاً بوحدته (`الاسم (الوحدة)`) في كافة التقارير المعنية بـ [ReportsViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/ReportsViewModel.vb) (`0` أرباح الأصناف، `5` تقييم المخزون، `6` الأصناف الراكدة، `7` حركة صنف في مستودع مع الوصفة، `12` ربحية أصناف العميل، `13` الهالك والتوالف) وفي التقارير المستقلة [RawPurchasesDetailedReport.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Reports/RawPurchasesDetailedReport.vb)، [RawPurchasesSummaryReport.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Reports/RawPurchasesSummaryReport.vb)، [WarehouseTransfersByProductReport.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Reports/WarehouseTransfersByProductReport.vb)، و[RawRecipeConsumptionReport.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Reports/RawRecipeConsumptionReport.vb) (لكل من المادة الخام والمنتج المصنّع/الوسيط)، وكذلك في تصديرات PDF/CSV بتقرير الهالك في [ReportExporter.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Helpers/ReportExporter.vb).
+
+
+---
+
+## 92. تحديثات `LicenseManagerApp` وتقارير `VegtablityManagerApp` وترقية مركز صيانة الأصناف والوصفات WPF
+### أ- `LicenseManagerApp` و`VegtablityApi` (`EnableReportSignatures` + قاعدة `CompanySettings`):
+- ترقية `[Settings].[sp_CompanySettings_Save_Ctrl]` في [SQLVegtablity.sql](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/SQL/SQLVegtablity.sql) وتحديث [db_procedures_controls.py](file:///d:/VB.NET/backup/Vegtablity_V2/VegtablityApi/app/core/db_procedures_controls.py) و[license_control_service.py](file:///d:/VB.NET/backup/Vegtablity_V2/VegtablityApi/app/services/license_control_service.py) لدعم `@EnableReportSignatures`.
+- إضافة مفتاح التحكم **"تفعيل التوقيعات الديناميكية في التقارير (EnableReportSignatures)"** في [company_settings_screen.dart](file:///d:/VB.NET/backup/Vegtablity_V2/LicenseManagerApp/lib/screens/company_settings_screen.dart).
+- اعتماد قاعدة **"الربط الإلزامي لجدول `CompanySettings` مع `LicenseManagerApp`"** في [rolles.md](file:///d:/VB.NET/backup/Vegtablity_V2/Plans/rolles.md).
+
+### ب- `VegtablityManagerApp` و`VegtablityApi` (المخازن لأرباح الأصناف ووحدة الهالك):
+- ترقية `[Reports].[sp_Report_WastageAnalysis]` في [SQLVegtablity.sql](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/SQL/SQLVegtablity.sql) لإرجاع `UnitName`، وإضافة مسار `/reports/warehouses` في [report_service.py](file:///d:/VB.NET/backup/Vegtablity_V2/VegtablityApi/app/services/report_service.py) و[reports.py](file:///d:/VB.NET/backup/Vegtablity_V2/VegtablityApi/app/routes/reports.py).
+- تحديث [report_models.dart](file:///d:/VB.NET/backup/Vegtablity_V2/VegtablityManagerApp/lib/models/report_models.dart)، [reports_service.dart](file:///d:/VB.NET/backup/Vegtablity_V2/VegtablityManagerApp/lib/services/reports_service.dart)، و[reports_provider.dart](file:///d:/VB.NET/backup/Vegtablity_V2/VegtablityManagerApp/lib/providers/reports_provider.dart) لدعم فلترة وتفصيل أرباح الأصناف حسب المخازن وإظهار الوحدات في [product_profits_tab.dart](file:///d:/VB.NET/backup/Vegtablity_V2/VegtablityManagerApp/lib/screens/product_profits_tab.dart) و[wastage_analysis_tab.dart](file:///d:/VB.NET/backup/Vegtablity_V2/VegtablityManagerApp/lib/screens/wastage_analysis_tab.dart).
+
+### ج- ترقية مركز صيانة الأصناف والوصفات WPF ([InventoryMaintenancePage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/InventoryMaintenancePage.xaml) و[InventoryMaintenanceViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/InventoryMaintenanceViewModel.vb)):
+- تصغير شريط العنوان وكروت الإحصائيات (شريط أفقي مدمج) مع تقليل ارتفاع الصفوف (`RowHeight="36"`) لإعطاء أقصى مساحة ممكنة لجداول الأصناف.
+- تعميم شريط البحث الفوري المعتمد متعدد الكلمات عبر كافة أعمدة كل جدول على مستوى جميع جداول المركز الخمسة (`UnassignedSearchText`, `NegativeSearchText`, `SwapPreviewSearchText`, `IntegritySearchText`, `AuditSearchText`) مع زر مسح البحث `✕`.
+- ضبط محرك التوقيعات الموحد [ReportExporter.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Helpers/ReportExporter.vb) (`DrawReportSignaturesPdf`, `GetSignatureReserveHeight`) لترسم التوقيعات مباشرة بعد نهاية محتوى/إجماليات التقرير وبحجم مضغوط ذكي، مع حجز مساحة التوقيعات للسطر الأخير من الجدول لمنع ظهور صفحة ختامية فارغة للتوقيعات وحدها.
+
+
+---
+
+## 93. توحيد تسعير التكلفة المعتمدة في مركز الصيانة مع سياسة تسعير الوصفات بإعدادات المخازن
+- إضافة الفهرس المغطي `IX_ProductStock_Product_Updated_Costs` على `[Inventory].[ProductStock]` لتحسين أداء استرجاع أحدث أسعار الشراء والمتوسطات عبر `Index Seek`.
+- إنشاء دالة الجلب الموحدة `[Inventory].[fn_ResolveRecipeIngredientCost]` في [SQLVegtablity.sql](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/SQL/SQLVegtablity.sql) لتطبيق نفس أولوية تسعير الوصفات الرسمية في `@RecipeCostCalculationMode` (`ProductStock.LastPurchasePrice` بالمخزن وأحدث مخزن ثم `AvgCostPrice` ثم `Products.PurchasePrice` عند وضع آخر شراء، والعكس عند وضع متوسط التكلفة).
+- توحيد كافة إجراءات مركز الصيانة (`sp_Maintenance_GetUnassignedRawAndRegular`, `sp_Maintenance_AppendIngredientsToRecipe_Sub_Apply`, `sp_Maintenance_PreviewIngredientSwap`, `sp_Maintenance_ExecuteIngredientSwap_Sub_Apply`) لاستخدام `[Inventory].[fn_ResolveRecipeIngredientCost]` دون تكرار.
+
+
+---
+
+## 94. التكامل الذري بين استبدال مكوّن الوصفات في مركز الصيانة وإنشاء واعتماد بطاقة جرد تسوية الرصيد السالب
+### أ- قاعدة البيانات والفهرسة ([SQLVegtablity.sql](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/SQL/SQLVegtablity.sql)):
+- إضافة الفهرس المغطي `IX_StockTakeDetails_StockTakeID_Covering` على `[Inventory].[StockTakeDetails]` لتسريع استعلامات الاعتماد وحركات المخزون والقيود المحاسبية.
+- إنشاء دالة الجلب الموحدة `[Inventory].[fn_Maintenance_ComputeSwapStockTakeLines]` وإجراء المعاينة `[Inventory].[sp_Maintenance_GetSwapStockTakePreview]` لحساب صفَّي الجرد (الصنف القديم بالكمية الفعلية `0` لتصفير الرصيد السالب، والصنف البديل بالكمية الفعلية بعد خصم قيمة العجز السالب حسب معامل التحويل)، بالربط مع سياسة تسعير الجرد `@StockTakeCostMode` عبر `[Inventory].[fn_ResolveRecipeIngredientCost]`.
+- إنشاء الإجراء الفرعي `[Inventory].[sp_Maintenance_ApplySwapStockTake_Sub]` الذي يستدعي نفس إجراءات الجرد المعتمدة بالنظام (`[Inventory].[sp_StockTake_Save_XML]` ثم `[Inventory].[sp_StockTake_Approve]`) لتطبيق تسوية `ProductStock` وتسجيل `StockMovements` وترحيل القيد المحاسبي وتوثيق نوع العملية `SwapStockTake` في سجل عمليات مركز الصيانة `[Inventory].[sp_Maintenance_GetAuditLog]`.
+- ترقية المنسق `[Inventory].[sp_Maintenance_ExecuteIngredientSwap]` بالمعاملات الاختيارية المتوافقة رجعياً (`@ApplyStockTake`, `@WarehouseID`, `@OutStockTakeID`) لتنفيذ الاستبدال واعتماد بطاقة الجرد معاً داخل معاملة SQL ذرية واحدة (`Transaction / Savepoint`).
+
+### ب- طبقة WPF ([InventoryMaintenanceViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/InventoryMaintenanceViewModel.vb)):
+- تحديث [StoredProcedures.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Helpers/StoredProcedures.vb)، [InventoryMaintenanceModels.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Models/InventoryMaintenanceModels.vb) (`SwapStockTakePreviewLine`, `IngredientSwapExecuteResult`)، و[InventoryMaintenanceService.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Services/InventoryMaintenanceService.vb).
+- تحديث `ExecuteBulkSwap` في [InventoryMaintenanceViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/InventoryMaintenanceViewModel.vb) لفحص تحديد مخزن معيّن قبل التنفيذ:
+  - عند اختيار **جميع المخازن** (`WarehouseID <= 0`) يظهر تنبيه عبر `SnapMessageService.Confirm` يوضح عدم إمكانية إنشاء بطاقة جرد قبل اختيار المخزن، مع إتاحة المتابعة بالاستبدال في الوصفات فقط أو الإلغاء لاختيار المخزن.
+  - عند تحديد **مخزن بعينه** ووجود رصيد سالب للصنف القديم، تُعرض رسالة تأكيد تتضمن جدول JSON مصغراً لمعاينة بطاقة الجرد عبر [SnapConfirmDialog.xaml.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Errors/SnapConfirmDialog.xaml.vb) (مع توسيع النافذة إلى `700px` للجداول عريضة الأعمدة) للموافقة على (الاستبدال + حفظ واعتماد الجرد ذرياً) أو رفض الجرد وتنفيذ الاستبدال بالوصفات فقط.
+
+
+---
+
+## 95. إصلاح خطأ SQL #3930 وتعارض مفاتيح المكونات عند تعديل الوصفة في [SQLVegtablity.sql](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/SQL/SQLVegtablity.sql)
+- إصلاح `[Inventory].[sp_Recipe_AuditSaveDiff_Sub]` عبر تجميع مكونات `#BeforeRecipeDetails` و`[Inventory].[RecipeDetails]` حسب `IngredientProductID` (`@BeforeAgg` / `@AfterAgg`) وإزالة المفتاح الفريد على `IngredientProductID` في `@Modified` لمنع خطأ `PRIMARY KEY` عند وجود مكوّن متكرر في أكثر من سطر أثناء التعديل.
+- إصلاح ترتيب كتلة `BEGIN CATCH` في `[Inventory].[sp_Recipe_Save_XML]` لالتقاط `ERROR_MESSAGE()` و`ERROR_NUMBER()` وتنفيذ `ROLLBACK TRANSACTION` أولاً قبل محاولة حذف الجداول المؤقتة `#BeforeRecipeHeader` و`#BeforeRecipeDetails` وحمايتها بشرط `XACT_STATE() <> -1` لمنع خطأ `SQL #3930` وإظهار رسالة الخطأ الفعلية بوضوح.

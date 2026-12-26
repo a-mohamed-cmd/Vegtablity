@@ -94,6 +94,16 @@ Namespace ViewModels
                                                                 TransferStatusFilter = parsed
                                                             End If
                                                         End Sub)
+            SetProductProfitGroupModeCommand = New RelayCommand(Sub(param)
+                                                                    Dim modeVal As Boolean = (param IsNot Nothing AndAlso param.ToString() = "1")
+                                                                    ProductProfitsByWarehouse = modeVal
+                                                                End Sub)
+
+            ReportColumns = New ObservableCollection(Of ReportColumnOption)()
+            ToggleColumnPickerCommand = New RelayCommand(Sub() IsColumnPickerOpen = Not IsColumnPickerOpen, Function() CanShowColumnPickerButton)
+            ShowAllColumnsCommand = New RelayCommand(AddressOf ExecuteShowAllColumns, Function() ReportColumns IsNot Nothing AndAlso ReportColumns.Count > 0)
+            CloseColumnPickerCommand = New RelayCommand(Sub() IsColumnPickerOpen = False)
+            ToggleFilterBarCommand = New RelayCommand(Sub() IsFilterBarExpanded = Not IsFilterBarExpanded)
 
             ' Filter options
             InitializeReportNavigation()
@@ -147,6 +157,11 @@ Namespace ViewModels
         Public Property ClearSidebarSearchCommand As ICommand
         Public Property SetDeliveryStatusCommand As ICommand
         Public Property SetTransferStatusCommand As ICommand
+        Public Property SetProductProfitGroupModeCommand As ICommand
+        Public Property ToggleColumnPickerCommand As ICommand
+        Public Property ShowAllColumnsCommand As ICommand
+        Public Property CloseColumnPickerCommand As ICommand
+        Public Property ToggleFilterBarCommand As ICommand
 
         Private _isTempOrderEnabled As Boolean
         Public Property IsTempOrderEnabled As Boolean
@@ -393,8 +408,13 @@ Namespace ViewModels
                     OnPropertyChanged(NameOf(ShowProductFilter))
                     OnPropertyChanged(NameOf(ShowDeliveryStatusFilter))
                     OnPropertyChanged(NameOf(ShowTransferStatusFilter))
+                    OnPropertyChanged(NameOf(ShowProductProfitGroupMode))
                     OnPropertyChanged(NameOf(IsJournalDebtAgingTabSelected))
                     OnPropertyChanged(NameOf(IsStandardReportTableVisible))
+                    OnPropertyChanged(NameOf(CanShowColumnPickerButton))
+                    If SelectedReportTab = 16 Then
+                        IsColumnPickerOpen = False
+                    End If
                     ApplyProductFilter("")
                     ExecuteLoadReport(Nothing) ' Auto load when switching tabs
                 End If
@@ -433,8 +453,28 @@ Namespace ViewModels
 
         Public ReadOnly Property ShowWarehouseFilter As Boolean
             Get
-                Return SelectedReportTab = 5 OrElse SelectedReportTab = 7 OrElse SelectedReportTab = 13 OrElse SelectedReportTab = 14 OrElse SelectedReportTab = 15 OrElse SelectedReportTab = 17 OrElse SelectedReportTab = 18 OrElse SelectedReportTab = 19 OrElse SelectedReportTab = 20 OrElse SelectedReportTab = 21 OrElse SelectedReportTab = 22 OrElse SelectedReportTab = 23
+                Return SelectedReportTab = 0 OrElse SelectedReportTab = 5 OrElse SelectedReportTab = 7 OrElse SelectedReportTab = 13 OrElse SelectedReportTab = 14 OrElse SelectedReportTab = 15 OrElse SelectedReportTab = 17 OrElse SelectedReportTab = 18 OrElse SelectedReportTab = 19 OrElse SelectedReportTab = 20 OrElse SelectedReportTab = 21 OrElse SelectedReportTab = 22 OrElse SelectedReportTab = 23
             End Get
+        End Property
+
+        Public ReadOnly Property ShowProductProfitGroupMode As Boolean
+            Get
+                Return SelectedReportTab = 0
+            End Get
+        End Property
+
+        Private _productProfitsByWarehouse As Boolean = False
+        Public Property ProductProfitsByWarehouse As Boolean
+            Get
+                Return _productProfitsByWarehouse
+            End Get
+            Set(value As Boolean)
+                If SetProperty(_productProfitsByWarehouse, value) Then
+                    If SelectedReportTab = 0 Then
+                        ExecuteLoadReport(Nothing)
+                    End If
+                End If
+            End Set
         End Property
 
         Public ReadOnly Property WarehouseFilterLabel As String
@@ -873,6 +913,62 @@ Namespace ViewModels
 
         Private _allConvertedRows As New List(Of ReportRowItem)()
         Private _filteredConvertedRows As New List(Of ReportRowItem)()
+        Private _masterHeaders As New List(Of ReportColumnHeader)()
+        Private _lastColumnsTabIndex As Integer = -1
+        Private _isApplyingColumnVisibility As Boolean = False
+
+        Private _reportColumns As ObservableCollection(Of ReportColumnOption)
+        Public Property ReportColumns As ObservableCollection(Of ReportColumnOption)
+            Get
+                Return _reportColumns
+            End Get
+            Set(value As ObservableCollection(Of ReportColumnOption))
+                If SetProperty(_reportColumns, value) Then
+                    OnPropertyChanged(NameOf(CanShowColumnPickerButton))
+                End If
+            End Set
+        End Property
+
+        Private _isColumnPickerOpen As Boolean = False
+        Public Property IsColumnPickerOpen As Boolean
+            Get
+                Return _isColumnPickerOpen
+            End Get
+            Set(value As Boolean)
+                SetProperty(_isColumnPickerOpen, value)
+            End Set
+        End Property
+
+        Private _isFilterBarExpanded As Boolean = True
+        Public Property IsFilterBarExpanded As Boolean
+            Get
+                Return _isFilterBarExpanded
+            End Get
+            Set(value As Boolean)
+                If SetProperty(_isFilterBarExpanded, value) Then
+                    OnPropertyChanged(NameOf(FilterToggleIcon))
+                    OnPropertyChanged(NameOf(FilterToggleToolTip))
+                End If
+            End Set
+        End Property
+
+        Public ReadOnly Property FilterToggleIcon As String
+            Get
+                Return If(IsFilterBarExpanded, "🔼", "🔽")
+            End Get
+        End Property
+
+        Public ReadOnly Property FilterToggleToolTip As String
+            Get
+                Return If(IsFilterBarExpanded, "إخفاء شريط الفلاتر لإعطاء مساحة أكبر للجدول", "إظهار شريط الفلاتر")
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowColumnPickerButton As Boolean
+            Get
+                Return IsStandardReportTableVisible AndAlso ReportColumns IsNot Nothing AndAlso ReportColumns.Count > 0
+            End Get
+        End Property
 
         Public ReadOnly Property AllFilteredRowsForExport As List(Of ReportRowItem)
             Get
@@ -923,6 +1019,7 @@ Namespace ViewModels
         ' Pagination Logic (Client-Side)
         ' =======================================================
         Public Event ReportLoaded As EventHandler
+        Public Event ColumnsChanged As EventHandler
         Private _allReportData As New List(Of Object)()
         Private ReadOnly PAGE_SIZE As Integer = 30
         Private _reportPage As Integer = 0
@@ -1000,7 +1097,15 @@ Namespace ViewModels
 
                 CurrentReportRows.Clear()
                 For Each r In pageRows
-                    CurrentReportRows.Add(r)
+                    ' Fresh wrapper instance ensures Virtualized ReportRowControl always fires DataContextChanged when columns toggle
+                    CurrentReportRows.Add(New ReportRowItem() With {
+                        .RowNumber = r.RowNumber,
+                        .IsEvenRow = r.IsEvenRow,
+                        .RawItem = r.RawItem,
+                        .SearchableText = r.SearchableText,
+                        .AllCells = r.AllCells,
+                        .Cells = r.Cells
+                    })
                 Next
 
                 ' Also keep typed collections synced for any legacy consumers
@@ -1121,8 +1226,14 @@ Namespace ViewModels
                 Select Case SelectedReportTab
                     Case 0 ' أرباح المنتجات
                         CurrentReportTitle = "📦 تقرير أرباح الأصناف والمنتجات"
-                        CurrentReportSubtitle = $"تحليل الإيرادات والتكلفة وهامش الربح لكل صنف من {SelectedStartDate:yyyy/MM/dd} إلى {SelectedEndDate:yyyy/MM/dd}"
-                        Dim data = _reportService.GetProductProfits(SelectedStartDate, SelectedEndDate, "ProfitDesc")
+                        Dim whLabel As String = "جميع الفروع والمخازن"
+                        If SelectedWarehouseID > 0 Then
+                            Dim foundWh = _allWarehouses.FirstOrDefault(Function(w) w.WarehouseID = SelectedWarehouseID)
+                            If foundWh IsNot Nothing Then whLabel = foundWh.WarehouseName
+                        End If
+                        Dim modeLabel As String = If(ProductProfitsByWarehouse, "تفصيل حسب المخازن", "تجميع إجمالي")
+                        CurrentReportSubtitle = $"المخزن: {whLabel} ({modeLabel}) | من {SelectedStartDate:yyyy/MM/dd} إلى {SelectedEndDate:yyyy/MM/dd}"
+                        Dim data = _reportService.GetProductProfits(SelectedStartDate, SelectedEndDate, "ProfitDesc", SelectedWarehouseID, ProductProfitsByWarehouse)
                         TotalNetProfit = 0
                         For Each item In data
                             _allReportData.Add(item)
@@ -1184,11 +1295,14 @@ Namespace ViewModels
 
                     Case 7 ' حركة مستودع (الصنف)
                         CurrentReportTitle = "🔄 كارت حركة صنف في مستودع"
-                        CurrentReportSubtitle = $"تتبع حركات الوارد والمنصرف والرصيد التراكمي للصنف"
                         If SelectedProductID = 0 Then
                             If Products.Count > 0 Then SelectedProductID = Products(0).ProductID
                         End If
+                        Dim selectedProdObj = _allProducts.FirstOrDefault(Function(pr) pr.ProductID = SelectedProductID)
                         Dim data = _reportService.GetStockMovement(SelectedProductID, SelectedWarehouseID, SelectedStartDate, SelectedEndDate)
+                        Dim firstUnit As String = data.FirstOrDefault()?.UnitName
+                        Dim prodSubLabel As String = If(selectedProdObj IsNot Nothing, ReportFormatHelper.WithUnit(selectedProdObj.ProductName, firstUnit), "")
+                        CurrentReportSubtitle = If(Not String.IsNullOrWhiteSpace(prodSubLabel), $"الصنف: {prodSubLabel} | تتبع حركات الوارد والمنصرف والرصيد التراكمي", "تتبع حركات الوارد والمنصرف والرصيد التراكمي للصنف")
                         For Each item In data
                             _allReportData.Add(item)
                         Next
@@ -1394,11 +1508,13 @@ Namespace ViewModels
             Select Case SelectedReportTab
                 Case 0 ' أرباح الأصناف
                     Dim list = items.OfType(Of ReportProductProfit)().ToList()
+                    Dim distinctProducts = list.Select(Function(x) x.ProductID).Distinct().Count()
                     Dim totalQty = list.Sum(Function(x) x.TotalQtySold)
                     Dim totalRev = list.Sum(Function(x) x.TotalRevenue)
                     Dim totalCost = list.Sum(Function(x) x.TotalCost)
                     Dim netProf = list.Sum(Function(x) x.NetProfit)
-                    SummaryMetrics.Add(CreateMetric("عدد الأصناف المباعة", $"{list.Count:N0} صنف", $"إجمالي الكميات: {totalQty:N2}", "📦", "#2563EB", "#EFF6FF", "#BFDBFE"))
+                    Dim countSubText As String = If(list.Count > distinctProducts, $"إجمالي الكميات: {totalQty:N2} | {list.Count:N0} سجل بالمخازن", $"إجمالي الكميات: {totalQty:N2}")
+                    SummaryMetrics.Add(CreateMetric("عدد الأصناف المباعة", $"{distinctProducts:N0} صنف", countSubText, "📦", "#2563EB", "#EFF6FF", "#BFDBFE"))
                     SummaryMetrics.Add(CreateMetric("إجمالي إيرادات المبيعات", $"{totalRev:N2}", "قيمة المبيعات", "💰", "#0284C7", "#F0F9FF", "#BAE6FD"))
                     SummaryMetrics.Add(CreateMetric("إجمالي التكلفة", $"{totalCost:N2}", "تكلفة البضاعة المباعة", "📉", "#D97706", "#FFFBEB", "#FDE68A"))
                     SummaryMetrics.Add(CreateMetric("صافي أرباح الأصناف", $"{netProf:N2}", If(totalRev > 0, $"نسبة الربح: {(netProf / totalRev) * 100:N1}%", "0%"), "✨", "#10B981", "#ECFDF5", "#A7F3D0"))
@@ -1624,24 +1740,32 @@ Namespace ViewModels
 
             Select Case SelectedReportTab
                 Case 0 ' أرباح الأصناف
-                    AddHeader("الباركود", 1.1)
-                    AddHeader("اسم الصنف", 2.2)
+                    AddHeader("الباركود", 1.0)
+                    AddHeader("اسم الصنف", 2.0)
+                    AddHeader("المخزن / الفرع", 1.3)
                     AddHeader("الكمية المباعة", 1.0)
-                    AddHeader("إجمالي الإيرادات", 1.2)
-                    AddHeader("إجمالي التكلفة", 1.2)
+                    AddHeader("إجمالي الإيرادات", 1.15)
+                    AddHeader("إجمالي التكلفة", 1.15)
                     AddHeader("صافي الربح", 1.2, True, "#10B981")
-                    AddHeader("هامش الربح %", 1.0)
+                    AddHeader("هامش الربح %", 0.95)
 
                     Dim idx As Integer = 1
                     For Each item In _allReportData.OfType(Of ReportProductProfit)()
-                        Dim row As New ReportRowItem() With {.RowNumber = idx, .IsEvenRow = (idx Mod 2 = 0), .RawItem = item, .SearchableText = $"{item.Barcode} {item.ProductName}"}
-                        row.Cells.Add(CreateCell(If(String.IsNullOrEmpty(item.Barcode), "-", item.Barcode), 1.1, "#475569"))
-                        row.Cells.Add(CreateCell(item.ProductName, 2.2, "#0F172A", True))
-                        row.Cells.Add(CreateCell(item.TotalQtySold.ToString("N2"), 1.0, "#1E293B", True, "Center"))
-                        row.Cells.Add(CreateCell(item.TotalRevenue.ToString("N2"), 1.2, "#0284C7", True))
-                        row.Cells.Add(CreateCell(item.TotalCost.ToString("N2"), 1.2, "#64748B"))
+                        Dim whDisplay As String = If(String.IsNullOrWhiteSpace(item.WarehouseName), "جميع الفروع والمخازن", item.WarehouseName)
+                        Dim row As New ReportRowItem() With {
+                            .RowNumber = idx,
+                            .IsEvenRow = (idx Mod 2 = 0),
+                            .RawItem = item,
+                            .SearchableText = $"{item.Barcode} {item.ProductName} {item.UnitName} {whDisplay}"
+                        }
+                        row.Cells.Add(CreateCell(If(String.IsNullOrEmpty(item.Barcode), "-", item.Barcode), 1.0, "#475569"))
+                        row.Cells.Add(CreateCell(ReportFormatHelper.WithUnit(item.ProductName, item.UnitName), 2.0, "#0F172A", True))
+                        row.Cells.Add(CreateBadgeCell(whDisplay, 1.3, "#1D4ED8", "#EFF6FF", "#BFDBFE"))
+                        row.Cells.Add(CreateCell(item.TotalQtySold.ToString("N2"), 1.0, "#1E293B", True, "Center", item.UnitName))
+                        row.Cells.Add(CreateCell(item.TotalRevenue.ToString("N2"), 1.15, "#0284C7", True))
+                        row.Cells.Add(CreateCell(item.TotalCost.ToString("N2"), 1.15, "#64748B"))
                         row.Cells.Add(CreateProfitBadgeCell(item.NetProfit, 1.2))
-                        row.Cells.Add(CreateBadgeCell($"{item.ProfitMarginPercent:N1}%", 1.0, If(item.ProfitMarginPercent >= 0, "#0369A1", "#B91C1C"), If(item.ProfitMarginPercent >= 0, "#E0F2FE", "#FEE2E2"), If(item.ProfitMarginPercent >= 0, "#BAE6FD", "#FECACA")))
+                        row.Cells.Add(CreateBadgeCell($"{item.ProfitMarginPercent:N1}%", 0.95, If(item.ProfitMarginPercent >= 0, "#0369A1", "#B91C1C"), If(item.ProfitMarginPercent >= 0, "#E0F2FE", "#FEE2E2"), If(item.ProfitMarginPercent >= 0, "#BAE6FD", "#FECACA")))
                         _allConvertedRows.Add(row)
                         idx += 1
                     Next
@@ -1758,10 +1882,10 @@ Namespace ViewModels
 
                     Dim idx As Integer = 1
                     For Each item In _allReportData.OfType(Of ReportInventoryValuation)()
-                        Dim row As New ReportRowItem() With {.RowNumber = idx, .IsEvenRow = (idx Mod 2 = 0), .RawItem = item, .SearchableText = $"{item.WarehouseName} {item.Barcode} {item.ProductName} {item.CategoryName}"}
+                        Dim row As New ReportRowItem() With {.RowNumber = idx, .IsEvenRow = (idx Mod 2 = 0), .RawItem = item, .SearchableText = $"{item.WarehouseName} {item.Barcode} {item.ProductName} {item.UnitName} {item.CategoryName}"}
                         row.Cells.Add(CreateBadgeCell(item.WarehouseName, 1.4, "#1E40AF", "#EFF6FF", "#BFDBFE"))
                         row.Cells.Add(CreateCell(If(String.IsNullOrEmpty(item.Barcode), "-", item.Barcode), 1.1, "#475569"))
-                        row.Cells.Add(CreateCell(item.ProductName, 2.0, "#0F172A", True))
+                        row.Cells.Add(CreateCell(ReportFormatHelper.WithUnit(item.ProductName, item.UnitName), 2.0, "#0F172A", True))
                         row.Cells.Add(CreateCell(item.CategoryName, 1.2, "#475569"))
                         row.Cells.Add(CreateCell(item.UnitName, 0.9, "#64748B", False, "Center"))
                         row.Cells.Add(CreateCell(item.CurrentQty.ToString("N2"), 1.1, "#2563EB", True, "Center"))
@@ -1782,11 +1906,11 @@ Namespace ViewModels
                     Dim idx As Integer = 1
                     For Each item In _allReportData.OfType(Of ReportSlowMovingStock)()
                         Dim lastDateStr As String = If(item.LastSaleDate.HasValue, item.LastSaleDate.Value.ToString("yyyy/MM/dd"), "لم يُبع مطلقاً")
-                        Dim row As New ReportRowItem() With {.RowNumber = idx, .IsEvenRow = (idx Mod 2 = 0), .RawItem = item, .SearchableText = $"{item.Barcode} {item.ProductName} {item.CategoryName}"}
+                        Dim row As New ReportRowItem() With {.RowNumber = idx, .IsEvenRow = (idx Mod 2 = 0), .RawItem = item, .SearchableText = $"{item.Barcode} {item.ProductName} {item.UnitName} {item.CategoryName}"}
                         row.Cells.Add(CreateCell(If(String.IsNullOrEmpty(item.Barcode), "-", item.Barcode), 1.2, "#475569"))
-                        row.Cells.Add(CreateCell(item.ProductName, 2.2, "#0F172A", True))
+                        row.Cells.Add(CreateCell(ReportFormatHelper.WithUnit(item.ProductName, item.UnitName), 2.2, "#0F172A", True))
                         row.Cells.Add(CreateCell(item.CategoryName, 1.4, "#475569"))
-                        row.Cells.Add(CreateCell(item.CurrentQty.ToString("N2"), 1.3, "#2563EB", True, "Center"))
+                        row.Cells.Add(CreateCell(item.CurrentQty.ToString("N2"), 1.3, "#2563EB", True, "Center", item.UnitName))
                         row.Cells.Add(CreateCell(lastDateStr, 1.3, "#64748B"))
                         row.Cells.Add(CreateBadgeCell($"{item.DaysSinceLastSale} يوم", 1.3, "#BE123C", "#FFF1F2", "#FECDD3"))
                         _allConvertedRows.Add(row)
@@ -1810,15 +1934,17 @@ Namespace ViewModels
                             .RowNumber = idx,
                             .IsEvenRow = (idx Mod 2 = 0),
                             .RawItem = item,
-                            .SearchableText = $"{item.MovementType} {refLabel} {item.PartnerName} {item.ParentProductName} {item.CashierName}"
+                            .SearchableText = $"{item.MovementType} {refLabel} {item.PartnerName} {item.ParentProductName} {item.ParentUnitName} {item.UnitName} {item.CashierName}"
                         }
                         row.Cells.Add(CreateCell(item.MovementDate.ToString("yyyy/MM/dd HH:mm"), 1.3, "#475569"))
                         row.Cells.Add(CreateBadgeCell(item.MovementType, 1.45, If(item.QtyMoved >= 0, "#047857", "#BE123C"), If(item.QtyMoved >= 0, "#ECFDF5", "#FFF1F2"), If(item.QtyMoved >= 0, "#A7F3D0", "#FECDD3")))
                         row.Cells.Add(CreateCell(refLabel, 0.95, "#334155", True, "Center"))
                         row.Cells.Add(CreateCell(item.PartnerName, 1.85, "#0F172A", True))
-                        Dim qtyStr As String = If(item.QtyMoved > 0, $"+{item.QtyMoved:N3}", item.QtyMoved.ToString("N3"))
+                        Dim qtyNumStr As String = If(item.QtyMoved > 0, $"+{item.QtyMoved:N3}", item.QtyMoved.ToString("N3"))
+                        Dim qtyStr As String = If(String.IsNullOrWhiteSpace(item.UnitName), qtyNumStr, $"{qtyNumStr} {item.UnitName}")
                         row.Cells.Add(CreateCell(qtyStr, 1.1, If(item.QtyMoved >= 0, "#10B981", "#E11D48"), True, "Center"))
-                        row.Cells.Add(CreateBadgeCell(item.RunningBalance.ToString("N3"), 1.2, "#1D4ED8", "#EFF6FF", "#BFDBFE"))
+                        Dim balDisplayStr As String = If(String.IsNullOrWhiteSpace(item.UnitName), item.RunningBalance.ToString("N3"), $"{item.RunningBalance:N3} {item.UnitName}")
+                        row.Cells.Add(CreateBadgeCell(balDisplayStr, 1.2, "#1D4ED8", "#EFF6FF", "#BFDBFE"))
                         row.Cells.Add(CreateCell(item.UnitPrice.ToString("N3"), 1.0, "#334155"))
                         row.Cells.Add(CreateCell(item.CashierName, 1.1, "#64748B"))
                         _allConvertedRows.Add(row)
@@ -1923,10 +2049,10 @@ Namespace ViewModels
 
                     Dim idx As Integer = 1
                     For Each item In _allReportData.OfType(Of ReportCustomerProductSale)()
-                        Dim row As New ReportRowItem() With {.RowNumber = idx, .IsEvenRow = (idx Mod 2 = 0), .RawItem = item, .SearchableText = $"{item.PartnerName} {item.ProductName}"}
+                        Dim row As New ReportRowItem() With {.RowNumber = idx, .IsEvenRow = (idx Mod 2 = 0), .RawItem = item, .SearchableText = $"{item.PartnerName} {item.ProductName} {item.UnitName}"}
                         row.Cells.Add(CreateCell(item.PartnerName, 1.8, "#0F172A", True))
-                        row.Cells.Add(CreateCell(item.ProductName, 2.0, "#1E293B", True))
-                        row.Cells.Add(CreateCell(item.TotalQty.ToString("N2"), 1.1, "#2563EB", True, "Center"))
+                        row.Cells.Add(CreateCell(ReportFormatHelper.WithUnit(item.ProductName, item.UnitName), 2.0, "#1E293B", True))
+                        row.Cells.Add(CreateCell(item.TotalQty.ToString("N2"), 1.1, "#2563EB", True, "Center", item.UnitName))
                         row.Cells.Add(CreateCell(item.TotalSalesValue.ToString("N2"), 1.3, "#0284C7", True))
                         row.Cells.Add(CreateCell(item.TotalCostValue.ToString("N2"), 1.3, "#64748B"))
                         row.Cells.Add(CreateProfitBadgeCell(item.NetProfit, 1.3))
@@ -1947,13 +2073,13 @@ Namespace ViewModels
 
                     Dim idx As Integer = 1
                     For Each item In _allReportData.OfType(Of ReportWastageItem)()
-                        Dim row As New ReportRowItem() With {.RowNumber = idx, .IsEvenRow = (idx Mod 2 = 0), .RawItem = item, .SearchableText = $"{item.WastageID} {item.WarehouseName} {item.ProductCode} {item.ProductName} {item.Notes}"}
+                        Dim row As New ReportRowItem() With {.RowNumber = idx, .IsEvenRow = (idx Mod 2 = 0), .RawItem = item, .SearchableText = $"{item.WastageID} {item.WarehouseName} {item.ProductCode} {item.ProductName} {item.UnitName} {item.Notes}"}
                         row.Cells.Add(CreateBadgeCell($"#{item.WastageID}", 0.8, "#475569", "#F1F5F9", "#E2E8F0"))
                         row.Cells.Add(CreateCell(item.WastageDate.ToString("yyyy/MM/dd"), 1.1, "#475569"))
                         row.Cells.Add(CreateCell(item.WarehouseName, 1.3, "#1E293B", True))
                         row.Cells.Add(CreateCell(If(String.IsNullOrEmpty(item.ProductCode), "-", item.ProductCode), 1.1, "#64748B"))
-                        row.Cells.Add(CreateCell(item.ProductName, 1.8, "#0F172A", True, "Left", item.Notes))
-                        row.Cells.Add(CreateCell(item.Quantity.ToString("N3"), 1.0, "#D97706", True, "Center"))
+                        row.Cells.Add(CreateCell(ReportFormatHelper.WithUnit(item.ProductName, item.UnitName), 1.8, "#0F172A", True, "Left", item.Notes))
+                        row.Cells.Add(CreateCell(item.Quantity.ToString("N3"), 1.0, "#D97706", True, "Center", item.UnitName))
                         row.Cells.Add(CreateCell(item.CostPrice.ToString("N3"), 1.0, "#475569"))
                         row.Cells.Add(CreateBadgeCell(item.TotalCost.ToString("N3"), 1.2, "#BE123C", "#FFF1F2", "#FECDD3"))
                         row.Cells.Add(CreateBadgeCell(item.StatusText, 0.9, If(item.IsPosted, "#047857", "#B45309"), If(item.IsPosted, "#ECFDF5", "#FFFBEB"), If(item.IsPosted, "#A7F3D0", "#FDE68A")))
@@ -2115,6 +2241,113 @@ Namespace ViewModels
                         _allConvertedRows.Add(r)
                     Next
             End Select
+
+            SyncMasterColumnsAndProjection()
+        End Sub
+
+        Private Sub SyncMasterColumnsAndProjection()
+            _masterHeaders = CurrentReportHeaders.ToList()
+            For Each r In _allConvertedRows
+                If r.AllCells Is Nothing OrElse r.AllCells.Count = 0 Then
+                    r.AllCells = r.Cells.ToList()
+                End If
+            Next
+
+            Dim preservePrevious As Boolean = (_lastColumnsTabIndex = SelectedReportTab AndAlso ReportColumns IsNot Nothing AndAlso ReportColumns.Count = _masterHeaders.Count)
+            Dim prevStates As New Dictionary(Of Integer, Boolean)()
+            If preservePrevious Then
+                For idx As Integer = 0 To ReportColumns.Count - 1
+                    prevStates(idx) = ReportColumns(idx).IsVisible
+                Next
+            Else
+                IsColumnPickerOpen = False
+            End If
+
+            If ReportColumns IsNot Nothing Then
+                For Each colOpt In ReportColumns
+                    RemoveHandler colOpt.PropertyChanged, AddressOf OnReportColumnOptionChanged
+                Next
+                ReportColumns.Clear()
+            Else
+                ReportColumns = New ObservableCollection(Of ReportColumnOption)()
+            End If
+
+            For i As Integer = 0 To _masterHeaders.Count - 1
+                Dim isVis As Boolean = If(preservePrevious AndAlso prevStates.ContainsKey(i), prevStates(i), True)
+                Dim opt As New ReportColumnOption() With {
+                    .ColumnIndex = i,
+                    .ColumnKey = $"COL_{i}",
+                    .Title = _masterHeaders(i).Title,
+                    .CanHide = True,
+                    .IsVisible = isVis
+                }
+                AddHandler opt.PropertyChanged, AddressOf OnReportColumnOptionChanged
+                ReportColumns.Add(opt)
+            Next
+
+            _lastColumnsTabIndex = SelectedReportTab
+            OnPropertyChanged(NameOf(CanShowColumnPickerButton))
+            ApplyColumnVisibilityProjection(raiseColumnsEvent:=False)
+        End Sub
+
+        Private Sub OnReportColumnOptionChanged(sender As Object, e As PropertyChangedEventArgs)
+            If _isApplyingColumnVisibility Then Return
+            If e.PropertyName <> NameOf(ReportColumnOption.IsVisible) Then Return
+
+            If ReportColumns IsNot Nothing AndAlso ReportColumns.All(Function(c) Not c.IsVisible) Then
+                Dim toggled = TryCast(sender, ReportColumnOption)
+                If toggled IsNot Nothing Then
+                    _isApplyingColumnVisibility = True
+                    toggled.IsVisible = True
+                    _isApplyingColumnVisibility = False
+                End If
+                Errors.SnapMessageService.ShowWarning("يجب إبقاء عمود واحد على الأقل ظاهراً في التقرير.")
+                Return
+            End If
+
+            ApplyColumnVisibilityProjection(raiseColumnsEvent:=True)
+        End Sub
+
+        Private Sub ExecuteShowAllColumns()
+            If ReportColumns Is Nothing Then Return
+            _isApplyingColumnVisibility = True
+            For Each colOpt In ReportColumns
+                colOpt.IsVisible = True
+            Next
+            _isApplyingColumnVisibility = False
+            ApplyColumnVisibilityProjection(raiseColumnsEvent:=True)
+        End Sub
+
+        Private Sub ApplyColumnVisibilityProjection(raiseColumnsEvent As Boolean)
+            If _masterHeaders Is Nothing OrElse _masterHeaders.Count = 0 Then Return
+
+            Dim visibleIndices = ReportColumns.Where(Function(c) c.IsVisible AndAlso c.ColumnIndex >= 0 AndAlso c.ColumnIndex < _masterHeaders.Count) _
+                                              .Select(Function(c) c.ColumnIndex) _
+                                              .ToList()
+            If visibleIndices.Count = 0 Then
+                visibleIndices = Enumerable.Range(0, _masterHeaders.Count).ToList()
+            End If
+
+            CurrentReportHeaders.Clear()
+            For Each idx In visibleIndices
+                CurrentReportHeaders.Add(_masterHeaders(idx))
+            Next
+
+            For Each r In _allConvertedRows
+                Dim srcCells = If(r.AllCells IsNot Nothing AndAlso r.AllCells.Count > 0, r.AllCells, r.Cells)
+                Dim projected As New List(Of ReportCellInfo)(visibleIndices.Count)
+                For Each idx In visibleIndices
+                    If idx < srcCells.Count Then
+                        projected.Add(srcCells(idx))
+                    End If
+                Next
+                r.Cells = projected
+            Next
+
+            If raiseColumnsEvent Then
+                UpdateReportPagination()
+                RaiseEvent ColumnsChanged(Me, EventArgs.Empty)
+            End If
         End Sub
 
         Private Sub AddHeader(title As String, weight As Double, Optional isHighlight As Boolean = False, Optional accentColor As String = "#334155")

@@ -24,8 +24,14 @@ Namespace Views
                 vm.RefreshTempOrderVisibility()
                 RemoveHandler vm.ReportLoaded, AddressOf OnReportLoaded
                 AddHandler vm.ReportLoaded, AddressOf OnReportLoaded
+                RemoveHandler vm.ColumnsChanged, AddressOf OnColumnsChanged
+                AddHandler vm.ColumnsChanged, AddressOf OnColumnsChanged
             End If
             SyncDropdownSelectionsFromViewModel()
+            RebuildTableHeaders()
+        End Sub
+
+        Private Sub OnColumnsChanged(sender As Object, e As EventArgs)
             RebuildTableHeaders()
         End Sub
 
@@ -96,7 +102,7 @@ Namespace Views
             Dim ease As New CubicEase() With {.EasingMode = EasingMode.EaseInOut}
 
             If _isSidebarCollapsed Then
-                Dim widthAnim As New DoubleAnimation(270, 0, duration) With {.EasingFunction = ease}
+                Dim widthAnim As New DoubleAnimation(235, 0, duration) With {.EasingFunction = ease}
                 Dim opacityAnim As New DoubleAnimation(1, 0, duration) With {.EasingFunction = ease}
                 AddHandler widthAnim.Completed, Sub(s, args)
                                                     SidebarBorder.Visibility = Visibility.Collapsed
@@ -108,8 +114,8 @@ Namespace Views
                 If TxtToggleIcon IsNot Nothing Then TxtToggleIcon.Text = "☰"
             Else
                 SidebarBorder.Visibility = Visibility.Visible
-                SidebarBorder.Margin = New Thickness(0, 0, 12, 0)
-                Dim widthAnim As New DoubleAnimation(0, 270, duration) With {.EasingFunction = ease}
+                SidebarBorder.Margin = New Thickness(0, 0, 10, 0)
+                Dim widthAnim As New DoubleAnimation(0, 235, duration) With {.EasingFunction = ease}
                 Dim opacityAnim As New DoubleAnimation(0, 1, duration) With {.EasingFunction = ease}
                 SidebarBorder.BeginAnimation(FrameworkElement.MaxWidthProperty, widthAnim)
                 SidebarBorder.BeginAnimation(UIElement.OpacityProperty, opacityAnim)

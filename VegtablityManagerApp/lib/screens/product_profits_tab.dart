@@ -24,11 +24,18 @@ class _ProductProfitsTabState extends State<ProductProfitsTab> {
 
     final items = provider.productProfits.where((p) {
       if (_searchQuery.isEmpty) return true;
-      return p.productName.toLowerCase().contains(_searchQuery.toLowerCase()) ||
-          p.productCode.toLowerCase().contains(_searchQuery.toLowerCase()) ||
-          p.categoryName.toLowerCase().contains(_searchQuery.toLowerCase());
+      final q = _searchQuery.toLowerCase();
+      return p.productName.toLowerCase().contains(q) ||
+          p.productCode.toLowerCase().contains(q) ||
+          p.unitName.toLowerCase().contains(q) ||
+          p.warehouseName.toLowerCase().contains(q) ||
+          p.categoryName.toLowerCase().contains(q);
     }).toList();
 
+    final distinctProducts = items
+        .map((i) => i.productID ?? i.productName)
+        .toSet()
+        .length;
     double sumSales = 0;
     double sumCost = 0;
     double sumProfit = 0;
@@ -41,7 +48,7 @@ class _ProductProfitsTabState extends State<ProductProfitsTab> {
 
     return Column(
       children: [
-        // Summary & Search Toolbar
+        // Summary, Warehouse Filter & Search Toolbar
         Container(
           padding: const EdgeInsets.all(12),
           color: const Color(0xFF1E293B),
@@ -50,7 +57,7 @@ class _ProductProfitsTabState extends State<ProductProfitsTab> {
               // Search Bar
               TextField(
                 decoration: InputDecoration(
-                  hintText: "بحث باسم الصنف، الباركود، أو التصنيف...",
+                  hintText: "بحث باسم الصنف، الوحدة، الباركود، أو المخزن...",
                   hintStyle: const TextStyle(color: Colors.grey, fontSize: 12),
                   prefixIcon: const Icon(Icons.search, color: Colors.amber, size: 18),
                   filled: true,
@@ -64,13 +71,69 @@ class _ProductProfitsTabState extends State<ProductProfitsTab> {
                 style: const TextStyle(color: Colors.white, fontSize: 13),
                 onChanged: (val) => setState(() => _searchQuery = val),
               ),
+              const SizedBox(height: 8),
+              // Warehouse Filter & Breakdown Mode
+              Row(
+                children: [
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0F172A),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: Colors.white12),
+                      ),
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<int>(
+                          isExpanded: true,
+                          dropdownColor: const Color(0xFF0F172A),
+                          value: provider.warehouses.any((w) => w.warehouseID == provider.selectedProductWarehouseId)
+                              ? provider.selectedProductWarehouseId
+                              : 0,
+                          style: const TextStyle(color: Colors.white, fontSize: 12.5),
+                          items: [
+                            const DropdownMenuItem<int>(
+                              value: 0,
+                              child: Text("🏬 جميع الفروع والمخازن"),
+                            ),
+                            ...provider.warehouses.map((w) => DropdownMenuItem<int>(
+                                  value: w.warehouseID,
+                                  child: Text("🏬 ${w.warehouseName}"),
+                                )),
+                          ],
+                          onChanged: (val) {
+                            if (val != null) {
+                              provider.setProductWarehouseFilter(val);
+                            }
+                          },
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilterChip(
+                    selected: provider.groupProductProfitsByWarehouse,
+                    label: const Text("تفصيل بالمخازن", style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                    selectedColor: const Color(0xFF10B981).withValues(alpha: 0.25),
+                    checkmarkColor: const Color(0xFF10B981),
+                    backgroundColor: const Color(0xFF0F172A),
+                    labelStyle: TextStyle(
+                      color: provider.groupProductProfitsByWarehouse ? const Color(0xFF10B981) : Colors.white70,
+                    ),
+                    side: BorderSide(
+                      color: provider.groupProductProfitsByWarehouse ? const Color(0xFF10B981) : Colors.white24,
+                    ),
+                    onSelected: (val) => provider.setGroupProductProfitsByWarehouse(val),
+                  ),
+                ],
+              ),
               const SizedBox(height: 10),
               // Summary Pills
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(
                   children: [
-                    _buildPill("عدد الأصناف", "${items.length}", Colors.white70),
+                    _buildPill("عدد الأصناف", "$distinctProducts", Colors.white70),
                     const SizedBox(width: 8),
                     _buildPill("المبيعات", "${currencyFormat.format(sumSales)} $currency", const Color(0xFF06B6D4)),
                     const SizedBox(width: 8),
@@ -144,7 +207,7 @@ class _ProductProfitsTabState extends State<ProductProfitsTab> {
             children: [
               Expanded(
                 child: Text(
-                  it.productName,
+                  it.unitName.isNotEmpty ? "${it.productName} (${it.unitName})" : it.productName,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
@@ -164,13 +227,18 @@ class _ProductProfitsTabState extends State<ProductProfitsTab> {
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
+          Text(
+            "🏬 ${it.warehouseName}",
+            style: const TextStyle(color: Color(0xFF93C5FD), fontSize: 11.5, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 6),
           Wrap(
             spacing: 12,
             runSpacing: 6,
             alignment: WrapAlignment.spaceBetween,
             children: [
-              Text("الكمية: ${it.quantitySold.toStringAsFixed(1)}", style: const TextStyle(color: Colors.grey, fontSize: 12)),
+              Text("الكمية: ${it.quantitySold.toStringAsFixed(1)} ${it.unitName}", style: const TextStyle(color: Colors.grey, fontSize: 12)),
               Text("المبيعات: ${fmt.format(it.totalSales)} $currency", style: const TextStyle(color: Color(0xFF06B6D4), fontSize: 12, fontWeight: FontWeight.bold)),
               Text("التكلفة: ${fmt.format(it.totalCost)} $currency", style: const TextStyle(color: Colors.grey, fontSize: 12)),
               Text("الربح: ${fmt.format(it.totalProfit)} $currency", style: const TextStyle(color: Color(0xFF10B981), fontSize: 13, fontWeight: FontWeight.bold)),

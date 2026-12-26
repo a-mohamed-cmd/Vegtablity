@@ -179,12 +179,184 @@ Namespace Helpers
         End Function
 
         ' ===================================================
+        ' Dynamic Report Signatures Renderer (PDF & CSV - Roll Standard)
+        ' ===================================================
+        Private Shared Sub AppendSignaturesToCsv(sw As Global.System.IO.StreamWriter, Optional company As CompanyInfo = Nothing)
+            Try
+                If sw Is Nothing Then Return
+                Dim effCompany = company
+                If effCompany Is Nothing Then
+                    effCompany = New SettingsService().GetCompanyInfo()
+                End If
+                Dim sigs = effCompany?.GetActiveReportSignatures()
+                If sigs Is Nothing OrElse sigs.Count = 0 Then Return
+
+                sw.WriteLine()
+                sw.WriteLine("التوقيعات المعتمدة:")
+                Dim titles = sigs.Select(Function(s)
+                                             Dim t = If(s.Title, "").Trim()
+                                             Dim n = If(s.SignerName, "").Trim()
+                                             Return If(String.IsNullOrEmpty(n), t, $"{t} ({n})")
+                                         End Function).ToArray()
+                sw.WriteLine(String.Join(",", titles))
+                Dim lines = sigs.Select(Function(s) "__________________").ToArray()
+                sw.WriteLine(String.Join(",", lines))
+            Catch
+            End Try
+        End Sub
+
+        Private Shared Function GetSignatureReserveHeight(company As CompanyInfo) As Double
+            Try
+                Dim effCompany = If(company, New SettingsService().GetCompanyInfo())
+                Dim sigs = effCompany?.GetActiveReportSignatures()
+                If sigs Is Nothing OrElse sigs.Count = 0 Then Return 0.0
+                Dim rowCount As Integer = CInt(Math.Ceiling(sigs.Count / 4.0R))
+                Return (rowCount * 40.0) + 12.0
+            Catch
+                Return 0.0
+            End Try
+        End Function
+
+        Private Shared Sub DrawReportSignaturesPdf(document As PdfDocument,
+                                                   ByRef gfx As XGraphics,
+                                                   ByRef page As PdfPage,
+                                                   ByRef currentY As Double,
+                                                   margin As Double,
+                                                   pageWidth As Double,
+                                                   company As CompanyInfo,
+                                                   createPageFn As Func(Of XGraphics),
+                                                   Optional bottomReserve As Double = 24.0)
+            Try
+                Dim effCompany = company
+                If effCompany Is Nothing Then
+                    effCompany = New SettingsService().GetCompanyInfo()
+                End If
+                Dim sigs = effCompany?.GetActiveReportSignatures()
+                If sigs Is Nothing OrElse sigs.Count = 0 Then Return
+
+                Dim maxPerRow As Integer = 4
+                Dim rowCount As Integer = CInt(Math.Ceiling(sigs.Count / CDbl(maxPerRow)))
+                Dim singleBlockH As Double = 46.0
+                Dim topGap As Double = 10.0
+                Dim maxAllowedY As Double = page.Height.Point - margin - bottomReserve
+
+                ' إذا كانت المساحة المتبقية أسفل التقرير ضيقة قليلاً، نضغط ارتفاع كتلة التوقيع لتبقى في نفس الصفحة دون صفحة فارغة
+                If currentY + topGap + (rowCount * singleBlockH) > maxAllowedY Then
+                    Dim tightBlockH As Double = 34.0
+                    Dim tightGap As Double = 5.0
+                    Dim tightAllowedY As Double = page.Height.Point - Math.Min(margin, 16.0) - Math.Min(bottomReserve, 24.0)
+                    If currentY + tightGap + (rowCount * tightBlockH) <= tightAllowedY Then
+                        singleBlockH = tightBlockH
+                        topGap = tightGap
+                    ElseIf createPageFn IsNot Nothing Then
+                        gfx = createPageFn()
+                        page = document.Pages(document.PageCount - 1)
+                        currentY = 105.0
+                    End If
+                End If
+
+                ' رسم التوقيعات مباشرة بعد نهاية محتوى التقرير دون دفعها لأسفل الصفحة بشكل يترك فراغاً كبيراً
+                Dim startY As Double = currentY + topGap
+
+                Dim sepPen As New XPen(XColor.FromArgb(203, 213, 225), 0.8) With {.DashStyle = XDashStyle.Dash}
+                gfx.DrawLine(sepPen, margin, startY - 4.0, margin + pageWidth, startY - 4.0)
+
+                Dim sigTitleFont = CreateCairoPdfFont(If(singleBlockH < 40.0, 9.5, 10.0), XFontStyle.Bold)
+                Dim sigNameFont = CreateCairoPdfFont(If(singleBlockH < 40.0, 8.5, 9.0), XFontStyle.Regular)
+                Dim sigLabelBrush As New XSolidBrush(XColor.FromArgb(15, 23, 42))
+                Dim sigSubBrush As New XSolidBrush(XColor.FromArgb(71, 85, 105))
+                Dim linePen As New XPen(XColor.FromArgb(148, 163, 184), 0.9)
+
+                Dim lineOffset As Double = If(singleBlockH < 40.0, 29.0, 38.0)
+                Dim nameOffset As Double = If(singleBlockH < 40.0, 15.0, 18.0)
+
+                Dim idx As Integer = 0
+                For r As Integer = 0 To rowCount - 1
+                    Dim itemsInRow As Integer = Math.Min(maxPerRow, sigs.Count - idx)
+                    Dim slotW As Double = pageWidth / Math.Max(1, itemsInRow)
+                    Dim boxPad As Double = 10.0
+                    Dim rowY As Double = startY + (r * singleBlockH)
+
+                    Dim curX As Double = margin + pageWidth ' RTL right-to-left placement
+                    For c As Integer = 0 To itemsInRow - 1
+                        Dim sig = sigs(idx)
+                        idx += 1
+                        curX -= slotW
+
+                        Dim boxX As Double = curX + boxPad
+                        Dim boxW As Double = Math.Max(60.0, slotW - (boxPad * 2))
+
+                        gfx.DrawString(ArabicTextHelper.Fix(If(sig.Title, "").Trim()), sigTitleFont, sigLabelBrush,
+                                       New XRect(boxX, rowY + 2.0, boxW, 15.0), XStringFormats.TopCenter)
+
+                        If Not String.IsNullOrWhiteSpace(sig.SignerName) Then
+                            gfx.DrawString(ArabicTextHelper.Fix(sig.SignerName.Trim()), sigNameFont, sigSubBrush,
+                                           New XRect(boxX, rowY + nameOffset, boxW, 14.0), XStringFormats.TopCenter)
+                        End If
+
+                        Dim lineY As Double = rowY + lineOffset
+                        gfx.DrawLine(linePen, boxX + 12.0, lineY, boxX + boxW - 12.0, lineY)
+                    Next
+                Next
+
+                currentY = startY + (rowCount * singleBlockH) + 4.0
+            Catch
+            End Try
+        End Sub
+
+        Private Shared Function IsExportableDataGridColumn(col As System.Windows.Controls.DataGridColumn) As Boolean
+            If col Is Nothing OrElse col.Visibility <> System.Windows.Visibility.Visible Then Return False
+            If TypeOf col Is System.Windows.Controls.DataGridCheckBoxColumn Then Return False
+            If TypeOf col Is System.Windows.Controls.DataGridBoundColumn Then Return True
+            Dim tmpl = TryCast(col, System.Windows.Controls.DataGridTemplateColumn)
+            Return tmpl IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(tmpl.SortMemberPath)
+        End Function
+
+        Private Shared Function ExtractDataGridCellText(item As Object, col As System.Windows.Controls.DataGridColumn, isCsv As Boolean) As String
+            If item Is Nothing OrElse col Is Nothing Then Return ""
+            Dim bindingPath As String = Nothing
+            Dim fmt As String = Nothing
+
+            Dim boundCol = TryCast(col, System.Windows.Controls.DataGridBoundColumn)
+            If boundCol IsNot Nothing AndAlso boundCol.Binding IsNot Nothing Then
+                Dim b = TryCast(boundCol.Binding, System.Windows.Data.Binding)
+                bindingPath = b?.Path?.Path
+                fmt = b?.StringFormat
+            Else
+                Dim tmplCol = TryCast(col, System.Windows.Controls.DataGridTemplateColumn)
+                If tmplCol IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(tmplCol.SortMemberPath) Then
+                    bindingPath = tmplCol.SortMemberPath.Trim()
+                End If
+            End If
+
+            If String.IsNullOrEmpty(bindingPath) Then Return ""
+            Dim value = GetValueFromProperty(item, bindingPath)
+            If value Is Nothing Then Return ""
+
+            If TypeOf value Is Decimal OrElse TypeOf value Is Double Then
+                Dim decVal = Convert.ToDecimal(value)
+                If Not String.IsNullOrEmpty(fmt) AndAlso fmt.Contains("N4") Then
+                    Return decVal.ToString(If(isCsv, "F4", "N4"))
+                ElseIf Not String.IsNullOrEmpty(fmt) AndAlso fmt.Contains("N3") Then
+                    Return decVal.ToString(If(isCsv, "F3", "N3"))
+                ElseIf Not String.IsNullOrEmpty(fmt) AndAlso fmt.Contains("N2") Then
+                    Return decVal.ToString(If(isCsv, "F2", "N2"))
+                End If
+                Return value.ToString()
+            ElseIf TypeOf value Is DateTime Then
+                Return Convert.ToDateTime(value).ToString("yyyy/MM/dd HH:mm")
+            End If
+
+            Return value.ToString()
+        End Function
+
+        ' ===================================================
         ' Generic Export for ANY WPF DataGrid to CSV (Standard for this system)
         ' ===================================================
         Public Shared Sub ExportDataGridToCsv(grid As System.Windows.Controls.DataGrid, reportTitle As String)
             Try
                 If grid Is Nothing OrElse grid.ItemsSource Is Nothing OrElse grid.Items.Count = 0 Then
-                    MessageBox.Show("لا توجد بيانات ليتم تصديرها.", "تنبيه", MessageBoxButton.OK, MessageBoxImage.Information)
+                    Errors.SnapMessageService.ShowWarning("لا توجد بيانات ليتم تصديرها.", "تنبيه التصدير", "ReportExporter")
                     Return
                 End If
 
@@ -194,7 +366,7 @@ Namespace Helpers
 
                 ' Sanitize filename
                 Dim safeName As String = reportTitle.Replace(" ", "_")
-                for Each c In Global.System.IO.Path.GetInvalidFileNameChars()
+                For Each c In Global.System.IO.Path.GetInvalidFileNameChars()
                     safeName = safeName.Replace(c, "_"c)
                 Next
                 dlg.FileName = safeName & "_" & DateTime.Now.ToString("yyyyMMdd_HHmm")
@@ -206,9 +378,15 @@ Namespace Helpers
                         sw.WriteLine("تاريخ الاستخراج: " & DateTime.Now.ToString("yyyy/MM/dd HH:mm"))
                         sw.WriteLine()
 
-                        ' Columns Header
-                        Dim visibleCols = grid.Columns.Where(Function(c) c.Visibility = System.Windows.Visibility.Visible).ToList()
-                        Dim headerRow = visibleCols.Select(Function(col) If(col.Header?.ToString(), "")).ToArray()
+                        ' Exportable Columns Header
+                        Dim visibleCols = grid.Columns.Where(AddressOf IsExportableDataGridColumn).ToList()
+                        Dim headerRow = visibleCols.Select(Function(col)
+                                                               Dim h = If(col.Header?.ToString(), "")
+                                                               If h.Contains(",") OrElse h.Contains("""") Then
+                                                                   h = """" & h.Replace("""", """""") & """"
+                                                               End If
+                                                               Return h
+                                                           End Function).ToArray()
                         sw.WriteLine(String.Join(",", headerRow))
 
                         ' Data Rows
@@ -217,28 +395,7 @@ Namespace Helpers
 
                             Dim rowValues As New List(Of String)()
                             For Each col In visibleCols
-                                Dim text As String = ""
-                                Dim boundCol = TryCast(col, System.Windows.Controls.DataGridBoundColumn)
-                                If boundCol IsNot Nothing AndAlso boundCol.Binding IsNot Nothing Then
-                                    Dim bindingPath = TryCast(boundCol.Binding, System.Windows.Data.Binding)?.Path?.Path
-                                    If Not String.IsNullOrEmpty(bindingPath) Then
-                                        Dim value = GetValueFromProperty(item, bindingPath)
-                                        If value IsNot Nothing Then
-                                            If TypeOf value Is Decimal OrElse TypeOf value Is Double Then
-                                                Dim fmt = TryCast(boundCol.Binding, System.Windows.Data.Binding)?.StringFormat
-                                                If Not String.IsNullOrEmpty(fmt) AndAlso fmt.Contains("N2") Then
-                                                    text = Convert.ToDecimal(value).ToString("F2") ' Standard 2 decimals
-                                                Else
-                                                    text = value.ToString()
-                                                End If
-                                            ElseIf TypeOf value Is DateTime Then
-                                                text = Convert.ToDateTime(value).ToString("yyyy/MM/dd")
-                                            Else
-                                                text = value.ToString()
-                                            End If
-                                        End If
-                                    End If
-                                End If
+                                Dim text As String = ExtractDataGridCellText(item, col, isCsv:=True)
 
                                 ' Quote and escape CSV field
                                 If text.Contains(",") OrElse text.Contains("""") OrElse text.Contains(vbCr) OrElse text.Contains(vbLf) Then
@@ -248,14 +405,16 @@ Namespace Helpers
                             Next
                             sw.WriteLine(String.Join(",", rowValues))
                         Next
+                        AppendSignaturesToCsv(sw, New SettingsService().GetCompanyInfo())
                     End Using
 
                     If Global.System.IO.File.Exists(dlg.FileName) Then
+                        Errors.SnapMessageService.ShowSuccess($"تم تصدير ملف CSV بنجاح ({grid.Items.Count} صف).", "تصدير CSV")
                         System.Diagnostics.Process.Start(New System.Diagnostics.ProcessStartInfo(dlg.FileName) With {.UseShellExecute = True})
                     End If
                 End If
             Catch ex As Exception
-                MessageBox.Show("حدث خطأ أثناء تصدير ملف CSV: " & vbCrLf & ex.Message, "خطأ في التصدير", MessageBoxButton.OK, MessageBoxImage.Error)
+                Errors.SnapMessageService.ShowError(ex, "حدث خطأ أثناء تصدير ملف CSV", "ReportExporter")
             End Try
         End Sub
 
@@ -265,7 +424,7 @@ Namespace Helpers
         Public Shared Sub ExportDataGridToPdf(grid As System.Windows.Controls.DataGrid, reportTitle As String)
             Try
                 If grid Is Nothing OrElse grid.ItemsSource Is Nothing OrElse grid.Items.Count = 0 Then
-                    MessageBox.Show("لا توجد بيانات ليتم تصديرها.", "تنبيه", MessageBoxButton.OK, MessageBoxImage.Information)
+                    Errors.SnapMessageService.ShowWarning("لا توجد بيانات ليتم تصديرها.", "تنبيه التصدير", "ReportExporter")
                     Return
                 End If
 
@@ -273,7 +432,7 @@ Namespace Helpers
                 dlg.Title = "تصدير إلى PDF"
                 dlg.Filter = "ملفات PDF (*.pdf)|*.pdf"
                 Dim safeName As String = reportTitle.Replace(" ", "_")
-                for Each c In Global.System.IO.Path.GetInvalidFileNameChars()
+                For Each c In Global.System.IO.Path.GetInvalidFileNameChars()
                     safeName = safeName.Replace(c, "_"c)
                 Next
                 dlg.FileName = safeName & "_" & DateTime.Now.ToString("yyyyMMdd_HHmm")
@@ -282,20 +441,20 @@ Namespace Helpers
                     ' Setup document
                     Dim document As New PdfDocument()
                     document.Info.Title = reportTitle
-                    
+
                     ' Standard system margins & info
                     Dim settingsSvc As New SettingsService()
                     Dim company = settingsSvc.GetCompanyInfo()
                     Dim pageIndex = 0
                     Dim margin As Double = 25
-                    
+
                     ' Helper to create page with standard header
                     Dim createPageWithHeader = Function() As XGraphics
                         Dim newPage = document.AddPage()
                         newPage.Orientation = PageOrientation.Landscape
                         Dim g = XGraphics.FromPdfPage(newPage)
                         pageIndex += 1
-                        
+
                         Dim currentH As Double = 30
                         Dim pWidth = newPage.Width.Point - margin * 2
                         DrawReportHeader(g, company, newPage, currentH, margin, pWidth, pageIndex)
@@ -310,94 +469,90 @@ Namespace Helpers
 
                     ' Title centered below header
                     gfx.DrawString(ArabicTextHelper.Fix(reportTitle), _fontTitle, XBrushes.DarkBlue, New XRect(margin, currentY, pageWidth, 30), XStringFormats.TopCenter)
-                    currentY += 40
+                    currentY += 36
 
-                    ' Get Visible Columns Info
-                    Dim visibleCols = grid.Columns.Where(Function(c) c.Visibility = System.Windows.Visibility.Visible).ToList()
-                    Dim colCount As Integer = visibleCols.Count
-                    Dim columnWidth As Double = pageWidth / If(colCount > 0, colCount, 1)
+                    ' Get Exportable Visible Columns Info
+                    Dim visibleCols = grid.Columns.Where(AddressOf IsExportableDataGridColumn).ToList()
+                    Dim colCount As Integer = Math.Max(1, visibleCols.Count)
+                    Dim columnWidth As Double = pageWidth / colCount
 
                     ' Draw Headers Table (Standard Background)
                     Dim headerBgBrush As New XSolidBrush(XColor.FromArgb(241, 245, 249))
-                    Dim currentX As Double = page.Width.Point - margin ' Start drawing from right for RTL
-                    
-                    For Each col In visibleCols
-                        Dim text = ArabicTextHelper.Fix(If(col.Header?.ToString(), ""))
-                        Dim rect As New XRect(currentX - columnWidth, currentY, columnWidth, 25)
-                        gfx.DrawRectangle(XPens.DarkGray, headerBgBrush, rect)
-                        gfx.DrawString(text, headerFont, XBrushes.Black, rect, XStringFormats.Center)
-                        currentX -= columnWidth
-                    Next
-                    currentY += 25
+                    Dim drawHeaders = Sub()
+                        Dim cx As Double = page.Width.Point - margin
+                        For Each col In visibleCols
+                            Dim text = ArabicTextHelper.Fix(If(col.Header?.ToString(), ""))
+                            Dim rect As New XRect(cx - columnWidth, currentY, columnWidth, 26)
+                            gfx.DrawRectangle(XPens.DarkGray, headerBgBrush, rect)
+                            gfx.DrawString(text, headerFont, XBrushes.Black, rect, XStringFormats.Center)
+                            cx -= columnWidth
+                        Next
+                        currentY += 26
+                    End Sub
 
-                    ' Draw Data Rows
-                    For Each item In grid.ItemsSource
-                        If item Is Nothing Then Continue For
+                    drawHeaders()
 
-                        ' Page break if needed
-                        If currentY > page.Height.Point - 60 Then
+                    ' Draw Data Rows with Smart Arabic Wrapping
+                    Dim zebraBrush As New XSolidBrush(XColor.FromArgb(248, 250, 252))
+                    Dim gridItemsList = grid.ItemsSource.Cast(Of Object)().Where(Function(x) x IsNot Nothing).ToList()
+                    Dim sigReserveH As Double = GetSignatureReserveHeight(company)
+                    Dim rowIdx As Integer = 0
+                    For Each item In gridItemsList
+                        Dim cellLinesList As New List(Of List(Of String))()
+                        Dim maxLines As Integer = 1
+                        For Each col In visibleCols
+                            Dim rawText = ExtractDataGridCellText(item, col, isCsv:=False)
+                            Dim wrapped = WrapTextLinesForPdf(gfx, rawText, fontReg, columnWidth - 8)
+                            If wrapped.Count > maxLines Then maxLines = wrapped.Count
+                            cellLinesList.Add(wrapped)
+                        Next
+
+                        Dim rowHeight As Double = Math.Max(24.0, (maxLines * 13.5) + 8.0)
+                        Dim keepSigReserve As Double = If(gridItemsList.Count >= 2 AndAlso rowIdx = gridItemsList.Count - 1, sigReserveH, 0.0)
+
+                        ' Page break if needed (keeps last row with signatures so no blank page appears)
+                        If currentY + rowHeight + keepSigReserve > page.Height.Point - 30 Then
                             gfx = createPageWithHeader()
                             page = document.Pages(pageIndex - 1)
-                            currentY = 110 ' Reset Y below header
-                            
-                            ' Re-draw Headers Table
-                            currentX = page.Width.Point - margin
-                            for Each col In visibleCols
-                                Dim text = ArabicTextHelper.Fix(If(col.Header?.ToString(), ""))
-                                Dim rect As New XRect(currentX - columnWidth, currentY, columnWidth, 25)
-                                gfx.DrawRectangle(XPens.DarkGray, headerBgBrush, rect)
-                                gfx.DrawString(text, headerFont, XBrushes.Black, rect, XStringFormats.Center)
-                                currentX -= columnWidth
-                            Next
-                            currentY += 25
+                            currentY = 110
+                            drawHeaders()
                         End If
 
-                        currentX = page.Width.Point - margin
-                        For Each col In visibleCols
-                            Dim text As String = ""
-                            Dim boundCol = TryCast(col, System.Windows.Controls.DataGridBoundColumn)
-                            If boundCol IsNot Nothing AndAlso boundCol.Binding IsNot Nothing Then
-                                Dim bindingPath = TryCast(boundCol.Binding, System.Windows.Data.Binding)?.Path?.Path
-                                If Not String.IsNullOrEmpty(bindingPath) Then
-                                    Dim value = GetValueFromProperty(item, bindingPath)
-                                    If value IsNot Nothing Then
-                                        If TypeOf value Is Decimal OrElse TypeOf value Is Double Then
-                                            Dim fmt = TryCast(boundCol.Binding, System.Windows.Data.Binding)?.StringFormat
-                                            If Not String.IsNullOrEmpty(fmt) AndAlso fmt.Contains("N2") Then
-                                                text = Convert.ToDecimal(value).ToString("N2")
-                                            Else
-                                                text = value.ToString()
-                                            End If
-                                        ElseIf TypeOf value Is DateTime Then
-                                            text = Convert.ToDateTime(value).ToString("yyyy/MM/dd")
-                                        Else
-                                            text = value.ToString()
-                                        End If
-                                    End If
-                                End If
+                        Dim currentX As Double = page.Width.Point - margin
+                        For cIdx As Integer = 0 To visibleCols.Count - 1
+                            Dim rect As New XRect(currentX - columnWidth, currentY, columnWidth, rowHeight)
+                            If rowIdx Mod 2 = 1 Then
+                                gfx.DrawRectangle(XPens.LightGray, zebraBrush, rect)
+                            Else
+                                gfx.DrawRectangle(XPens.LightGray, rect)
                             End If
 
-                            ' Arabic Fix for PDF
-                            text = ArabicTextHelper.Fix(text)
-
-                            ' Cell Border and Text
-                            Dim rect As New XRect(currentX - columnWidth, currentY, columnWidth, 26)
-                            gfx.DrawRectangle(XPens.LightGray, rect)
-                            gfx.DrawString(text, fontReg, XBrushes.Black, rect, XStringFormats.Center)
+                            Dim lines = cellLinesList(cIdx)
+                            Dim startY = currentY + ((rowHeight - (lines.Count * 13.5)) / 2.0) + 1.0
+                            For lIdx As Integer = 0 To lines.Count - 1
+                                Dim fixedLine = ArabicTextHelper.Fix(lines(lIdx))
+                                Dim lineRect As New XRect(currentX - columnWidth + 4, startY + (lIdx * 13.5), columnWidth - 8, 13.5)
+                                gfx.DrawString(fixedLine, fontReg, XBrushes.Black, lineRect, XStringFormats.Center)
+                            Next
 
                             currentX -= columnWidth
                         Next
-                        currentY += 26
+
+                        currentY += rowHeight
+                        rowIdx += 1
                     Next
+
+                    DrawReportSignaturesPdf(document, gfx, page, currentY, margin, pageWidth, company, createPageWithHeader, bottomReserve:=20.0)
 
                     document.Save(dlg.FileName)
 
                     If Global.System.IO.File.Exists(dlg.FileName) Then
+                        Errors.SnapMessageService.ShowSuccess($"تم تصدير تقرير PDF بنجاح ({grid.Items.Count} صف).", "تصدير PDF")
                         System.Diagnostics.Process.Start(New System.Diagnostics.ProcessStartInfo(dlg.FileName) With {.UseShellExecute = True})
                     End If
                 End If
             Catch ex As Exception
-                MessageBox.Show("حدث خطأ أثناء تصدير ملف PDF: " & vbCrLf & ex.Message, "خطأ في التصدير", MessageBoxButton.OK, MessageBoxImage.Error)
+                Errors.SnapMessageService.ShowError(ex, "حدث خطأ أثناء تصدير ملف PDF", "ReportExporter")
             End Try
         End Sub
         ' ===================================================
@@ -452,6 +607,7 @@ Namespace Helpers
                             Next
                             sw.WriteLine(String.Join(",", rowValues))
                         Next
+                        AppendSignaturesToCsv(sw, New SettingsService().GetCompanyInfo())
                     End Using
 
                     If Global.System.IO.File.Exists(dlg.FileName) Then
@@ -557,8 +713,10 @@ Namespace Helpers
 
                     drawTableHeaders()
 
-                    For Each row In rows
-                        If row Is Nothing OrElse row.Cells Is Nothing Then Continue For
+                    Dim validRows = rows.Where(Function(r) r IsNot Nothing AndAlso r.Cells IsNot Nothing).ToList()
+                    Dim sigReserveReport As Double = GetSignatureReserveHeight(company)
+                    For rIdx As Integer = 0 To validRows.Count - 1
+                        Dim row = validRows(rIdx)
 
                         Dim count As Integer = Math.Min(headers.Count, row.Cells.Count)
                         Dim wrappedCells As New List(Of List(Of String))(count)
@@ -573,8 +731,9 @@ Namespace Helpers
 
                         Dim rowLineHeight As Double = 16.5
                         Dim dynamicRowHeight As Double = Math.Max(28.0, (maxCellLines * rowLineHeight) + 10.0)
+                        Dim sigResH As Double = If(validRows.Count >= 2 AndAlso rIdx = validRows.Count - 1, sigReserveReport, 0.0)
 
-                        If currentY + dynamicRowHeight > page.Height.Point - 55 Then
+                        If currentY + dynamicRowHeight + sigResH > page.Height.Point - 38 Then
                             gfx = createPageWithHeader()
                             page = document.Pages(pageIndex - 1)
                             currentY = 110
@@ -609,6 +768,8 @@ Namespace Helpers
                         currentY += dynamicRowHeight
                     Next
 
+                    DrawReportSignaturesPdf(document, gfx, page, currentY, margin, pageWidth, company, createPageWithHeader, bottomReserve:=20.0)
+
                     document.Save(dlg.FileName)
 
                     If Global.System.IO.File.Exists(dlg.FileName) Then
@@ -632,7 +793,15 @@ Namespace Helpers
         ' ===================================================
         ' Export to CSV using Global.System.IO.StreamWriter (Arabic Support)
         ' ===================================================
-        Public Shared Sub ExportToCsv(report As AccountStatementReport, accountName As String, startDate As Date, endDate As Date)
+        Public Shared Sub ExportToCsv(report As AccountStatementReport,
+                                      accountName As String,
+                                      startDate As Date,
+                                      endDate As Date,
+                                      Optional visibleColumns As ICollection(Of String) = Nothing,
+                                      Optional overrideTransactions As IEnumerable(Of AccountStatementItem) = Nothing,
+                                      Optional overrideTotalDebit As Decimal? = Nothing,
+                                      Optional overrideTotalCredit As Decimal? = Nothing,
+                                      Optional overrideEndingBalance As Decimal? = Nothing)
             Try
                 Dim dlg As New SaveFileDialog()
                 dlg.Title = "تصدير إلى CSV"
@@ -647,51 +816,90 @@ Namespace Helpers
 
                 If dlg.ShowDialog() <> True Then Return
 
+                Dim visSet As HashSet(Of String) = Nothing
+                If visibleColumns IsNot Nothing AndAlso visibleColumns.Count > 0 Then
+                    visSet = New HashSet(Of String)(visibleColumns, StringComparer.OrdinalIgnoreCase)
+                End If
+                Dim isVis = Function(key As String) visSet Is Nothing OrElse visSet.Contains(key)
+
+                Dim txList = If(overrideTransactions IsNot Nothing, overrideTransactions.ToList(), If(report?.Transactions, New List(Of AccountStatementItem)()))
+                Dim effDebit = If(overrideTotalDebit.HasValue, overrideTotalDebit.Value, report.TotalDebit)
+                Dim effCredit = If(overrideTotalCredit.HasValue, overrideTotalCredit.Value, report.TotalCredit)
+                Dim effEnding = If(overrideEndingBalance.HasValue, overrideEndingBalance.Value, report.EndingBalance)
+
                 ' Use UTF8 with BOM to ensure Excel opens it correctly with Arabic characters
                 Using sw As New Global.System.IO.StreamWriter(dlg.FileName, False, New UTF8Encoding(True))
                     ' --- Header ---
                     Dim settingsSvc As New SettingsService()
                     Dim company = settingsSvc.GetCompanyInfo()
 
-
                     sw.WriteLine("كشف حساب: " & accountName)
                     sw.WriteLine("الفترة: " & startDate.ToString("yyyy/MM/dd") & " - " & endDate.ToString("yyyy/MM/dd"))
                     sw.WriteLine("الرصيد الافتتاحي: " & AccountStatementReport.TruncateTo3Decimals(report.OpeningBalance).ToString("0.000", Global.System.Globalization.CultureInfo.InvariantCulture))
                     sw.WriteLine()
 
+                    Dim allCols = New(Key As String, Title As String)() {
+                        ("EntryNo", "#"),
+                        ("EntryDate", "التاريخ"),
+                        ("ReferenceType", "نوع السند"),
+                        ("Description", "البيان"),
+                        ("Debit", "مدين"),
+                        ("Credit", "دائن"),
+                        ("Balance", "الرصيد")
+                    }.Where(Function(c) isVis(c.Key)).ToList()
+
                     ' --- Table Headers ---
-                    Dim headers = {"#", "التاريخ", "نوع السند", "البيان", "مدين", "دائن", "الرصيد"}
-                    sw.WriteLine(String.Join(",", headers))
+                    sw.WriteLine(String.Join(",", allCols.Select(Function(c) c.Title)))
 
                     ' --- Data Rows ---
-                    For Each item In report.Transactions
-                        Dim row = {
-                            item.EntryNo.ToString(),
-                            item.EntryDate.ToString("yyyy/MM/dd"),
-                            """" & If(item.ReferenceType, "").Replace("""", """""") & """",
-                            """" & If(item.Description, "").Replace("""", """""") & """",
-                            AccountStatementReport.TruncateTo3Decimals(item.DebitAmount).ToString("0.000", Global.System.Globalization.CultureInfo.InvariantCulture),
-                            AccountStatementReport.TruncateTo3Decimals(item.CreditAmount).ToString("0.000", Global.System.Globalization.CultureInfo.InvariantCulture),
-                            AccountStatementReport.TruncateTo3Decimals(item.Balance).ToString("0.000", Global.System.Globalization.CultureInfo.InvariantCulture)
-                        }
-                        sw.WriteLine(String.Join(",", row))
+                    For Each item In txList
+                        Dim rowVals As New List(Of String)()
+                        For Each colDef In allCols
+                            Select Case colDef.Key
+                                Case "EntryNo" : rowVals.Add(item.EntryNo.ToString())
+                                Case "EntryDate" : rowVals.Add(item.EntryDate.ToString("yyyy/MM/dd"))
+                                Case "ReferenceType" : rowVals.Add("""" & If(item.ReferenceType, "").Replace("""", """""") & """")
+                                Case "Description" : rowVals.Add("""" & If(item.Description, "").Replace("""", """""") & """")
+                                Case "Debit" : rowVals.Add(AccountStatementReport.TruncateTo3Decimals(item.DebitAmount).ToString("0.000", Global.System.Globalization.CultureInfo.InvariantCulture))
+                                Case "Credit" : rowVals.Add(AccountStatementReport.TruncateTo3Decimals(item.CreditAmount).ToString("0.000", Global.System.Globalization.CultureInfo.InvariantCulture))
+                                Case "Balance" : rowVals.Add(AccountStatementReport.TruncateTo3Decimals(item.Balance).ToString("0.000", Global.System.Globalization.CultureInfo.InvariantCulture))
+                            End Select
+                        Next
+                        sw.WriteLine(String.Join(",", rowVals))
                     Next
 
                     ' --- Totals ---
-                    sw.WriteLine()
-                    Dim totals = {"", "", "", "الإجمالي", AccountStatementReport.TruncateTo3Decimals(report.TotalDebit).ToString("0.000", Global.System.Globalization.CultureInfo.InvariantCulture), AccountStatementReport.TruncateTo3Decimals(report.TotalCredit).ToString("0.000", Global.System.Globalization.CultureInfo.InvariantCulture), AccountStatementReport.TruncateTo3Decimals(report.EndingBalance).ToString("0.000", Global.System.Globalization.CultureInfo.InvariantCulture)}
-                    sw.WriteLine(String.Join(",", totals))
+                    If isVis("Debit") OrElse isVis("Credit") OrElse isVis("Balance") Then
+                        sw.WriteLine()
+                        Dim labelColIdx As Integer = -1
+                        For idx As Integer = 0 To allCols.Count - 1
+                            Dim k = allCols(idx).Key
+                            If k <> "Debit" AndAlso k <> "Credit" AndAlso k <> "Balance" Then labelColIdx = idx
+                        Next
+                        Dim totVals As New List(Of String)()
+                        For idx As Integer = 0 To allCols.Count - 1
+                            Select Case allCols(idx).Key
+                                Case "Debit" : totVals.Add(AccountStatementReport.TruncateTo3Decimals(effDebit).ToString("0.000", Global.System.Globalization.CultureInfo.InvariantCulture))
+                                Case "Credit" : totVals.Add(AccountStatementReport.TruncateTo3Decimals(effCredit).ToString("0.000", Global.System.Globalization.CultureInfo.InvariantCulture))
+                                Case "Balance" : totVals.Add(AccountStatementReport.TruncateTo3Decimals(effEnding).ToString("0.000", Global.System.Globalization.CultureInfo.InvariantCulture))
+                                Case Else : totVals.Add(If(idx = labelColIdx, "الإجمالي", ""))
+                            End Select
+                        Next
+                        sw.WriteLine(String.Join(",", totVals))
+                    End If
+
+                    AppendSignaturesToCsv(sw, company)
                 End Using
 
                 ' Open the file after saving if it exists
                 If Global.System.IO.File.Exists(dlg.FileName) Then
                     Process.Start(New Diagnostics.ProcessStartInfo(dlg.FileName) With {.UseShellExecute = True})
                 Else
-                    MessageBox.Show("عذراً، تعذر العثور على الملف بعد الحفظ.", "خطأ", MessageBoxButton.OK, MessageBoxImage.Warning)
+                    Errors.SnapMessageService.ShowWarning("عذراً، تعذر العثور على الملف بعد الحفظ.", Errors.SystemMessages.Common.DefaultWarningTitle, "ReportExporter")
                 End If
 
             Catch ex As Exception
-                MessageBox.Show("حدث خطأ أثناء تصدير ملف CSV: " & vbCrLf & ex.Message, "خطأ في التصدير", MessageBoxButton.OK, MessageBoxImage.Error)
+                Errors.SnapMessageService.ShowError(ex, "حدث خطأ أثناء تصدير ملف CSV", "ReportExporter.ExportToCsv")
             End Try
         End Sub
 
@@ -706,7 +914,15 @@ Namespace Helpers
         ' ===================================================
         ' Export to PDF using PdfSharp
         ' ===================================================
-        Public Shared Sub ExportToPdf(report As AccountStatementReport, accountName As String, startDate As Date, endDate As Date)
+        Public Shared Sub ExportToPdf(report As AccountStatementReport,
+                                      accountName As String,
+                                      startDate As Date,
+                                      endDate As Date,
+                                      Optional visibleColumns As ICollection(Of String) = Nothing,
+                                      Optional overrideTransactions As IEnumerable(Of AccountStatementItem) = Nothing,
+                                      Optional overrideTotalDebit As Decimal? = Nothing,
+                                      Optional overrideTotalCredit As Decimal? = Nothing,
+                                      Optional overrideEndingBalance As Decimal? = Nothing)
             Try
                 Dim dlg As New SaveFileDialog()
                 dlg.Title = "تصدير إلى PDF"
@@ -723,7 +939,7 @@ Namespace Helpers
 
                 Dim settingsSvc As New SettingsService()
                 Dim company = settingsSvc.GetCompanyInfo()
-                Dim doc = BuildAccountStatementPdfDocument(report, accountName, startDate, endDate, company)
+                Dim doc = BuildAccountStatementPdfDocument(report, accountName, startDate, endDate, company, visibleColumns, overrideTransactions, overrideTotalDebit, overrideTotalCredit, overrideEndingBalance)
 
                 doc.Save(dlg.FileName)
 
@@ -742,33 +958,49 @@ Namespace Helpers
                                                                 accountName As String,
                                                                 startDate As Date,
                                                                 endDate As Date,
-                                                                Optional company As CompanyInfo = Nothing) As PdfDocument
+                                                                Optional company As CompanyInfo = Nothing,
+                                                                Optional visibleColumns As ICollection(Of String) = Nothing,
+                                                                Optional overrideTransactions As IEnumerable(Of AccountStatementItem) = Nothing,
+                                                                Optional overrideTotalDebit As Decimal? = Nothing,
+                                                                Optional overrideTotalCredit As Decimal? = Nothing,
+                                                                Optional overrideEndingBalance As Decimal? = Nothing) As PdfDocument
             Dim doc As New PdfDocument()
             doc.Info.Title = "كشف حساب - " & accountName
             doc.Info.Author = "Vegtablity ERP"
 
-            ' خطوط Cairo بأحجام واضحة ومريحة للقراءة في الطباعة
-            Dim fontHeaderTitle = CreateCairoPdfFont(17, XFontStyle.Bold)
-            Dim fontHeaderReg = CreateCairoPdfFont(10.5, XFontStyle.Regular)
-            Dim fontHeaderSmall = CreateCairoPdfFont(9.5, XFontStyle.Regular)
+            Dim visSet As HashSet(Of String) = Nothing
+            If visibleColumns IsNot Nothing AndAlso visibleColumns.Count > 0 Then
+                visSet = New HashSet(Of String)(visibleColumns, StringComparer.OrdinalIgnoreCase)
+            End If
+            Dim isVis = Function(key As String) visSet Is Nothing OrElse visSet.Contains(key)
 
-            Dim fontTitle = CreateCairoPdfFont(16, XFontStyle.Bold)
-            Dim fontBold = CreateCairoPdfFont(12, XFontStyle.Bold)
-            Dim fontReg = CreateCairoPdfFont(10.5, XFontStyle.Regular)
-            Dim fontTableHeader = CreateCairoPdfFont(11.5, XFontStyle.Bold)
-            Dim fontTableRow = CreateCairoPdfFont(10.5, XFontStyle.Regular)
-            Dim fontBalanceBold = CreateCairoPdfFont(10.5, XFontStyle.Bold)
-            Dim fontTotal = CreateCairoPdfFont(11.5, XFontStyle.Bold)
+            Dim txList = If(overrideTransactions IsNot Nothing, overrideTransactions.ToList(), If(report?.Transactions, New List(Of AccountStatementItem)()))
+            Dim effDebit = If(overrideTotalDebit.HasValue, overrideTotalDebit.Value, report.TotalDebit)
+            Dim effCredit = If(overrideTotalCredit.HasValue, overrideTotalCredit.Value, report.TotalCredit)
+            Dim effEnding = If(overrideEndingBalance.HasValue, overrideEndingBalance.Value, report.EndingBalance)
 
-            Dim margin = 30.0
-            Dim bottomReserve = 52.0
+            ' خطوط Cairo بأحجام واضحة ومتناسقة مع الصفحة الرأسية (Portrait A4)
+            Dim fontHeaderTitle = CreateCairoPdfFont(16, XFontStyle.Bold)
+            Dim fontHeaderReg = CreateCairoPdfFont(10, XFontStyle.Regular)
+            Dim fontHeaderSmall = CreateCairoPdfFont(9, XFontStyle.Regular)
+
+            Dim fontTitle = CreateCairoPdfFont(14.5, XFontStyle.Bold)
+            Dim fontBold = CreateCairoPdfFont(11, XFontStyle.Bold)
+            Dim fontReg = CreateCairoPdfFont(10, XFontStyle.Regular)
+            Dim fontTableHeader = CreateCairoPdfFont(10, XFontStyle.Bold)
+            Dim fontTableRow = CreateCairoPdfFont(9.5, XFontStyle.Regular)
+            Dim fontBalanceBold = CreateCairoPdfFont(9.5, XFontStyle.Bold)
+            Dim fontTotal = CreateCairoPdfFont(10, XFontStyle.Bold)
+
+            Dim margin = 24.0
+            Dim bottomReserve = 46.0
             Dim pageCount = 0
             Dim pageContexts As New List(Of (Page As PdfPage, Gfx As XGraphics))()
 
             Dim createStatementPage = Function() As (Page As PdfPage, Gfx As XGraphics, StartY As Double)
                                           Dim p = doc.AddPage()
                                           p.Size = PdfSharp.PageSize.A4
-                                          p.Orientation = PdfSharp.PageOrientation.Landscape
+                                          p.Orientation = PdfSharp.PageOrientation.Portrait
                                           Dim g = XGraphics.FromPdfPage(p)
                                           pageContexts.Add((p, g))
                                           Dim currentY = margin
@@ -788,41 +1020,73 @@ Namespace Helpers
 
             ' Title & Opening Balance
             gfx.DrawString(ArabicTextHelper.Fix("Account Statement: " & accountName), fontTitle,
-                           XBrushes.Black, New XRect(margin, y, pageWidth, 24), XStringFormats.TopLeft)
-            y += 24
+                           XBrushes.Black, New XRect(margin, y, pageWidth, 22), XStringFormats.TopLeft)
+            y += 22
             gfx.DrawString(ArabicTextHelper.Fix("Opening Balance: " & FormatStatementBalancePdf(report.OpeningBalance)),
                            fontBold, XBrushes.Black, margin, y)
-            y += 22
+            y += 20
 
             ' Report Date Range centered directly above the table in Black
             Dim periodLine = $"من تاريخ: {startDate:yyyy/MM/dd}   إلى تاريخ: {endDate:yyyy/MM/dd}"
             gfx.DrawString(ArabicTextHelper.Fix(periodLine),
-                           fontBold, XBrushes.Black, New XRect(margin, y, pageWidth, 20), XStringFormats.TopCenter)
-            y += 24
+                           fontBold, XBrushes.Black, New XRect(margin, y, pageWidth, 18), XStringFormats.TopCenter)
+            y += 21
 
-            ' Measure dynamic auto-fit widths for No. and Balance columns from actual row data so numbers never clip
+            ' Measure dynamic auto-fit widths for numeric/code columns so numbers never clip while staying inside A4 Portrait
             Dim maxNoW As Double = gfx.MeasureString(ArabicTextHelper.Fix("No."), fontTableHeader).Width
-            Dim maxBalW As Double = gfx.MeasureString(ArabicTextHelper.Fix("Balance"), fontTableHeader).Width
-            maxBalW = Math.Max(maxBalW, gfx.MeasureString(FormatStatementBalancePdf(report.EndingBalance), fontTotal).Width)
-            If report.Transactions IsNot Nothing Then
-                For Each item In report.Transactions
-                    Dim noW = gfx.MeasureString(item.EntryNo.ToString(), fontTableRow).Width
-                    If noW > maxNoW Then maxNoW = noW
-                    Dim balW = gfx.MeasureString(FormatStatementBalancePdf(item.Balance), fontBalanceBold).Width
-                    If balW > maxBalW Then maxBalW = balW
+            Dim maxDebitW As Double = Math.Max(gfx.MeasureString(ArabicTextHelper.Fix("Debit"), fontTableHeader).Width,
+                                               gfx.MeasureString(AccountStatementReport.FormatExact3Decimals(effDebit), fontTotal).Width)
+            Dim maxCreditW As Double = Math.Max(gfx.MeasureString(ArabicTextHelper.Fix("Credit"), fontTableHeader).Width,
+                                                gfx.MeasureString(AccountStatementReport.FormatExact3Decimals(effCredit), fontTotal).Width)
+            Dim maxBalW As Double = Math.Max(gfx.MeasureString(ArabicTextHelper.Fix("Balance"), fontTableHeader).Width,
+                                             gfx.MeasureString(FormatStatementBalancePdf(effEnding), fontTotal).Width)
+            For Each item In txList
+                Dim noW = gfx.MeasureString(item.EntryNo.ToString(), fontTableRow).Width
+                If noW > maxNoW Then maxNoW = noW
+                Dim debW = gfx.MeasureString(item.DebitAmountText, fontTableRow).Width
+                If debW > maxDebitW Then maxDebitW = debW
+                Dim crdW = gfx.MeasureString(item.CreditAmountText, fontTableRow).Width
+                If crdW > maxCreditW Then maxCreditW = crdW
+                Dim balW = gfx.MeasureString(FormatStatementBalancePdf(item.Balance), fontBalanceBold).Width
+                If balW > maxBalW Then maxBalW = balW
+            Next
+
+            Dim noColWidth As Double = Math.Ceiling(Math.Min(64.0, Math.Max(42.0, maxNoW + 10.0)))
+            Dim debitColWidth As Double = Math.Ceiling(Math.Max(68.0, maxDebitW + 10.0))
+            Dim creditColWidth As Double = Math.Ceiling(Math.Max(68.0, maxCreditW + 10.0))
+            Dim balColWidth As Double = Math.Ceiling(Math.Max(82.0, maxBalW + 10.0))
+
+            Dim activeDefs = New(Key As String, Title As String, BaseW As Double)() {
+                ("EntryNo", "No.", noColWidth),
+                ("EntryDate", "Date", 68.0),
+                ("ReferenceType", "Ref. Type", 72.0),
+                ("Description", "Description", 0.0),
+                ("Debit", "Debit", debitColWidth),
+                ("Credit", "Credit", creditColWidth),
+                ("Balance", "Balance", balColWidth)
+            }.Where(Function(c) isVis(c.Key)).ToList()
+
+            Dim hasDescCol As Boolean = activeDefs.Any(Function(c) c.Key = "Description")
+            Dim nonDescW As Double = activeDefs.Where(Function(c) c.Key <> "Description").Sum(Function(c) c.BaseW)
+            Dim activeWidths As New List(Of Double)()
+            If hasDescCol Then
+                ' تقليص عرض عمود البيان لتوافق العرض الرأسي مع الإبقاء على حد أدنى مريح والتفاف النص
+                Dim minDescW As Double = 115.0
+                Dim availForNonDesc As Double = pageWidth - minDescW
+                Dim nonDescScale As Double = If(nonDescW > availForNonDesc AndAlso nonDescW > 0, availForNonDesc / nonDescW, 1.0)
+                Dim scaledNonDescTotal As Double = nonDescW * nonDescScale
+                Dim descW As Double = Math.Max(minDescW, pageWidth - scaledNonDescTotal)
+                For Each c In activeDefs
+                    activeWidths.Add(If(c.Key = "Description", descW, c.BaseW * nonDescScale))
+                Next
+            Else
+                Dim scaleFactor As Double = If(nonDescW > 0, pageWidth / nonDescW, 1.0)
+                For Each c In activeDefs
+                    activeWidths.Add(c.BaseW * scaleFactor)
                 Next
             End If
 
-            Dim noColWidth As Double = Math.Ceiling(Math.Max(54.0, maxNoW + 16.0))
-            Dim balColWidth As Double = Math.Ceiling(Math.Max(105.0, maxBalW + 16.0))
-
-            ' Table header (توسيع عمود البيان لملء العرض المتاح وتوسيع عمود No و Balance ديناميكياً)
-            Dim fixedColsWidth As Double = noColWidth + 85 + 96 + 90 + 90 + balColWidth
-            Dim descColWidth As Double = Math.Max(200.0, pageWidth - fixedColsWidth)
-            Dim cols() As Double = {noColWidth, 85, 96, descColWidth, 90, 90, balColWidth}
-            Dim headers() As String = {"No.", "Date", "Ref. Type", "Description", "Debit", "Credit", "Balance"}
-            Dim headerHeight As Double = 28.0
-            ' لون احترافي متناسق لرأس الجدول (كحلي عميق مع فاصل علوي/سفلي أنيق)
+            Dim headerHeight As Double = 23.0
             Dim headerBrush As New XSolidBrush(XColor.FromArgb(30, 58, 95))
             Dim headerDividerPen As New XPen(XColor.FromArgb(51, 88, 128), 0.75)
             Dim headerAccentPen As New XPen(XColor.FromArgb(14, 165, 233), 1.75)
@@ -830,123 +1094,160 @@ Namespace Helpers
             Dim drawAccHeader = Sub()
                                     Dim hx As Double = margin
                                     gfx.DrawRectangle(headerBrush, margin, y, pageWidth, headerHeight)
-                                    For hi = 0 To headers.Length - 1
+                                    For hi = 0 To activeDefs.Count - 1
                                         If hi > 0 Then
-                                            gfx.DrawLine(headerDividerPen, hx, y + 4, hx, y + headerHeight - 4)
+                                            gfx.DrawLine(headerDividerPen, hx, y + 3, hx, y + headerHeight - 3)
                                         End If
-                                        gfx.DrawString(ArabicTextHelper.Fix(headers(hi)), fontTableHeader, XBrushes.White, New XRect(hx + 5, y, cols(hi) - 10, headerHeight), XStringFormats.CenterLeft)
-                                        hx += cols(hi)
+                                        gfx.DrawString(ArabicTextHelper.Fix(activeDefs(hi).Title), fontTableHeader, XBrushes.White, New XRect(hx + 4, y, activeWidths(hi) - 8, headerHeight), XStringFormats.CenterLeft)
+                                        hx += activeWidths(hi)
                                     Next
                                     gfx.DrawLine(headerAccentPen, margin, y + headerHeight, margin + pageWidth, y + headerHeight)
                                     y += headerHeight
                                 End Sub
             drawAccHeader()
 
-            ' Table rows
+            ' Table rows (~20% tighter vertical height for Portrait density while keeping wrapped Description crisp)
             Dim altBrush As New XSolidBrush(XColor.FromArgb(248, 250, 252))
             Dim debitBrush As New XSolidBrush(XColor.FromArgb(192, 57, 43))
             Dim creditBrush As New XSolidBrush(XColor.FromArgb(39, 174, 96))
             Dim balanceBrush As New XSolidBrush(XColor.FromArgb(30, 58, 95))
             Dim negBalanceBrush As New XSolidBrush(XColor.FromArgb(220, 38, 38))
-            Dim totalsNegBrush As New XSolidBrush(XColor.FromArgb(252, 165, 165))
-            Dim descLineHeight As Double = 16.5
-            Dim minRowHeight As Double = 28.0
+            Dim descLineHeight As Double = 13.2
+            Dim minRowHeight As Double = 22.0
             Dim rowIndex = 0
             Dim x As Double
+            Dim descIdx As Integer = activeDefs.FindIndex(Function(c) c.Key = "Description")
 
-            If report.Transactions IsNot Nothing Then
-                For Each item In report.Transactions
-                    Dim rawDesc = If(item.Description, "").Trim()
-                    Dim descLines = WrapTextLinesForPdf(gfx, rawDesc, fontTableRow, cols(3) - 10)
-                    Dim rowHeight As Double = Math.Max(minRowHeight, (descLines.Count * descLineHeight) + 10.0)
+            Dim sigReserveStmt As Double = GetSignatureReserveHeight(company)
+            Dim hasTotalsRow As Boolean = (isVis("Debit") OrElse isVis("Credit") OrElse isVis("Balance"))
+            Dim stmtTotalsReserve As Double = If(hasTotalsRow, 29.0, 0.0)
 
-                    ' Check if we need a new page before drawing row so tall multi-line rows never overlap footer
-                    If y + rowHeight > page.Height.Point - margin - bottomReserve Then
-                        Dim nextInfo = createStatementPage()
-                        page = nextInfo.Page
-                        gfx = nextInfo.Gfx
-                        y = nextInfo.StartY
-                        drawAccHeader()
-                    End If
-
-                    If rowIndex Mod 2 = 0 Then
-                        gfx.DrawRectangle(altBrush, margin, y, pageWidth, rowHeight)
-                    End If
-
-                    x = margin
-                    Dim balFormatted As String = FormatStatementBalancePdf(item.Balance)
-                    Dim rowData() As String = {
-                        item.EntryNo.ToString(),
-                        item.EntryDate.ToString("yyyy/MM/dd"),
-                        If(item.ReferenceType, ""),
-                        rawDesc,
-                        item.DebitAmountText,
-                        item.CreditAmountText,
-                        balFormatted
-                    }
-
-                    For i = 0 To rowData.Length - 1
-                        Dim brush As XBrush = If(i = 4, debitBrush,
-                                                 If(i = 5, creditBrush,
-                                                 If(i = 6, If(item.Balance < 0D, negBalanceBrush, balanceBrush), XBrushes.Black)))
-                        Dim textFont = If(i = 6, fontBalanceBold, fontTableRow)
-
-                        If i = 3 Then
-                            Dim isArabicDesc As Boolean = Global.System.Text.RegularExpressions.Regex.IsMatch(rawDesc, "[\u0600-\u06FF]")
-                            Dim descFormat = If(isArabicDesc, XStringFormats.TopRight, XStringFormats.TopLeft)
-                            Dim descBlockTop As Double = y + Math.Max(5.0, (rowHeight - (descLines.Count * descLineHeight)) / 2.0)
-                            For lineIdx = 0 To descLines.Count - 1
-                                Dim lineRect As New XRect(x + 5, descBlockTop + (lineIdx * descLineHeight), cols(i) - 10, descLineHeight)
-                                gfx.DrawString(ArabicTextHelper.Fix(descLines(lineIdx)), fontTableRow, XBrushes.Black, lineRect, descFormat)
-                            Next
-                        Else
-                            gfx.DrawString(ArabicTextHelper.Fix(rowData(i)), textFont, brush, New XRect(x + 5, y, cols(i) - 10, rowHeight), XStringFormats.CenterLeft)
-                        End If
-
-                        If i > 0 Then
-                            gfx.DrawLine(XPens.Gainsboro, x, y, x, y + rowHeight)
-                        End If
-                        x += cols(i)
-                    Next
-
-                    gfx.DrawRectangle(XPens.LightGray, margin, y, pageWidth, rowHeight)
-                    y += rowHeight
-                    rowIndex += 1
-                Next
-            End If
-
-            ' Totals row (always printed cleanly above bottom footer reserve, with clear high-contrast border & colors)
-            y += 6
-            Dim totalHeight As Double = 30.0
-            If y + totalHeight > page.Height.Point - margin - bottomReserve Then
-                Dim nextInfo = createStatementPage()
-                page = nextInfo.Page
-                gfx = nextInfo.Gfx
-                y = nextInfo.StartY
-                drawAccHeader()
-            End If
-
-            Dim totalBgBrush As New XSolidBrush(XColor.FromArgb(241, 245, 249))
-            Dim totalBorderPen As New XPen(XColor.FromArgb(30, 58, 95), 1.5)
-            Dim totalDividerPen As New XPen(XColor.FromArgb(203, 213, 225), 0.75)
-            gfx.DrawRectangle(totalBgBrush, margin, y, pageWidth, totalHeight)
-            gfx.DrawLine(totalBorderPen, margin, y, margin + pageWidth, y)
-            gfx.DrawLine(totalBorderPen, margin, y + totalHeight, margin + pageWidth, y + totalHeight)
-
-            x = margin
-            Dim endingBalFormatted As String = FormatStatementBalancePdf(report.EndingBalance)
-            Dim totals() As String = {"", "", "", "الإجمالي", report.TotalDebitText, report.TotalCreditText, endingBalFormatted}
-            For i = 0 To totals.Length - 1
-                If i > 0 Then
-                    gfx.DrawLine(totalDividerPen, x, y + 3, x, y + totalHeight - 3)
+            For Each item In txList
+                Dim rawDesc = If(item.Description, "").Trim()
+                Dim descLines As List(Of String) = Nothing
+                Dim rowHeight As Double = minRowHeight
+                If descIdx >= 0 Then
+                    descLines = WrapTextLinesForPdf(gfx, rawDesc, fontTableRow, activeWidths(descIdx) - 8)
+                    rowHeight = Math.Max(minRowHeight, (descLines.Count * descLineHeight) + 6.0)
                 End If
-                Dim totBrush As XBrush = If(i = 4, debitBrush,
-                                         If(i = 5, creditBrush,
-                                         If(i = 6, If(report.EndingBalance < 0D, negBalanceBrush, balanceBrush), balanceBrush)))
-                Dim fmt As XStringFormat = If(i = 3, XStringFormats.CenterRight, XStringFormats.CenterLeft)
-                gfx.DrawString(ArabicTextHelper.Fix(totals(i)), fontTotal, totBrush, New XRect(x + 5, y, cols(i) - 10, totalHeight), fmt)
-                x += cols(i)
+
+                Dim tailReserve As Double = If(txList.Count >= 2 AndAlso rowIndex = txList.Count - 1, stmtTotalsReserve + sigReserveStmt, 0.0)
+                If y + rowHeight + tailReserve > page.Height.Point - margin - bottomReserve Then
+                    Dim nextInfo = createStatementPage()
+                    page = nextInfo.Page
+                    gfx = nextInfo.Gfx
+                    y = nextInfo.StartY
+                    drawAccHeader()
+                End If
+
+                If rowIndex Mod 2 = 0 Then
+                    gfx.DrawRectangle(altBrush, margin, y, pageWidth, rowHeight)
+                End If
+
+                x = margin
+                Dim balFormatted As String = FormatStatementBalancePdf(item.Balance)
+
+                For i = 0 To activeDefs.Count - 1
+                    Dim colKey = activeDefs(i).Key
+                    Dim cw = activeWidths(i)
+                    Dim brush As XBrush = If(colKey = "Debit", debitBrush,
+                                             If(colKey = "Credit", creditBrush,
+                                             If(colKey = "Balance", If(item.Balance < 0D, negBalanceBrush, balanceBrush), XBrushes.Black)))
+                    Dim textFont = If(colKey = "Balance", fontBalanceBold, fontTableRow)
+
+                    If colKey = "Description" Then
+                        Dim isArabicDesc As Boolean = Global.System.Text.RegularExpressions.Regex.IsMatch(rawDesc, "[\u0600-\u06FF]")
+                        Dim descFormat = If(isArabicDesc, XStringFormats.TopRight, XStringFormats.TopLeft)
+                        Dim descBlockTop As Double = y + Math.Max(3.0, (rowHeight - (descLines.Count * descLineHeight)) / 2.0)
+                        For lineIdx = 0 To descLines.Count - 1
+                            Dim lineRect As New XRect(x + 4, descBlockTop + (lineIdx * descLineHeight), cw - 8, descLineHeight)
+                            gfx.DrawString(ArabicTextHelper.Fix(descLines(lineIdx)), fontTableRow, XBrushes.Black, lineRect, descFormat)
+                        Next
+                    Else
+                        Dim cellVal As String = ""
+                        Select Case colKey
+                            Case "EntryNo" : cellVal = item.EntryNo.ToString()
+                            Case "EntryDate" : cellVal = item.EntryDate.ToString("yyyy/MM/dd")
+                            Case "ReferenceType" : cellVal = If(item.ReferenceType, "")
+                            Case "Debit" : cellVal = item.DebitAmountText
+                            Case "Credit" : cellVal = item.CreditAmountText
+                            Case "Balance" : cellVal = balFormatted
+                        End Select
+                        gfx.DrawString(ArabicTextHelper.Fix(cellVal), textFont, brush, New XRect(x + 4, y, cw - 8, rowHeight), XStringFormats.CenterLeft)
+                    End If
+
+                    If i > 0 Then
+                        gfx.DrawLine(XPens.Gainsboro, x, y, x, y + rowHeight)
+                    End If
+                    x += cw
+                Next
+
+                gfx.DrawRectangle(XPens.LightGray, margin, y, pageWidth, rowHeight)
+                y += rowHeight
+                rowIndex += 1
             Next
+
+            ' Totals row (only if at least one numeric total column is visible)
+            If isVis("Debit") OrElse isVis("Credit") OrElse isVis("Balance") Then
+                y += 5
+                Dim totalHeight As Double = 24.0
+                If y + totalHeight > page.Height.Point - margin - bottomReserve Then
+                    Dim nextInfo = createStatementPage()
+                    page = nextInfo.Page
+                    gfx = nextInfo.Gfx
+                    y = nextInfo.StartY
+                    drawAccHeader()
+                End If
+
+                Dim totalBgBrush As New XSolidBrush(XColor.FromArgb(241, 245, 249))
+                Dim totalBorderPen As New XPen(XColor.FromArgb(30, 58, 95), 1.5)
+                Dim totalDividerPen As New XPen(XColor.FromArgb(203, 213, 225), 0.75)
+                gfx.DrawRectangle(totalBgBrush, margin, y, pageWidth, totalHeight)
+                gfx.DrawLine(totalBorderPen, margin, y, margin + pageWidth, y)
+                gfx.DrawLine(totalBorderPen, margin, y + totalHeight, margin + pageWidth, y + totalHeight)
+
+                Dim labelColIdx As Integer = -1
+                For i = 0 To activeDefs.Count - 1
+                    Dim k = activeDefs(i).Key
+                    If k <> "Debit" AndAlso k <> "Credit" AndAlso k <> "Balance" Then labelColIdx = i
+                Next
+
+                x = margin
+                Dim endingBalFormatted As String = FormatStatementBalancePdf(effEnding)
+                Dim effDebitText = AccountStatementReport.FormatExact3Decimals(effDebit)
+                Dim effCreditText = AccountStatementReport.FormatExact3Decimals(effCredit)
+
+                For i = 0 To activeDefs.Count - 1
+                    Dim colKey = activeDefs(i).Key
+                    Dim cw = activeWidths(i)
+                    If i > 0 Then
+                        gfx.DrawLine(totalDividerPen, x, y + 3, x, y + totalHeight - 3)
+                    End If
+                    Dim totBrush As XBrush = If(colKey = "Debit", debitBrush,
+                                             If(colKey = "Credit", creditBrush,
+                                             If(colKey = "Balance", If(effEnding < 0D, negBalanceBrush, balanceBrush), balanceBrush)))
+                    Dim fmt As XStringFormat = If(i = labelColIdx, XStringFormats.CenterRight, XStringFormats.CenterLeft)
+                    Dim totVal As String = ""
+                    Select Case colKey
+                        Case "Debit" : totVal = effDebitText
+                        Case "Credit" : totVal = effCreditText
+                        Case "Balance" : totVal = endingBalFormatted
+                        Case Else : totVal = If(i = labelColIdx, "الإجمالي", "")
+                    End Select
+                    gfx.DrawString(ArabicTextHelper.Fix(totVal), fontTotal, totBrush, New XRect(x + 4, y, cw - 8, totalHeight), fmt)
+                    x += cw
+                Next
+                y += totalHeight
+            End If
+
+            ' Dynamic Report Signatures inside pageContexts tracking so page numbers stay exact
+            DrawReportSignaturesPdf(doc, gfx, page, y, margin, pageWidth, company,
+                Function() As XGraphics
+                    Dim np = createStatementPage()
+                    y = np.StartY
+                    Return np.Gfx
+                End Function,
+                bottomReserve:=bottomReserve)
 
             ' Footer with full page numbering (صفحة X من Y) & print timestamp on every page
             Dim fontFooter = CreateCairoPdfFont(9.5, XFontStyle.Bold)
@@ -1136,6 +1437,7 @@ Namespace Helpers
                     End If
                     totals.Add(report.TotalEndingBalance.ToString("F3"))
                     sw.WriteLine(String.Join(",", totals))
+                    AppendSignaturesToCsv(sw)
                 End Using
 
                 If Global.System.IO.File.Exists(dlg.FileName) Then
@@ -1211,7 +1513,21 @@ Namespace Helpers
                 y += 26
 
                 ' --- Table Body ---
-                For Each item In report.Items
+                Dim tbItems = If(report?.Items, New List(Of TrialBalanceItem)())
+                Dim sigReserveTb As Double = GetSignatureReserveHeight(company)
+                For tbIdx As Integer = 0 To tbItems.Count - 1
+                    Dim item = tbItems(tbIdx)
+                    Dim tailTbRes As Double = If(tbItems.Count >= 2 AndAlso tbIdx = tbItems.Count - 1, 32.0 + sigReserveTb, 0.0)
+                    If y + 24.0 + tailTbRes > page.Height.Point - margin - 24.0 Then
+                        page = doc.AddPage()
+                        page.Orientation = PdfSharp.PageOrientation.Landscape
+                        gfx = XGraphics.FromPdfPage(page)
+                        currentY = margin
+                        pageCount += 1
+                        DrawReportHeader(gfx, company, page, currentY, margin, width, pageCount)
+                        y = currentY
+                    End If
+
                     x = margin
                     gfx.DrawString(item.AccountCode, fontReg, XBrushes.Black, New XRect(x + 5, y, cols(0) - 10, 24), XStringFormats.CenterLeft)
                     x += cols(0)
@@ -1234,17 +1550,6 @@ Namespace Helpers
 
                     y += 24
                     gfx.DrawLine(XPens.LightGray, margin, y, margin + width, y)
-
-                    ' Page overflow check
-                    If y > page.Height.Point - margin - 50 Then
-                        page = doc.AddPage()
-                        page.Orientation = PdfSharp.PageOrientation.Landscape
-                        gfx = XGraphics.FromPdfPage(page)
-                        currentY = margin
-                        pageCount += 1
-                        DrawReportHeader(gfx, company, page, currentY, margin, width, pageCount)
-                        y = currentY
-                    End If
                 Next
 
                 ' --- Summary ---
@@ -1261,6 +1566,19 @@ Namespace Helpers
                     x += cols(4)
                 End If
                 gfx.DrawString(FormatAmount(report.TotalEndingBalance), fontBold, XBrushes.DarkGreen, New XRect(x + 5, y + 4, cols(headers.Count - 1) - 10, 16), XStringFormats.TopRight)
+                y += 26
+
+                DrawReportSignaturesPdf(doc, gfx, page, y, margin, width, company,
+                    Function() As XGraphics
+                        Dim np = doc.AddPage()
+                        np.Size = PdfSharp.PageSize.A4
+                        np.Orientation = PageOrientation.Landscape
+                        Dim ng = XGraphics.FromPdfPage(np)
+                        pageCount += 1
+                        Dim curY As Double = margin
+                        DrawReportHeader(ng, company, np, curY, margin, width, pageCount)
+                        Return ng
+                    End Function)
 
                 doc.Save(dlg.FileName)
                 Process.Start(New Diagnostics.ProcessStartInfo(dlg.FileName) With {.UseShellExecute = True})
@@ -2275,6 +2593,16 @@ Namespace Helpers
                 currentY += 20
                 DrawFinancialSection(gfx, "حقوق الملكية", report.Items.Where(Function(i) i.AccountType = "Equity").ToList(), currentY, margin, width)
 
+                DrawReportSignaturesPdf(doc, gfx, page, currentY, margin, width, company,
+                    Function() As XGraphics
+                        Dim np = doc.AddPage()
+                        np.Size = PdfSharp.PageSize.A4
+                        Dim ng = XGraphics.FromPdfPage(np)
+                        Dim curY As Double = margin
+                        DrawReportHeader(ng, company, np, curY, margin, width, doc.PageCount)
+                        Return ng
+                    End Function)
+
                 doc.Save(dlg.FileName)
                 Process.Start(New Diagnostics.ProcessStartInfo(dlg.FileName) With {.UseShellExecute = True})
             Catch ex As Exception
@@ -2347,6 +2675,7 @@ Namespace Helpers
                                                    GetProfitLossDescriptor(report.TotalBalance, includePeriodSuffix:=True) & ":",
                                                    "الإجمالي:")
                     sw.WriteLine(totalPrefix & "," & report.TotalBalance.ToString("F3"))
+                    AppendSignaturesToCsv(sw)
                 End Using
                 Process.Start(New Diagnostics.ProcessStartInfo(dlg.FileName) With {.UseShellExecute = True})
             Catch ex As Exception
@@ -2479,6 +2808,7 @@ Namespace Helpers
                         }
                         sw.WriteLine(String.Join(",", row))
                     Next
+                    AppendSignaturesToCsv(sw)
                 End Using
 
                 If Global.System.IO.File.Exists(dlg.FileName) Then
@@ -2597,8 +2927,10 @@ Namespace Helpers
                 ' Table rows
                 Dim altBrush As New XSolidBrush(XColor.FromArgb(248, 249, 250))
                 Dim rowIndex = 0
+                Dim sigReserveMov As Double = GetSignatureReserveHeight(company)
                 For Each item In movements
-                    If y > page.Height.Point - margin - 40 Then
+                    Dim tailMovRes As Double = If(movements.Count >= 2 AndAlso rowIndex = movements.Count - 1, sigReserveMov, 0.0)
+                    If y + 16.0 + tailMovRes > page.Height.Point - margin - 24 Then
                         page = doc.AddPage()
                         page.Size = PdfSharp.PageSize.A4
                         page.Orientation = PdfSharp.PageOrientation.Portrait
@@ -2642,6 +2974,17 @@ Namespace Helpers
                     y += 16
                     rowIndex += 1
                 Next
+
+                DrawReportSignaturesPdf(doc, gfx, page, y, margin, pageWidth, company,
+                    Function() As XGraphics
+                        Dim np = doc.AddPage()
+                        np.Size = PdfSharp.PageSize.A4
+                        Dim ng = XGraphics.FromPdfPage(np)
+                        pageCount += 1
+                        Dim curY As Double = margin
+                        DrawReportHeader(ng, company, np, curY, margin, pageWidth, pageCount)
+                        Return ng
+                    End Function)
 
                 doc.Save(dlg.FileName)
                 If Global.System.IO.File.Exists(dlg.FileName) Then
@@ -3968,8 +4311,10 @@ Namespace Helpers
                 Dim altBr As New XSolidBrush(XColor.FromArgb(248, 249, 250))
                 Dim rowI = 0
                 Dim grandTotal As Decimal = 0
+                Dim sigReserveWst As Double = GetSignatureReserveHeight(company)
                 For Each item In items
-                    If y > page.Height.Point - 55 Then
+                    Dim tailWstRes As Double = If(items.Count >= 2 AndAlso rowI = items.Count - 1, 28.0 + sigReserveWst, 0.0)
+                    If y + 18.0 + tailWstRes > page.Height.Point - 36 Then
                         gfx = createPage()
                         page = doc.Pages(pageIndex - 1)
                         y = 110
@@ -3991,7 +4336,7 @@ Namespace Helpers
                         item.WastageDate.ToString("yyyy/MM/dd"),
                         If(item.WarehouseName, ""),
                         If(item.ProductCode, ""),
-                        If(item.ProductName, ""),
+                        ReportFormatHelper.WithUnit(item.ProductName, item.UnitName),
                         item.Quantity.ToString("N3"),
                         item.CostPrice.ToString("N3"),
                         item.TotalCost.ToString("N3")
@@ -4016,6 +4361,19 @@ Namespace Helpers
                                New XRect(margin + 5, y + 4, pageW * 0.7, 16), XStringFormats.TopLeft)
                 gfx.DrawString(grandTotal.ToString("N3"), CreateCairoPdfFont(10, XFontStyle.Bold), XBrushes.Yellow,
                                New XRect(margin + pageW - 120, y + 4, 115, 16), XStringFormats.TopRight)
+                y += 28
+
+                DrawReportSignaturesPdf(doc, gfx, page, y, margin, pageW, company,
+                    Function() As XGraphics
+                        Dim np = doc.AddPage()
+                        np.Size = PdfSharp.PageSize.A4
+                        np.Orientation = PageOrientation.Landscape
+                        Dim ng = XGraphics.FromPdfPage(np)
+                        pageIndex += 1
+                        Dim cH As Double = margin
+                        DrawReportHeader(ng, company, np, cH, margin, pageW, pageIndex)
+                        Return ng
+                    End Function)
 
                 doc.Save(dlg.FileName)
                 Process.Start(New Diagnostics.ProcessStartInfo(dlg.FileName) With {.UseShellExecute = True})
@@ -4056,7 +4414,7 @@ Namespace Helpers
                             item.WastageDate.ToString("yyyy/MM/dd"),
                             """" & If(item.WarehouseName, "") & """",
                             If(item.ProductCode, ""),
-                            """" & If(item.ProductName, "") & """",
+                            """" & ReportFormatHelper.WithUnit(item.ProductName, item.UnitName).Replace("""", """""") & """",
                             item.Quantity.ToString("N3"),
                             item.CostPrice.ToString("N3"),
                             item.TotalCost.ToString("N3"),
@@ -4066,6 +4424,7 @@ Namespace Helpers
                     Next
                     sw.WriteLine()
                     sw.WriteLine(",,,,,,,الإجمالي," & grandTotal.ToString("N3"))
+                    AppendSignaturesToCsv(sw)
                 End Using
 
                 If Global.System.IO.File.Exists(dlg.FileName) Then

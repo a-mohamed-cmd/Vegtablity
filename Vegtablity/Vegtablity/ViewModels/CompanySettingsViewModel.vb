@@ -2,6 +2,7 @@ Imports Vegtablity.Models
 Imports Vegtablity.Services
 Imports Vegtablity.Helpers
 Imports Microsoft.Win32
+Imports System.Collections.ObjectModel
 Imports System.IO
 
 Namespace ViewModels
@@ -89,16 +90,39 @@ Namespace ViewModels
             End Set
         End Property
 
+        Private _enableReportSignatures As Boolean
+        Public Property EnableReportSignatures As Boolean
+            Get
+                Return _enableReportSignatures
+            End Get
+            Set(value As Boolean)
+                _enableReportSignatures = value
+                OnPropertyChanged()
+                If value AndAlso ReportSignatures IsNot Nothing AndAlso ReportSignatures.Count = 0 Then
+                    LoadDefaultSignatures(Nothing)
+                End If
+            End Set
+        End Property
+
+        Public Property ReportSignatures As ObservableCollection(Of ReportSignatureItem)
+
         Private _currentCompanyInfo As CompanyInfo
 
         ' === Commands ===
         Public Property SaveCommand As RelayCommand
         Public Property SelectLogoCommand As RelayCommand
+        Public Property AddSignatureCommand As RelayCommand
+        Public Property RemoveSignatureCommand As RelayCommand
+        Public Property LoadDefaultSignaturesCommand As RelayCommand
 
         Public Sub New()
+            ReportSignatures = New ObservableCollection(Of ReportSignatureItem)()
             LoadSettings()
             SaveCommand = New RelayCommand(AddressOf ExecuteSave)
             SelectLogoCommand = New RelayCommand(AddressOf ExecuteSelectLogo)
+            AddSignatureCommand = New RelayCommand(AddressOf ExecuteAddSignature)
+            RemoveSignatureCommand = New RelayCommand(AddressOf ExecuteRemoveSignature)
+            LoadDefaultSignaturesCommand = New RelayCommand(AddressOf LoadDefaultSignatures)
         End Sub
 
         Private Sub LoadSettings()
@@ -112,10 +136,40 @@ Namespace ViewModels
                     Logo = _currentCompanyInfo.Logo
                     CurrencySymbol = _currentCompanyInfo.CurrencySymbol
                     EnableHR = _currentCompanyInfo.EnableHR
+                    _enableReportSignatures = _currentCompanyInfo.EnableReportSignatures
+                    OnPropertyChanged(NameOf(EnableReportSignatures))
+
+                    ReportSignatures.Clear()
+                    Dim parsed = CompanyInfo.ParseReportSignatures(_currentCompanyInfo.ReportSignaturesJson)
+                    For Each s In parsed
+                        ReportSignatures.Add(s)
+                    Next
                 End If
             Catch ex As Exception
                 ' Error handling
             End Try
+        End Sub
+
+        Private Sub ExecuteAddSignature(obj As Object)
+            ReportSignatures.Add(New ReportSignatureItem With {
+                .Title = "توقيع جديد",
+                .SignerName = "",
+                .IsEnabled = True
+            })
+        End Sub
+
+        Private Sub ExecuteRemoveSignature(obj As Object)
+            Dim item = TryCast(obj, ReportSignatureItem)
+            If item IsNot Nothing Then
+                ReportSignatures.Remove(item)
+            End If
+        End Sub
+
+        Private Sub LoadDefaultSignatures(obj As Object)
+            ReportSignatures.Clear()
+            For Each s In CompanyInfo.GetDefaultReportSignatures()
+                ReportSignatures.Add(s)
+            Next
         End Sub
 
         Private Sub ExecuteSelectLogo(obj As Object)
@@ -148,9 +202,12 @@ Namespace ViewModels
                     .EnableUPaymentsIntegration = If(_currentCompanyInfo IsNot Nothing, _currentCompanyInfo.EnableUPaymentsIntegration, False),
                     .EnableTalabatIntegration = If(_currentCompanyInfo IsNot Nothing, _currentCompanyInfo.EnableTalabatIntegration, False),
                     .EnableJahezIntegration = If(_currentCompanyInfo IsNot Nothing, _currentCompanyInfo.EnableJahezIntegration, False),
-                    .PromptSendPaymentLinkOnSave = If(_currentCompanyInfo IsNot Nothing, _currentCompanyInfo.PromptSendPaymentLinkOnSave, False)
+                    .PromptSendPaymentLinkOnSave = If(_currentCompanyInfo IsNot Nothing, _currentCompanyInfo.PromptSendPaymentLinkOnSave, False),
+                    .EnableReportSignatures = EnableReportSignatures,
+                    .ReportSignaturesJson = CompanyInfo.SerializeReportSignatures(ReportSignatures)
                 }
                 _settingsService.SaveCompanyInfo(info)
+                _currentCompanyInfo = info
 
                 Helpers.SnackbarService.ShowSuccess(Errors.SystemMessages.Settings.CompanySettingsSaved)
             Catch ex As Exception

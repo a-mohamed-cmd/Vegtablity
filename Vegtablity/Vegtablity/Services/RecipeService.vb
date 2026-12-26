@@ -74,34 +74,66 @@ Namespace Services
                 Dim currentUserId = If(Services.Session.CurrentUser IsNot Nothing AndAlso Services.Session.CurrentUser.UserID > 0, CType(Services.Session.CurrentUser.UserID, Integer?), Nothing)
                 If currentUserId.HasValue Then
                     p.Add("@UserID", currentUserId.Value)
+                Else
+                    p.Add("@UserID", CType(Nothing, Integer?))
                 End If
+                p.Add("@DeviceName", Environment.MachineName)
 
                 Try
                     Return conn.ExecuteScalar(Of Integer)(
                         Helpers.StoredProcedures.SP_RECIPE_SAVE_XML,
                         p,
                         commandType:=CommandType.StoredProcedure)
-                Catch ex As SqlException When ex.Number = 8145 AndAlso currentUserId.HasValue
-                    Dim legacyParams As New DynamicParameters()
-                    legacyParams.Add("@ProductID", productID)
-                    legacyParams.Add("@Notes", notes)
-                    legacyParams.Add("@DetailsXML", xmlDoc.ToString())
-                    legacyParams.Add("@WarehouseID", warehouseID)
-                    legacyParams.Add("@YieldQty", yieldQty)
-                    Return conn.ExecuteScalar(Of Integer)(
-                        Helpers.StoredProcedures.SP_RECIPE_SAVE_XML,
-                        legacyParams,
-                        commandType:=CommandType.StoredProcedure)
+                Catch ex As SqlException When ex.Number = 8145
+                    Try
+                        Dim midParams As New DynamicParameters()
+                        midParams.Add("@ProductID", productID)
+                        midParams.Add("@Notes", notes)
+                        midParams.Add("@DetailsXML", xmlDoc.ToString())
+                        midParams.Add("@WarehouseID", warehouseID)
+                        midParams.Add("@YieldQty", yieldQty)
+                        If currentUserId.HasValue Then
+                            midParams.Add("@UserID", currentUserId.Value)
+                        End If
+                        Return conn.ExecuteScalar(Of Integer)(
+                            Helpers.StoredProcedures.SP_RECIPE_SAVE_XML,
+                            midParams,
+                            commandType:=CommandType.StoredProcedure)
+                    Catch exInner As SqlException When exInner.Number = 8145
+                        Dim legacyParams As New DynamicParameters()
+                        legacyParams.Add("@ProductID", productID)
+                        legacyParams.Add("@Notes", notes)
+                        legacyParams.Add("@DetailsXML", xmlDoc.ToString())
+                        legacyParams.Add("@WarehouseID", warehouseID)
+                        legacyParams.Add("@YieldQty", yieldQty)
+                        Return conn.ExecuteScalar(Of Integer)(
+                            Helpers.StoredProcedures.SP_RECIPE_SAVE_XML,
+                            legacyParams,
+                            commandType:=CommandType.StoredProcedure)
+                    End Try
                 End Try
             End Using
         End Function
 
         Public Sub DeleteRecipe(recipeID As Integer)
             Using conn As IDbConnection = _dbHelper.GetConnection()
-                conn.Execute(
-                    Helpers.StoredProcedures.SP_RECIPE_DELETE,
-                    New With {.RecipeID = recipeID},
-                    commandType:=CommandType.StoredProcedure)
+                Dim currentUserId = If(Services.Session.CurrentUser IsNot Nothing AndAlso Services.Session.CurrentUser.UserID > 0, CType(Services.Session.CurrentUser.UserID, Integer?), Nothing)
+                Dim p As New DynamicParameters()
+                p.Add("@RecipeID", recipeID)
+                p.Add("@UserID", currentUserId)
+                p.Add("@DeviceName", Environment.MachineName)
+
+                Try
+                    conn.Execute(
+                        Helpers.StoredProcedures.SP_RECIPE_DELETE,
+                        p,
+                        commandType:=CommandType.StoredProcedure)
+                Catch ex As SqlException When ex.Number = 8145
+                    conn.Execute(
+                        Helpers.StoredProcedures.SP_RECIPE_DELETE,
+                        New With {.RecipeID = recipeID},
+                        commandType:=CommandType.StoredProcedure)
+                End Try
             End Using
         End Sub
     End Class

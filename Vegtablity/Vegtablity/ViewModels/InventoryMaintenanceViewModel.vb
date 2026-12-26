@@ -25,11 +25,15 @@ Namespace ViewModels
         Private _allIngredientOptions As New List(Of MaintenanceProductOption)()
         Private _allWarehouses As New List(Of Warehouse)()
         Private _allUnassigned As New List(Of UnassignedIngredientItem)()
+        Private _allNegativeStock As New List(Of NegativeStockRecipeItem)()
+        Private _allSwapPreviewRows As New List(Of IngredientSwapPreviewItem)()
         Private _allIntegrityIssues As New List(Of RecipeIntegrityIssueItem)()
+        Private _allAuditLogs As New List(Of MaintenanceAuditLogEntry)()
 
         Public Event SyncDropdownsRequested As EventHandler
         Public Event SyncOldSwapDropdownRequested As EventHandler
         Public Event NavigateToRecipeForProductRequested As EventHandler(Of (ProductID As Integer, ProductName As String))
+        Public Event ExportGridRequested As EventHandler(Of (TableKey As String, Format As String, Title As String))
 
         Public Sub New()
             _service = New InventoryMaintenanceService()
@@ -55,6 +59,20 @@ Namespace ViewModels
             }
             FilteredIssueFilterOptions = New ObservableCollection(Of MaintenanceFilterOption)(IssueFilterOptions)
 
+            AuditActionFilterOptions = New ObservableCollection(Of MaintenanceFilterOption) From {
+                New MaintenanceFilterOption With {.Key = "ALL", .DisplayText = "جميع عمليات الصيانة والوصفات"},
+                New MaintenanceFilterOption With {.Key = "RecipeSwap", .DisplayText = "استبدال من الوصفات"},
+                New MaintenanceFilterOption With {.Key = "SwapIngredient", .DisplayText = "استبدال مكوّن (الصيانة)"},
+                New MaintenanceFilterOption With {.Key = "SwapStockTake", .DisplayText = "تسوية جرد مع الاستبدال"},
+                New MaintenanceFilterOption With {.Key = "RecipeEdit", .DisplayText = "تعديل وصفة"},
+                New MaintenanceFilterOption With {.Key = "RecipeCreate", .DisplayText = "إنشاء وصفة"},
+                New MaintenanceFilterOption With {.Key = "RecipeDelete", .DisplayText = "حذف وصفة"},
+                New MaintenanceFilterOption With {.Key = "AppendToRecipe", .DisplayText = "إلحاق بوصفة"},
+                New MaintenanceFilterOption With {.Key = "ExcludeAudit", .DisplayText = "استبعاد من الرقابة"},
+                New MaintenanceFilterOption With {.Key = "IncludeAudit", .DisplayText = "إعادة للرقابة"}
+            }
+            FilteredAuditActionFilterOptions = New ObservableCollection(Of MaintenanceFilterOption)(AuditActionFilterOptions)
+
             UnassignedItems = New ObservableCollection(Of UnassignedIngredientItem)()
             FilteredRecipeTargets = New ObservableCollection(Of MaintenanceProductOption)()
             NegativeStockItems = New ObservableCollection(Of NegativeStockRecipeItem)()
@@ -66,24 +84,34 @@ Namespace ViewModels
 
             SelectedProductTypeFilter = ProductTypeFilters.First()
             SelectedIssueFilter = IssueFilterOptions.First()
+            _selectedAuditActionFilter = AuditActionFilterOptions.First()
+            OnPropertyChanged(NameOf(SelectedAuditActionFilter))
 
             RefreshAllCommand = New RelayCommand(Sub(o) LoadAllData())
             RefreshUnassignedCommand = New RelayCommand(Sub(o) LoadUnassignedItems())
+            ClearUnassignedSearchCommand = New RelayCommand(Sub(o) UnassignedSearchText = String.Empty, Function(o) HasUnassignedSearch)
             ToggleSelectAllUnassignedCommand = New RelayCommand(Sub(o) ToggleSelectAllUnassigned())
             AppendToRecipeCommand = New RelayCommand(Sub(o) ExecuteAppendToRecipe(), Function(o) CanAppendSelectedVisible)
             ExcludeFromAuditCommand = New RelayCommand(Sub(o) ExecuteSetExclude(True), Function(o) CanExcludeSelectedVisible)
             IncludeInAuditCommand = New RelayCommand(Sub(o) ExecuteSetExclude(False), Function(o) CanIncludeSelectedVisible)
 
             RefreshNegativeStockCommand = New RelayCommand(Sub(o) LoadNegativeStock())
+            ClearNegativeSearchCommand = New RelayCommand(Sub(o) NegativeSearchText = String.Empty, Function(o) HasNegativeSearch)
+            ClearSwapPreviewSearchCommand = New RelayCommand(Sub(o) SwapPreviewSearchText = String.Empty, Function(o) HasSwapPreviewSearch)
             SelectNegativeForSwapCommand = New RelayCommand(Sub(o) PickNegativeItemForSwap(TryCast(o, NegativeStockRecipeItem)))
             PreviewSwapCommand = New RelayCommand(Sub(o) ExecutePreviewSwap(), Function(o) CanPreviewSwapVisible)
             ExecuteSwapCommand = New RelayCommand(Sub(o) ExecuteBulkSwap(), Function(o) CanExecuteSwapVisible)
 
             RefreshIntegrityCommand = New RelayCommand(Sub(o) LoadIntegrityAndLog())
+            ClearIntegritySearchCommand = New RelayCommand(Sub(o) IntegritySearchText = String.Empty, Function(o) HasIntegritySearch)
             RecalculateAllRecipesCommand = New RelayCommand(Sub(o) ExecuteRecalculateAllRecipes(), Function(o) CanRecalculateRecipesVisible)
             OpenIssueInRecipeCommand = New RelayCommand(Sub(o) ExecuteOpenIssueInRecipe(TryCast(o, RecipeIntegrityIssueItem)))
             OpenAuditGuideCommand = New RelayCommand(Sub(o) IsAuditGuideOpen = True)
             CloseAuditGuideCommand = New RelayCommand(Sub(o) IsAuditGuideOpen = False)
+            ViewAuditDetailsCommand = New RelayCommand(Sub(o) ExecuteViewAuditDetails(TryCast(o, MaintenanceAuditLogEntry)))
+            RefreshAuditLogCommand = New RelayCommand(Sub(o) LoadAuditLogOnly())
+            ClearAuditSearchCommand = New RelayCommand(Sub(o) AuditSearchText = String.Empty, Function(o) HasAuditSearch)
+            ExportTableCommand = New RelayCommand(Sub(o) ExecuteExportTable(TryCast(o, String)), Function(o) CanExecuteExportTable(TryCast(o, String)))
 
             If IsProductionModeEnabled Then
                 LoadAllData()
@@ -128,6 +156,42 @@ Namespace ViewModels
         Private ReadOnly Property CanEditPerm As Boolean
             Get
                 Return CurrentPermissions Is Nothing OrElse CurrentPermissions.CanEdit
+            End Get
+        End Property
+
+        Private ReadOnly Property CanExportPerm As Boolean
+            Get
+                Return CurrentPermissions Is Nothing OrElse CurrentPermissions.CanPrint
+            End Get
+        End Property
+
+        Public ReadOnly Property CanExportUnassignedVisible As Boolean
+            Get
+                Return CanExportPerm AndAlso UnassignedItems IsNot Nothing AndAlso UnassignedItems.Count > 0
+            End Get
+        End Property
+
+        Public ReadOnly Property CanExportNegativeVisible As Boolean
+            Get
+                Return CanExportPerm AndAlso NegativeStockItems IsNot Nothing AndAlso NegativeStockItems.Count > 0
+            End Get
+        End Property
+
+        Public ReadOnly Property CanExportSwapPreviewVisible As Boolean
+            Get
+                Return CanExportPerm AndAlso SwapPreviewRows IsNot Nothing AndAlso SwapPreviewRows.Count > 0
+            End Get
+        End Property
+
+        Public ReadOnly Property CanExportIntegrityVisible As Boolean
+            Get
+                Return CanExportPerm AndAlso IntegrityIssues IsNot Nothing AndAlso IntegrityIssues.Count > 0
+            End Get
+        End Property
+
+        Public ReadOnly Property CanExportAuditVisible As Boolean
+            Get
+                Return CanExportPerm AndAlso AuditLogs IsNot Nothing AndAlso AuditLogs.Count > 0
             End Get
         End Property
 
@@ -241,17 +305,29 @@ Namespace ViewModels
             End Set
         End Property
 
-        Private _unassignedSearchText As String
+        Private _unassignedSearchText As String = String.Empty
         Public Property UnassignedSearchText As String
             Get
                 Return _unassignedSearchText
             End Get
             Set(value As String)
                 If SetProperty(_unassignedSearchText, value) Then
+                    OnPropertyChanged(NameOf(HasUnassignedSearch))
                     ApplyUnassignedClientFilter()
                 End If
             End Set
         End Property
+
+        Public ReadOnly Property HasUnassignedSearch As Boolean
+            Get
+                Return Not String.IsNullOrWhiteSpace(UnassignedSearchText)
+            End Get
+        End Property
+
+        Public Property ClearUnassignedSearchCommand As ICommand
+        Public Property ClearNegativeSearchCommand As ICommand
+        Public Property ClearSwapPreviewSearchCommand As ICommand
+        Public Property ClearIntegritySearchCommand As ICommand
 
         Private _selectedTargetRecipe As MaintenanceProductOption
         Public Property SelectedTargetRecipe As MaintenanceProductOption
@@ -306,6 +382,44 @@ Namespace ViewModels
         Public Property FilteredOldIngredients As ObservableCollection(Of MaintenanceProductOption)
         Public Property FilteredReplacementIngredients As ObservableCollection(Of MaintenanceProductOption)
         Public Property SwapPreviewRows As ObservableCollection(Of IngredientSwapPreviewItem)
+
+        Private _negativeSearchText As String = String.Empty
+        Public Property NegativeSearchText As String
+            Get
+                Return _negativeSearchText
+            End Get
+            Set(value As String)
+                If SetProperty(_negativeSearchText, value) Then
+                    OnPropertyChanged(NameOf(HasNegativeSearch))
+                    ApplyNegativeClientFilter()
+                End If
+            End Set
+        End Property
+
+        Public ReadOnly Property HasNegativeSearch As Boolean
+            Get
+                Return Not String.IsNullOrWhiteSpace(NegativeSearchText)
+            End Get
+        End Property
+
+        Private _swapPreviewSearchText As String = String.Empty
+        Public Property SwapPreviewSearchText As String
+            Get
+                Return _swapPreviewSearchText
+            End Get
+            Set(value As String)
+                If SetProperty(_swapPreviewSearchText, value) Then
+                    OnPropertyChanged(NameOf(HasSwapPreviewSearch))
+                    ApplySwapPreviewClientFilter()
+                End If
+            End Set
+        End Property
+
+        Public ReadOnly Property HasSwapPreviewSearch As Boolean
+            Get
+                Return Not String.IsNullOrWhiteSpace(SwapPreviewSearchText)
+            End Get
+        End Property
 
         Private _includeAllNegativeTypes As Boolean
         Public Property IncludeAllNegativeTypes As Boolean
@@ -404,8 +518,60 @@ Namespace ViewModels
 #Region "Tab 3: Recipe Integrity & Audit Log"
         Public Property IssueFilterOptions As ObservableCollection(Of MaintenanceFilterOption)
         Public Property FilteredIssueFilterOptions As ObservableCollection(Of MaintenanceFilterOption)
+        Public Property AuditActionFilterOptions As ObservableCollection(Of MaintenanceFilterOption)
+        Public Property FilteredAuditActionFilterOptions As ObservableCollection(Of MaintenanceFilterOption)
         Public Property IntegrityIssues As ObservableCollection(Of RecipeIntegrityIssueItem)
         Public Property AuditLogs As ObservableCollection(Of MaintenanceAuditLogEntry)
+
+        Private _selectedAuditActionFilter As MaintenanceFilterOption
+        Public Property SelectedAuditActionFilter As MaintenanceFilterOption
+            Get
+                Return _selectedAuditActionFilter
+            End Get
+            Set(value As MaintenanceFilterOption)
+                If SetProperty(_selectedAuditActionFilter, value) Then
+                    LoadAuditLogOnly()
+                End If
+            End Set
+        End Property
+
+        Private _auditSearchText As String = String.Empty
+        Public Property AuditSearchText As String
+            Get
+                Return _auditSearchText
+            End Get
+            Set(value As String)
+                If SetProperty(_auditSearchText, value) Then
+                    OnPropertyChanged(NameOf(HasAuditSearch))
+                    ApplyAuditClientFilter()
+                End If
+            End Set
+        End Property
+
+        Public ReadOnly Property HasAuditSearch As Boolean
+            Get
+                Return Not String.IsNullOrWhiteSpace(AuditSearchText)
+            End Get
+        End Property
+
+        Private _integritySearchText As String = String.Empty
+        Public Property IntegritySearchText As String
+            Get
+                Return _integritySearchText
+            End Get
+            Set(value As String)
+                If SetProperty(_integritySearchText, value) Then
+                    OnPropertyChanged(NameOf(HasIntegritySearch))
+                    ApplyIntegrityFilter()
+                End If
+            End Set
+        End Property
+
+        Public ReadOnly Property HasIntegritySearch As Boolean
+            Get
+                Return Not String.IsNullOrWhiteSpace(IntegritySearchText)
+            End Get
+        End Property
 
         Private _selectedIssueFilter As MaintenanceFilterOption
         Public Property SelectedIssueFilter As MaintenanceFilterOption
@@ -452,6 +618,10 @@ Namespace ViewModels
         Public Property OpenIssueInRecipeCommand As ICommand
         Public Property OpenAuditGuideCommand As ICommand
         Public Property CloseAuditGuideCommand As ICommand
+        Public Property ViewAuditDetailsCommand As ICommand
+        Public Property RefreshAuditLogCommand As ICommand
+        Public Property ClearAuditSearchCommand As ICommand
+        Public Property ExportTableCommand As ICommand
 #End Region
 
 #Region "Load & Filter Methods"
@@ -568,18 +738,30 @@ Namespace ViewModels
             End Try
         End Sub
 
+        Private Shared Function MatchesTableTerms(terms As String(), ParamArray values As String()) As Boolean
+            If terms Is Nothing OrElse terms.Length = 0 Then Return True
+            Return Helpers.SearchFilterHelper.MatchesSearchTerms(terms, values)
+        End Function
+
         Private Sub ApplyUnassignedClientFilter()
             For Each oldItem In UnassignedItems
                 RemoveHandler oldItem.PropertyChanged, AddressOf UnassignedItem_PropertyChanged
             Next
             UnassignedItems.Clear()
 
-            Dim q = If(UnassignedSearchText, "").Trim()
+            Dim terms = Helpers.SearchFilterHelper.ParseSearchTerms(UnassignedSearchText)
             For Each item In _allUnassigned
-                If String.IsNullOrEmpty(q) OrElse
-                   (item.ProductName IsNot Nothing AndAlso item.ProductName.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0) OrElse
-                   (item.Barcode IsNot Nothing AndAlso item.Barcode.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0) OrElse
-                   (item.CategoryName IsNot Nothing AndAlso item.CategoryName.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0) Then
+                If MatchesTableTerms(terms,
+                                     item.ProductID.ToString(),
+                                     item.ProductName,
+                                     item.Barcode,
+                                     item.ProductTypeName,
+                                     item.CategoryName,
+                                     item.UnitName,
+                                     item.CurrentStock.ToString("N3"),
+                                     item.ResolvedUnitCost.ToString("N3"),
+                                     item.EstimatedAddedCost.ToString("N3"),
+                                     item.AuditStatusLabel) Then
                     AddHandler item.PropertyChanged, AddressOf UnassignedItem_PropertyChanged
                     UnassignedItems.Add(item)
                 End If
@@ -601,21 +783,40 @@ Namespace ViewModels
             OnPropertyChanged(NameOf(CanAppendSelectedVisible))
             OnPropertyChanged(NameOf(CanExcludeSelectedVisible))
             OnPropertyChanged(NameOf(CanIncludeSelectedVisible))
+            OnPropertyChanged(NameOf(CanExportUnassignedVisible))
             CommandManager.InvalidateRequerySuggested()
         End Sub
 
         Private Sub LoadNegativeStock()
             Try
                 Dim whId = If(SelectedWarehouse IsNot Nothing, SelectedWarehouse.WarehouseID, 0)
-                Dim rows = _service.GetNegativeStockWithRecipes(whId, IncludeAllNegativeTypes)
-                NegativeStockItems.Clear()
-                For Each r In rows
-                    NegativeStockItems.Add(r)
-                Next
-                NegativeStockCount = NegativeStockItems.Count
+                _allNegativeStock = _service.GetNegativeStockWithRecipes(whId, IncludeAllNegativeTypes)
+                ApplyNegativeClientFilter()
             Catch ex As Exception
                 Helpers.SnackbarService.ShowError(ex, "تعذر جلب الأرصدة السالبة")
             End Try
+        End Sub
+
+        Private Sub ApplyNegativeClientFilter()
+            NegativeStockItems.Clear()
+            Dim terms = Helpers.SearchFilterHelper.ParseSearchTerms(NegativeSearchText)
+            For Each r In _allNegativeStock
+                If MatchesTableTerms(terms,
+                                     r.ProductID.ToString(),
+                                     r.ProductName,
+                                     r.Barcode,
+                                     r.WarehouseName,
+                                     r.UnitName,
+                                     r.CurrentQty.ToString("N3"),
+                                     r.UsedInRecipesCount.ToString(),
+                                     r.Last30DaysPullQty.ToString("N2"),
+                                     r.AffectedRecipeNames) Then
+                    NegativeStockItems.Add(r)
+                End If
+            Next
+            NegativeStockCount = _allNegativeStock.Count
+            OnPropertyChanged(NameOf(CanExportNegativeVisible))
+            CommandManager.InvalidateRequerySuggested()
         End Sub
 
         Private Sub LoadIntegrityAndLog()
@@ -623,26 +824,85 @@ Namespace ViewModels
                 _allIntegrityIssues = _service.GetRecipeIntegrityAudit()
                 IntegrityIssuesCount = _allIntegrityIssues.Count
                 ApplyIntegrityFilter()
-
-                Dim logs = _service.GetAuditLog(100)
-                AuditLogs.Clear()
-                For Each l In logs
-                    AuditLogs.Add(l)
-                Next
-                AuditLogCount = AuditLogs.Count
+                LoadAuditLogOnly()
             Catch ex As Exception
                 Helpers.SnackbarService.ShowError(ex, "تعذر تحميل فحص سلامة الوصفات")
             End Try
         End Sub
 
+        Private Sub LoadAuditLogOnly()
+            Try
+                Dim actKey = If(SelectedAuditActionFilter IsNot Nothing AndAlso Not String.Equals(SelectedAuditActionFilter.Key, "ALL", StringComparison.OrdinalIgnoreCase), SelectedAuditActionFilter.Key, Nothing)
+                _allAuditLogs = _service.GetAuditLog(300, actKey)
+                ApplyAuditClientFilter()
+            Catch ex As Exception
+                Helpers.SnackbarService.ShowError(ex, "تعذر تحميل سجل عمليات الصيانة")
+            End Try
+        End Sub
+
+        Private Sub ApplyAuditClientFilter()
+            AuditLogs.Clear()
+            Dim q = If(AuditSearchText, "").Trim()
+            For Each entry In _allAuditLogs
+                If String.IsNullOrEmpty(q) OrElse MatchesAuditSearch(entry, q) Then
+                    AuditLogs.Add(entry)
+                End If
+            Next
+            AuditLogCount = AuditLogs.Count
+            OnPropertyChanged(NameOf(CanExportAuditVisible))
+            CommandManager.InvalidateRequerySuggested()
+        End Sub
+
+        Private Shared Function MatchesAuditSearch(entry As MaintenanceAuditLogEntry, q As String) As Boolean
+            If entry Is Nothing Then Return False
+            Dim cmp = StringComparison.OrdinalIgnoreCase
+            If entry.AuditID.ToString().IndexOf(q, cmp) >= 0 Then Return True
+            If entry.CreatedAtDisplay.IndexOf(q, cmp) >= 0 Then Return True
+            If entry.ActionType IsNot Nothing AndAlso entry.ActionType.IndexOf(q, cmp) >= 0 Then Return True
+            If entry.ActionTypeArabic IsNot Nothing AndAlso entry.ActionTypeArabic.IndexOf(q, cmp) >= 0 Then Return True
+            If entry.PrimaryProductName IsNot Nothing AndAlso entry.PrimaryProductName.IndexOf(q, cmp) >= 0 Then Return True
+            If entry.PrimaryProductID.HasValue AndAlso entry.PrimaryProductID.Value.ToString().IndexOf(q, cmp) >= 0 Then Return True
+            If entry.TargetProductName IsNot Nothing AndAlso entry.TargetProductName.IndexOf(q, cmp) >= 0 Then Return True
+            If entry.TargetProductID.HasValue AndAlso entry.TargetProductID.Value.ToString().IndexOf(q, cmp) >= 0 Then Return True
+            If entry.AffectedCount.ToString().IndexOf(q, cmp) >= 0 Then Return True
+            If entry.UserName IsNot Nothing AndAlso entry.UserName.IndexOf(q, cmp) >= 0 Then Return True
+            If entry.DeviceName IsNot Nothing AndAlso entry.DeviceName.IndexOf(q, cmp) >= 0 Then Return True
+            If entry.Notes IsNot Nothing AndAlso entry.Notes.IndexOf(q, cmp) >= 0 Then Return True
+            If entry.DetailsJson IsNot Nothing AndAlso entry.DetailsJson.IndexOf(q, cmp) >= 0 Then Return True
+            Return False
+        End Function
+
+        Public Sub FilterAuditActionOptions(searchText As String)
+            If AuditActionFilterOptions Is Nothing Then Return
+            FilteredAuditActionFilterOptions.Clear()
+            Dim q = If(searchText, "").Trim()
+            For Each opt In AuditActionFilterOptions
+                If String.IsNullOrEmpty(q) OrElse opt.DisplayText.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0 Then
+                    FilteredAuditActionFilterOptions.Add(opt)
+                End If
+            Next
+        End Sub
+
         Private Sub ApplyIntegrityFilter()
             IntegrityIssues.Clear()
             Dim key = If(SelectedIssueFilter IsNot Nothing, SelectedIssueFilter.Key, "ALL")
+            Dim terms = Helpers.SearchFilterHelper.ParseSearchTerms(IntegritySearchText)
             For Each issue In _allIntegrityIssues
                 If key = "ALL" OrElse String.Equals(issue.IssueCode, key, StringComparison.OrdinalIgnoreCase) Then
-                    IntegrityIssues.Add(issue)
+                    If MatchesTableTerms(terms,
+                                         issue.Severity,
+                                         issue.IssueCode,
+                                         issue.IssueTitle,
+                                         issue.ProductName,
+                                         issue.WarehouseName,
+                                         issue.DetailsText,
+                                         issue.SuggestedAction) Then
+                        IntegrityIssues.Add(issue)
+                    End If
                 End If
             Next
+            OnPropertyChanged(NameOf(CanExportIntegrityVisible))
+            CommandManager.InvalidateRequerySuggested()
         End Sub
 #End Region
 
@@ -711,6 +971,10 @@ Namespace ViewModels
             _selectedOldIngredient = matched
             OnPropertyChanged(NameOf(SelectedOldIngredient))
             FilterReplacementIngredients(String.Empty)
+            For Each r In _allSwapPreviewRows
+                RemoveHandler r.PropertyChanged, AddressOf SwapPreviewRow_PropertyChanged
+            Next
+            _allSwapPreviewRows.Clear()
             SwapPreviewRows.Clear()
             NotifyTab2ActionStates()
             RaiseEvent SyncOldSwapDropdownRequested(Me, EventArgs.Empty)
@@ -719,24 +983,46 @@ Namespace ViewModels
         Private Sub ExecutePreviewSwap()
             If Not CanPreviewSwapVisible Then Return
             Try
-                For Each r In SwapPreviewRows
+                For Each r In _allSwapPreviewRows
                     RemoveHandler r.PropertyChanged, AddressOf SwapPreviewRow_PropertyChanged
                 Next
+                _allSwapPreviewRows.Clear()
                 SwapPreviewRows.Clear()
 
                 Dim rows = _service.PreviewIngredientSwap(SelectedOldIngredient.ProductID, SelectedReplacementIngredient.ProductID, SwapConversionRatio)
                 For Each r In rows
                     AddHandler r.PropertyChanged, AddressOf SwapPreviewRow_PropertyChanged
-                    SwapPreviewRows.Add(r)
+                    _allSwapPreviewRows.Add(r)
                 Next
 
-                If SwapPreviewRows.Count = 0 Then
+                ApplySwapPreviewClientFilter()
+
+                If _allSwapPreviewRows.Count = 0 Then
                     Helpers.SnackbarService.ShowWarning($"الصنف ""{SelectedOldIngredient.ProductName}"" غير مستخدم حالياً في أي وصفة.")
                 End If
                 NotifyTab2ActionStates()
             Catch ex As Exception
                 Helpers.SnackbarService.ShowError(ex, "تعذر معاينة استبدال المكوّن")
             End Try
+        End Sub
+
+        Private Sub ApplySwapPreviewClientFilter()
+            SwapPreviewRows.Clear()
+            Dim terms = Helpers.SearchFilterHelper.ParseSearchTerms(SwapPreviewSearchText)
+            For Each r In _allSwapPreviewRows
+                If MatchesTableTerms(terms,
+                                     r.RecipeID.ToString(),
+                                     r.RecipeProductName,
+                                     r.OldQty.ToString("N3"),
+                                     r.NewQty.ToString("N3"),
+                                     r.CurrentBatchTotalCost.ToString("N3"),
+                                     r.ProjectedBatchTotalCost.ToString("N3"),
+                                     r.CostDelta.ToString("N3"),
+                                     r.StatusBadge) Then
+                    SwapPreviewRows.Add(r)
+                End If
+            Next
+            NotifyTab2ActionStates()
         End Sub
 
         Private Sub SwapPreviewRow_PropertyChanged(sender As Object, e As PropertyChangedEventArgs)
@@ -749,6 +1035,7 @@ Namespace ViewModels
             OnPropertyChanged(NameOf(CanPreviewSwapVisible))
             OnPropertyChanged(NameOf(CanExecuteSwapVisible))
             OnPropertyChanged(NameOf(SwapSelectedSummary))
+            OnPropertyChanged(NameOf(CanExportSwapPreviewVisible))
             CommandManager.InvalidateRequerySuggested()
         End Sub
 
@@ -757,32 +1044,126 @@ Namespace ViewModels
             Dim selectedIds = SwapPreviewRows.Where(Function(r) r.IsSelected AndAlso Not r.WouldCreateCycle).Select(Function(r) r.RecipeID).ToList()
             If selectedIds.Count = 0 Then Return
 
-            Dim confirmMsg = $"سيتم استبدال ""{SelectedOldIngredient.ProductName}"" بالصنف ""{SelectedReplacementIngredient.ProductName}"" (معامل تحويل: {SwapConversionRatio:N4}) داخل {selectedIds.Count} وصفة وإعادة احتساب التكاليف تلقائياً." &
-                             vbCrLf & vbCrLf & "هل تريد المتابعة؟"
-            If Not Errors.SnapMessageService.Confirm(
-                    confirmMsg,
-                    "تأكيد الاستبدال الذكي لمكوّن الوصفات",
-                    Errors.SnapConfirmIntent.Question,
-                    "✓ نعم، تنفيذ الاستبدال",
-                    "✕ إلغاء") Then
-                Return
+            Dim applyStockTake As Boolean = False
+            Dim targetWarehouseId As Integer? = Nothing
+
+            If SelectedWarehouse Is Nothing OrElse SelectedWarehouse.WarehouseID <= 0 Then
+                Dim allWhMsg = $"لم يتم تحديد مخزن محدد في قائمة المخازن بالأعلى (المحدد حالياً: جميع المخازن)." & vbCrLf &
+                               "لن يتم إنشاء بطاقة جرد لتسوية الرصيد السالب قبل اختيار المخزن المطلوب." & vbCrLf & vbCrLf &
+                               $"هل تريد تنفيذ استبدال ""{SelectedOldIngredient.ProductName}"" بـ ""{SelectedReplacementIngredient.ProductName}"" داخل {selectedIds.Count} وصفة فقط دون بطاقة جرد؟"
+                If Not Errors.SnapMessageService.Confirm(
+                        allWhMsg,
+                        "تنبيه: لم يتم تحديد مخزن للتسوية الجردية",
+                        Errors.SnapConfirmIntent.WarningAction,
+                        "✓ نعم، الاستبدال في الوصفات فقط",
+                        "✕ إلغاء لاختيار المخزن") Then
+                    Return
+                End If
+            Else
+                targetWarehouseId = SelectedWarehouse.WarehouseID
+                Dim whName = If(String.IsNullOrWhiteSpace(SelectedWarehouse.WarehouseName), $"مخزن #{SelectedWarehouse.WarehouseID}", SelectedWarehouse.WarehouseName)
+
+                Dim previewLines As List(Of SwapStockTakePreviewLine)
+                Try
+                    previewLines = _service.GetSwapStockTakePreview(
+                        SelectedOldIngredient.ProductID,
+                        SelectedReplacementIngredient.ProductID,
+                        SelectedWarehouse.WarehouseID,
+                        SwapConversionRatio)
+                Catch ex As Exception
+                    Helpers.SnackbarService.ShowError(ex, "تعذر تجهيز معاينة بطاقة جرد التسوية للمخزن المحدد")
+                    Return
+                End Try
+
+                Dim hasNegOld = previewLines IsNot Nothing AndAlso previewLines.Any(Function(l) l.HasNegativeOldStock)
+                If hasNegOld Then
+                    Dim ser As New System.Web.Script.Serialization.JavaScriptSerializer()
+                    Dim miniRows = previewLines.OrderBy(Function(l) l.LineOrder).Select(Function(l) New Dictionary(Of String, Object) From {
+                        {"البند", If(l.LineOrder = 1, "الصنف القديم - تصفير", "الصنف البديل - خصم السالب")},
+                        {"الصنف", l.ProductName},
+                        {"الوحدة", If(String.IsNullOrWhiteSpace(l.UnitName), "-", l.UnitName)},
+                        {"الدفتري", l.SystemQuantity.ToString("N3")},
+                        {"المخصوم", If(l.LineOrder = 1, "-", l.DeductedQty.ToString("N3"))},
+                        {"الفعلي", l.ActualQuantity.ToString("N3")},
+                        {"التسوية", If(l.DifferenceQuantity > 0D, "+" & l.DifferenceQuantity.ToString("N3"), l.DifferenceQuantity.ToString("N3"))},
+                        {"قيمة التسوية", l.DifferenceValue.ToString("N3")}
+                    }).ToList()
+                    Dim miniTableJson = ser.Serialize(miniRows)
+
+                    Dim newLine = previewLines.FirstOrDefault(Function(l) l.LineOrder = 2)
+                    Dim totalDiffVal = previewLines.Sum(Function(l) l.DifferenceValue)
+                    Dim negNewNote = If(newLine IsNot Nothing AndAlso newLine.ActualQuantity < 0D,
+                                        vbCrLf & $"ملاحظة: رصيد الصنف البديل ({newLine.SystemQuantity:N3}) أقل من الكمية المخصومة وسيصبح سالباً ({newLine.ActualQuantity:N3}) بعد الجرد.",
+                                        "")
+
+                    ' هام: عدم إدراج رموز [ أو { في النص التمهيدي حتى يتمكن محلل JSON المدمج من عرض الجدول بدقة
+                    Dim confirmWithStockTakeMsg =
+                        $"معاينة بطاقة جرد تسوية الرصيد السالب في مخزن «{whName}» قبل استبدال «{SelectedOldIngredient.ProductName}» بـ «{SelectedReplacementIngredient.ProductName}» (معامل التحويل: {SwapConversionRatio:N4}، الوصفات المختارة: {selectedIds.Count}، صافي فرق القيمة: {totalDiffVal:N3}):" &
+                        negNewNote & vbCrLf &
+                        "عند الموافقة سيتم استبدال المكوّن وحفظ واعتماد بطاقة الجرد أدناه معاً في معاملة ذرية واحدة:" & vbCrLf &
+                        miniTableJson
+
+                    If Errors.SnapMessageService.Confirm(
+                            confirmWithStockTakeMsg,
+                            "تأكيد الاستبدال + حفظ واعتماد بطاقة جرد التسوية",
+                            Errors.SnapConfirmIntent.Question,
+                            "✓ موافقة (استبدال + اعتماد الجرد)",
+                            "✕ رفض الجرد...") Then
+                        applyStockTake = True
+                    Else
+                        If Not Errors.SnapMessageService.Confirm(
+                                $"تم رفض إنشاء بطاقة جرد التسوية. هل تريد تنفيذ استبدال المكوّن داخل {selectedIds.Count} وصفة فقط دون تسوية المخزون؟",
+                                "تنفيذ الاستبدال في الوصفات فقط",
+                                Errors.SnapConfirmIntent.WarningAction,
+                                "✓ نعم، الاستبدال في الوصفات فقط",
+                                "✕ إلغاء العملية بالكامل") Then
+                            Return
+                        End If
+                        applyStockTake = False
+                    End If
+                Else
+                    Dim oldLine = If(previewLines IsNot Nothing, previewLines.FirstOrDefault(Function(l) l.LineOrder = 1), Nothing)
+                    Dim oldQtyText = If(oldLine IsNot Nothing, oldLine.SystemQuantity.ToString("N3"), "0.000")
+                    Dim confirmMsg = $"رصيد «{SelectedOldIngredient.ProductName}» في مخزن «{whName}» غير سالب ({oldQtyText})، لذا لا يلزم إصدار بطاقة جرد." & vbCrLf & vbCrLf &
+                                     $"سيتم استبدال ""{SelectedOldIngredient.ProductName}"" بالصنف ""{SelectedReplacementIngredient.ProductName}"" (معامل تحويل: {SwapConversionRatio:N4}) داخل {selectedIds.Count} وصفة وإعادة احتساب التكاليف تلقائياً." &
+                                     vbCrLf & vbCrLf & "هل تريد المتابعة؟"
+                    If Not Errors.SnapMessageService.Confirm(
+                            confirmMsg,
+                            "تأكيد الاستبدال الذكي لمكوّن الوصفات",
+                            Errors.SnapConfirmIntent.Question,
+                            "✓ نعم، تنفيذ الاستبدال",
+                            "✕ إلغاء") Then
+                        Return
+                    End If
+                End If
             End If
 
             Try
-                Dim swappedCount = _service.ExecuteIngredientSwap(
+                Dim execResult = _service.ExecuteIngredientSwap(
                     SelectedOldIngredient.ProductID,
                     SelectedReplacementIngredient.ProductID,
                     SwapConversionRatio,
-                    selectedIds)
+                    selectedIds,
+                    applyStockTake,
+                    targetWarehouseId)
 
-                Helpers.SnackbarService.ShowSuccess($"تم استبدال المكوّن بنجاح في {swappedCount} وصفة وتحديث تكاليف التصنيع.")
+                If execResult IsNot Nothing AndAlso execResult.AppliedStockTake AndAlso execResult.StockTakeID.HasValue Then
+                    Helpers.SnackbarService.ShowSuccess($"تم استبدال المكوّن في {execResult.SwappedRecipesCount} وصفة + حفظ واعتماد بطاقة الجرد رقم #{execResult.StockTakeID.Value} بنجاح.")
+                Else
+                    Helpers.SnackbarService.ShowSuccess($"تم استبدال المكوّن بنجاح في {If(execResult IsNot Nothing, execResult.SwappedRecipesCount, selectedIds.Count)} وصفة وتحديث تكاليف التصنيع.")
+                End If
+
+                For Each r In _allSwapPreviewRows
+                    RemoveHandler r.PropertyChanged, AddressOf SwapPreviewRow_PropertyChanged
+                Next
+                _allSwapPreviewRows.Clear()
                 SwapPreviewRows.Clear()
                 LoadNegativeStock()
                 LoadUnassignedItems()
                 LoadIntegrityAndLog()
                 NotifyTab2ActionStates()
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "فشل تنفيذ استبدال المكوّن")
+                Helpers.SnackbarService.ShowError(ex, "فشل تنفيذ استبدال المكوّن وتسوية المخزون")
             End Try
         End Sub
 #End Region
@@ -805,9 +1186,62 @@ Namespace ViewModels
             RaiseEvent NavigateToRecipeForProductRequested(Me, (issue.RelatedProductID, issue.ProductName))
         End Sub
 
+        Private Sub ExecuteViewAuditDetails(entry As MaintenanceAuditLogEntry)
+            If entry Is Nothing Then Return
+            If entry.HasDetailsJson Then
+                Errors.SnapMessageService.ShowJsonData(
+                    entry.DetailsJson,
+                    $"تفاصيل عملية: {entry.ActionTypeArabic} (#{entry.AuditID})",
+                    Errors.SnapMessageSeverity.Info,
+                    entry.Notes)
+            ElseIf Not String.IsNullOrWhiteSpace(entry.Notes) Then
+                Errors.SnapMessageService.ShowInfo(entry.Notes, $"تفاصيل عملية: {entry.ActionTypeArabic}")
+            End If
+        End Sub
+
         Public Sub RefreshAfterReturnFromRecipe()
             If Not IsProductionModeEnabled Then Return
             LoadAllData()
+        End Sub
+
+        Private Shared Function ParseExportArg(arg As String) As (TableKey As String, Format As String)
+            If String.IsNullOrWhiteSpace(arg) Then Return ("", "")
+            Dim parts = arg.Split("|"c)
+            If parts.Length <> 2 Then Return ("", "")
+            Return (parts(0).Trim(), parts(1).Trim().ToUpperInvariant())
+        End Function
+
+        Private Function CanExecuteExportTable(arg As String) As Boolean
+            If Not CanExportPerm Then Return False
+            Dim parsed = ParseExportArg(arg)
+            Select Case parsed.TableKey
+                Case "Unassigned" : Return UnassignedItems IsNot Nothing AndAlso UnassignedItems.Count > 0
+                Case "Negative" : Return NegativeStockItems IsNot Nothing AndAlso NegativeStockItems.Count > 0
+                Case "SwapPreview" : Return SwapPreviewRows IsNot Nothing AndAlso SwapPreviewRows.Count > 0
+                Case "Integrity" : Return IntegrityIssues IsNot Nothing AndAlso IntegrityIssues.Count > 0
+                Case "Audit" : Return AuditLogs IsNot Nothing AndAlso AuditLogs.Count > 0
+                Case Else : Return False
+            End Select
+        End Function
+
+        Private Sub ExecuteExportTable(arg As String)
+            Dim parsed = ParseExportArg(arg)
+            If String.IsNullOrEmpty(parsed.TableKey) OrElse Not CanExecuteExportTable(arg) Then
+                Errors.SnapMessageService.ShowWarning("لا توجد بيانات متاحة للتصدير أو لا تملك صلاحية الطباعة والتصدير.", "تنبيه التصدير", "InventoryMaintenanceViewModel")
+                Return
+            End If
+
+            Dim title As String
+            Select Case parsed.TableKey
+                Case "Unassigned" : title = "أصناف_خارج_الوصفات"
+                Case "Negative" : title = "الأرصدة_السالبة_والوصفات_المرتبطة"
+                Case "SwapPreview" : title = "معاينة_أثر_استبدال_مكونات_الوصفات"
+                Case "Integrity" : title = "تقرير_تدقيق_سلامة_الوصفات"
+                Case "Audit" : title = "سجل_عمليات_مركز_الصيانة_والوصفات"
+                Case Else : Return
+            End Select
+
+            RaiseEvent ExportGridRequested(Me, (parsed.TableKey, parsed.Format, title))
         End Sub
 #End Region
     End Class

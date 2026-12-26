@@ -23,6 +23,7 @@ Namespace Reports
         Public Property RawUnitName As String = ""
         Public Property ParentProductID As Integer
         Public Property ParentProductName As String = ""
+        Public Property ParentUnitName As String = ""
         Public Property ParentProductType As Integer
         Public Property ParentQty As Decimal
         Public Property RecipeShareRatio As Decimal
@@ -95,14 +96,14 @@ Namespace Reports
                     .RowNumber = idx,
                     .IsEvenRow = (idx Mod 2 = 0),
                     .RawItem = item,
-                    .SearchableText = $"{item.ReferenceNo} {item.SourceTypeLabel} {item.WarehouseName} {item.RawProductName} {item.RawBarcode} {item.ParentProductName} {item.UserName}"
+                    .SearchableText = $"{item.ReferenceNo} {item.SourceTypeLabel} {item.WarehouseName} {item.RawProductName} {item.RawUnitName} {item.RawBarcode} {item.ParentProductName} {item.ParentUnitName} {item.UserName}"
                 }
 
                 row.Cells.Add(CreateCell(item.MovementDate.ToString("yyyy/MM/dd HH:mm"), 1.25, "#475569", False, "Left", item.ReferenceNo))
                 row.Cells.Add(CreateBadgeCell(item.SourceTypeLabel, 1.2, fgColor, bgColor, borderColor))
                 row.Cells.Add(CreateCell(item.WarehouseName, 1.0, "#334155"))
-                row.Cells.Add(CreateCell(item.RawProductName, 1.65, "#0F172A", True, "Left", item.RawBarcode))
-                row.Cells.Add(CreateCell(item.ParentProductName, 1.7, "#1E293B", True, "Left", $"كمية المنتج: {item.ParentQty:N2} | حصة الوحدة: {item.RecipeShareRatio:N4}"))
+                row.Cells.Add(CreateCell(ReportFormatHelper.WithUnit(item.RawProductName, item.RawUnitName), 1.65, "#0F172A", True, "Left", item.RawBarcode))
+                row.Cells.Add(CreateCell(ReportFormatHelper.WithUnit(item.ParentProductName, item.ParentUnitName), 1.7, "#1E293B", True, "Left", $"كمية المنتج: {item.ParentQty:N2} | حصة الوحدة: {item.RecipeShareRatio:N4}"))
                 row.Cells.Add(CreateCell($"{item.ConsumedQty:N4} {item.RawUnitName}", 1.15, "#0F766E", True, "Center"))
                 row.Cells.Add(CreateBadgeCell($"{item.SharePercent:N1}%", 0.9, "#6D28D9", "#F5F3FF", "#DDD6FE"))
                 row.Cells.Add(CreateCell(item.TotalCost.ToString("N3"), 1.1, "#2563EB", True, "Left", $"سعر الوحدة: {item.UnitCost:N3}"))

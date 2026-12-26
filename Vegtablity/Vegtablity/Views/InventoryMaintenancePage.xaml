@@ -4,6 +4,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:vm="clr-namespace:Vegtablity.ViewModels"
+             xmlns:helpers="clr-namespace:Vegtablity.Helpers"
              xmlns:controls="clr-namespace:Vegtablity.Controls"
              mc:Ignorable="d"
              d:DesignHeight="820" d:DesignWidth="1260"
@@ -19,18 +20,18 @@
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
 
         <Style x:Key="IconActionBtnStyle" TargetType="Button">
-            <Setter Property="MinWidth" Value="38"/>
-            <Setter Property="Height" Value="38"/>
-            <Setter Property="Padding" Value="10,0"/>
+            <Setter Property="MinWidth" Value="34"/>
+            <Setter Property="Height" Value="34"/>
+            <Setter Property="Padding" Value="8,0"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="FontSize" Value="14"/>
             <Setter Property="FontWeight" Value="Bold"/>
             <Setter Property="ToolTip" Value="{Binding Tag, RelativeSource={RelativeSource Self}}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="9" Padding="{TemplateBinding Padding}">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -48,8 +49,8 @@
 
         <Style x:Key="KpiCardStyle" TargetType="Border">
             <Setter Property="Background" Value="White"/>
-            <Setter Property="CornerRadius" Value="12"/>
-            <Setter Property="Padding" Value="14,10"/>
+            <Setter Property="CornerRadius" Value="9"/>
+            <Setter Property="Padding" Value="10,6"/>
             <Setter Property="BorderBrush" Value="#E2E8F0"/>
             <Setter Property="BorderThickness" Value="1"/>
         </Style>
@@ -62,42 +63,43 @@
             <Setter Property="HeadersVisibility" Value="Column"/>
             <Setter Property="GridLinesVisibility" Value="Horizontal"/>
             <Setter Property="HorizontalGridLinesBrush" Value="#E2E8F0"/>
-            <Setter Property="RowHeight" Value="42"/>
-            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="RowHeight" Value="36"/>
+            <Setter Property="FontSize" Value="12"/>
             <Setter Property="Background" Value="White"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="AlternatingRowBackground" Value="#F8FAFC"/>
         </Style>
     </UserControl.Resources>
 
-    <Grid Margin="14">
+    <Grid Margin="10">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <!-- Header & Icon Toolbar -->
-        <Border Grid.Row="0" Background="White" CornerRadius="14" Padding="16,12" Margin="0,0,0,10" BorderBrush="#E2E8F0" BorderThickness="1">
+        <!-- Compact Header & Icon Toolbar -->
+        <Border Grid.Row="0" Background="White" CornerRadius="11" Padding="10,7" Margin="0,0,0,6" BorderBrush="#E2E8F0" BorderThickness="1">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Border Width="44" Height="44" CornerRadius="12" Background="#ECFDF5" Margin="0,0,12,0">
-                        <TextBlock Text="🛠️" FontSize="22" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    <Border Width="34" Height="34" CornerRadius="9" Background="#ECFDF5" Margin="0,0,10,0">
+                        <TextBlock Text="🛠️" FontSize="17" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="مركز صيانة الأصناف والوصفات" FontSize="19" FontWeight="Bold" Foreground="#0F172A"/>
-                        <TextBlock Text="متابعة الأصناف غير المرتبطة بوصفات، معالجة الأرصدة السالبة عبر الاستبدال الذكي، وتدقيق سلامة التكاليف" FontSize="11.5" Foreground="#64748B"/>
+                        <TextBlock Text="مركز صيانة الأصناف والوصفات" FontSize="15.5" FontWeight="Bold" Foreground="#0F172A"/>
+                        <TextBlock Text="متابعة الأصناف غير المرتبطة، معالجة الأرصدة السالبة، وتدقيق سلامة التكاليف" FontSize="10.5" Foreground="#64748B" TextTrimming="CharacterEllipsis"/>
                     </StackPanel>
                 </StackPanel>
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
                             Visibility="{Binding IsProductionModeEnabled, Converter={StaticResource BoolToVis}}">
-                    <Border Width="210" Margin="0,0,8,0">
+                    <Border Width="205" Margin="0,0,6,0">
                         <controls:SearchableDropdown x:Name="WarehouseDropdown"
+                                                     Height="34"
                                                      ItemsSource="{Binding FilteredWarehouses}"
                                                      SelectedItem="{Binding SelectedWarehouse, Mode=TwoWay}"
                                                      DisplayMemberPath="WarehouseName"
@@ -108,7 +110,7 @@
 
                     <Button Content="🧮" Tag="إعادة احتساب ومزامنة تكاليف كافة الوصفات"
                             Style="{StaticResource IconActionBtnStyle}"
-                            Background="#0F766E" Foreground="White" Margin="0,0,6,0"
+                            Background="#0F766E" Foreground="White" Margin="0,0,5,0"
                             Visibility="{Binding CanRecalculateRecipesVisible, Converter={StaticResource BoolToVis}}"
                             Command="{Binding RecalculateAllRecipesCommand}"/>
 
@@ -132,44 +134,76 @@
             </StackPanel>
         </Border>
 
-        <!-- KPI Strip -->
-        <Grid Grid.Row="1" Margin="0,0,0,10" Visibility="{Binding IsProductionModeEnabled, Converter={StaticResource BoolToVis}}">
+        <!-- Compact KPI Strip (Maximizes DataGrid Area) -->
+        <Grid Grid.Row="1" Margin="0,0,0,6" Visibility="{Binding IsProductionModeEnabled, Converter={StaticResource BoolToVis}}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="10"/>
+                <ColumnDefinition Width="6"/>
                 <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="10"/>
+                <ColumnDefinition Width="6"/>
                 <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="10"/>
+                <ColumnDefinition Width="6"/>
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
 
-            <Border Grid.Column="0" Style="{StaticResource KpiCardStyle}">
-                <StackPanel>
-                    <TextBlock Text="أصناف خام/عادية خارج الوصفات" FontSize="11.5" Foreground="#64748B"/>
-                    <TextBlock Text="{Binding UnassignedCount}" FontSize="22" FontWeight="Bold" Foreground="#0284C7"/>
-                </StackPanel>
+            <Border Grid.Column="0" Style="{StaticResource KpiCardStyle}" Background="#F0F9FF" BorderBrush="#BAE6FD">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Border Grid.Column="0" Width="28" Height="28" CornerRadius="7" Background="White" BorderBrush="#BAE6FD" BorderThickness="1" Margin="0,0,8,0">
+                        <TextBlock Text="🧩" FontSize="13.5" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <TextBlock Grid.Column="1" Text="خام/عادي خارج الوصفات" FontSize="11" FontWeight="Bold" Foreground="#334155" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Grid.Column="2" Text="{Binding UnassignedCount}" FontSize="16" FontWeight="ExtraBold" Foreground="#0284C7" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                </Grid>
             </Border>
 
-            <Border Grid.Column="2" Style="{StaticResource KpiCardStyle}">
-                <StackPanel>
-                    <TextBlock Text="أرصدة سالبة في المخازن" FontSize="11.5" Foreground="#64748B"/>
-                    <TextBlock Text="{Binding NegativeStockCount}" FontSize="22" FontWeight="Bold" Foreground="#DC2626"/>
-                </StackPanel>
+            <Border Grid.Column="2" Style="{StaticResource KpiCardStyle}" Background="#FEF2F2" BorderBrush="#FECACA">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Border Grid.Column="0" Width="28" Height="28" CornerRadius="7" Background="White" BorderBrush="#FECACA" BorderThickness="1" Margin="0,0,8,0">
+                        <TextBlock Text="⚠️" FontSize="13.5" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <TextBlock Grid.Column="1" Text="أرصدة سالبة بالمخازن" FontSize="11" FontWeight="Bold" Foreground="#334155" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Grid.Column="2" Text="{Binding NegativeStockCount}" FontSize="16" FontWeight="ExtraBold" Foreground="#DC2626" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                </Grid>
             </Border>
 
-            <Border Grid.Column="4" Style="{StaticResource KpiCardStyle}">
-                <StackPanel>
-                    <TextBlock Text="تنبيهات وثغرات الوصفات" FontSize="11.5" Foreground="#64748B"/>
-                    <TextBlock Text="{Binding IntegrityIssuesCount}" FontSize="22" FontWeight="Bold" Foreground="#D97706"/>
-                </StackPanel>
+            <Border Grid.Column="4" Style="{StaticResource KpiCardStyle}" Background="#FFFBEB" BorderBrush="#FDE68A">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Border Grid.Column="0" Width="28" Height="28" CornerRadius="7" Background="White" BorderBrush="#FDE68A" BorderThickness="1" Margin="0,0,8,0">
+                        <TextBlock Text="🛡️" FontSize="13.5" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <TextBlock Grid.Column="1" Text="تنبيهات وثغرات الوصفات" FontSize="11" FontWeight="Bold" Foreground="#334155" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Grid.Column="2" Text="{Binding IntegrityIssuesCount}" FontSize="16" FontWeight="ExtraBold" Foreground="#D97706" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                </Grid>
             </Border>
 
-            <Border Grid.Column="6" Style="{StaticResource KpiCardStyle}">
-                <StackPanel>
-                    <TextBlock Text="عمليات الصيانة المسجلة" FontSize="11.5" Foreground="#64748B"/>
-                    <TextBlock Text="{Binding AuditLogCount}" FontSize="22" FontWeight="Bold" Foreground="#059669"/>
-                </StackPanel>
+            <Border Grid.Column="6" Style="{StaticResource KpiCardStyle}" Background="#ECFDF5" BorderBrush="#A7F3D0">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Border Grid.Column="0" Width="28" Height="28" CornerRadius="7" Background="White" BorderBrush="#A7F3D0" BorderThickness="1" Margin="0,0,8,0">
+                        <TextBlock Text="📋" FontSize="13.5" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <TextBlock Grid.Column="1" Text="عمليات الصيانة المسجلة" FontSize="11" FontWeight="Bold" Foreground="#334155" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Grid.Column="2" Text="{Binding AuditLogCount}" FontSize="16" FontWeight="ExtraBold" Foreground="#059669" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                </Grid>
             </Border>
         </Grid>
 
@@ -187,24 +221,39 @@
                     </Grid.RowDefinitions>
 
                     <!-- Filter Bar -->
-                    <Border Grid.Row="0" Background="White" CornerRadius="10" Padding="12" Margin="0,0,0,8" BorderBrush="#E2E8F0" BorderThickness="1">
+                    <Border Grid.Row="0" Background="White" CornerRadius="10" Padding="9,7" Margin="0,0,0,6" BorderBrush="#E2E8F0" BorderThickness="1">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="10"/>
-                                <ColumnDefinition Width="210"/>
-                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="8"/>
+                                <ColumnDefinition Width="200"/>
+                                <ColumnDefinition Width="8"/>
                                 <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="8"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
 
-                            <TextBox Grid.Column="0" Style="{StaticResource ModernTextBoxStyle}" Height="38"
-                                     Text="{Binding UnassignedSearchText, UpdateSourceTrigger=PropertyChanged}"
-                                     Tag="ابحث باسم الصنف أو الباركود أو الفئة..."
-                                     ToolTip="بحث سريع داخل الأصناف غير المدرجة في الوصفات"/>
+                            <Border Grid.Column="0" Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="7" Padding="8,0" Height="34">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="🔍" FontSize="12.5" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                    <TextBox Grid.Column="1" Text="{Binding UnassignedSearchText, UpdateSourceTrigger=PropertyChanged}"
+                                             helpers:WatermarkHelper.Watermark="ابحث في كامل جدول الأصناف (الاسم، الباركود، النوع، الفئة، الوحدة، الرصيد، الحالة)..."
+                                             BorderThickness="0" Background="Transparent" FontSize="12" VerticalContentAlignment="Center"/>
+                                    <Button Grid.Column="2" Content="✕" Tag="مسح البحث"
+                                            ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                            Command="{Binding ClearUnassignedSearchCommand}"
+                                            Visibility="{Binding HasUnassignedSearch, Converter={StaticResource BoolToVis}}"
+                                            Style="{StaticResource IconActionBtnStyle}" Background="#FEE2E2" Foreground="#DC2626"
+                                            MinWidth="22" Width="22" Height="22" Padding="0" FontSize="10.5"/>
+                                </Grid>
+                            </Border>
 
-                            <controls:SearchableDropdown Grid.Column="2" x:Name="ProductTypeFilterDropdown"
+                            <controls:SearchableDropdown Grid.Column="2" x:Name="ProductTypeFilterDropdown" Height="34"
                                                          ItemsSource="{Binding FilteredProductTypeFilters}"
                                                          SelectedItem="{Binding SelectedProductTypeFilter, Mode=TwoWay}"
                                                          DisplayMemberPath="DisplayText"
@@ -216,6 +265,16 @@
                                       Content="عرض المستبعدة (البيع المباشر)" FontSize="12.5" Foreground="#334155"/>
 
                             <StackPanel Grid.Column="6" Orientation="Horizontal">
+                                <Button Content="📊" Tag="تصدير جدول الأصناف خارج الوصفات إلى CSV"
+                                        Style="{StaticResource IconActionBtnStyle}"
+                                        Background="#D97706" Foreground="White" Margin="0,0,6,0"
+                                        Visibility="{Binding CanExportUnassignedVisible, Converter={StaticResource BoolToVis}}"
+                                        Command="{Binding ExportTableCommand}" CommandParameter="Unassigned|CSV"/>
+                                <Button Content="📄" Tag="تصدير جدول الأصناف خارج الوصفات إلى PDF"
+                                        Style="{StaticResource IconActionBtnStyle}"
+                                        Background="#8E44AD" Foreground="White" Margin="0,0,6,0"
+                                        Visibility="{Binding CanExportUnassignedVisible, Converter={StaticResource BoolToVis}}"
+                                        Command="{Binding ExportTableCommand}" CommandParameter="Unassigned|PDF"/>
                                 <Button Content="☑️" Tag="تحديد / إلغاء تحديد كافة الأصناف الظاهرة"
                                         Style="{StaticResource IconActionBtnStyle}"
                                         Background="#F1F5F9" Foreground="#334155" Margin="0,0,6,0"
@@ -230,7 +289,7 @@
                     </Border>
 
                     <!-- Smart Batch Assign Bar -->
-                    <Border Grid.Row="1" Background="#F0FDF4" BorderBrush="#86EFAC" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,0,0,8">
+                    <Border Grid.Row="1" Background="#F0FDF4" BorderBrush="#86EFAC" BorderThickness="1" CornerRadius="10" Padding="9,7" Margin="0,0,0,6">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto"/>
@@ -279,7 +338,7 @@
 
                     <!-- Unassigned DataGrid -->
                     <Border Grid.Row="2" Background="White" CornerRadius="12" BorderBrush="#E2E8F0" BorderThickness="1" Padding="4">
-                        <DataGrid Style="{StaticResource MaintDataGridStyle}" ItemsSource="{Binding UnassignedItems}">
+                        <DataGrid x:Name="UnassignedDataGrid" Style="{StaticResource MaintDataGridStyle}" ItemsSource="{Binding UnassignedItems}">
                             <DataGrid.Columns>
                                 <DataGridTemplateColumn Header="تحديد" Width="55">
                                     <DataGridTemplateColumn.CellTemplate>
@@ -296,7 +355,7 @@
                                 <DataGridTextColumn Header="الوحدة" Binding="{Binding UnitName}" Width="80" IsReadOnly="True"/>
                                 <DataGridTextColumn Header="الرصيد" Binding="{Binding CurrentStock, StringFormat=N3}" Width="95" IsReadOnly="True"/>
                                 <DataGridTextColumn Header="التكلفة المعتمدة" Binding="{Binding ResolvedUnitCost, StringFormat=N3}" Width="110" IsReadOnly="True"/>
-                                <DataGridTemplateColumn Header="الكمية للإلحاق" Width="130">
+                                <DataGridTemplateColumn Header="الكمية للإلحاق" Width="130" SortMemberPath="QtyToAssign">
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate>
                                             <controls:NumericMathBox Value="{Binding QtyToAssign, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
@@ -322,23 +381,52 @@
                     </Grid.ColumnDefinitions>
 
                     <!-- Left: Negative Stock List -->
-                    <Border Grid.Column="0" Background="White" CornerRadius="12" BorderBrush="#E2E8F0" BorderThickness="1" Padding="10">
+                    <Border Grid.Column="0" Background="White" CornerRadius="12" BorderBrush="#E2E8F0" BorderThickness="1" Padding="9">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
-                            <DockPanel Grid.Row="0" Margin="0,0,0,8">
+                            <DockPanel Grid.Row="0" Margin="0,0,0,6">
                                 <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock Text="الأصناف ذات الرصيد السالب في المخزون" FontWeight="Bold" FontSize="13.5" Foreground="#B91C1C"/>
+                                    <TextBlock Text="الأصناف ذات الرصيد السالب في المخزون" FontWeight="Bold" FontSize="13" Foreground="#B91C1C"/>
                                 </StackPanel>
                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
-                                    <CheckBox IsChecked="{Binding IncludeAllNegativeTypes, Mode=TwoWay}" Content="تضمين المصنع والوسيط" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="12"/>
+                                    <CheckBox IsChecked="{Binding IncludeAllNegativeTypes, Mode=TwoWay}" Content="تضمين المصنع والوسيط" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="11.5"/>
+                                    <Button Content="📊" Tag="تصدير جدول الأرصدة السالبة إلى CSV"
+                                            Style="{StaticResource IconActionBtnStyle}" Background="#D97706" Foreground="White" Margin="0,0,5,0"
+                                            Visibility="{Binding CanExportNegativeVisible, Converter={StaticResource BoolToVis}}"
+                                            Command="{Binding ExportTableCommand}" CommandParameter="Negative|CSV"/>
+                                    <Button Content="📄" Tag="تصدير جدول الأرصدة السالبة إلى PDF"
+                                            Style="{StaticResource IconActionBtnStyle}" Background="#8E44AD" Foreground="White" Margin="0,0,5,0"
+                                            Visibility="{Binding CanExportNegativeVisible, Converter={StaticResource BoolToVis}}"
+                                            Command="{Binding ExportTableCommand}" CommandParameter="Negative|PDF"/>
                                     <Button Content="🔄" Tag="تحديث الأرصدة السالبة" Style="{StaticResource IconActionBtnStyle}" Background="#F1F5F9" Foreground="#1E293B" Command="{Binding RefreshNegativeStockCommand}"/>
                                 </StackPanel>
                             </DockPanel>
 
-                            <DataGrid Grid.Row="1" Style="{StaticResource MaintDataGridStyle}"
+                            <Border Grid.Row="1" Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="7" Padding="8,0" Height="34" Margin="0,0,0,6">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="🔍" FontSize="12.5" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                    <TextBox Grid.Column="1" Text="{Binding NegativeSearchText, UpdateSourceTrigger=PropertyChanged}"
+                                             helpers:WatermarkHelper.Watermark="ابحث في الأرصدة السالبة (الصنف، المخزن، الرصيد، الوصفات المرتبطة)..."
+                                             BorderThickness="0" Background="Transparent" FontSize="12" VerticalContentAlignment="Center"/>
+                                    <Button Grid.Column="2" Content="✕" Tag="مسح البحث"
+                                            ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                            Command="{Binding ClearNegativeSearchCommand}"
+                                            Visibility="{Binding HasNegativeSearch, Converter={StaticResource BoolToVis}}"
+                                            Style="{StaticResource IconActionBtnStyle}" Background="#FEE2E2" Foreground="#DC2626"
+                                            MinWidth="22" Width="22" Height="22" Padding="0" FontSize="10.5"/>
+                                </Grid>
+                            </Border>
+
+                            <DataGrid x:Name="NegativeStockDataGrid" Grid.Row="2" Style="{StaticResource MaintDataGridStyle}"
                                       ItemsSource="{Binding NegativeStockItems}"
                                       SelectedItem="{Binding SelectedNegativeItem, Mode=TwoWay}">
                                 <DataGrid.Columns>
@@ -418,6 +506,16 @@
                                                              DecimalPlaces="4" MinValue="0.0001" Height="36"/>
                                     <TextBlock Grid.Column="1" Text="مثال: 1 نفس الوحدة، أو 0.500 لنصف الكمية" FontSize="11" Foreground="#64748B" VerticalAlignment="Center" Margin="8,0"/>
                                     <StackPanel Grid.Column="2" Orientation="Horizontal">
+                                        <Button Content="📊" Tag="تصدير معاينة الاستبدال إلى CSV"
+                                                Style="{StaticResource IconActionBtnStyle}"
+                                                Background="#D97706" Foreground="White" Margin="0,0,6,0"
+                                                Visibility="{Binding CanExportSwapPreviewVisible, Converter={StaticResource BoolToVis}}"
+                                                Command="{Binding ExportTableCommand}" CommandParameter="SwapPreview|CSV"/>
+                                        <Button Content="📄" Tag="تصدير معاينة الاستبدال إلى PDF"
+                                                Style="{StaticResource IconActionBtnStyle}"
+                                                Background="#8E44AD" Foreground="White" Margin="0,0,6,0"
+                                                Visibility="{Binding CanExportSwapPreviewVisible, Converter={StaticResource BoolToVis}}"
+                                                Command="{Binding ExportTableCommand}" CommandParameter="SwapPreview|PDF"/>
                                         <Button Content="🔍" Tag="معاينة الوصفات المتأثرة وفروقات التكلفة قبل التعديل"
                                                 Style="{StaticResource IconActionBtnStyle}"
                                                 Background="#0284C7" Foreground="White" Margin="0,0,6,0"
@@ -432,11 +530,36 @@
                                 </Grid>
                             </Grid>
 
-                            <Border Grid.Row="2" Background="#F8FAFC" CornerRadius="8" Padding="10,7" Margin="0,0,0,8" BorderBrush="#E2E8F0" BorderThickness="1">
-                                <TextBlock Text="{Binding SwapSelectedSummary}" FontSize="12" FontWeight="SemiBold" Foreground="#1E293B"/>
+                            <Border Grid.Row="2" Background="#F8FAFC" CornerRadius="8" Padding="8,5" Margin="0,0,0,6" BorderBrush="#E2E8F0" BorderThickness="1">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+                                    <TextBlock Grid.Row="0" Text="{Binding SwapSelectedSummary}" FontSize="11.5" FontWeight="SemiBold" Foreground="#1E293B" Margin="0,0,0,5"/>
+                                    <Border Grid.Row="1" Background="White" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="6" Padding="7,0" Height="32">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="🔍" FontSize="12" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                            <TextBox Grid.Column="1" Text="{Binding SwapPreviewSearchText, UpdateSourceTrigger=PropertyChanged}"
+                                                     helpers:WatermarkHelper.Watermark="ابحث في جدول معاينة الوصفات المتأثرة (اسم الوصفة، الكميات، التكاليف، الحالة)..."
+                                                     BorderThickness="0" Background="Transparent" FontSize="11.5" VerticalContentAlignment="Center"/>
+                                            <Button Grid.Column="2" Content="✕" Tag="مسح البحث"
+                                                    ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                                    Command="{Binding ClearSwapPreviewSearchCommand}"
+                                                    Visibility="{Binding HasSwapPreviewSearch, Converter={StaticResource BoolToVis}}"
+                                                    Style="{StaticResource IconActionBtnStyle}" Background="#FEE2E2" Foreground="#DC2626"
+                                                    MinWidth="20" Width="20" Height="20" Padding="0" FontSize="10"/>
+                                        </Grid>
+                                    </Border>
+                                </Grid>
                             </Border>
 
-                            <DataGrid Grid.Row="3" Style="{StaticResource MaintDataGridStyle}" ItemsSource="{Binding SwapPreviewRows}">
+                            <DataGrid x:Name="SwapPreviewDataGrid" Grid.Row="3" Style="{StaticResource MaintDataGridStyle}" ItemsSource="{Binding SwapPreviewRows}">
                                 <DataGrid.Columns>
                                     <DataGridTemplateColumn Header="تطبيق" Width="52">
                                         <DataGridTemplateColumn.CellTemplate>
@@ -460,17 +583,10 @@
                 </Grid>
             </TabItem>
 
-            <!-- TAB 3: RECIPE INTEGRITY AUDIT & AUDIT LOG -->
-            <TabItem Header="🛡️ فحص سلامة الوصفات وسجل الصيانة">
+            <!-- TAB 3: RECIPE INTEGRITY AUDIT (Maximized Full Height) -->
+            <TabItem Header="🛡️ فحص سلامة الوصفات">
                 <Grid Margin="0,8,0,0">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="1.15*"/>
-                        <RowDefinition Height="10"/>
-                        <RowDefinition Height="0.9*"/>
-                    </Grid.RowDefinitions>
-
-                    <!-- Top: Recipe Integrity Findings -->
-                    <Border Grid.Row="0" Background="White" CornerRadius="12" BorderBrush="#E2E8F0" BorderThickness="1" Padding="10">
+                    <Border Background="White" CornerRadius="12" BorderBrush="#E2E8F0" BorderThickness="1" Padding="12">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
@@ -479,19 +595,46 @@
                             <Grid Grid.Row="0" Margin="0,0,0,8">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="260"/>
+                                    <ColumnDefinition Width="8"/>
+                                    <ColumnDefinition Width="240"/>
+                                    <ColumnDefinition Width="8"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="نتائج التدقيق التلقائي لسلامة وتكامل الوصفات والتكاليف" FontWeight="Bold" FontSize="13.5" Foreground="#0F172A" VerticalAlignment="Center"/>
-                                <controls:SearchableDropdown Grid.Column="1" x:Name="IssueFilterDropdown"
+                                <Border Grid.Column="0" Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="7" Padding="8,0" Height="34">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="🔍" FontSize="12.5" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                        <TextBox Grid.Column="1" Text="{Binding IntegritySearchText, UpdateSourceTrigger=PropertyChanged}"
+                                                 helpers:WatermarkHelper.Watermark="ابحث في كامل نتائج التدقيق (الخطورة، نوع التنبيه، الصنف/الوصفة، المخزن، التفاصيل، الإجراء المقترح)..."
+                                                 BorderThickness="0" Background="Transparent" FontSize="12" VerticalContentAlignment="Center"/>
+                                        <Button Grid.Column="2" Content="✕" Tag="مسح البحث"
+                                                ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                                Command="{Binding ClearIntegritySearchCommand}"
+                                                Visibility="{Binding HasIntegritySearch, Converter={StaticResource BoolToVis}}"
+                                                Style="{StaticResource IconActionBtnStyle}" Background="#FEE2E2" Foreground="#DC2626"
+                                                MinWidth="22" Width="22" Height="22" Padding="0" FontSize="10.5"/>
+                                    </Grid>
+                                </Border>
+                                <controls:SearchableDropdown Grid.Column="2" x:Name="IssueFilterDropdown" Height="34"
                                                              ItemsSource="{Binding FilteredIssueFilterOptions}"
                                                              SelectedItem="{Binding SelectedIssueFilter, Mode=TwoWay}"
                                                              DisplayMemberPath="DisplayText"
                                                              Watermark="تصفية نوع الثغرة..."
-                                                             Margin="0,0,8,0"
                                                              SearchChanged="IssueFilterDropdown_SearchChanged"
                                                              ItemSelected="IssueFilterDropdown_ItemSelected"/>
-                                <StackPanel Grid.Column="2" Orientation="Horizontal">
+                                <StackPanel Grid.Column="4" Orientation="Horizontal">
+                                    <Button Content="📊" Tag="تصدير نتائج فحص سلامة الوصفات إلى CSV"
+                                            Style="{StaticResource IconActionBtnStyle}" Background="#D97706" Foreground="White" Margin="0,0,6,0"
+                                            Visibility="{Binding CanExportIntegrityVisible, Converter={StaticResource BoolToVis}}"
+                                            Command="{Binding ExportTableCommand}" CommandParameter="Integrity|CSV"/>
+                                    <Button Content="📄" Tag="تصدير نتائج فحص سلامة الوصفات إلى PDF"
+                                            Style="{StaticResource IconActionBtnStyle}" Background="#8E44AD" Foreground="White" Margin="0,0,6,0"
+                                            Visibility="{Binding CanExportIntegrityVisible, Converter={StaticResource BoolToVis}}"
+                                            Command="{Binding ExportTableCommand}" CommandParameter="Integrity|PDF"/>
                                     <Button Content="📘" Tag="إرشادات وشرح كل اختيار من اختيارات نتائج التدقيق التلقائي والفائدة منه"
                                             Style="{StaticResource IconActionBtnStyle}" Background="#EFF6FF" Foreground="#1D4ED8" Margin="0,0,6,0"
                                             Command="{Binding OpenAuditGuideCommand}"/>
@@ -505,7 +648,7 @@
                                 </StackPanel>
                             </Grid>
 
-                            <DataGrid Grid.Row="1" Style="{StaticResource MaintDataGridStyle}" ItemsSource="{Binding IntegrityIssues}">
+                            <DataGrid x:Name="IntegrityIssuesDataGrid" Grid.Row="1" Style="{StaticResource MaintDataGridStyle}" ItemsSource="{Binding IntegrityIssues}">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="الخطورة" Binding="{Binding Severity}" Width="75" IsReadOnly="True"/>
                                     <DataGridTextColumn Header="نوع التنبيه" Binding="{Binding IssueTitle}" Width="210" IsReadOnly="True"/>
@@ -529,25 +672,116 @@
                             </DataGrid>
                         </Grid>
                     </Border>
+                </Grid>
+            </TabItem>
 
-                    <!-- Bottom: Audit Log -->
-                    <Border Grid.Row="2" Background="White" CornerRadius="12" BorderBrush="#E2E8F0" BorderThickness="1" Padding="10">
+            <!-- TAB 4: DEDICATED AUDIT LOG TAB (Maximized Space + Unified Multi-Column Search & Action Filter) -->
+            <TabItem Header="📋 سجل عمليات مركز الصيانة">
+                <Grid Margin="0,8,0,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Unified Search & Filter Bar -->
+                    <Border Grid.Row="0" Background="White" CornerRadius="10" Padding="9,7" Margin="0,0,0,6" BorderBrush="#E2E8F0" BorderThickness="1">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="8"/>
+                                <ColumnDefinition Width="230"/>
+                                <ColumnDefinition Width="8"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <!-- Unified Instant Search Across ALL Columns -->
+                            <Border Grid.Column="0" Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="7" Padding="8,0" Height="34">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="🔍" FontSize="12.5" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                    <TextBox Grid.Column="1" Text="{Binding AuditSearchText, UpdateSourceTrigger=PropertyChanged}"
+                                             helpers:WatermarkHelper.Watermark="ابحث في كامل سجل العمليات (التاريخ، الإجراء، المكوّن، البديل، المستخدم، الجهاز، الملاحظات، التفاصيل)..."
+                                             BorderThickness="0" Background="Transparent" FontSize="12" VerticalContentAlignment="Center"
+                                             ToolTip="ابحث في أي عمود (التاريخ، الإجراء، المكوّن السابق، البديل، المستخدم، الجهاز، الملاحظات، التفاصيل)"/>
+                                    <Button Grid.Column="2" Content="✕" Tag="مسح البحث"
+                                            ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                            Command="{Binding ClearAuditSearchCommand}"
+                                            Visibility="{Binding HasAuditSearch, Converter={StaticResource BoolToVis}}"
+                                            Style="{StaticResource IconActionBtnStyle}" Background="#FEE2E2" Foreground="#DC2626"
+                                            MinWidth="22" Width="22" Height="22" Padding="0" FontSize="10.5"/>
+                                </Grid>
+                            </Border>
+
+                            <!-- Action Type Filter (SearchableDropdown) -->
+                            <controls:SearchableDropdown Grid.Column="2" x:Name="AuditActionFilterDropdown" Height="34"
+                                                         Watermark="تصفية حسب نوع العملية..."
+                                                         ItemsSource="{Binding FilteredAuditActionFilterOptions}"
+                                                         SelectedItem="{Binding SelectedAuditActionFilter, Mode=TwoWay}"
+                                                         DisplayMemberPath="DisplayText"
+                                                         SearchChanged="AuditActionFilterDropdown_SearchChanged"
+                                                         ItemSelected="AuditActionFilterDropdown_ItemSelected"/>
+
+                            <!-- Export & Refresh Actions -->
+                            <StackPanel Grid.Column="4" Orientation="Horizontal">
+                                <Button Content="📊" Tag="تصدير سجل العمليات إلى CSV"
+                                        Style="{StaticResource IconActionBtnStyle}"
+                                        Background="#D97706" Foreground="White" Margin="0,0,6,0"
+                                        Visibility="{Binding CanExportAuditVisible, Converter={StaticResource BoolToVis}}"
+                                        Command="{Binding ExportTableCommand}" CommandParameter="Audit|CSV"/>
+                                <Button Content="📄" Tag="تصدير سجل العمليات إلى PDF"
+                                        Style="{StaticResource IconActionBtnStyle}"
+                                        Background="#8E44AD" Foreground="White" Margin="0,0,6,0"
+                                        Visibility="{Binding CanExportAuditVisible, Converter={StaticResource BoolToVis}}"
+                                        Command="{Binding ExportTableCommand}" CommandParameter="Audit|PDF"/>
+                                <Button Content="🔄" Tag="تحديث سجل عمليات الصيانة والوصفات"
+                                        Style="{StaticResource IconActionBtnStyle}"
+                                        Background="#E2E8F0" Foreground="#1E293B"
+                                        Command="{Binding RefreshAuditLogCommand}"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- Maximized Audit Log DataGrid -->
+                    <Border Grid.Row="1" Background="White" CornerRadius="12" BorderBrush="#E2E8F0" BorderThickness="1" Padding="10">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
-                            <TextBlock Grid.Row="0" Text="سجل عمليات مركز الصيانة (Maintenance Audit Log)" FontWeight="Bold" FontSize="13.5" Foreground="#334155" Margin="0,0,0,8"/>
-                            <DataGrid Grid.Row="1" Style="{StaticResource MaintDataGridStyle}" ItemsSource="{Binding AuditLogs}">
+
+                            <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8" VerticalAlignment="Center">
+                                <TextBlock Text="سجل عمليات مركز الصيانة وتعديلات الوصفات" FontWeight="Bold" FontSize="13.5" Foreground="#0F172A"/>
+                                <Border Background="#DCFCE7" CornerRadius="10" Padding="8,2" Margin="8,0,0,0">
+                                    <TextBlock Text="{Binding AuditLogCount, StringFormat='{}{0} عملية'}" FontSize="11.5" FontWeight="Bold" Foreground="#15803D"/>
+                                </Border>
+                            </StackPanel>
+
+                            <DataGrid x:Name="AuditLogsDataGrid" Grid.Row="1" Style="{StaticResource MaintDataGridStyle}" ItemsSource="{Binding AuditLogs}">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="التاريخ" Binding="{Binding CreatedAtDisplay}" Width="135" IsReadOnly="True"/>
-                                    <DataGridTextColumn Header="الإجراء" Binding="{Binding ActionTypeArabic}" Width="125" IsReadOnly="True"/>
-                                    <DataGridTextColumn Header="المكوّن السابق" Binding="{Binding PrimaryProductName}" Width="155" IsReadOnly="True"/>
-                                    <DataGridTextColumn Header="الهدف / البديل" Binding="{Binding TargetProductName}" Width="165" IsReadOnly="True"/>
-                                    <DataGridTextColumn Header="العدد" Binding="{Binding AffectedCount}" Width="65" IsReadOnly="True"/>
-                                    <DataGridTextColumn Header="المستخدم" Binding="{Binding UserName}" Width="120" IsReadOnly="True"/>
-                                    <DataGridTextColumn Header="الجهاز" Binding="{Binding DeviceName}" Width="120" IsReadOnly="True"/>
+                                    <DataGridTextColumn Header="الإجراء" Binding="{Binding ActionTypeArabic}" Width="135" IsReadOnly="True"/>
+                                    <DataGridTextColumn Header="المكوّن السابق" Binding="{Binding PrimaryProductName}" Width="165" IsReadOnly="True"/>
+                                    <DataGridTextColumn Header="الهدف / البديل" Binding="{Binding TargetProductName}" Width="175" IsReadOnly="True"/>
+                                    <DataGridTextColumn Header="العدد" Binding="{Binding AffectedCount}" Width="60" IsReadOnly="True"/>
+                                    <DataGridTextColumn Header="المستخدم" Binding="{Binding UserName}" Width="115" IsReadOnly="True"/>
+                                    <DataGridTextColumn Header="الجهاز" Binding="{Binding DeviceName}" Width="115" IsReadOnly="True"/>
                                     <DataGridTextColumn Header="الملاحظات" Binding="{Binding Notes}" Width="*" IsReadOnly="True"/>
+                                    <DataGridTemplateColumn Header="تفاصيل" Width="64">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <Button Content="🔍" Tag="عرض جدول التفاصيل الكاملة للتغييرات (قبل / بعد)"
+                                                        Style="{StaticResource IconActionBtnStyle}" Width="32" Height="28"
+                                                        Background="#EFF6FF" Foreground="#1D4ED8"
+                                                        Visibility="{Binding HasDetailsJson, Converter={StaticResource BoolToVis}}"
+                                                        Command="{Binding DataContext.ViewAuditDetailsCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}"/>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
                                 </DataGrid.Columns>
                             </DataGrid>
                         </Grid>

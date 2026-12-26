@@ -12,7 +12,9 @@ Namespace Views
         Inherits UserControl
 
         Private _isSidePanelCollapsed As Boolean = False
-        Private _snackbarTimer As DispatcherTimer
+        Private ReadOnly _clearDropdownHandler As Action = AddressOf OnRequestClearDropdown
+        Private ReadOnly _expandPanelHandler As Action = AddressOf ExpandSidePanel
+        Private ReadOnly _syncDropdownsHandler As EventHandler = Sub(s, ev) SyncDropdownDisplayTexts()
 
         Public Sub New()
             InitializeComponent()
@@ -21,29 +23,30 @@ Namespace Views
         Private Sub HRLeavesPage_DataContextChanged(sender As Object, e As DependencyPropertyChangedEventArgs) Handles Me.DataContextChanged
             Dim oldVm = TryCast(e.OldValue, HRLeavesViewModel)
             If oldVm IsNot Nothing Then
-                RemoveHandler oldVm.RequestSnackbar, AddressOf ShowSnackbar
-                RemoveHandler oldVm.RequestClearDropdown, AddressOf OnRequestClearDropdown
-                RemoveHandler oldVm.RequestExpandSidePanel, AddressOf ExpandSidePanel
+                RemoveHandler oldVm.RequestClearDropdown, _clearDropdownHandler
+                RemoveHandler oldVm.RequestExpandSidePanel, _expandPanelHandler
+                RemoveHandler oldVm.SyncDropdownsRequested, _syncDropdownsHandler
             End If
 
             Dim newVm = TryCast(e.NewValue, HRLeavesViewModel)
             If newVm IsNot Nothing Then
-                AddHandler newVm.RequestSnackbar, AddressOf ShowSnackbar
-                AddHandler newVm.RequestClearDropdown, AddressOf OnRequestClearDropdown
-                AddHandler newVm.RequestExpandSidePanel, AddressOf ExpandSidePanel
+                AddHandler newVm.RequestClearDropdown, _clearDropdownHandler
+                AddHandler newVm.RequestExpandSidePanel, _expandPanelHandler
+                AddHandler newVm.SyncDropdownsRequested, _syncDropdownsHandler
             End If
         End Sub
 
         Private Sub HRLeavesPage_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
             Dim vm = TryCast(Me.DataContext, HRLeavesViewModel)
             If vm IsNot Nothing Then
-                RemoveHandler vm.RequestSnackbar, AddressOf ShowSnackbar
-                RemoveHandler vm.RequestClearDropdown, AddressOf OnRequestClearDropdown
-                RemoveHandler vm.RequestExpandSidePanel, AddressOf ExpandSidePanel
+                RemoveHandler vm.RequestClearDropdown, _clearDropdownHandler
+                RemoveHandler vm.RequestExpandSidePanel, _expandPanelHandler
+                RemoveHandler vm.SyncDropdownsRequested, _syncDropdownsHandler
 
-                AddHandler vm.RequestSnackbar, AddressOf ShowSnackbar
-                AddHandler vm.RequestClearDropdown, AddressOf OnRequestClearDropdown
-                AddHandler vm.RequestExpandSidePanel, AddressOf ExpandSidePanel
+                AddHandler vm.RequestClearDropdown, _clearDropdownHandler
+                AddHandler vm.RequestExpandSidePanel, _expandPanelHandler
+                AddHandler vm.SyncDropdownsRequested, _syncDropdownsHandler
+                SyncDropdownDisplayTexts()
             End If
         End Sub
 
@@ -53,87 +56,93 @@ Namespace Views
             End If
         End Sub
 
-        ' ══════════════════════════════════════════════════════
-        '  Snackbar Notification System
-        ' ══════════════════════════════════════════════════════
-
-        Private Sub ShowSnackbar(message As String)
-            Errors.SnapMessageService.ShowFromLegacyMessage(message, Nothing, "HRLeavesPage")
+        Private Sub SyncDropdownDisplayTexts()
+            Dim vm = TryCast(Me.DataContext, HRLeavesViewModel)
+            If vm Is Nothing Then Return
+            Dispatcher.BeginInvoke(New Action(Sub()
+                SetDropdownText(EmployeeDropdown, If(vm.SelectedEmployeeForLeave IsNot Nothing, vm.SelectedEmployeeForLeave.DisplayText, Nothing))
+                SetDropdownText(LeaveTypeDropdown, If(vm.SelectedLeaveType IsNot Nothing, vm.SelectedLeaveType.TypeName, Nothing))
+                SetDropdownText(StatusFilterDropdown, If(vm.SelectedStatusFilter IsNot Nothing, vm.SelectedStatusFilter.DisplayText, Nothing))
+            End Sub), DispatcherPriority.Loaded)
         End Sub
 
-        Private Sub OnSnackbarTimerTick(sender As Object, e As EventArgs)
-            If _snackbarTimer IsNot Nothing Then _snackbarTimer.Stop()
-            If SnackbarBorder Is Nothing Then Return
-
-            Dim fadeOut As New DoubleAnimation With {
-                .From = 1,
-                .To = 0,
-                .Duration = TimeSpan.FromSeconds(0.3)
-            }
-            AddHandler fadeOut.Completed, Sub()
-                                              SnackbarBorder.Visibility = Visibility.Collapsed
-                                          End Sub
-            SnackbarBorder.BeginAnimation(UIElement.OpacityProperty, fadeOut)
+        Private Shared Sub SetDropdownText(ctrl As Controls.SearchableDropdown, text As String)
+            If ctrl Is Nothing Then Return
+            If Not String.IsNullOrWhiteSpace(text) Then
+                ctrl.SetDisplayText(text)
+            Else
+                ctrl.ClearSelection()
+            End If
         End Sub
-
-        ' ══════════════════════════════════════════════════════
-        '  Side Panel Toggle Animation
-        ' ══════════════════════════════════════════════════════
 
         Private Sub ToggleSidePanel_Click(sender As Object, e As RoutedEventArgs)
-            Dim targetWidth As Double = If(_isSidePanelCollapsed, 400, 0)
+            Dim targetWidth As Double = If(_isSidePanelCollapsed, 415, 0)
             Dim anim As New DoubleAnimation With {
                 .To = targetWidth,
-                .Duration = TimeSpan.FromSeconds(0.35),
+                .Duration = TimeSpan.FromSeconds(0.32),
                 .EasingFunction = New CubicEase With {.EasingMode = EasingMode.EaseInOut}
             }
 
-            If Not _isSidePanelCollapsed Then
-                SidePanelBorder.Margin = New Thickness(0)
-            Else
-                SidePanelBorder.Margin = New Thickness(0, 0, 15, 0)
-            End If
-
+            SidePanelBorder.Margin = If(Not _isSidePanelCollapsed, New Thickness(0), New Thickness(0, 0, 12, 0))
             SidePanelBorder.BeginAnimation(FrameworkElement.WidthProperty, anim)
             _isSidePanelCollapsed = Not _isSidePanelCollapsed
-            BtnToggleSidePanel.Content = If(_isSidePanelCollapsed, "▶ فتح النماذج", "◀ طي النماذج")
+            BtnToggleSidePanel.Content = If(_isSidePanelCollapsed, "▶", "◀")
         End Sub
 
         Public Sub ExpandSidePanel()
             If _isSidePanelCollapsed Then
                 Dim anim As New DoubleAnimation With {
-                    .To = 400,
-                    .Duration = TimeSpan.FromSeconds(0.35),
+                    .To = 415,
+                    .Duration = TimeSpan.FromSeconds(0.32),
                     .EasingFunction = New CubicEase With {.EasingMode = EasingMode.EaseInOut}
                 }
-                SidePanelBorder.Margin = New Thickness(0, 0, 15, 0)
+                SidePanelBorder.Margin = New Thickness(0, 0, 12, 0)
                 SidePanelBorder.BeginAnimation(FrameworkElement.WidthProperty, anim)
                 _isSidePanelCollapsed = False
-                BtnToggleSidePanel.Content = "◀ طي النماذج"
+                BtnToggleSidePanel.Content = "◀"
             End If
         End Sub
 
-        ' ══════════════════════════════════════════════════════
-        '  SearchableDropdown Events — اختيار الموظف
-        ' ══════════════════════════════════════════════════════
-
         Private Sub EmployeeDropdown_SearchChanged(sender As Object, e As String)
             Dim vm = TryCast(Me.DataContext, HRLeavesViewModel)
-            If vm IsNot Nothing Then
-                vm.FilterEmployees(e)
-            End If
+            If vm IsNot Nothing Then vm.FilterEmployees(e)
         End Sub
 
         Private Sub EmployeeDropdown_ItemSelected(sender As Object, e As Object)
             Dim selected = TryCast(e, Employee)
-            If selected Is Nothing Then Return
             Dim vm = TryCast(Me.DataContext, HRLeavesViewModel)
-            If vm IsNot Nothing Then
+            If vm IsNot Nothing AndAlso selected IsNot Nothing Then
                 vm.SelectedEmployeeForLeave = selected
             End If
         End Sub
 
-        Private Sub EmployeeDropdown_MoveNext(sender As Object, e As EventArgs)
+        Private Sub LeaveTypeDropdown_SearchChanged(sender As Object, e As String)
+            Dim vm = TryCast(Me.DataContext, HRLeavesViewModel)
+            If vm IsNot Nothing Then vm.FilterLeaveTypes(e)
+        End Sub
+
+        Private Sub LeaveTypeDropdown_ItemSelected(sender As Object, e As Object)
+            Dim selected = TryCast(e, LeaveType)
+            Dim vm = TryCast(Me.DataContext, HRLeavesViewModel)
+            If vm IsNot Nothing AndAlso selected IsNot Nothing Then
+                vm.SelectedLeaveType = selected
+            End If
+        End Sub
+
+        Private Sub StatusFilterDropdown_SearchChanged(sender As Object, e As String)
+            Dim vm = TryCast(Me.DataContext, HRLeavesViewModel)
+            If vm IsNot Nothing Then vm.FilterStatusOptions(e)
+        End Sub
+
+        Private Sub StatusFilterDropdown_ItemSelected(sender As Object, e As Object)
+            Dim selected = TryCast(e, LeaveLookupOption)
+            Dim vm = TryCast(Me.DataContext, HRLeavesViewModel)
+            If vm IsNot Nothing AndAlso selected IsNot Nothing Then
+                vm.SelectedStatusFilter = selected
+            End If
+        End Sub
+
+        Private Sub Dropdown_MoveNext(sender As Object, e As EventArgs)
             Dim req As New TraversalRequest(FocusNavigationDirection.Next)
             Dim ctrl = TryCast(sender, Vegtablity.Controls.SearchableDropdown)
             If ctrl IsNot Nothing Then

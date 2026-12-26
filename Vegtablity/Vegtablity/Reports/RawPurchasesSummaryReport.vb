@@ -75,7 +75,7 @@ Namespace Reports
                     .RawItem = item,
                     .SearchableText = $"{item.ProductID} {item.ProductName} {item.Barcode} {item.ProductTypeLabel} {item.UnitName}"
                 }
-                row.Cells.Add(CreateCell(item.ProductName, 2.0, "#0F172A", True, "Left", item.Barcode))
+                row.Cells.Add(CreateCell(ReportFormatHelper.WithUnit(item.ProductName, item.UnitName), 2.0, "#0F172A", True, "Left", item.Barcode))
                 row.Cells.Add(CreateProductTypeBadge(item.ProductType, item.ProductTypeLabel, 0.95))
                 row.Cells.Add(CreateCell(item.UnitName, 0.85, "#475569", False, "Center"))
                 row.Cells.Add(CreateBadgeCell($"{item.InvoicesCount:N0} فاتورة", 0.9, "#334155", "#F1F5F9", "#CBD5E1"))

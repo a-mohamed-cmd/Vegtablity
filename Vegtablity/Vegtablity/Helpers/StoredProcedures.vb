@@ -331,6 +331,8 @@ Namespace Helpers
         Public Const SP_HR_LEAVETYPE_GETALL As String = "[HR].[sp_LeaveType_GetAll]"
         Public Const SP_HR_LEAVE_GETALL As String = "[HR].[sp_Leave_GetAll]"
         Public Const SP_HR_LEAVE_SAVE As String = "[HR].[sp_Leave_Save]"
+        Public Const SP_HR_LEAVE_APPROVE As String = "[HR].[sp_Leave_Approve]"
+        Public Const SP_HR_LEAVE_DELETE As String = "[HR].[sp_Leave_Delete]"
         Public Const SP_HR_LEAVE_RECORDRESUMPTION As String = "[HR].[sp_Leave_RecordResumption]"
         Public Const SP_HR_LEAVE_GETBALANCE As String = "[HR].[sp_Leave_GetBalance]"
 
@@ -350,6 +352,8 @@ Namespace Helpers
 
         Public Const SP_HR_ENDOFSERVICE_GETALL As String = "[HR].[sp_EndOfService_GetAll]"
         Public Const SP_HR_ENDOFSERVICE_SAVE As String = "[HR].[sp_EndOfService_Save]"
+        Public Const SP_HR_ENDOFSERVICE_APPROVE As String = "[HR].[sp_EndOfService_Approve]"
+        Public Const SP_HR_ENDOFSERVICE_DELETE As String = "[HR].[sp_EndOfService_Delete]"
 
         ' === Integrations & Payment Gateways (Schema: Settings / Sales / Accounting) ===
         Public Const SP_INTEGRATION_ENSUREACCOUNT As String = "[Accounting].[sp_Integration_EnsureProviderEntityAndAccount]"
@@ -371,6 +375,7 @@ Namespace Helpers
         Public Const SP_MAINT_APPEND_TO_RECIPE As String = "[Inventory].[sp_Maintenance_AppendIngredientsToRecipe]"
         Public Const SP_MAINT_GET_NEGATIVE_STOCK As String = "[Inventory].[sp_Maintenance_GetNegativeStockWithRecipes]"
         Public Const SP_MAINT_PREVIEW_SWAP As String = "[Inventory].[sp_Maintenance_PreviewIngredientSwap]"
+        Public Const SP_MAINT_GET_SWAP_STOCKTAKE_PREVIEW As String = "[Inventory].[sp_Maintenance_GetSwapStockTakePreview]"
         Public Const SP_MAINT_EXECUTE_SWAP As String = "[Inventory].[sp_Maintenance_ExecuteIngredientSwap]"
         Public Const SP_MAINT_GET_RECIPE_AUDIT As String = "[Inventory].[sp_Maintenance_GetRecipeIntegrityAudit]"
         Public Const SP_MAINT_GET_AUDIT_LOG As String = "[Inventory].[sp_Maintenance_GetAuditLog]"

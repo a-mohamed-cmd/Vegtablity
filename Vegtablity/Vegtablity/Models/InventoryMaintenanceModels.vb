@@ -200,6 +200,38 @@ Namespace Models
     End Class
 
     ''' <summary>
+    ''' سطر معاينة بطاقة جرد التسوية المصاحبة لاستبدال مكوّن برصيد سالب
+    ''' </summary>
+    Public Class SwapStockTakePreviewLine
+        Public Property LineOrder As Integer
+        Public Property RoleLabel As String
+        Public Property WarehouseID As Integer
+        Public Property WarehouseName As String
+        Public Property ProductID As Integer
+        Public Property ProductName As String
+        Public Property Barcode As String
+        Public Property UnitName As String
+        Public Property SystemQuantity As Decimal
+        Public Property DeductedQty As Decimal
+        Public Property ActualQuantity As Decimal
+        Public Property DifferenceQuantity As Decimal
+        Public Property CostPrice As Decimal
+        Public Property DifferenceValue As Decimal
+        Public Property HasNegativeOldStock As Boolean
+        Public Property ConversionRatio As Decimal
+        Public Property StockTakeCostMode As String
+    End Class
+
+    ''' <summary>
+    ''' نتيجة تنفيذ استبدال المكوّن (وعدد الوصفات + رقم ورقة الجرد المعتمدة إن وُجدت)
+    ''' </summary>
+    Public Class IngredientSwapExecuteResult
+        Public Property SwappedRecipesCount As Integer
+        Public Property StockTakeID As Integer?
+        Public Property AppliedStockTake As Boolean
+    End Class
+
+    ''' <summary>
     ''' بند مخالفة أو ثغرة في سلامة الوصفات (تبويب 3)
     ''' </summary>
     Public Class RecipeIntegrityIssueItem
@@ -246,10 +278,17 @@ Namespace Models
         Public Property TargetProductID As Integer?
         Public Property TargetProductName As String
         Public Property AffectedCount As Integer
+        Public Property DetailsJson As String
         Public Property Notes As String
         Public Property UserName As String
         Public Property DeviceName As String
         Public Property CreatedAt As DateTime
+
+        Public ReadOnly Property HasDetailsJson As Boolean
+            Get
+                Return Not String.IsNullOrWhiteSpace(DetailsJson)
+            End Get
+        End Property
 
         Public ReadOnly Property CreatedAtDisplay As String
             Get

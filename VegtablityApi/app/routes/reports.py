@@ -49,12 +49,21 @@ async def get_product_profits(
     database: Optional[str] = Query(None),
     start_date: str = Query(..., description="Start date (YYYY-MM-DD)"),
     end_date: str = Query(..., description="End date (YYYY-MM-DD)"),
-    order_by: str = Query("ProfitDESC", description="ProfitDESC, SalesDESC, MarginDESC, NameASC")
+    order_by: str = Query("ProfitDESC", description="ProfitDESC, SalesDESC, MarginDESC, NameASC"),
+    warehouse_id: int = Query(0, description="Optional warehouse filter (0 = all warehouses)"),
+    group_by_warehouse: bool = Query(False, description="Break down product profits per warehouse")
 ):
     """تقرير أرباح وهوامش ربح الأصناف"""
     db = extract_database(request, database)
     try:
-        return report_service.get_product_profits(database=db, start_date=start_date, end_date=end_date, order_by=order_by)
+        return report_service.get_product_profits(
+            database=db,
+            start_date=start_date,
+            end_date=end_date,
+            order_by=order_by,
+            warehouse_id=warehouse_id,
+            group_by_warehouse=group_by_warehouse
+        )
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error loading product profits: {str(e)}")
 
@@ -252,6 +261,18 @@ async def get_wastage_analysis(
         return report_service.get_wastage_analysis(database=db, start_date=start_date, end_date=end_date)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error loading wastage analysis: {str(e)}")
+
+@router.get("/warehouses")
+async def get_report_warehouses(
+    request: Request,
+    database: Optional[str] = Query(None)
+):
+    """جلب قائمة المستودعات والفروع الخاصة بالشركة المحددة لاستخدامها في فلاتر التقارير"""
+    db = extract_database(request, database)
+    try:
+        return report_service.get_warehouses(database=db)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error loading warehouses: {str(e)}")
 
 @router.get("/shifts-analytics")
 async def get_shifts_analytics(

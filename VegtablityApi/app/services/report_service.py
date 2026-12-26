@@ -136,7 +136,7 @@ class ReportService:
             cursor.close()
             conn.close()
 
-    def get_product_profits(self, database: Optional[str], start_date: str, end_date: str, order_by: str = 'ProfitDesc') -> List[Dict[str, Any]]:
+    def get_product_profits(self, database: Optional[str], start_date: str, end_date: str, order_by: str = 'ProfitDesc', warehouse_id: int = 0, group_by_warehouse: bool = False) -> List[Dict[str, Any]]:
         """تقرير أرباح الأصناف عبر الإجراء المخزن [Reports].[sp_Report_ProductProfits]"""
         conn = get_db_connection(database)
         cursor = conn.cursor()
@@ -153,7 +153,7 @@ class ReportService:
             else:
                 norm_sp_order = "ProfitDesc"
 
-            cursor.execute(StoredProcedures.REPORT_PRODUCT_PROFITS, (s_date, e_date, norm_sp_order))
+            cursor.execute(StoredProcedures.REPORT_PRODUCT_PROFITS, (s_date, e_date, norm_sp_order, warehouse_id or 0, 1 if group_by_warehouse else 0))
             rows = cursor.fetchall()
             return [self._row_to_dict(cursor, r) for r in rows] if rows else []
         finally:
@@ -337,6 +337,18 @@ class ReportService:
             s_date = start_date.split()[0]
             e_date = end_date.split()[0]
             cursor.execute(StoredProcedures.REPORT_WASTAGE_ANALYSIS, (s_date, e_date))
+            rows = cursor.fetchall()
+            return [self._row_to_dict(cursor, r) for r in rows] if rows else []
+        finally:
+            cursor.close()
+            conn.close()
+
+    def get_warehouses(self, database: Optional[str]) -> List[Dict[str, Any]]:
+        """جلب قائمة المستودعات والفروع عبر [Settings].[sp_Warehouse_GetAll]"""
+        conn = get_db_connection(database)
+        cursor = conn.cursor()
+        try:
+            cursor.execute(StoredProcedures.WAREHOUSE_GETALL)
             rows = cursor.fetchall()
             return [self._row_to_dict(cursor, r) for r in rows] if rows else []
         finally:
