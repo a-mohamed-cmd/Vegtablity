@@ -58,5 +58,19 @@ Namespace Services
                 Return False
             End Try
         End Function
+
+        ''' <summary>
+        ''' يتحقق موحداً من تفعيل ميزة النسخ في CompanySettings وصلاحية النسخ للدور مع صلاحية الإضافة على الشاشة الهدف.
+        ''' </summary>
+        Public Shared Function CanCopyDocument(isFeatureEnabled As Boolean,
+                                               copyPerm As Models.RolePermission,
+                                               Optional targetFormPerm As Models.RolePermission = Nothing) As Boolean
+            If Not isFeatureEnabled Then Return False
+            If copyPerm Is Nothing Then Return False
+            Dim hasCopyAction = copyPerm.CanView OrElse copyPerm.CanAdd OrElse copyPerm.CanEdit OrElse copyPerm.CanPrint
+            If Not hasCopyAction Then Return False
+            If targetFormPerm IsNot Nothing AndAlso Not targetFormPerm.CanAdd Then Return False
+            Return True
+        End Function
     End Class
 End Namespace

@@ -144,6 +144,12 @@
                                     Style="{DynamicResource ModernButtonStyle}" Background="#3B82F6" Margin="0,0,8,0" Padding="12,8" FontSize="15"
                                     Visibility="{Binding CanShowAddButton, Converter={StaticResource BoolToVis}}"/>
 
+                            <Button Content="📑" Tag="نسخ إلى فاتورة جديدة"
+                                    ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                    Command="{Binding CopyInvoiceCommand}"
+                                    Style="{DynamicResource ModernButtonStyle}" Background="#0284C7" Margin="0,0,8,0" Padding="12,8" FontSize="15"
+                                    Visibility="{Binding CanShowCopyButton, Converter={StaticResource BoolToVis}}"/>
+
                             <Button Content="💾" Tag="حفظ الفاتورة"
                                     ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
                                     Command="{Binding SaveCommand}" 

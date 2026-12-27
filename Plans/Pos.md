@@ -3546,3 +3546,26 @@
 ## 95. إصلاح خطأ SQL #3930 وتعارض مفاتيح المكونات عند تعديل الوصفة في [SQLVegtablity.sql](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/SQL/SQLVegtablity.sql)
 - إصلاح `[Inventory].[sp_Recipe_AuditSaveDiff_Sub]` عبر تجميع مكونات `#BeforeRecipeDetails` و`[Inventory].[RecipeDetails]` حسب `IngredientProductID` (`@BeforeAgg` / `@AfterAgg`) وإزالة المفتاح الفريد على `IngredientProductID` في `@Modified` لمنع خطأ `PRIMARY KEY` عند وجود مكوّن متكرر في أكثر من سطر أثناء التعديل.
 - إصلاح ترتيب كتلة `BEGIN CATCH` في `[Inventory].[sp_Recipe_Save_XML]` لالتقاط `ERROR_MESSAGE()` و`ERROR_NUMBER()` وتنفيذ `ROLLBACK TRANSACTION` أولاً قبل محاولة حذف الجداول المؤقتة `#BeforeRecipeHeader` و`#BeforeRecipeDetails` وحمايتها بشرط `XACT_STATE() <> -1` لمنع خطأ `SQL #3930` وإظهار رسالة الخطأ الفعلية بوضوح.
+
+
+---
+
+## 96. ميزة نسخ الفواتير وعروض الأسعار مع تفعيل الإعدادات والصلاحيات الديناميكية
+### أ- قاعدة البيانات والإعدادات ([SQLVegtablity.sql](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/SQL/SQLVegtablity.sql)):
+- إضافة عمودَي `EnableInvoiceCopy` (لتفعيل/إلغاء نسخ فواتير المبيعات والمشتريات) و`EnableQuoteCopy` (لتفعيل/إلغاء نسخ عروض أسعار العملاء والموردين) إلى `[Settings].[CompanySettings]` بقيمة افتراضية `0`.
+- ترقية الإجراءات `[Settings].[sp_CompanySettings_Get]` و`[Settings].[sp_CompanySettings_Save]` و`[Settings].[sp_CompanySettings_Save_Ctrl]` بالتوافق العكسي الكامل، مع تهيئة صلاحيات النسخ الأربع (`SalesCopy`, `PurchasesCopy`, `QuotesCopy`, `PurchaseQuotesCopy`) في `[Security].[RolePermissions]` لدور المدير افتراضياً.
+
+### ب- التحكم المركزي (`LicenseManagerApp` و`VegtablityApi`):
+- تحديث [db_procedures_controls.py](file:///d:/VB.NET/backup/Vegtablity_V2/VegtablityApi/app/core/db_procedures_controls.py) و[license_control_service.py](file:///d:/VB.NET/backup/Vegtablity_V2/VegtablityApi/app/services/license_control_service.py) لتمرير `@EnableInvoiceCopy` و`@EnableQuoteCopy`.
+- إضافة مفتاحي التحكم **`EnableInvoiceCopy`** و**`EnableQuoteCopy`** في شاشة [company_settings_screen.dart](file:///d:/VB.NET/backup/Vegtablity_V2/LicenseManagerApp/lib/screens/company_settings_screen.dart).
+
+### ج- طبقة WPF (الصلاحيات ونسخ المستندات كنسخة جديدة دون لمس الأصل):
+- تحديث [CompanyInfo.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Models/CompanyInfo.vb)، [SettingsService.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Services/SettingsService.vb)، و[CompanySettingsViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/CompanySettingsViewModel.vb).
+- إضافة دالة التحقق الموحدة `PermissionService.CanCopyDocument` في [PermissionService.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Services/PermissionService.vb) وربط ظهور الصلاحيات الأربع ديناميكياً في [UserManagementViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/UserManagementViewModel.vb) حسب تفعيل `EnableInvoiceCopy` و`EnableQuoteCopy`.
+- إضافة الدالتين المشتركتين `BuildCopiedDocumentNotes` و`PrepareCopiedInvoiceInMemory` في [BaseInvoiceViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/BaseInvoiceViewModel.vb) لتصفير الحقول المالية والتشغيلية الحساسة (`InvID = 0`, `IsPosted = False`, `PaidAmount = 0`, `ShiftID = Nothing`, `ReferenceNo`، مع تاريخ اليوم وتوليد `ClientRequestId` جديد وكتابة `منسوخة من فاتورة رقم #...`) دون أي تعديل على المستند الأصلي بقاعدة البيانات.
+- إضافة زر وأمر النسخ **📑 نسخ إلى فاتورة/عرض جديد** في الشاشات الخمس:
+  1. [SalesInvoiceViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/SalesInvoiceViewModel.vb) و[SalesInvoicePage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/SalesInvoicePage.xaml) / [SalesInvoicePage.xaml.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/SalesInvoicePage.xaml.vb)
+  2. [PurchaseInvoiceViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/PurchaseInvoiceViewModel.vb) و[PurchaseInvoicePage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/PurchaseInvoicePage.xaml) / [PurchaseInvoicePage.xaml.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/PurchaseInvoicePage.xaml.vb)
+  3. [QuoteViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/QuoteViewModel.vb) و[QuotePage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/QuotePage.xaml)
+  4. [PurchaseQuoteViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/PurchaseQuoteViewModel.vb) و[PurchaseQuotePage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/PurchaseQuotePage.xaml)
+  5. [InvoiceListItem.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Models/InvoiceListItem.vb)، [InvoiceDashboardViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/InvoiceDashboardViewModel.vb)، و[InvoiceDashboardPage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/InvoiceDashboardPage.xaml) / [InvoiceDashboardPage.xaml.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/InvoiceDashboardPage.xaml.vb).

@@ -243,5 +243,62 @@ Namespace ViewModels
             Dim phoneKey = If(header.TempPhone, String.Empty).Trim()
             Return $"{header.InvType}|{partnerKey}|{whKey}|{header.NetAmount:F3}|{header.Discount:F3}|{phoneKey}|{itemsSig}"
         End Function
+
+        ''' <summary>
+        ''' توحيد صياغة ملاحظات المستند المنسوخ بدون تكرار البادئة عند النسخ المتتالي، مع تقييد الطول بـ 500 حرف.
+        ''' </summary>
+        Public Shared Function BuildCopiedDocumentNotes(prefixText As String, existingNotes As String) As String
+            Dim cleanPrefix = If(prefixText, String.Empty).Trim()
+            Dim cleanExisting = If(existingNotes, String.Empty).Trim()
+            If String.IsNullOrEmpty(cleanExisting) Then
+                Return If(cleanPrefix.Length > 500, cleanPrefix.Substring(0, 500), cleanPrefix)
+            End If
+
+            If cleanExisting.StartsWith("منسوخة من فاتورة رقم", StringComparison.Ordinal) OrElse
+               cleanExisting.StartsWith("منسوخ من عرض سعر", StringComparison.Ordinal) Then
+                Dim sepIdx = cleanExisting.IndexOf("|", StringComparison.Ordinal)
+                cleanExisting = If(sepIdx >= 0, cleanExisting.Substring(sepIdx + 1).Trim(), String.Empty)
+            End If
+
+            Dim combined = If(String.IsNullOrEmpty(cleanExisting), cleanPrefix, $"{cleanPrefix} | {cleanExisting}")
+            Return If(combined.Length > 500, combined.Substring(0, 500), combined)
+        End Function
+
+        ''' <summary>
+        ''' تهيئة الفاتورة المفتوحة في الذاكرة كنسخة جديدة قابلة للتعديل والحفظ دون المساس بالفاتورة الأصلية.
+        ''' </summary>
+        Protected Sub PrepareCopiedInvoiceInMemory(inv As InvoiceHeader,
+                                                   sourceInvId As Integer,
+                                                   defaultDeviceName As String,
+                                                   isSales As Boolean)
+            If inv Is Nothing Then Return
+
+            inv.InvID = 0
+            inv.IsPosted = False
+            inv.InvDate = DateTime.Now
+            inv.CreatedAt = DateTime.Now
+            inv.PaidAmount = 0D
+            inv.PaymentAccountID = Nothing
+            inv.ShiftID = Nothing
+            inv.ReferenceNo = If(isSales, Nothing, String.Empty)
+            inv.ClientRequestId = Guid.NewGuid().ToString("N")
+            inv.DeviceName = defaultDeviceName
+            If Services.Session.CurrentUser IsNot Nothing Then
+                inv.UserID = Services.Session.CurrentUser.UserID
+            End If
+            inv.UserName = Nothing
+            inv.TempCustomerName = Nothing
+            inv.TempPhone = Nothing
+            inv.TempAddress = Nothing
+            inv.TempDeliveryDate = Nothing
+            inv.TempDeliveryTime = Nothing
+            inv.ClearDeliveryInfo = False
+            inv.Notes = BuildCopiedDocumentNotes($"منسوخة من فاتورة رقم #{sourceInvId}", inv.Notes)
+
+            For Each d In _allInvoiceDetails
+                d.DetID = 0
+                d.InvID = 0
+            Next
+        End Sub
     End Class
 End Namespace

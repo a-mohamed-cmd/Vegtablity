@@ -48488,3 +48488,270 @@ BEGIN
     END CATCH
 END
 GO
+
+
+-- ============================================================================================================
+-- 96. إعدادات تفعيل نسخ الفواتير وعروض الأسعار + ربط الصلاحيات في RolePermissions
+--     - إضافة EnableInvoiceCopy و EnableQuoteCopy لجدول [Settings].[CompanySettings]
+--     - ترقية sp_CompanySettings_Get و sp_CompanySettings_Save و sp_CompanySettings_Save_Ctrl بتوافق رجعي كامل
+--     - تهيئة صلاحيات النسخ الأربع (SalesCopy, PurchasesCopy, QuotesCopy, PurchaseQuotesCopy) لدور المدير افتراضياً
+-- ============================================================================================================
+
+IF OBJECT_ID('[Settings].[CompanySettings]', 'U') IS NOT NULL
+   AND COL_LENGTH('[Settings].[CompanySettings]', 'EnableInvoiceCopy') IS NULL
+BEGIN
+    ALTER TABLE [Settings].[CompanySettings]
+    ADD [EnableInvoiceCopy] BIT NOT NULL CONSTRAINT [DF_CompanySettings_EnableInvoiceCopy] DEFAULT 0;
+END
+GO
+
+IF OBJECT_ID('[Settings].[CompanySettings]', 'U') IS NOT NULL
+   AND COL_LENGTH('[Settings].[CompanySettings]', 'EnableQuoteCopy') IS NULL
+BEGIN
+    ALTER TABLE [Settings].[CompanySettings]
+    ADD [EnableQuoteCopy] BIT NOT NULL CONSTRAINT [DF_CompanySettings_EnableQuoteCopy] DEFAULT 0;
+END
+GO
+
+IF OBJECT_ID('[Settings].[sp_CompanySettings_Get]', 'P') IS NOT NULL
+    DROP PROCEDURE [Settings].[sp_CompanySettings_Get];
+GO
+CREATE PROCEDURE [Settings].[sp_CompanySettings_Get]
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT TOP 1
+        SettingID,
+        CompanyName,
+        Address,
+        Phone,
+        Email,
+        Logo,
+        ISNULL(UnifiedPartnerSearch, 1) AS UnifiedPartnerSearch,
+        ISNULL(CurrencySymbol, N'') AS CurrencySymbol,
+        ISNULL(UseDetailedInvoiceDesign, 0) AS UseDetailedInvoiceDesign,
+        ISNULL(UseCustomInvoiceDesign, 0) AS UseCustomInvoiceDesign,
+        ISNULL(ProductionMode, 0) AS ProductionMode,
+        ISNULL(EnableDailyOrders, 0) AS EnableDailyOrders,
+        DeliverySystemMode,
+        ISNULL(EnableSalesDiscounts, 0) AS EnableSalesDiscounts,
+        ISNULL(EnableHR, 0) AS EnableHR,
+        ISNULL(EnableTapIntegration, 0) AS EnableTapIntegration,
+        ISNULL(EnableMyFatoorahIntegration, 0) AS EnableMyFatoorahIntegration,
+        ISNULL(EnableUPaymentsIntegration, 0) AS EnableUPaymentsIntegration,
+        ISNULL(EnableTalabatIntegration, 0) AS EnableTalabatIntegration,
+        ISNULL(EnableJahezIntegration, 0) AS EnableJahezIntegration,
+        ISNULL(PromptSendPaymentLinkOnSave, 0) AS PromptSendPaymentLinkOnSave,
+        ISNULL(EnableReportSignatures, 0) AS EnableReportSignatures,
+        ISNULL(ReportSignaturesJson, N'') AS ReportSignaturesJson,
+        ISNULL(EnableInvoiceCopy, 0) AS EnableInvoiceCopy,
+        ISNULL(EnableQuoteCopy, 0) AS EnableQuoteCopy
+    FROM [Settings].[CompanySettings];
+END
+GO
+
+IF OBJECT_ID('[Settings].[sp_CompanySettings_Save]', 'P') IS NOT NULL
+    DROP PROCEDURE [Settings].[sp_CompanySettings_Save];
+GO
+CREATE PROCEDURE [Settings].[sp_CompanySettings_Save]
+    @CompanyName                 NVARCHAR(200),
+    @Address                     NVARCHAR(255) = NULL,
+    @Phone                       NVARCHAR(50) = NULL,
+    @Email                       NVARCHAR(100) = NULL,
+    @Logo                        VARBINARY(MAX) = NULL,
+    @UnifiedPartnerSearch        BIT = 1,
+    @CurrencySymbol              NVARCHAR(100) = NULL,
+    @UseDetailedInvoiceDesign    BIT = 0,
+    @UseCustomInvoiceDesign      BIT = 0,
+    @ProductionMode              BIT = 0,
+    @EnableDailyOrders           BIT = 0,
+    @DeliverySystemMode          NVARCHAR(50) = NULL,
+    @EnableSalesDiscounts        BIT = 0,
+    @EnableHR                    BIT = 0,
+    @EnableTapIntegration        BIT = NULL,
+    @EnableMyFatoorahIntegration BIT = NULL,
+    @EnableUPaymentsIntegration  BIT = NULL,
+    @EnableTalabatIntegration    BIT = NULL,
+    @EnableJahezIntegration      BIT = NULL,
+    @PromptSendPaymentLinkOnSave BIT = NULL,
+    @EnableReportSignatures      BIT = NULL,
+    @ReportSignaturesJson        NVARCHAR(MAX) = NULL,
+    @EnableInvoiceCopy           BIT = NULL,
+    @EnableQuoteCopy             BIT = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION sp_CompSet_SP;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        IF @ReportSignaturesJson IS NOT NULL AND LTRIM(RTRIM(@ReportSignaturesJson)) <> N'' AND ISJSON(@ReportSignaturesJson) <> 1
+            RAISERROR(N'تنسيق JSON الخاص بتوقيعات التقارير غير صالح.', 16, 1);
+
+        IF EXISTS (SELECT 1 FROM [Settings].[CompanySettings])
+        BEGIN
+            UPDATE [Settings].[CompanySettings]
+            SET CompanyName                 = @CompanyName,
+                Address                     = @Address,
+                Phone                       = @Phone,
+                Email                       = @Email,
+                Logo                        = @Logo,
+                UnifiedPartnerSearch        = @UnifiedPartnerSearch,
+                CurrencySymbol              = @CurrencySymbol,
+                UseDetailedInvoiceDesign    = @UseDetailedInvoiceDesign,
+                UseCustomInvoiceDesign      = @UseCustomInvoiceDesign,
+                ProductionMode              = @ProductionMode,
+                EnableDailyOrders           = @EnableDailyOrders,
+                DeliverySystemMode          = @DeliverySystemMode,
+                EnableSalesDiscounts        = @EnableSalesDiscounts,
+                EnableHR                    = @EnableHR,
+                EnableTapIntegration        = ISNULL(@EnableTapIntegration, EnableTapIntegration),
+                EnableMyFatoorahIntegration = ISNULL(@EnableMyFatoorahIntegration, EnableMyFatoorahIntegration),
+                EnableUPaymentsIntegration  = ISNULL(@EnableUPaymentsIntegration, EnableUPaymentsIntegration),
+                EnableTalabatIntegration    = ISNULL(@EnableTalabatIntegration, EnableTalabatIntegration),
+                EnableJahezIntegration      = ISNULL(@EnableJahezIntegration, EnableJahezIntegration),
+                PromptSendPaymentLinkOnSave = ISNULL(@PromptSendPaymentLinkOnSave, PromptSendPaymentLinkOnSave),
+                EnableReportSignatures      = ISNULL(@EnableReportSignatures, EnableReportSignatures),
+                ReportSignaturesJson        = CASE WHEN @ReportSignaturesJson IS NOT NULL THEN @ReportSignaturesJson ELSE ReportSignaturesJson END,
+                EnableInvoiceCopy           = ISNULL(@EnableInvoiceCopy, EnableInvoiceCopy),
+                EnableQuoteCopy             = ISNULL(@EnableQuoteCopy, EnableQuoteCopy)
+            WHERE SettingID = 1;
+        END
+        ELSE
+        BEGIN
+            INSERT INTO [Settings].[CompanySettings] (
+                SettingID, CompanyName, Address, Phone, Email, Logo,
+                UnifiedPartnerSearch, CurrencySymbol, UseDetailedInvoiceDesign,
+                UseCustomInvoiceDesign, ProductionMode, EnableDailyOrders,
+                DeliverySystemMode, EnableSalesDiscounts, EnableHR,
+                EnableTapIntegration, EnableMyFatoorahIntegration, EnableUPaymentsIntegration,
+                EnableTalabatIntegration, EnableJahezIntegration, PromptSendPaymentLinkOnSave,
+                EnableReportSignatures, ReportSignaturesJson,
+                EnableInvoiceCopy, EnableQuoteCopy
+            )
+            VALUES (
+                1, @CompanyName, @Address, @Phone, @Email, @Logo,
+                @UnifiedPartnerSearch, @CurrencySymbol, @UseDetailedInvoiceDesign,
+                @UseCustomInvoiceDesign, @ProductionMode, @EnableDailyOrders,
+                @DeliverySystemMode, @EnableSalesDiscounts, @EnableHR,
+                ISNULL(@EnableTapIntegration, 0), ISNULL(@EnableMyFatoorahIntegration, 0), ISNULL(@EnableUPaymentsIntegration, 0),
+                ISNULL(@EnableTalabatIntegration, 0), ISNULL(@EnableJahezIntegration, 0), ISNULL(@PromptSendPaymentLinkOnSave, 0),
+                ISNULL(@EnableReportSignatures, 0), @ReportSignaturesJson,
+                ISNULL(@EnableInvoiceCopy, 0), ISNULL(@EnableQuoteCopy, 0)
+            );
+        END
+
+        IF @TranCounter = 0 COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0 AND @@TRANCOUNT > 0
+            ROLLBACK TRANSACTION;
+        ELSE IF @TranCounter > 0 AND XACT_STATE() = 1
+            ROLLBACK TRANSACTION sp_CompSet_SP;
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        RAISERROR(@ErrMsg, 16, 1);
+    END CATCH
+END
+GO
+
+IF OBJECT_ID(N'[Settings].[sp_CompanySettings_Save_Ctrl]', N'P') IS NOT NULL
+    DROP PROCEDURE [Settings].[sp_CompanySettings_Save_Ctrl];
+GO
+CREATE PROCEDURE [Settings].[sp_CompanySettings_Save_Ctrl]
+    @ProductionMode              BIT = NULL,
+    @UseCustomInvoiceDesign      BIT = NULL,
+    @UseDetailedInvoiceDesign    BIT = NULL,
+    @UnifiedPartnerSearch        BIT = NULL,
+    @CompanyName                 NVARCHAR(250) = NULL,
+    @CurrencySymbol              NVARCHAR(50) = NULL,
+    @Address                     NVARCHAR(500) = NULL,
+    @Phone                       NVARCHAR(50) = NULL,
+    @Email                       NVARCHAR(150) = NULL,
+    @EnableDailyOrders           BIT = NULL,
+    @DeliverySystemMode          NVARCHAR(50) = NULL,
+    @EnableSalesDiscounts        BIT = NULL,
+    @EnableHR                    BIT = NULL,
+    @EnableTapIntegration        BIT = NULL,
+    @EnableMyFatoorahIntegration BIT = NULL,
+    @EnableUPaymentsIntegration  BIT = NULL,
+    @EnableTalabatIntegration    BIT = NULL,
+    @EnableJahezIntegration      BIT = NULL,
+    @PromptSendPaymentLinkOnSave BIT = NULL,
+    @EnableReportSignatures      BIT = NULL,
+    @EnableInvoiceCopy           BIT = NULL,
+    @EnableQuoteCopy             BIT = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION sp_CompSetCtrl_SP;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        UPDATE [Settings].[CompanySettings]
+        SET ProductionMode              = ISNULL(@ProductionMode, ProductionMode),
+            UseCustomInvoiceDesign      = ISNULL(@UseCustomInvoiceDesign, UseCustomInvoiceDesign),
+            UseDetailedInvoiceDesign    = ISNULL(@UseDetailedInvoiceDesign, UseDetailedInvoiceDesign),
+            UnifiedPartnerSearch        = ISNULL(@UnifiedPartnerSearch, UnifiedPartnerSearch),
+            CompanyName                 = COALESCE(@CompanyName, CompanyName),
+            CurrencySymbol              = COALESCE(@CurrencySymbol, CurrencySymbol),
+            Address                     = COALESCE(@Address, Address),
+            Phone                       = COALESCE(@Phone, Phone),
+            Email                       = COALESCE(@Email, Email),
+            EnableDailyOrders           = ISNULL(@EnableDailyOrders, EnableDailyOrders),
+            DeliverySystemMode          = COALESCE(@DeliverySystemMode, DeliverySystemMode),
+            EnableSalesDiscounts        = ISNULL(@EnableSalesDiscounts, EnableSalesDiscounts),
+            EnableHR                    = ISNULL(@EnableHR, EnableHR),
+            EnableTapIntegration        = ISNULL(@EnableTapIntegration, EnableTapIntegration),
+            EnableMyFatoorahIntegration = ISNULL(@EnableMyFatoorahIntegration, EnableMyFatoorahIntegration),
+            EnableUPaymentsIntegration  = ISNULL(@EnableUPaymentsIntegration, EnableUPaymentsIntegration),
+            EnableTalabatIntegration    = ISNULL(@EnableTalabatIntegration, EnableTalabatIntegration),
+            EnableJahezIntegration      = ISNULL(@EnableJahezIntegration, EnableJahezIntegration),
+            PromptSendPaymentLinkOnSave = ISNULL(@PromptSendPaymentLinkOnSave, PromptSendPaymentLinkOnSave),
+            EnableReportSignatures      = ISNULL(@EnableReportSignatures, EnableReportSignatures),
+            EnableInvoiceCopy           = ISNULL(@EnableInvoiceCopy, EnableInvoiceCopy),
+            EnableQuoteCopy             = ISNULL(@EnableQuoteCopy, EnableQuoteCopy);
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() <> -1
+        BEGIN
+            ROLLBACK TRANSACTION sp_CompSetCtrl_SP;
+        END
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        RAISERROR(@ErrMsg, 16, 1);
+    END CATCH
+END
+GO
+
+-- تهيئة صلاحيات النسخ الأربع لدور المدير افتراضياً دون المساس بباقي الأدوار
+IF OBJECT_ID('[Security].[RolePermissions]', 'U') IS NOT NULL
+   AND OBJECT_ID('[Security].[Roles]', 'U') IS NOT NULL
+BEGIN
+    DECLARE @CopyForms TABLE (FormName NVARCHAR(50) NOT NULL PRIMARY KEY);
+    INSERT INTO @CopyForms (FormName)
+    VALUES (N'SalesCopy'), (N'PurchasesCopy'), (N'QuotesCopy'), (N'PurchaseQuotesCopy');
+
+    INSERT INTO [Security].[RolePermissions] (RoleID, FormName, CanAdd, CanEdit, CanDelete, CanView, CanPrint)
+    SELECT r.RoleID, f.FormName, 1, 1, 0, 1, 0
+    FROM [Security].[Roles] r
+    CROSS JOIN @CopyForms f
+    WHERE (r.RoleID = 1 OR LOWER(ISNULL(r.RoleName, N'')) LIKE N'%admin%' OR ISNULL(r.RoleName, N'') LIKE N'%مدير%')
+      AND NOT EXISTS (
+          SELECT 1 FROM [Security].[RolePermissions] rp
+          WHERE rp.RoleID = r.RoleID AND rp.FormName = f.FormName
+      );
+END
+GO

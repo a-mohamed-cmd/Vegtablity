@@ -71,6 +71,8 @@ Namespace ViewModels
             End Set
         End Property
 
+        Private _canCopyCustomerQuote As Boolean = False
+
         Public ReadOnly Property CanShowAddButton As Boolean
             Get
                 Return CurrentPermissions IsNot Nothing AndAlso CurrentPermissions.CanAdd
@@ -95,11 +97,18 @@ Namespace ViewModels
             End Get
         End Property
 
+        Public ReadOnly Property CanShowCopyButton As Boolean
+            Get
+                Return _canCopyCustomerQuote AndAlso CurrentQuote IsNot Nothing AndAlso CurrentQuote.QuoteID > 0
+            End Get
+        End Property
+
         Private Sub NotifyActionButtonStates()
             OnPropertyChanged(NameOf(CanShowAddButton))
             OnPropertyChanged(NameOf(CanShowSaveButton))
             OnPropertyChanged(NameOf(CanShowExportButtons))
             OnPropertyChanged(NameOf(CanShowImportButtons))
+            OnPropertyChanged(NameOf(CanShowCopyButton))
             System.Windows.Input.CommandManager.InvalidateRequerySuggested()
         End Sub
 
@@ -165,6 +174,7 @@ Namespace ViewModels
         Public Property ExportPdfCommand As ICommand
         Public Property ImportFromExcelCommand As ICommand
         Public Property DownloadTemplateCommand As ICommand
+        Public Property CopyQuoteCommand As ICommand
         
         ' --- Pagination ---
         Private Const PAGE_SIZE As Integer = 20
@@ -302,6 +312,7 @@ Namespace ViewModels
             ExportPdfCommand = New RelayCommand(AddressOf ExecuteExportPdf, AddressOf CanExport)
             ImportFromExcelCommand = New RelayCommand(AddressOf ExecuteImportFromExcel)
             DownloadTemplateCommand = New RelayCommand(AddressOf ExecuteDownloadTemplate)
+            CopyQuoteCommand = New RelayCommand(AddressOf ExecuteCopyQuote, Function(p) CanShowCopyButton)
             
             NextProductPageCommand = New RelayCommand(Sub() ProductPage += 1, Function() CanGoNextProduct)
             PrevProductPageCommand = New RelayCommand(Sub() ProductPage -= 1, Function() CanGoPrevProduct)
@@ -311,6 +322,18 @@ Namespace ViewModels
 
             LoadLookups()
             LoadPermissions("Quotes")
+            Try
+                Dim compInfo = New Services.SettingsService().GetCompanyInfo()
+                Dim isCopyEnabled = (compInfo IsNot Nothing AndAlso compInfo.EnableQuoteCopy)
+                If Services.Session.CurrentUser IsNot Nothing Then
+                    Dim copyPerm = New Services.PermissionService().GetPermissionsForForm(Services.Session.CurrentUser.RoleID, "QuotesCopy")
+                    _canCopyCustomerQuote = Services.PermissionService.CanCopyDocument(isCopyEnabled, copyPerm, CurrentPermissions)
+                Else
+                    _canCopyCustomerQuote = False
+                End If
+            Catch
+                _canCopyCustomerQuote = False
+            End Try
             NotifyActionButtonStates()
             ExecuteNew(Nothing)
         End Sub
@@ -617,6 +640,33 @@ Namespace ViewModels
             CurrentQuote.Details = New ObservableCollection(Of QuoteDetail)(_allQuoteDetails)
             ReportExporter.ExportQuoteToPdf(CurrentQuote, GetCurrentCustomerName())
             UpdateDetailsPagination()
+        End Sub
+
+        Private Sub ExecuteCopyQuote(parameter As Object)
+            CopyCurrentQuoteAsNew()
+        End Sub
+
+        ''' <summary>تحويل عرض سعر العميل المفتوح في الذاكرة إلى عرض جديد دون المساس بالعرض الأصلي</summary>
+        Public Sub CopyCurrentQuoteAsNew()
+            If Not CanShowCopyButton Then Return
+            Dim sourceQuoteId = CurrentQuote.QuoteID
+            CurrentQuote.QuoteID = 0
+            CurrentQuote.QuoteDate = DateTime.Now
+            CurrentQuote.ExpiryDate = DateTime.Now.AddMonths(1)
+            CurrentQuote.IsActive = True
+            CurrentQuote.Notes = BaseInvoiceViewModel.BuildCopiedDocumentNotes($"منسوخ من عرض سعر رقم #{sourceQuoteId}", CurrentQuote.Notes)
+
+            For Each d In _allQuoteDetails
+                d.QuoteDetailID = 0
+                d.QuoteID = 0
+            Next
+
+            SyncDateText()
+            UpdateDetailsPagination()
+            ApplyQuoteItemFilter("")
+            NotifyActionButtonStates()
+            RaiseEvent InvoiceLoaded(CurrentQuote.PartnerID, CurrentQuote.PartnerName)
+            RaiseEvent RequestSnackbar($"✅ تم تجهيز نسخة جديدة من عرض سعر العميل رقم #{sourceQuoteId} — راجع البيانات ثم اضغط حفظ.")
         End Sub
 
         Private Sub ExecuteDownloadTemplate(parameter As Object)

@@ -19,6 +19,7 @@ Namespace ViewModels
 
         ' ── Events for View ──
         Public Event RequestOpenInvoice As Action(Of Integer, String) ' (InvID, InvType)
+        Public Event RequestCopyInvoice As Action(Of Integer, String) ' (InvID, InvType)
         Public Event RequestOpenCancelledInvoice As Action(Of Integer?, Integer) ' (ArchiveID, OriginalInvID)
         Public Event RequestSnackbar As Action(Of String)
 
@@ -241,6 +242,7 @@ Namespace ViewModels
         Public Property NextPageCommand As ICommand
         Public Property PrevPageCommand As ICommand
         Public Property OpenInvoiceCommand As ICommand
+        Public Property CopyInvoiceCommand As ICommand
         Public Property PrintInvoiceCommand As ICommand
         Public Property PrintStockIssueCommand As ICommand
         Public Property PostInvoiceCommand As ICommand
@@ -261,6 +263,8 @@ Namespace ViewModels
         Private _canEditSalesPerm As Boolean = False
         Private _canEditPurchasesPerm As Boolean = False
         Private _canEditDashboardPerm As Boolean = False
+        Private _canCopySalesPerm As Boolean = False
+        Private _canCopyPurchasesPerm As Boolean = False
 
         ' ── CurrentUserID ──
         Public Property CurrentUserID As Integer = 1
@@ -303,6 +307,7 @@ Namespace ViewModels
             FilterTypeCommand = New RelayCommand(Sub(p) FilterType = CStr(p))
             FilterStatusCommand = New RelayCommand(Sub(p) FilterStatus = CStr(p))
             OpenInvoiceCommand = New RelayCommand(AddressOf ExecuteOpenInvoice, Function(p) p IsNot Nothing)
+            CopyInvoiceCommand = New RelayCommand(AddressOf ExecuteCopyInvoice, AddressOf CanExecuteCopyInvoice)
             PrintInvoiceCommand = New RelayCommand(AddressOf ExecutePrintInvoice, AddressOf CanExecutePrintInvoice)
             PrintStockIssueCommand = New RelayCommand(AddressOf ExecutePrintStockIssue, AddressOf CanExecutePrintStockIssue)
             PostInvoiceCommand = New RelayCommand(AddressOf ExecutePostInvoice, AddressOf CanExecutePostInvoice)
@@ -331,6 +336,10 @@ Namespace ViewModels
                     Dim dash = permSvc.GetPermissionsForForm(Services.Session.CurrentUser.RoleID, "InvoiceDashboard")
                     Dim sales = permSvc.GetPermissionsForForm(Services.Session.CurrentUser.RoleID, "Sales")
                     Dim purch = permSvc.GetPermissionsForForm(Services.Session.CurrentUser.RoleID, "Purchases")
+                    Dim salesCopy = permSvc.GetPermissionsForForm(Services.Session.CurrentUser.RoleID, "SalesCopy")
+                    Dim purchCopy = permSvc.GetPermissionsForForm(Services.Session.CurrentUser.RoleID, "PurchasesCopy")
+                    Dim compInfo = New SettingsService().GetCompanyInfo()
+                    Dim isCopyEnabled = (compInfo IsNot Nothing AndAlso compInfo.EnableInvoiceCopy)
                     _canDeleteDashboardPerm = (dash IsNot Nothing AndAlso dash.CanDelete)
                     _canDeleteSalesPerm = (sales IsNot Nothing AndAlso sales.CanDelete)
                     _canDeletePurchasesPerm = (purch IsNot Nothing AndAlso purch.CanDelete)
@@ -340,6 +349,8 @@ Namespace ViewModels
                     _canEditDashboardPerm = (dash IsNot Nothing AndAlso dash.CanEdit)
                     _canEditSalesPerm = (sales IsNot Nothing AndAlso sales.CanEdit)
                     _canEditPurchasesPerm = (purch IsNot Nothing AndAlso purch.CanEdit)
+                    _canCopySalesPerm = PermissionService.CanCopyDocument(isCopyEnabled, salesCopy, sales)
+                    _canCopyPurchasesPerm = PermissionService.CanCopyDocument(isCopyEnabled, purchCopy, purch)
                 End If
             Catch
             End Try
@@ -395,6 +406,9 @@ Namespace ViewModels
                     item.CanUserEditPermission = (Not item.IsCancelled) AndAlso If(item.InvType = "Purchase",
                         (_canEditPurchasesPerm OrElse _canEditDashboardPerm),
                         (_canEditSalesPerm OrElse _canEditDashboardPerm))
+                    item.CanUserCopyPermission = (Not item.IsCancelled) AndAlso If(item.InvType = "Purchase",
+                        _canCopyPurchasesPerm,
+                        _canCopySalesPerm)
                     Invoices.Add(item)
                 Next
                 TotalCount = result.TotalCount
@@ -422,6 +436,19 @@ Namespace ViewModels
                     RaiseEvent RequestOpenInvoice(item.InvID, item.InvType)
                 End If
             End If
+        End Sub
+
+        Private Function CanExecuteCopyInvoice(parameter As Object) As Boolean
+            Dim item = TryCast(parameter, InvoiceListItem)
+            If item Is Nothing Then item = SelectedInvoice
+            Return item IsNot Nothing AndAlso item.CanCopyInvoice
+        End Function
+
+        Private Sub ExecuteCopyInvoice(parameter As Object)
+            Dim item = TryCast(parameter, InvoiceListItem)
+            If item Is Nothing Then item = SelectedInvoice
+            If item Is Nothing OrElse Not item.CanCopyInvoice Then Return
+            RaiseEvent RequestCopyInvoice(item.InvID, item.InvType)
         End Sub
 
         Private Function CanExecutePrintInvoice(parameter As Object) As Boolean

@@ -114,6 +114,7 @@ Namespace ViewModels
         End Property
 
         Private _canDeleteFromDashboard As Boolean = False
+        Private _canCopySalesInvoice As Boolean = False
         Public ReadOnly Property HasDeleteInvoicePermission As Boolean
             Get
                 Return (CurrentPermissions IsNot Nothing AndAlso CurrentPermissions.CanDelete) OrElse _canDeleteFromDashboard
@@ -174,6 +175,12 @@ Namespace ViewModels
             End Get
         End Property
 
+        Public ReadOnly Property CanShowCopyButton As Boolean
+            Get
+                Return _canCopySalesInvoice AndAlso CurrentInvoice IsNot Nothing AndAlso CurrentInvoice.InvID > 0
+            End Get
+        End Property
+
         Private Sub NotifyActionButtonStates()
             OnPropertyChanged(NameOf(IsInvoicePosted))
             OnPropertyChanged(NameOf(IsEditAllowed))
@@ -191,6 +198,7 @@ Namespace ViewModels
             OnPropertyChanged(NameOf(CanShowImportButton))
             OnPropertyChanged(NameOf(CanShowDownloadTemplateButton))
             OnPropertyChanged(NameOf(CanShowSendPaymentLinkButton))
+            OnPropertyChanged(NameOf(CanShowCopyButton))
             System.Windows.Input.CommandManager.InvalidateRequerySuggested()
         End Sub
 
@@ -459,6 +467,7 @@ Namespace ViewModels
         Public Property ImportExcelCommand As ICommand
         Public Property DownloadTemplateCommand As ICommand
         Public Property SendPaymentLinkCommand As ICommand
+        Public Property CopyInvoiceCommand As ICommand
 
         Private _configuredGateways As New List(Of Models.Integrations.IntegrationProviderConfig)()
         Private _isResettingGatewayPaidAmount As Boolean = False
@@ -529,6 +538,7 @@ Namespace ViewModels
             ImportExcelCommand = New RelayCommand(AddressOf ExecuteImportExcel, AddressOf CanExecuteImportExcel)
             DownloadTemplateCommand = New RelayCommand(Sub(p) ExcelImporter.DownloadTemplate())
             SendPaymentLinkCommand = New RelayCommand(AddressOf ExecuteSendPaymentLink, AddressOf CanExecuteSendPaymentLink)
+            CopyInvoiceCommand = New RelayCommand(AddressOf ExecuteCopyInvoice, AddressOf CanExecuteCopyInvoice)
             OpenDeliveryCardCommand = New RelayCommand(AddressOf ExecuteOpenDeliveryCard, Function(p) IsTempOrderDeliveryMode AndAlso CurrentInvoice IsNot Nothing)
             SaveDeliveryCardCommand = New RelayCommand(AddressOf ExecuteSaveDeliveryCard)
             ClearDeliveryCardCommand = New RelayCommand(AddressOf ExecuteClearDeliveryCard, Function(p) IsEditAllowed)
@@ -546,11 +556,19 @@ Namespace ViewModels
             LoadLookups()
             LoadPermissions("Sales")
             Try
+                Dim compInfo = New Services.SettingsService().GetCompanyInfo()
+                Dim isCopyEnabled = (compInfo IsNot Nothing AndAlso compInfo.EnableInvoiceCopy)
                 If Services.Session.CurrentUser IsNot Nothing Then
-                    Dim dashPerm = New Services.PermissionService().GetPermissionsForForm(Services.Session.CurrentUser.RoleID, "InvoiceDashboard")
+                    Dim permSvc As New Services.PermissionService()
+                    Dim dashPerm = permSvc.GetPermissionsForForm(Services.Session.CurrentUser.RoleID, "InvoiceDashboard")
                     _canDeleteFromDashboard = (dashPerm IsNot Nothing AndAlso dashPerm.CanDelete)
+                    Dim copyPerm = permSvc.GetPermissionsForForm(Services.Session.CurrentUser.RoleID, "SalesCopy")
+                    _canCopySalesInvoice = Services.PermissionService.CanCopyDocument(isCopyEnabled, copyPerm, CurrentPermissions)
+                Else
+                    _canCopySalesInvoice = False
                 End If
             Catch
+                _canCopySalesInvoice = False
             End Try
             NotifyActionButtonStates()
             ExecuteNew(Nothing)
@@ -1053,6 +1071,34 @@ Namespace ViewModels
             Catch ex As Exception
                 Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.Invoices.UnpostError)
             End Try
+        End Sub
+
+        Private Function CanExecuteCopyInvoice(parameter As Object) As Boolean
+            Return CanShowCopyButton
+        End Function
+
+        Private Sub ExecuteCopyInvoice(parameter As Object)
+            CopyCurrentInvoiceAsNew()
+        End Sub
+
+        ''' <summary>تحويل فاتورة المبيعات المفتوحة في الذاكرة إلى فاتورة جديدة دون المساس بالفاتورة الأصلية</summary>
+        Public Sub CopyCurrentInvoiceAsNew()
+            If Not CanShowCopyButton Then
+                Helpers.SnackbarService.ShowWarning("ميزة نسخ فواتير المبيعات غير مفعّلة في الإعدادات أو ليست ضمن صلاحياتك.")
+                Return
+            End If
+
+            Dim sourceInvId = CurrentInvoice.InvID
+            PrepareCopiedInvoiceInMemory(CurrentInvoice, sourceInvId, SafeMachineName(), isSales:=True)
+            _lastSavedFingerprint = String.Empty
+            _lastSavedUtc = DateTime.MinValue
+            IsDeliveryEditorOpen = False
+            RecalculateTotals()
+            SyncDateText()
+            UpdateDetailsPagination()
+            NotifyActionButtonStates()
+            RaiseEvent InvoiceLoaded(CurrentInvoice.PartnerID, CurrentInvoice.PartnerName)
+            Helpers.SnackbarService.ShowSuccess($"تم تجهيز نسخة جديدة من فاتورة المبيعات رقم #{sourceInvId} — راجع البيانات ثم اضغط حفظ.")
         End Sub
 
         Private Function CanExecuteDeleteInvoice(parameter As Object) As Boolean

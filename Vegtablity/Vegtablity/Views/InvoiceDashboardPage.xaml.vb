@@ -22,6 +22,9 @@ Namespace Views
                 RemoveHandler VM.RequestOpenInvoice, AddressOf OnRequestOpenInvoice
                 AddHandler VM.RequestOpenInvoice, AddressOf OnRequestOpenInvoice
 
+                RemoveHandler VM.RequestCopyInvoice, AddressOf OnRequestCopyInvoice
+                AddHandler VM.RequestCopyInvoice, AddressOf OnRequestCopyInvoice
+
                 RemoveHandler VM.RequestOpenCancelledInvoice, AddressOf OnRequestOpenCancelledInvoice
                 AddHandler VM.RequestOpenCancelledInvoice, AddressOf OnRequestOpenCancelledInvoice
 
@@ -101,6 +104,30 @@ Namespace Views
             End If
         End Sub
 
+        ''' <summary>Navigate to Sales/Purchase invoice page, load source invoice, and turn it into a fresh copy</summary>
+        Private Sub OnRequestCopyInvoice(invID As Integer, invType As String)
+            Dim parent = FindParentWindow()
+            If parent Is Nothing Then Return
+
+            If invType = "Sales" Then
+                Dim page = New SalesInvoicePage()
+                Dim vm = TryCast(page.DataContext, SalesInvoiceViewModel)
+                If vm IsNot Nothing Then
+                    vm.LoadInvoice(invID)
+                    vm.CopyCurrentInvoiceAsNew()
+                End If
+                parent.NavigateTo(page, keepCurrentInStack:=True)
+            Else
+                Dim page = New PurchaseInvoicePage()
+                Dim vm = TryCast(page.DataContext, PurchaseInvoiceViewModel)
+                If vm IsNot Nothing Then
+                    vm.LoadInvoice(invID)
+                    vm.CopyCurrentInvoiceAsNew()
+                End If
+                parent.NavigateTo(page, keepCurrentInStack:=True)
+            End If
+        End Sub
+
         ''' <summary>Navigate to the isolated read-only Cancelled Invoice page</summary>
         Private Sub OnRequestOpenCancelledInvoice(archiveID As Integer?, originalInvID As Integer)
             Dim parent = FindParentWindow()
@@ -150,6 +177,10 @@ Namespace Views
 
         Private Sub OpenInvoiceBtn_Click(sender As Object, e As RoutedEventArgs)
             ExecuteRowCommand(sender, VM?.OpenInvoiceCommand)
+        End Sub
+
+        Private Sub CopyInvoiceBtn_Click(sender As Object, e As RoutedEventArgs)
+            ExecuteRowCommand(sender, VM?.CopyInvoiceCommand)
         End Sub
 
         Private Sub PrintInvoiceBtn_Click(sender As Object, e As RoutedEventArgs)

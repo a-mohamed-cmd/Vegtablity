@@ -45,7 +45,9 @@ Namespace Services
                     .EnableJahezIntegration = info.EnableJahezIntegration,
                     .PromptSendPaymentLinkOnSave = info.PromptSendPaymentLinkOnSave,
                     .EnableReportSignatures = info.EnableReportSignatures,
-                    .ReportSignaturesJson = info.ReportSignaturesJson
+                    .ReportSignaturesJson = info.ReportSignaturesJson,
+                    .EnableInvoiceCopy = info.EnableInvoiceCopy,
+                    .EnableQuoteCopy = info.EnableQuoteCopy
                 }
                 Try
                     conn.Execute(

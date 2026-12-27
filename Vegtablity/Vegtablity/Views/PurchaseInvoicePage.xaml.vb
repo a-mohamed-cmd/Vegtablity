@@ -24,7 +24,12 @@ Namespace Views
             Dim vm = TryCast(Me.DataContext, PurchaseInvoiceViewModel)
             If vm Is Nothing Then Return
             TxtInvDate.Text = vm.InvDateText
-            PartnerDropdown.ClearSelection()  ' فاتورة جديدة — بدون شريك
+            If vm.CurrentInvoice IsNot Nothing AndAlso
+               vm.CurrentInvoice.PartnerID.HasValue AndAlso Not String.IsNullOrEmpty(vm.CurrentInvoice.PartnerName) Then
+                PartnerDropdown.SetDisplayText(vm.CurrentInvoice.PartnerName)
+            Else
+                PartnerDropdown.ClearSelection()  ' فاتورة جديدة — بدون شريك
+            End If
             SyncWarehouseDropdown()
         End Sub
 

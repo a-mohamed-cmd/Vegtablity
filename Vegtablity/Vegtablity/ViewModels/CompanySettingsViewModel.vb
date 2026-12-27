@@ -204,7 +204,9 @@ Namespace ViewModels
                     .EnableJahezIntegration = If(_currentCompanyInfo IsNot Nothing, _currentCompanyInfo.EnableJahezIntegration, False),
                     .PromptSendPaymentLinkOnSave = If(_currentCompanyInfo IsNot Nothing, _currentCompanyInfo.PromptSendPaymentLinkOnSave, False),
                     .EnableReportSignatures = EnableReportSignatures,
-                    .ReportSignaturesJson = CompanyInfo.SerializeReportSignatures(ReportSignatures)
+                    .ReportSignaturesJson = CompanyInfo.SerializeReportSignatures(ReportSignatures),
+                    .EnableInvoiceCopy = If(_currentCompanyInfo IsNot Nothing, _currentCompanyInfo.EnableInvoiceCopy, False),
+                    .EnableQuoteCopy = If(_currentCompanyInfo IsNot Nothing, _currentCompanyInfo.EnableQuoteCopy, False)
                 }
                 _settingsService.SaveCompanyInfo(info)
                 _currentCompanyInfo = info

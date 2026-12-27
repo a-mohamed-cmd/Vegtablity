@@ -31,6 +31,8 @@ class _CompanySettingsScreenState extends State<CompanySettingsScreen> {
   bool _enableJahezIntegration = false;
   bool _promptSendPaymentLinkOnSave = false;
   bool _enableReportSignatures = false;
+  bool _enableInvoiceCopy = false;
+  bool _enableQuoteCopy = false;
   String? _lastSyncedDb;
 
 
@@ -84,6 +86,8 @@ class _CompanySettingsScreenState extends State<CompanySettingsScreen> {
       _enableJahezIntegration = settings['EnableJahezIntegration'] == true || settings['EnableJahezIntegration'] == 1 || settings['EnableJahezIntegration'] == '1';
       _promptSendPaymentLinkOnSave = settings['PromptSendPaymentLinkOnSave'] == true || settings['PromptSendPaymentLinkOnSave'] == 1 || settings['PromptSendPaymentLinkOnSave'] == '1';
       _enableReportSignatures = settings['EnableReportSignatures'] == true || settings['EnableReportSignatures'] == 1 || settings['EnableReportSignatures'] == '1';
+      _enableInvoiceCopy = settings['EnableInvoiceCopy'] == true || settings['EnableInvoiceCopy'] == 1 || settings['EnableInvoiceCopy'] == '1';
+      _enableQuoteCopy = settings['EnableQuoteCopy'] == true || settings['EnableQuoteCopy'] == 1 || settings['EnableQuoteCopy'] == '1';
       _deliverySystemModeController.text = settings['DeliverySystemMode']?.toString() ?? '';
 
       _lastSyncedDb = currentDb;
@@ -396,6 +400,34 @@ class _CompanySettingsScreenState extends State<CompanySettingsScreen> {
                                 value: _enableReportSignatures,
                                 onChanged: (val) => setState(() => _enableReportSignatures = val),
                               ),
+                              const Divider(color: Colors.white10),
+                              SwitchListTile(
+                                activeColor: Colors.teal,
+                                title: const Text(
+                                  "تفعيل نسخ فواتير المبيعات والمشتريات (EnableInvoiceCopy)",
+                                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15),
+                                ),
+                                subtitle: const Text(
+                                  "إظهار صلاحيات وأزرار نسخ فواتير المبيعات والمشتريات لتجهيز فاتورة جديدة",
+                                  style: TextStyle(color: Colors.grey, fontSize: 13),
+                                ),
+                                value: _enableInvoiceCopy,
+                                onChanged: (val) => setState(() => _enableInvoiceCopy = val),
+                              ),
+                              const Divider(color: Colors.white10),
+                              SwitchListTile(
+                                activeColor: Colors.teal,
+                                title: const Text(
+                                  "تفعيل نسخ عروض أسعار العملاء والموردين (EnableQuoteCopy)",
+                                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15),
+                                ),
+                                subtitle: const Text(
+                                  "إظهار صلاحيات وأزرار نسخ عروض أسعار العملاء والموردين لتجهيز عرض جديد",
+                                  style: TextStyle(color: Colors.grey, fontSize: 13),
+                                ),
+                                value: _enableQuoteCopy,
+                                onChanged: (val) => setState(() => _enableQuoteCopy = val),
+                              ),
                               const SizedBox(height: 12),
                               DropdownButtonFormField<String>(
                                 value: ['direct', 'temp_order'].contains(_deliverySystemModeController.text.trim())
@@ -510,6 +542,8 @@ class _CompanySettingsScreenState extends State<CompanySettingsScreen> {
                             'EnableJahezIntegration': _enableJahezIntegration,
                             'PromptSendPaymentLinkOnSave': _promptSendPaymentLinkOnSave,
                             'EnableReportSignatures': _enableReportSignatures,
+                            'EnableInvoiceCopy': _enableInvoiceCopy,
+                            'EnableQuoteCopy': _enableQuoteCopy,
                             'DeliverySystemMode': _deliverySystemModeController.text.trim(),
                           };
 

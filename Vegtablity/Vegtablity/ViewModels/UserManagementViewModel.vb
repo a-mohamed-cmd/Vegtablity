@@ -121,6 +121,16 @@ Namespace ViewModels
                 formsMap.Add("TalabatOrders", "طلبات ومبيعات Talabat")
             End If
 
+            If compInfo IsNot Nothing AndAlso compInfo.EnableInvoiceCopy Then
+                formsMap.Add("SalesCopy", "نسخ فواتير المبيعات")
+                formsMap.Add("PurchasesCopy", "نسخ فواتير المشتريات")
+            End If
+
+            If compInfo IsNot Nothing AndAlso compInfo.EnableQuoteCopy Then
+                formsMap.Add("QuotesCopy", "نسخ عروض أسعار العملاء")
+                formsMap.Add("PurchaseQuotesCopy", "نسخ عروض أسعار الموردين")
+            End If
+
             AvailableForms = formsMap
         End Sub
 

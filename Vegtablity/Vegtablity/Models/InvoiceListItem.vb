@@ -99,6 +99,23 @@ Namespace Models
                 Return (Not IsCancelled) AndAlso IsPosted AndAlso InvID > 0 AndAlso _canUserEditPermission
             End Get
         End Property
+
+        Private _canUserCopyPermission As Boolean = False
+        Public Property CanUserCopyPermission As Boolean
+            Get
+                Return _canUserCopyPermission
+            End Get
+            Set(value As Boolean)
+                _canUserCopyPermission = value
+            End Set
+        End Property
+
+        ''' <summary>Visible only for active invoices when EnableInvoiceCopy is active and user has copy permission</summary>
+        Public ReadOnly Property CanCopyInvoice As Boolean
+            Get
+                Return (Not IsCancelled) AndAlso InvID > 0 AndAlso _canUserCopyPermission
+            End Get
+        End Property
     End Class
 
     ''' <summary>Dashboard KPI stats returned by sp_Invoice_GetDashboardStats</summary>

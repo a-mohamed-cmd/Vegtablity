@@ -76,6 +76,10 @@ Namespace Models
         Public Property EnableReportSignatures As Boolean = False
         Public Property ReportSignaturesJson As String = ""
 
+        ' === Document Copy Feature Toggles ===
+        Public Property EnableInvoiceCopy As Boolean = False
+        Public Property EnableQuoteCopy As Boolean = False
+
         Public ReadOnly Property HasAnyIntegrationEnabled As Boolean
             Get
                 Return EnableTapIntegration OrElse EnableMyFatoorahIntegration OrElse EnableUPaymentsIntegration OrElse EnableTalabatIntegration OrElse EnableJahezIntegration

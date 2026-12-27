@@ -89,6 +89,12 @@
                                     Style="{DynamicResource ModernButtonStyle}" Background="#2563EB" Margin="0,0,8,0" Padding="12,8" FontSize="15"
                                     Visibility="{Binding CanShowAddButton, Converter={StaticResource BoolToVis}}"/>
 
+                            <Button Content="📑" Tag="نسخ إلى عرض سعر مورد جديد"
+                                    ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                    Command="{Binding CopyQuoteCommand}"
+                                    Style="{DynamicResource ModernButtonStyle}" Background="#0284C7" Margin="0,0,8,0" Padding="12,8" FontSize="15"
+                                    Visibility="{Binding CanShowCopyButton, Converter={StaticResource BoolToVis}}"/>
+
                             <Button Content="💾" Tag="حفظ واعتماد عرض السعر"
                                     ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
                                     Command="{Binding SaveCommand}"

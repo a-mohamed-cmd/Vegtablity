@@ -582,7 +582,7 @@
                         </DataGridTextColumn>
 
                         <!-- Actions (Borderless Expressive Icons Only) -->
-                        <DataGridTemplateColumn Header="إجراءات" Width="235">
+                        <DataGridTemplateColumn Header="إجراءات" Width="265">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="10,0,0,0">
@@ -593,6 +593,17 @@
                                                 Foreground="#334155"
                                                 ToolTip="فتح وعرض الفاتورة"
                                                 Margin="0,0,4,0"/>
+                                        <!-- Copy invoice icon -->
+                                        <Button Content="📑" Tag="{Binding}"
+                                                Click="CopyInvoiceBtn_Click"
+                                                Style="{StaticResource RowIconButtonStyle}"
+                                                Foreground="#0284C7"
+                                                ToolTip="نسخ إلى فاتورة جديدة"
+                                                Margin="0,0,4,0">
+                                            <Button.Visibility>
+                                                <Binding Path="CanCopyInvoice" Converter="{StaticResource BoolToVis}"/>
+                                            </Button.Visibility>
+                                        </Button>
                                         <!-- Direct Print invoice icon (uses shared invoice printer design) -->
                                         <Button Content="🖨️" Tag="{Binding}"
                                                 Click="PrintInvoiceBtn_Click"
