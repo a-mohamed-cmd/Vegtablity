@@ -81,6 +81,11 @@
                             Command="{Binding NewCommand}" Click="NewTransferButton_Click"
                             Style="{DynamicResource ModernButtonStyle}" Background="#3B82F6" Margin="0,0,8,0" Padding="12,8" FontSize="15"
                             Visibility="{Binding CanShowAddButton, Converter={StaticResource BoolToVis}}"/>
+                    <Button Content="📑" Tag="نسخ إلى سند تحويل جديد"
+                            ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                            Command="{Binding CopyTransferCommand}"
+                            Style="{DynamicResource ModernButtonStyle}" Background="#0284C7" Margin="0,0,8,0" Padding="12,8" FontSize="15"
+                            Visibility="{Binding CanShowCopyButton, Converter={StaticResource BoolToVis}}"/>
                     <Button Content="💾" Tag="حفظ سند التحويل كمسودة"
                             ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
                             Command="{Binding SaveCommand}"

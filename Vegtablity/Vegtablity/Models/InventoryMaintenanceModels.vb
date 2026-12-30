@@ -151,6 +151,18 @@ Namespace Models
                 Return UsedInRecipesCount > 0
             End Get
         End Property
+
+        Public ReadOnly Property CanSwapInRecipes As Boolean
+            Get
+                Return UsedInRecipesCount > 0
+            End Get
+        End Property
+
+        Public ReadOnly Property CanTransferStockOnly As Boolean
+            Get
+                Return UsedInRecipesCount = 0
+            End Get
+        End Property
     End Class
 
     ''' <summary>
@@ -229,6 +241,17 @@ Namespace Models
         Public Property SwappedRecipesCount As Integer
         Public Property StockTakeID As Integer?
         Public Property AppliedStockTake As Boolean
+    End Class
+
+    ''' <summary>
+    ''' تكلفة ورصيد الصنف المحسوبة ديناميكياً وفق إعدادات تكلفة المخزون والمخزن النشط
+    ''' </summary>
+    Public Class IngredientCostContextResult
+        Public Property ProductID As Integer
+        Public Property UnitCost As Decimal
+        Public Property CurrentStock As Decimal
+        Public Property CostPolicyMode As String
+        Public Property CostPolicyArabic As String
     End Class
 
     ''' <summary>

@@ -199,6 +199,7 @@ class LicenseControlService:
             enable_report_signatures = _parse_bool(payload.get("EnableReportSignatures"))
             enable_invoice_copy = _parse_bool(payload.get("EnableInvoiceCopy"))
             enable_quote_copy = _parse_bool(payload.get("EnableQuoteCopy"))
+            enable_transfer_copy = _parse_bool(payload.get("EnableTransferCopy"))
 
             cursor.execute(SP.CTRL_COMPANY_SETTINGS_SAVE, (
                 production_mode, use_custom, use_detailed, unified_search,
@@ -206,7 +207,7 @@ class LicenseControlService:
                 enable_daily_orders, delivery_system_mode, enable_sales_discounts,
                 enable_hr, enable_tap, enable_myfatoorah, enable_upayments,
                 enable_talabat, enable_jahez, prompt_send_link, enable_report_signatures,
-                enable_invoice_copy, enable_quote_copy
+                enable_invoice_copy, enable_quote_copy, enable_transfer_copy
             ))
             conn.commit()
             return True

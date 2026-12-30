@@ -1,6 +1,8 @@
 Imports System.Collections.ObjectModel
-Imports System.Windows
+Imports System.ComponentModel
+Imports System.Linq
 Imports System.Windows.Input
+Imports Vegtablity.Helpers
 Imports Vegtablity.Models
 
 Namespace ViewModels
@@ -11,14 +13,19 @@ Namespace ViewModels
         Private ReadOnly _roleService As New Services.RoleService()
         Private ReadOnly _permissionService As New Services.PermissionService()
 
+        Private _compInfoCache As CompanyInfo
+
         ' ===== Users =====
         Private _users As ObservableCollection(Of User)
+        Private _filteredUsers As New ObservableCollection(Of User)()
+        Private _userSearchText As String = String.Empty
         Private _selectedUser As User
         Private _editUserName As String
         Private _editFullName As String
         Private _editPassword As String
         Private _editIsActive As Boolean = True
         Private _editRoleID As Integer
+        Private _selectedEditRole As Role
         Private _isEditingUser As Boolean
         Private _userStatusMessage As String
 
@@ -30,6 +37,11 @@ Namespace ViewModels
 
         ' ===== Roles =====
         Private _roles As ObservableCollection(Of Role)
+        Private _filteredRoles As New ObservableCollection(Of Role)()
+        Private _filteredEditRoles As New ObservableCollection(Of Role)()
+        Private _filteredPermissionRoles As New ObservableCollection(Of Role)()
+        Private _filteredCopySourceRoles As New ObservableCollection(Of Role)()
+        Private _roleSearchText As String = String.Empty
         Private _selectedRole As Role
         Private _editRoleName As String
         Private _editRoleDescription As String
@@ -40,98 +52,37 @@ Namespace ViewModels
 
         ' ===== Permissions =====
         Private _permissions As ObservableCollection(Of RolePermission)
+        Private _permissionTreeGroups As New ObservableCollection(Of PermissionTreeGroup)()
+        Private _permissionSearchText As String = String.Empty
         Private _selectedPermissionRole As Role
+        Private _selectedCopySourceRole As Role
         Private _availableForms As Dictionary(Of String, String)
 
+        Public Event RoleDropdownsSyncRequested As EventHandler
+
         Public Sub New()
+            If DesignerProperties.GetIsInDesignMode(New System.Windows.DependencyObject()) Then
+                _users = New ObservableCollection(Of User)()
+                _roles = New ObservableCollection(Of Role)()
+                _permissions = New ObservableCollection(Of RolePermission)()
+                Return
+            End If
+
             RefreshAvailableForms()
             LoadData()
+            If Roles IsNot Nothing AndAlso Roles.Count > 0 Then
+                SelectedPermissionRole = Roles(0)
+            End If
         End Sub
 
         Public Sub RefreshAvailableForms()
-            Dim settingsService As New Services.SettingsService()
-            Dim compInfo = settingsService.GetCompanyInfo()
-            Dim isProductionMode As Boolean = (compInfo IsNot Nothing AndAlso compInfo.ProductionMode)
-            Dim enableDailyOrders As Boolean = (compInfo IsNot Nothing AndAlso compInfo.EnableDailyOrders)
-            Dim enableSalesDiscounts As Boolean = (compInfo IsNot Nothing AndAlso compInfo.EnableSalesDiscounts)
-            Dim enableHR As Boolean = (compInfo IsNot Nothing AndAlso compInfo.EnableHR)
-
-            Dim formsMap As New Dictionary(Of String, String) From {
-                {"Dashboard", "لوحة المعلومات الرئيسية"},
-                {"Sales", "فاتورة مبيعات"},
-                {"Purchases", "فاتورة مشتريات"},
-                {"Inventory", "المخزون والمنتجات"},
-                {"InvoiceDashboard", "لوحة الفواتير"},
-                {"QuoteDashboard", "سجل عروض الأسعار"},
-                {"Accounting", "الحسابات (الرئيسية)"},
-                {"ChartOfAccounts", "شجرة الحسابات"},
-                {"ReceiptVoucher", "سند قبض"},
-                {"PaymentVoucher", "سند صرف"},
-                {"JournalEntries", "قيود اليومية"},
-                {"AccountStatement", "كشف حساب"},
-                {"TrialBalance", "ميزان المراجعة"},
-                {"BalanceSheet", "المركز المالي"},
-                {"ProfitLoss", "أرباح وخسائر"},
-                {"YearEndClose", "الإقفال السنوي"},
-                {"Partners", "العملاء والموردين"},
-                {"Quotes", "عروض الأسعار"},
-                {"PurchaseQuotes", "عروض المشتريات"},
-                {"Shifts", "الورديات"},
-                {"Reports", "التقارير"},
-                {"SettingsParent", "قسم الإعدادات"},
-                {"Settings", "إعدادات عامة"},
-                {"CompanySettings", "بيانات الشركة"},
-                {"UserManagement", "إدارة المستخدمين"},
-                {"Wastage", "إدارة التوالف والهوالك"},
-                {"StockTaking", "إدارة الجرد الآلي"},
-                {"WarehouseTransfers", "التحويلات المخزنية"},
-                {"InventoryCostingSettings", "إعدادات تسعير وتكلفة المخزون"}
-            }
-
-            If enableDailyOrders Then
-                formsMap.Add("DailyOrders", "الطلبات اليومية")
-            End If
-
-            If isProductionMode Then
-                formsMap.Add("Recipes", "وصفات المنتجات")
-                formsMap.Add("MaintenanceCenter", "مركز صيانة الأصناف والوصفات")
-            End If
-
-            If enableSalesDiscounts Then
-                formsMap.Add("SalesDiscounts", "خصومات المبيعات")
-            End If
-
-            If enableHR Then
-                formsMap.Add("HRParent", "الموارد البشرية (الرئيسية)")
-                formsMap.Add("HREmployees", "شؤون الموظفين والملفات")
-                formsMap.Add("HRLeaves", "الإجازات ومباشرة العمل")
-                formsMap.Add("HRAttendance", "تسجيل الحضور والانصراف")
-                formsMap.Add("HRPayroll", "مسير الرواتب والاعتماد")
-                formsMap.Add("HREndOfService", "مكافأة نهاية الخدمة وتصفية المستحقات")
-                formsMap.Add("HRAlerts", "تنبيهات انتهاء الوثائق")
-                formsMap.Add("HRSettings", "إعدادات الموارد وضوابط الرواتب")
-            End If
-
-            If compInfo IsNot Nothing AndAlso compInfo.HasAnyIntegrationEnabled Then
-                formsMap.Add("IntegrationSettings", "إعدادات الربط وبوابات الدفع")
-                formsMap.Add("PaymentGatewayInvoices", "طلبات وفواتير بوابات الدفع")
-            End If
-
-            If compInfo IsNot Nothing AndAlso compInfo.EnableTalabatIntegration Then
-                formsMap.Add("TalabatOrders", "طلبات ومبيعات Talabat")
-            End If
-
-            If compInfo IsNot Nothing AndAlso compInfo.EnableInvoiceCopy Then
-                formsMap.Add("SalesCopy", "نسخ فواتير المبيعات")
-                formsMap.Add("PurchasesCopy", "نسخ فواتير المشتريات")
-            End If
-
-            If compInfo IsNot Nothing AndAlso compInfo.EnableQuoteCopy Then
-                formsMap.Add("QuotesCopy", "نسخ عروض أسعار العملاء")
-                formsMap.Add("PurchaseQuotesCopy", "نسخ عروض أسعار الموردين")
-            End If
-
-            AvailableForms = formsMap
+            Try
+                Dim settingsService As New Services.SettingsService()
+                _compInfoCache = settingsService.GetCompanyInfo()
+            Catch
+                _compInfoCache = Nothing
+            End Try
+            AvailableForms = PermissionCatalog.BuildAvailableFormsMap(_compInfoCache)
         End Sub
 
 #Region "Properties - Users"
@@ -141,7 +92,33 @@ Namespace ViewModels
             End Get
             Set(value As ObservableCollection(Of User))
                 SetProperty(_users, value)
+                ApplyUsersFilter()
             End Set
+        End Property
+
+        Public ReadOnly Property FilteredUsers As ObservableCollection(Of User)
+            Get
+                Return _filteredUsers
+            End Get
+        End Property
+
+        Public Property UserSearchText As String
+            Get
+                Return _userSearchText
+            End Get
+            Set(value As String)
+                Dim clean = If(value, String.Empty)
+                If SetProperty(_userSearchText, clean) Then
+                    OnPropertyChanged(NameOf(HasUserSearch))
+                    ApplyUsersFilter()
+                End If
+            End Set
+        End Property
+
+        Public ReadOnly Property HasUserSearch As Boolean
+            Get
+                Return Not String.IsNullOrWhiteSpace(_userSearchText)
+            End Get
         End Property
 
         Public Property SelectedUser As User
@@ -155,11 +132,19 @@ Namespace ViewModels
                     EditFullName = value.FullName
                     EditIsActive = value.IsActive
                     EditRoleID = value.RoleID
-                    EditPassword = ""
+                    EditPassword = String.Empty
                     IsEditingUser = True
                     ClearUserErrors()
                 End If
+                OnPropertyChanged(NameOf(CanShowDeleteUserButton))
+                RaiseEvent RoleDropdownsSyncRequested(Me, EventArgs.Empty)
             End Set
+        End Property
+
+        Public ReadOnly Property CanShowDeleteUserButton As Boolean
+            Get
+                Return SelectedUser IsNot Nothing
+            End Get
         End Property
 
         Public Property EditUserName As String
@@ -206,8 +191,27 @@ Namespace ViewModels
                 Return _editRoleID
             End Get
             Set(value As Integer)
-                SetProperty(_editRoleID, value)
-                If value > 0 Then RoleError = Nothing
+                If SetProperty(_editRoleID, value) Then
+                    If value > 0 Then RoleError = Nothing
+                    _selectedEditRole = If(Roles IsNot Nothing, Roles.FirstOrDefault(Function(r) r.RoleID = value), Nothing)
+                    OnPropertyChanged(NameOf(SelectedEditRole))
+                End If
+            End Set
+        End Property
+
+        Public Property SelectedEditRole As Role
+            Get
+                Return _selectedEditRole
+            End Get
+            Set(value As Role)
+                If SetProperty(_selectedEditRole, value) Then
+                    Dim newId = If(value IsNot Nothing, value.RoleID, 0)
+                    If _editRoleID <> newId Then
+                        _editRoleID = newId
+                        OnPropertyChanged(NameOf(EditRoleID))
+                        If newId > 0 Then RoleError = Nothing
+                    End If
+                End If
             End Set
         End Property
 
@@ -276,7 +280,54 @@ Namespace ViewModels
             End Get
             Set(value As ObservableCollection(Of Role))
                 SetProperty(_roles, value)
+                ApplyRolesFilter()
+                ApplyEditRoleFilter(String.Empty)
+                ApplyPermissionRoleFilter(String.Empty)
+                ApplyCopySourceRoleFilter(String.Empty)
             End Set
+        End Property
+
+        Public ReadOnly Property FilteredRoles As ObservableCollection(Of Role)
+            Get
+                Return _filteredRoles
+            End Get
+        End Property
+
+        Public ReadOnly Property FilteredEditRoles As ObservableCollection(Of Role)
+            Get
+                Return _filteredEditRoles
+            End Get
+        End Property
+
+        Public ReadOnly Property FilteredPermissionRoles As ObservableCollection(Of Role)
+            Get
+                Return _filteredPermissionRoles
+            End Get
+        End Property
+
+        Public ReadOnly Property FilteredCopySourceRoles As ObservableCollection(Of Role)
+            Get
+                Return _filteredCopySourceRoles
+            End Get
+        End Property
+
+        Public Property RoleSearchText As String
+            Get
+                Return _roleSearchText
+            End Get
+            Set(value As String)
+                Dim clean = If(value, String.Empty)
+                If SetProperty(_roleSearchText, clean) Then
+                    OnPropertyChanged(NameOf(HasRoleSearch))
+                    ApplyRolesFilter()
+                End If
+            End Set
+        End Property
+
+        Public ReadOnly Property HasRoleSearch As Boolean
+            Get
+                Return Not String.IsNullOrWhiteSpace(_roleSearchText)
+            End Get
         End Property
 
         Public Property SelectedRole As Role
@@ -291,7 +342,15 @@ Namespace ViewModels
                     IsEditingRole = True
                     ClearRoleErrors()
                 End If
+                OnPropertyChanged(NameOf(CanShowDeleteRoleButton))
             End Set
+        End Property
+
+        Public ReadOnly Property CanShowDeleteRoleButton As Boolean
+            Get
+                Return SelectedRole IsNot Nothing AndAlso
+                       Not String.Equals(SelectedRole.RoleName, "Admin", StringComparison.OrdinalIgnoreCase)
+            End Get
         End Property
 
         Public Property EditRoleName As String
@@ -332,14 +391,46 @@ Namespace ViewModels
         End Property
 #End Region
 
-#Region "Properties - Permissions"
+#Region "Properties - Permissions & Tree"
         Public Property Permissions As ObservableCollection(Of RolePermission)
             Get
                 Return _permissions
             End Get
             Set(value As ObservableCollection(Of RolePermission))
                 SetProperty(_permissions, value)
+                OnPropertyChanged(NameOf(HasSelectedPermissionRole))
+                OnPropertyChanged(NameOf(PermissionStatsText))
             End Set
+        End Property
+
+        Public Property PermissionTreeGroups As ObservableCollection(Of PermissionTreeGroup)
+            Get
+                Return _permissionTreeGroups
+            End Get
+            Set(value As ObservableCollection(Of PermissionTreeGroup))
+                SetProperty(_permissionTreeGroups, value)
+                OnPropertyChanged(NameOf(HasSelectedPermissionRole))
+                OnPropertyChanged(NameOf(PermissionStatsText))
+            End Set
+        End Property
+
+        Public Property PermissionSearchText As String
+            Get
+                Return _permissionSearchText
+            End Get
+            Set(value As String)
+                Dim clean = If(value, String.Empty)
+                If SetProperty(_permissionSearchText, clean) Then
+                    OnPropertyChanged(NameOf(HasPermissionSearch))
+                    ApplyPermissionTreeFilter()
+                End If
+            End Set
+        End Property
+
+        Public ReadOnly Property HasPermissionSearch As Boolean
+            Get
+                Return Not String.IsNullOrWhiteSpace(_permissionSearchText)
+            End Get
         End Property
 
         Public Property SelectedPermissionRole As Role
@@ -350,8 +441,59 @@ Namespace ViewModels
                 SetProperty(_selectedPermissionRole, value)
                 If value IsNot Nothing Then
                     LoadPermissionsForRole(value.RoleID)
+                Else
+                    Permissions = New ObservableCollection(Of RolePermission)()
+                    PermissionTreeGroups = New ObservableCollection(Of PermissionTreeGroup)()
+                End If
+                If _selectedCopySourceRole IsNot Nothing AndAlso value IsNot Nothing AndAlso _selectedCopySourceRole.RoleID = value.RoleID Then
+                    SelectedCopySourceRole = Nothing
+                End If
+                ApplyCopySourceRoleFilter(String.Empty)
+                OnPropertyChanged(NameOf(HasSelectedPermissionRole))
+                OnPropertyChanged(NameOf(CanShowCopyFromRoleButton))
+                OnPropertyChanged(NameOf(PermissionStatsText))
+                RaiseEvent RoleDropdownsSyncRequested(Me, EventArgs.Empty)
+                CommandManager.InvalidateRequerySuggested()
+            End Set
+        End Property
+
+        Public Property SelectedCopySourceRole As Role
+            Get
+                Return _selectedCopySourceRole
+            End Get
+            Set(value As Role)
+                If SetProperty(_selectedCopySourceRole, value) Then
+                    OnPropertyChanged(NameOf(CanShowCopyFromRoleButton))
+                    CommandManager.InvalidateRequerySuggested()
                 End If
             End Set
+        End Property
+
+        Public ReadOnly Property HasSelectedPermissionRole As Boolean
+            Get
+                Return SelectedPermissionRole IsNot Nothing AndAlso Permissions IsNot Nothing AndAlso Permissions.Count > 0
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowCopyFromRoleButton As Boolean
+            Get
+                Return HasSelectedPermissionRole AndAlso
+                       SelectedCopySourceRole IsNot Nothing AndAlso
+                       SelectedCopySourceRole.RoleID <> SelectedPermissionRole.RoleID
+            End Get
+        End Property
+
+        Public ReadOnly Property PermissionStatsText As String
+            Get
+                If Permissions Is Nothing OrElse Permissions.Count = 0 OrElse SelectedPermissionRole Is Nothing Then
+                    Return "اختر دوراً من القائمة لعرض شجرة الصلاحيات والتقارير"
+                End If
+                Dim total = Permissions.Count
+                Dim active = Permissions.Where(Function(p) p.CanView OrElse p.CanAdd OrElse p.CanEdit OrElse p.CanDelete OrElse p.CanPrint).Count()
+                Dim reportTotal = Permissions.Where(Function(p) p.FormName.StartsWith("Report_", StringComparison.OrdinalIgnoreCase)).Count()
+                Dim reportActive = Permissions.Where(Function(p) p.FormName.StartsWith("Report_", StringComparison.OrdinalIgnoreCase) AndAlso (p.CanView OrElse p.CanPrint)).Count()
+                Return $"الدور: {SelectedPermissionRole.RoleName}  |  الصلاحيات المفعّلة: {active} / {total}  |  التقارير المسموحة: {reportActive} / {reportTotal}"
+            End Get
         End Property
 
         Public Property AvailableForms As Dictionary(Of String, String)
@@ -367,54 +509,224 @@ Namespace ViewModels
 #Region "Commands"
         Public ReadOnly Property SaveUserCommand As ICommand
             Get
-                Return New Helpers.RelayCommand(AddressOf ExecuteSaveUser)
+                Return New RelayCommand(AddressOf ExecuteSaveUser)
             End Get
         End Property
 
         Public ReadOnly Property NewUserCommand As ICommand
             Get
-                Return New Helpers.RelayCommand(AddressOf ExecuteNewUser)
+                Return New RelayCommand(AddressOf ExecuteNewUser)
             End Get
         End Property
 
         Public ReadOnly Property DeleteUserCommand As ICommand
             Get
-                Return New Helpers.RelayCommand(AddressOf ExecuteDeleteUser, Function(o) SelectedUser IsNot Nothing)
+                Return New RelayCommand(AddressOf ExecuteDeleteUser, Function(o) CanShowDeleteUserButton)
+            End Get
+        End Property
+
+        Public ReadOnly Property ClearUserSearchCommand As ICommand
+            Get
+                Return New RelayCommand(Sub(o) UserSearchText = String.Empty)
             End Get
         End Property
 
         Public ReadOnly Property SaveRoleCommand As ICommand
             Get
-                Return New Helpers.RelayCommand(AddressOf ExecuteSaveRole)
+                Return New RelayCommand(AddressOf ExecuteSaveRole)
             End Get
         End Property
 
         Public ReadOnly Property NewRoleCommand As ICommand
             Get
-                Return New Helpers.RelayCommand(AddressOf ExecuteNewRole)
+                Return New RelayCommand(AddressOf ExecuteNewRole)
             End Get
         End Property
 
         Public ReadOnly Property DeleteRoleCommand As ICommand
             Get
-                Return New Helpers.RelayCommand(AddressOf ExecuteDeleteRole, Function(o) SelectedRole IsNot Nothing)
+                Return New RelayCommand(AddressOf ExecuteDeleteRole, Function(o) CanShowDeleteRoleButton)
+            End Get
+        End Property
+
+        Public ReadOnly Property ClearRoleSearchCommand As ICommand
+            Get
+                Return New RelayCommand(Sub(o) RoleSearchText = String.Empty)
             End Get
         End Property
 
         Public ReadOnly Property SavePermissionsCommand As ICommand
             Get
-                Return New Helpers.RelayCommand(AddressOf ExecuteSavePermissions)
+                Return New RelayCommand(AddressOf ExecuteSavePermissions, Function(o) HasSelectedPermissionRole)
             End Get
         End Property
 
         Public ReadOnly Property SelectAllPermissionsCommand As ICommand
             Get
-                Return New Helpers.RelayCommand(AddressOf ExecuteSelectAllPermissions)
+                Return New RelayCommand(AddressOf ExecuteSelectAllPermissions, Function(o) HasSelectedPermissionRole)
+            End Get
+        End Property
+
+        Public ReadOnly Property DeselectAllPermissionsCommand As ICommand
+            Get
+                Return New RelayCommand(AddressOf ExecuteDeselectAllPermissions, Function(o) HasSelectedPermissionRole)
+            End Get
+        End Property
+
+        Public ReadOnly Property ExpandAllGroupsCommand As ICommand
+            Get
+                Return New RelayCommand(Sub(o) SetAllGroupsExpanded(True), Function(o) HasSelectedPermissionRole)
+            End Get
+        End Property
+
+        Public ReadOnly Property CollapseAllGroupsCommand As ICommand
+            Get
+                Return New RelayCommand(Sub(o) SetAllGroupsExpanded(False), Function(o) HasSelectedPermissionRole)
+            End Get
+        End Property
+
+        Public ReadOnly Property ClearPermissionSearchCommand As ICommand
+            Get
+                Return New RelayCommand(Sub(o) PermissionSearchText = String.Empty)
+            End Get
+        End Property
+
+        Public ReadOnly Property CopyFromRoleCommand As ICommand
+            Get
+                Return New RelayCommand(AddressOf ExecuteCopyFromRole, Function(o) CanShowCopyFromRoleButton)
+            End Get
+        End Property
+
+        Public ReadOnly Property ExportPermissionsPdfCommand As ICommand
+            Get
+                Return New RelayCommand(AddressOf ExecuteExportPermissionsPdf, Function(o) HasSelectedPermissionRole)
+            End Get
+        End Property
+
+        Public ReadOnly Property ExportPermissionsCsvCommand As ICommand
+            Get
+                Return New RelayCommand(AddressOf ExecuteExportPermissionsCsv, Function(o) HasSelectedPermissionRole)
             End Get
         End Property
 #End Region
 
-#Region "Methods"
+#Region "Filtering Helpers"
+        Private Sub ApplyUsersFilter()
+            _filteredUsers.Clear()
+            If Users Is Nothing Then Return
+            Dim terms = SearchFilterHelper.ParseSearchTerms(_userSearchText)
+            For Each u In Users
+                If SearchFilterHelper.MatchesSearchTerms(terms,
+                                                         u.UserID.ToString(),
+                                                         u.Username,
+                                                         u.FullName,
+                                                         u.RoleName,
+                                                         If(u.IsActive, "نشط", "موقوف")) Then
+                    _filteredUsers.Add(u)
+                End If
+            Next
+        End Sub
+
+        Private Sub ApplyRolesFilter()
+            _filteredRoles.Clear()
+            If Roles Is Nothing Then Return
+            Dim terms = SearchFilterHelper.ParseSearchTerms(_roleSearchText)
+            For Each r In Roles
+                If SearchFilterHelper.MatchesSearchTerms(terms, r.RoleID.ToString(), r.RoleName, r.Description) Then
+                    _filteredRoles.Add(r)
+                End If
+            Next
+        End Sub
+
+        Public Sub ApplyEditRoleFilter(Optional searchText As String = "")
+            FilterRoleCollection(_filteredEditRoles, searchText, excludeRoleId:=0)
+        End Sub
+
+        Public Sub ApplyPermissionRoleFilter(Optional searchText As String = "")
+            FilterRoleCollection(_filteredPermissionRoles, searchText, excludeRoleId:=0)
+        End Sub
+
+        Public Sub ApplyCopySourceRoleFilter(Optional searchText As String = "")
+            Dim excludeId = If(SelectedPermissionRole IsNot Nothing, SelectedPermissionRole.RoleID, 0)
+            FilterRoleCollection(_filteredCopySourceRoles, searchText, excludeRoleId:=excludeId)
+        End Sub
+
+        Private Sub FilterRoleCollection(target As ObservableCollection(Of Role), searchText As String, excludeRoleId As Integer)
+            target.Clear()
+            If Roles Is Nothing Then Return
+            Dim terms = SearchFilterHelper.ParseSearchTerms(searchText)
+            For Each r In Roles
+                If excludeRoleId > 0 AndAlso r.RoleID = excludeRoleId Then Continue For
+                If SearchFilterHelper.MatchesSearchTerms(terms, r.RoleName, r.Description) Then
+                    target.Add(r)
+                End If
+            Next
+        End Sub
+
+        Private Sub SetAllGroupsExpanded(expanded As Boolean)
+            If PermissionTreeGroups Is Nothing Then Return
+            For Each grp In PermissionTreeGroups
+                grp.IsExpanded = expanded
+                For Each subGrp In grp.EnumerateSubGroups()
+                    subGrp.IsExpanded = expanded
+                Next
+            Next
+        End Sub
+
+        Private Sub ApplyPermissionTreeFilter()
+            If PermissionTreeGroups Is Nothing Then Return
+            Dim terms = SearchFilterHelper.ParseSearchTerms(_permissionSearchText)
+            Dim hasFilter = (terms.Length > 0)
+
+            For Each grp In PermissionTreeGroups
+                FilterGroupNode(grp, terms, hasFilter)
+            Next
+        End Sub
+
+        Private Function FilterGroupNode(grp As PermissionTreeGroup, terms As String(), hasFilter As Boolean) As Boolean
+            Dim groupTitleMatch = hasFilter AndAlso SearchFilterHelper.MatchesSearchTerms(terms, grp.Title, grp.GroupKey)
+            Dim anyChildVisible = False
+
+            For Each child In grp.Children
+                Dim leaf = TryCast(child, PermissionTreeItem)
+                If leaf IsNot Nothing Then
+                    Dim match = (Not hasFilter) OrElse groupTitleMatch OrElse
+                                SearchFilterHelper.MatchesSearchTerms(terms, leaf.DisplayName, leaf.FormName, leaf.BadgeText, leaf.GroupTitle)
+                    leaf.IsVisible = match
+                    If match Then anyChildVisible = True
+                Else
+                    Dim subGrp = TryCast(child, PermissionTreeGroup)
+                    If subGrp IsNot Nothing Then
+                        Dim subMatch = If(groupTitleMatch, ForceGroupVisible(subGrp), FilterGroupNode(subGrp, terms, hasFilter))
+                        If subMatch Then anyChildVisible = True
+                    End If
+                End If
+            Next
+
+            grp.IsVisible = (Not hasFilter) OrElse anyChildVisible
+            If hasFilter AndAlso anyChildVisible Then
+                grp.IsExpanded = True
+            End If
+            Return grp.IsVisible
+        End Function
+
+        Private Function ForceGroupVisible(grp As PermissionTreeGroup) As Boolean
+            grp.IsVisible = True
+            grp.IsExpanded = True
+            For Each child In grp.Children
+                Dim leaf = TryCast(child, PermissionTreeItem)
+                If leaf IsNot Nothing Then
+                    leaf.IsVisible = True
+                Else
+                    Dim subGrp = TryCast(child, PermissionTreeGroup)
+                    If subGrp IsNot Nothing Then ForceGroupVisible(subGrp)
+                End If
+            Next
+            Return True
+        End Function
+#End Region
+
+#Region "Validation & Load Methods"
         Private Sub ClearUserErrors()
             UserNameError = Nothing
             FullNameError = Nothing
@@ -430,18 +742,17 @@ Namespace ViewModels
             ClearUserErrors()
             Dim hasError As Boolean = False
 
-            ' Username
-            Dim err As String = Helpers.ValidationHelper.IsRequired(EditUserName, "اسم المستخدم")
+            Dim err As String = ValidationHelper.IsRequired(EditUserName, "اسم المستخدم")
             If err IsNot Nothing Then
                 UserNameError = err
                 hasError = True
             Else
-                err = Helpers.ValidationHelper.MinLength(EditUserName, 3, "اسم المستخدم")
+                err = ValidationHelper.MinLength(EditUserName, 3, "اسم المستخدم")
                 If err IsNot Nothing Then
                     UserNameError = err
                     hasError = True
                 Else
-                    err = Helpers.ValidationHelper.MaxLength(EditUserName, 50, "اسم المستخدم")
+                    err = ValidationHelper.MaxLength(EditUserName, 50, "اسم المستخدم")
                     If err IsNot Nothing Then
                         UserNameError = err
                         hasError = True
@@ -449,27 +760,25 @@ Namespace ViewModels
                 End If
             End If
 
-            ' Full Name
-            err = Helpers.ValidationHelper.IsRequired(EditFullName, "الاسم الكامل")
+            err = ValidationHelper.IsRequired(EditFullName, "الاسم الكامل")
             If err IsNot Nothing Then
                 FullNameError = err
                 hasError = True
             Else
-                err = Helpers.ValidationHelper.MaxLength(EditFullName, 100, "الاسم الكامل")
+                err = ValidationHelper.MaxLength(EditFullName, 100, "الاسم الكامل")
                 If err IsNot Nothing Then
                     FullNameError = err
                     hasError = True
                 End If
             End If
 
-            ' Password (required for new users only)
             If Not IsEditingUser Then
-                err = Helpers.ValidationHelper.IsRequired(EditPassword, "كلمة المرور")
+                err = ValidationHelper.IsRequired(EditPassword, "كلمة المرور")
                 If err IsNot Nothing Then
                     PasswordError = err
                     hasError = True
                 Else
-                    err = Helpers.ValidationHelper.MinLength(EditPassword, 3, "كلمة المرور")
+                    err = ValidationHelper.MinLength(EditPassword, 3, "كلمة المرور")
                     If err IsNot Nothing Then
                         PasswordError = err
                         hasError = True
@@ -477,8 +786,7 @@ Namespace ViewModels
                 End If
             End If
 
-            ' Role
-            err = Helpers.ValidationHelper.IsSelected(EditRoleID, "الدور")
+            err = ValidationHelper.IsSelected(EditRoleID, "الدور")
             If err IsNot Nothing Then
                 RoleError = err
                 hasError = True
@@ -491,12 +799,12 @@ Namespace ViewModels
             ClearRoleErrors()
             Dim hasError As Boolean = False
 
-            Dim err As String = Helpers.ValidationHelper.IsRequired(EditRoleName, "اسم الدور")
+            Dim err As String = ValidationHelper.IsRequired(EditRoleName, "اسم الدور")
             If err IsNot Nothing Then
                 RoleNameError = err
                 hasError = True
             Else
-                err = Helpers.ValidationHelper.MaxLength(EditRoleName, 50, "اسم الدور")
+                err = ValidationHelper.MaxLength(EditRoleName, 50, "اسم الدور")
                 If err IsNot Nothing Then
                     RoleNameError = err
                     hasError = True
@@ -506,10 +814,15 @@ Namespace ViewModels
             Return Not hasError
         End Function
 
-        Private Sub LoadData()
+        Public Sub LoadData()
             Try
+                Dim prevPermRoleId = If(_selectedPermissionRole IsNot Nothing, _selectedPermissionRole.RoleID, 0)
                 Users = New ObservableCollection(Of User)(_userService.GetAllUsers())
                 Roles = New ObservableCollection(Of Role)(_roleService.GetAllRoles())
+                If prevPermRoleId > 0 Then
+                    Dim matched = Roles.FirstOrDefault(Function(r) r.RoleID = prevPermRoleId)
+                    If matched IsNot Nothing Then SelectedPermissionRole = matched
+                End If
             Catch ex As Exception
                 UserStatusMessage = "خطأ في تحميل البيانات: " & ex.Message
             End Try
@@ -518,47 +831,46 @@ Namespace ViewModels
         Private Sub LoadPermissionsForRole(roleID As Integer)
             Try
                 RefreshAvailableForms()
-                Dim existingPerms = _roleService.GetPermissionsForRole(roleID)
-                Dim allPerms As New List(Of RolePermission)
+                If Permissions IsNot Nothing Then
+                    For Each p In Permissions
+                        RemoveHandler p.PropertyChanged, AddressOf OnAnyPermissionChanged
+                    Next
+                End If
 
-                For Each kvp In AvailableForms
-                    Dim formName = kvp.Key
-                    Dim displayName = kvp.Value
-                    
-                    Dim existing = existingPerms.FirstOrDefault(Function(p) p.FormName = formName)
-                    If existing IsNot Nothing Then
-                        existing.DisplayName = displayName
-                        allPerms.Add(existing)
-                    Else
-                        allPerms.Add(New RolePermission With {
-                            .RoleID = roleID,
-                            .FormName = formName,
-                            .DisplayName = displayName,
-                            .CanView = False,
-                            .CanAdd = False,
-                            .CanEdit = False,
-                            .CanDelete = False,
-                            .CanPrint = False
-                        })
-                    End If
+                Dim existingPerms = _roleService.GetPermissionsForRole(roleID)
+                Dim flatList As List(Of RolePermission) = Nothing
+                Dim groups = PermissionCatalog.BuildPermissionTree(_compInfoCache, existingPerms, roleID, flatList)
+
+                If flatList Is Nothing Then flatList = New List(Of RolePermission)()
+                For Each p In flatList
+                    AddHandler p.PropertyChanged, AddressOf OnAnyPermissionChanged
                 Next
 
-                Permissions = New ObservableCollection(Of RolePermission)(allPerms)
+                Permissions = New ObservableCollection(Of RolePermission)(flatList)
+                PermissionTreeGroups = groups
+                ApplyPermissionTreeFilter()
+                OnPropertyChanged(NameOf(PermissionStatsText))
             Catch ex As Exception
                 UserStatusMessage = "خطأ في تحميل الصلاحيات: " & ex.Message
             End Try
         End Sub
 
-        ' --- User CRUD ---
+        Private Sub OnAnyPermissionChanged(sender As Object, e As PropertyChangedEventArgs)
+            OnPropertyChanged(NameOf(PermissionStatsText))
+        End Sub
+#End Region
+
+#Region "User & Role CRUD"
         Private Sub ExecuteNewUser(obj As Object)
             SelectedUser = Nothing
-            EditUserName = ""
-            EditFullName = ""
-            EditPassword = ""
+            EditUserName = String.Empty
+            EditFullName = String.Empty
+            EditPassword = String.Empty
             EditIsActive = True
-            EditRoleID = If(Roles.Count > 0, Roles(0).RoleID, 0)
+            EditRoleID = If(Roles IsNot Nothing AndAlso Roles.Count > 0, Roles(0).RoleID, 0)
             IsEditingUser = False
             ClearUserErrors()
+            RaiseEvent RoleDropdownsSyncRequested(Me, EventArgs.Empty)
         End Sub
 
         Private Sub ExecuteSaveUser(obj As Object)
@@ -566,7 +878,6 @@ Namespace ViewModels
 
             Try
                 If IsEditingUser AndAlso SelectedUser IsNot Nothing Then
-                    ' Update
                     SelectedUser.Username = EditUserName
                     SelectedUser.FullName = EditFullName
                     SelectedUser.IsActive = EditIsActive
@@ -584,9 +895,8 @@ Namespace ViewModels
                     If Not String.IsNullOrWhiteSpace(EditPassword) Then
                         _userService.ResetPassword(SelectedUser.UserID, EditPassword)
                     End If
-                    UserStatusMessage = Errors.SystemMessages.UsersAndRoles.UserUpdatedSuccess
+                    Helpers.SnackbarService.ShowSuccess(Errors.SystemMessages.UsersAndRoles.UserUpdatedSuccess)
                 Else
-                    ' Add
                     Dim newUser As New User With {
                         .Username = EditUserName,
                         .FullName = EditFullName,
@@ -594,7 +904,7 @@ Namespace ViewModels
                         .RoleID = EditRoleID
                     }
                     _userService.AddUser(newUser, EditPassword)
-                    UserStatusMessage = Errors.SystemMessages.UsersAndRoles.UserAddedSuccess
+                    Helpers.SnackbarService.ShowSuccess(Errors.SystemMessages.UsersAndRoles.UserAddedSuccess)
                 End If
 
                 LoadData()
@@ -610,7 +920,7 @@ Namespace ViewModels
             If Errors.SnapMessageService.Confirm(Errors.SystemMessages.UsersAndRoles.ConfirmDeleteUser, Errors.SystemMessages.UsersAndRoles.ConfirmDeleteTitle, Errors.SnapConfirmIntent.DangerDelete) Then
                 Try
                     _userService.DeleteUser(SelectedUser.UserID)
-                    UserStatusMessage = Errors.SystemMessages.UsersAndRoles.UserDeletedSuccess
+                    Helpers.SnackbarService.ShowSuccess(Errors.SystemMessages.UsersAndRoles.UserDeletedSuccess)
                     LoadData()
                     ExecuteNewUser(Nothing)
                 Catch ex As Exception
@@ -620,11 +930,10 @@ Namespace ViewModels
             End If
         End Sub
 
-        ' --- Role CRUD ---
         Private Sub ExecuteNewRole(obj As Object)
             SelectedRole = Nothing
-            EditRoleName = ""
-            EditRoleDescription = ""
+            EditRoleName = String.Empty
+            EditRoleDescription = String.Empty
             IsEditingRole = False
             ClearRoleErrors()
         End Sub
@@ -637,11 +946,11 @@ Namespace ViewModels
                     SelectedRole.RoleName = EditRoleName
                     SelectedRole.Description = EditRoleDescription
                     _roleService.UpdateRole(SelectedRole)
-                    UserStatusMessage = Errors.SystemMessages.UsersAndRoles.RoleUpdatedSuccess
+                    Helpers.SnackbarService.ShowSuccess(Errors.SystemMessages.UsersAndRoles.RoleUpdatedSuccess)
                 Else
                     Dim newRole As New Role With {.RoleName = EditRoleName, .Description = EditRoleDescription}
                     _roleService.AddRole(newRole)
-                    UserStatusMessage = Errors.SystemMessages.UsersAndRoles.RoleAddedSuccess
+                    Helpers.SnackbarService.ShowSuccess(Errors.SystemMessages.UsersAndRoles.RoleAddedSuccess)
                 End If
 
                 LoadData()
@@ -654,14 +963,14 @@ Namespace ViewModels
 
         Private Sub ExecuteDeleteRole(obj As Object)
             If SelectedRole Is Nothing Then Return
-            If SelectedRole.RoleName = "Admin" Then
-                UserStatusMessage = Errors.SystemMessages.UsersAndRoles.CannotDeleteAdminRole
+            If String.Equals(SelectedRole.RoleName, "Admin", StringComparison.OrdinalIgnoreCase) Then
+                Helpers.SnackbarService.ShowWarning(Errors.SystemMessages.UsersAndRoles.CannotDeleteAdminRole)
                 Return
             End If
             If Errors.SnapMessageService.Confirm(Errors.SystemMessages.UsersAndRoles.ConfirmDeleteRole, Errors.SystemMessages.UsersAndRoles.ConfirmDeleteTitle, Errors.SnapConfirmIntent.DangerDelete) Then
                 Try
                     _roleService.DeleteRole(SelectedRole.RoleID)
-                    UserStatusMessage = Errors.SystemMessages.UsersAndRoles.RoleDeletedSuccess
+                    Helpers.SnackbarService.ShowSuccess(Errors.SystemMessages.UsersAndRoles.RoleDeletedSuccess)
                     LoadData()
                     ExecuteNewRole(Nothing)
                 Catch ex As Exception
@@ -670,43 +979,182 @@ Namespace ViewModels
                 End Try
             End If
         End Sub
+#End Region
 
-        ' --- Permissions ---
+#Region "Permissions Actions & Export"
         Private Sub ExecuteSelectAllPermissions(obj As Object)
-            If Permissions IsNot Nothing Then
-                For Each perm In Permissions
-                    perm.CanView = True
-                    perm.CanAdd = True
-                    perm.CanEdit = True
-                    perm.CanDelete = True
-                    perm.CanPrint = True
-                Next
-                UserStatusMessage = Errors.SystemMessages.UsersAndRoles.AllPermissionsSelected
+            If PermissionTreeGroups Is Nothing Then Return
+            For Each grp In PermissionTreeGroups
+                grp.GroupAllState = True
+            Next
+            OnPropertyChanged(NameOf(PermissionStatsText))
+            Errors.SnapMessageService.ShowInfo(Errors.SystemMessages.UsersAndRoles.AllPermissionsSelected)
+        End Sub
+
+        Private Sub ExecuteDeselectAllPermissions(obj As Object)
+            If PermissionTreeGroups Is Nothing OrElse SelectedPermissionRole Is Nothing Then Return
+            If Not Errors.SnapMessageService.Confirm(
+                    $"هل تريد إلغاء جميع الصلاحيات المحددة حالياً للدور «{SelectedPermissionRole.RoleName}»؟" & vbCrLf & "لن يتم التعديل فعلياً في قاعدة البيانات حتى تضغط على زر الحفظ.",
+                    "تأكيد إلغاء كافة الصلاحيات",
+                    Errors.SnapConfirmIntent.WarningAction,
+                    "✓ نعم، إلغاء الكل",
+                    "✕ تراجع") Then
+                Return
             End If
+
+            For Each grp In PermissionTreeGroups
+                grp.GroupAllState = False
+            Next
+            OnPropertyChanged(NameOf(PermissionStatsText))
+            Helpers.SnackbarService.ShowWarning("تم إلغاء جميع الصلاحيات في العرض الحالي — اضغط حفظ للاعتماد.")
+        End Sub
+
+        Private Sub ExecuteCopyFromRole(obj As Object)
+            If Not CanShowCopyFromRoleButton Then Return
+            Dim srcRole = SelectedCopySourceRole
+            Dim dstRole = SelectedPermissionRole
+
+            If Not Errors.SnapMessageService.Confirm(
+                    $"سيتم استنساخ كافة صلاحيات الدور «{srcRole.RoleName}» وتطبيقها على الدور «{dstRole.RoleName}» في الشاشة الحالية." & vbCrLf & vbCrLf &
+                    "هل تريد المتابعة؟",
+                    "نسخ صلاحيات من دور آخر",
+                    Errors.SnapConfirmIntent.Question,
+                    "✓ نعم، استنساخ الصلاحيات",
+                    "✕ إلغاء") Then
+                Return
+            End If
+
+            Try
+                Dim sourcePerms = _roleService.GetPermissionsForRole(srcRole.RoleID)
+                Dim srcLookup = sourcePerms.Where(Function(p) p IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(p.FormName)).
+                                            GroupBy(Function(p) p.FormName, StringComparer.OrdinalIgnoreCase).
+                                            ToDictionary(Function(g) g.Key, Function(g) g.First(), StringComparer.OrdinalIgnoreCase)
+
+                For Each perm In Permissions
+                    Dim srcPerm As RolePermission = Nothing
+                    If srcLookup.TryGetValue(perm.FormName, srcPerm) Then
+                        perm.CanView = srcPerm.CanView
+                        perm.CanAdd = srcPerm.CanAdd
+                        perm.CanEdit = srcPerm.CanEdit
+                        perm.CanDelete = srcPerm.CanDelete
+                        perm.CanPrint = srcPerm.CanPrint
+                    Else
+                        perm.CanView = False
+                        perm.CanAdd = False
+                        perm.CanEdit = False
+                        perm.CanDelete = False
+                        perm.CanPrint = False
+                    End If
+                Next
+
+                For Each grp In PermissionTreeGroups
+                    grp.RefreshStatesRecursiveDown()
+                Next
+                OnPropertyChanged(NameOf(PermissionStatsText))
+                Helpers.SnackbarService.ShowSuccess($"تم نسخ صلاحيات «{srcRole.RoleName}» إلى «{dstRole.RoleName}» — اضغط «حفظ الصلاحيات» للاعتماد النهائي.")
+            Catch ex As Exception
+                Helpers.SnackbarService.ShowError(ex, "تعذر استنساخ صلاحيات الدور المصدر")
+            End Try
         End Sub
 
         Private Sub ExecuteSavePermissions(obj As Object)
             If SelectedPermissionRole Is Nothing OrElse Permissions Is Nothing Then
-                UserStatusMessage = Errors.SystemMessages.UsersAndRoles.SelectRoleFirst
+                Helpers.SnackbarService.ShowWarning(Errors.SystemMessages.UsersAndRoles.SelectRoleFirst)
                 Return
             End If
+
             Try
-                For Each perm In Permissions
-                    perm.RoleID = SelectedPermissionRole.RoleID
-                    _roleService.SavePermission(perm)
-                Next
+                _roleService.SavePermissionsBatch(SelectedPermissionRole.RoleID, Permissions)
                 If Services.Session.CurrentUser IsNot Nothing AndAlso Services.Session.CurrentUser.RoleID = SelectedPermissionRole.RoleID Then
-                    Dim pgwPerm = Permissions.FirstOrDefault(Function(p) p.FormName = "PaymentGatewayInvoices")
+                    Dim pgwPerm = Permissions.FirstOrDefault(Function(p) String.Equals(p.FormName, "PaymentGatewayInvoices", StringComparison.OrdinalIgnoreCase))
                     Services.Session.CurrentUser.CanRefundPaymentGateway = (pgwPerm IsNot Nothing AndAlso pgwPerm.CanDelete)
                 End If
-                UserStatusMessage = Errors.SystemMessages.UsersAndRoles.PermissionsSavedSuccess
                 LoadPermissionsForRole(SelectedPermissionRole.RoleID)
+                Helpers.SnackbarService.ShowSuccess(Errors.SystemMessages.UsersAndRoles.PermissionsSavedSuccess)
             Catch ex As Exception
                 UserStatusMessage = "خطأ في حفظ الصلاحيات: " & ex.Message
                 Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.UsersAndRoles.SavePermissionsError, "UserManagementViewModel")
             End Try
         End Sub
-#End Region
 
+        Private Sub BuildPermissionExportData(ByRef outHeaders As List(Of ReportColumnHeader),
+                                              ByRef outRows As List(Of ReportRowItem),
+                                              ByRef outSummary As List(Of ReportSummaryMetric))
+            outHeaders = New List(Of ReportColumnHeader) From {
+                New ReportColumnHeader With {.Title = "القسم الرئيسي / التصنيف", .WidthWeight = 1.6},
+                New ReportColumnHeader With {.Title = "الشاشة / التقرير", .WidthWeight = 1.9, .IsHighlight = True, .AccentColor = "#1E293B"},
+                New ReportColumnHeader With {.Title = "عرض", .WidthWeight = 0.55},
+                New ReportColumnHeader With {.Title = "إضافة", .WidthWeight = 0.55},
+                New ReportColumnHeader With {.Title = "تعديل", .WidthWeight = 0.55},
+                New ReportColumnHeader With {.Title = "حذف", .WidthWeight = 0.55},
+                New ReportColumnHeader With {.Title = "طباعة", .WidthWeight = 0.55}
+            }
+
+            outRows = New List(Of ReportRowItem)()
+            Dim rowNum = 1
+            Dim activeCount = 0
+
+            If PermissionTreeGroups IsNot Nothing Then
+                For Each grp In PermissionTreeGroups
+                    For Each leaf In grp.EnumerateDescendantItems()
+                        If Not leaf.IsVisible Then Continue For
+                        If leaf.IsAnyEnabled Then activeCount += 1
+
+                        Dim cells As New List(Of ReportCellInfo) From {
+                            New ReportCellInfo With {.Text = leaf.GroupTitle, .WidthWeight = 1.6, .ForegroundColor = "#475569"},
+                            New ReportCellInfo With {.Text = leaf.DisplayName, .SubText = If(leaf.HasBadge, leaf.BadgeText, ""), .WidthWeight = 1.9, .IsBold = True, .ForegroundColor = "#0F172A"},
+                            BuildPermBoolCell(leaf.CanView, "#0284C7"),
+                            BuildPermBoolCell(leaf.CanAdd, "#059669"),
+                            BuildPermBoolCell(leaf.CanEdit, "#D97706"),
+                            BuildPermBoolCell(leaf.CanDelete, "#DC2626"),
+                            BuildPermBoolCell(leaf.CanPrint, "#6D28D9")
+                        }
+
+                        outRows.Add(New ReportRowItem With {
+                            .RowNumber = rowNum,
+                            .IsEvenRow = (rowNum Mod 2 = 0),
+                            .Cells = cells,
+                            .AllCells = cells
+                        })
+                        rowNum += 1
+                    Next
+                Next
+            End If
+
+            outSummary = New List(Of ReportSummaryMetric) From {
+                New ReportSummaryMetric With {.Title = "الدور", .ValueText = If(SelectedPermissionRole IsNot Nothing, SelectedPermissionRole.RoleName, "-")},
+                New ReportSummaryMetric With {.Title = "إجمالي البنود المعروضة", .ValueText = outRows.Count.ToString()},
+                New ReportSummaryMetric With {.Title = "الصلاحيات المفعّلة", .ValueText = activeCount.ToString(), .AccentColor = "#16A34A", .BgColor = "#F0FDF4", .BorderColor = "#BBF7D0"}
+            }
+        End Sub
+
+        Private Shared Function BuildPermBoolCell(enabled As Boolean, activeColor As String) As ReportCellInfo
+            Return New ReportCellInfo With {
+                .Text = If(enabled, "✓", "—"),
+                .WidthWeight = 0.55,
+                .HorizontalAlign = "Center",
+                .IsBold = enabled,
+                .ForegroundColor = If(enabled, activeColor, "#CBD5E1")
+            }
+        End Function
+
+        Private Sub ExecuteExportPermissionsPdf(obj As Object)
+            If Not HasSelectedPermissionRole Then Return
+            Dim headers As List(Of ReportColumnHeader) = Nothing
+            Dim rows As List(Of ReportRowItem) = Nothing
+            Dim summary As List(Of ReportSummaryMetric) = Nothing
+            BuildPermissionExportData(headers, rows, summary)
+            ReportExporter.ExportReportRowsToPdf($"مصفوفة صلاحيات دور - {SelectedPermissionRole.RoleName}", headers, rows, summary)
+        End Sub
+
+        Private Sub ExecuteExportPermissionsCsv(obj As Object)
+            If Not HasSelectedPermissionRole Then Return
+            Dim headers As List(Of ReportColumnHeader) = Nothing
+            Dim rows As List(Of ReportRowItem) = Nothing
+            Dim summary As List(Of ReportSummaryMetric) = Nothing
+            BuildPermissionExportData(headers, rows, summary)
+            ReportExporter.ExportReportRowsToCsv($"مصفوفة صلاحيات دور - {SelectedPermissionRole.RoleName}", headers, rows, summary)
+        End Sub
+#End Region
     End Class
 End Namespace

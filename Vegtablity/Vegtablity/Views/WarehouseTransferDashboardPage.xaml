@@ -489,7 +489,7 @@
                         </DataGridTextColumn>
 
                         <!-- Actions -->
-                        <DataGridTemplateColumn Header="إجراءات" Width="185">
+                        <DataGridTemplateColumn Header="إجراءات" Width="215">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="8,0,0,0">
@@ -497,6 +497,10 @@
                                                 Style="{StaticResource RowIconButtonStyle}" Foreground="#334155"
                                                 ToolTip="فتح وعرض سند التحويل" Margin="0,0,4,0"
                                                 Visibility="{Binding CanOpenTransfer, Converter={StaticResource BoolToVis}}"/>
+                                        <Button Content="📑" Tag="{Binding}" Click="CopyTransferBtn_Click"
+                                                Style="{StaticResource RowIconButtonStyle}" Foreground="#0284C7"
+                                                ToolTip="نسخ إلى سند تحويل جديد" Margin="0,0,4,0"
+                                                Visibility="{Binding CanCopyTransfer, Converter={StaticResource BoolToVis}}"/>
                                         <Button Tag="{Binding}" Click="PostTransferBtn_Click"
                                                 Style="{StaticResource RowIconButtonStyle}" Foreground="#16A34A"
                                                 ToolTip="ترحيل سند التحويل مباشرة" Margin="0,0,4,0"

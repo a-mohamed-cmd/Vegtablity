@@ -32,6 +32,8 @@ Namespace ViewModels
 
         Public Event SyncDropdownsRequested As EventHandler
         Public Event SyncOldSwapDropdownRequested As EventHandler
+        Public Event SyncStockTransferDropdownRequested As EventHandler
+        Public Event OpenProductCardRequested As EventHandler(Of (ProductID As Integer, ProductName As String, Barcode As String))
         Public Event NavigateToRecipeForProductRequested As EventHandler(Of (ProductID As Integer, ProductName As String))
         Public Event ExportGridRequested As EventHandler(Of (TableKey As String, Format As String, Title As String))
 
@@ -64,6 +66,7 @@ Namespace ViewModels
                 New MaintenanceFilterOption With {.Key = "RecipeSwap", .DisplayText = "استبدال من الوصفات"},
                 New MaintenanceFilterOption With {.Key = "SwapIngredient", .DisplayText = "استبدال مكوّن (الصيانة)"},
                 New MaintenanceFilterOption With {.Key = "SwapStockTake", .DisplayText = "تسوية جرد مع الاستبدال"},
+                New MaintenanceFilterOption With {.Key = "StockTakeTransferOnly", .DisplayText = "تحويل رصيد سالب بجرد"},
                 New MaintenanceFilterOption With {.Key = "RecipeEdit", .DisplayText = "تعديل وصفة"},
                 New MaintenanceFilterOption With {.Key = "RecipeCreate", .DisplayText = "إنشاء وصفة"},
                 New MaintenanceFilterOption With {.Key = "RecipeDelete", .DisplayText = "حذف وصفة"},
@@ -98,9 +101,15 @@ Namespace ViewModels
             RefreshNegativeStockCommand = New RelayCommand(Sub(o) LoadNegativeStock())
             ClearNegativeSearchCommand = New RelayCommand(Sub(o) NegativeSearchText = String.Empty, Function(o) HasNegativeSearch)
             ClearSwapPreviewSearchCommand = New RelayCommand(Sub(o) SwapPreviewSearchText = String.Empty, Function(o) HasSwapPreviewSearch)
+            OpenFreeSwapCommand = New RelayCommand(Sub(o) OpenFreeSwapModal(), Function(o) CanEditPerm)
             SelectNegativeForSwapCommand = New RelayCommand(Sub(o) PickNegativeItemForSwap(TryCast(o, NegativeStockRecipeItem)))
+            CloseSwapModalCommand = New RelayCommand(Sub(o) IsSwapModalOpen = False)
             PreviewSwapCommand = New RelayCommand(Sub(o) ExecutePreviewSwap(), Function(o) CanPreviewSwapVisible)
             ExecuteSwapCommand = New RelayCommand(Sub(o) ExecuteBulkSwap(), Function(o) CanExecuteSwapVisible)
+            OpenNegativeProductCardCommand = New RelayCommand(Sub(o) ExecuteOpenNegativeProductCard(TryCast(o, NegativeStockRecipeItem)))
+            OpenStockTransferModalCommand = New RelayCommand(Sub(o) ExecuteOpenStockTransferModal(TryCast(o, NegativeStockRecipeItem)))
+            CloseStockTransferModalCommand = New RelayCommand(Sub(o) IsStockTransferModalOpen = False)
+            ExecuteStockTransferOnlyCommand = New RelayCommand(Sub(o) ExecuteStockTransferOnly(), Function(o) CanExecuteStockTransferOnlyVisible)
 
             RefreshIntegrityCommand = New RelayCommand(Sub(o) LoadIntegrityAndLog())
             ClearIntegritySearchCommand = New RelayCommand(Sub(o) IntegritySearchText = String.Empty, Function(o) HasIntegritySearch)
@@ -305,6 +314,18 @@ Namespace ViewModels
             End Set
         End Property
 
+        Private _onlyWithStockItems As Boolean = True
+        Public Property OnlyWithStockItems As Boolean
+            Get
+                Return _onlyWithStockItems
+            End Get
+            Set(value As Boolean)
+                If SetProperty(_onlyWithStockItems, value) Then
+                    LoadUnassignedItems()
+                End If
+            End Set
+        End Property
+
         Private _unassignedSearchText As String = String.Empty
         Public Property UnassignedSearchText As String
             Get
@@ -439,12 +460,120 @@ Namespace ViewModels
                 Return _selectedNegativeItem
             End Get
             Set(value As NegativeStockRecipeItem)
-                If SetProperty(_selectedNegativeItem, value) Then
-                    If value IsNot Nothing Then
-                        PickNegativeItemForSwap(value)
-                    End If
+                SetProperty(_selectedNegativeItem, value)
+            End Set
+        End Property
+
+        Private _isSwapModalOpen As Boolean
+        Public Property IsSwapModalOpen As Boolean
+            Get
+                Return _isSwapModalOpen
+            End Get
+            Set(value As Boolean)
+                SetProperty(_isSwapModalOpen, value)
+            End Set
+        End Property
+
+        Private _swapContextWarehouseId As Integer?
+        Private _swapContextWarehouseName As String = String.Empty
+
+        Public ReadOnly Property SwapEffectiveWarehouseId As Integer
+            Get
+                If _swapContextWarehouseId.HasValue AndAlso _swapContextWarehouseId.Value > 0 Then
+                    Return _swapContextWarehouseId.Value
+                End If
+                If SelectedWarehouse IsNot Nothing AndAlso SelectedWarehouse.WarehouseID > 0 Then
+                    Return SelectedWarehouse.WarehouseID
+                End If
+                Return 0
+            End Get
+        End Property
+
+        Public ReadOnly Property SwapEffectiveWarehouseName As String
+            Get
+                If _swapContextWarehouseId.HasValue AndAlso _swapContextWarehouseId.Value > 0 Then
+                    Return If(String.IsNullOrWhiteSpace(_swapContextWarehouseName), $"مخزن #{_swapContextWarehouseId.Value}", _swapContextWarehouseName)
+                End If
+                If SelectedWarehouse IsNot Nothing AndAlso SelectedWarehouse.WarehouseID > 0 Then
+                    Return If(String.IsNullOrWhiteSpace(SelectedWarehouse.WarehouseName), $"مخزن #{SelectedWarehouse.WarehouseID}", SelectedWarehouse.WarehouseName)
+                End If
+                Return "جميع المخازن (استبدال وصفات فقط)"
+            End Get
+        End Property
+
+        Private _oldIngredientCost As Decimal
+        Public Property OldIngredientCost As Decimal
+            Get
+                Return _oldIngredientCost
+            End Get
+            Set(value As Decimal)
+                If SetProperty(_oldIngredientCost, value) Then
+                    OnPropertyChanged(NameOf(SwapUnitCostDeltaDisplay))
                 End If
             End Set
+        End Property
+
+        Private _oldIngredientStock As Decimal
+        Public Property OldIngredientStock As Decimal
+            Get
+                Return _oldIngredientStock
+            End Get
+            Set(value As Decimal)
+                SetProperty(_oldIngredientStock, value)
+            End Set
+        End Property
+
+        Private _newIngredientCost As Decimal
+        Public Property NewIngredientCost As Decimal
+            Get
+                Return _newIngredientCost
+            End Get
+            Set(value As Decimal)
+                If SetProperty(_newIngredientCost, value) Then
+                    OnPropertyChanged(NameOf(SwapUnitCostDeltaDisplay))
+                End If
+            End Set
+        End Property
+
+        Private _newIngredientStock As Decimal
+        Public Property NewIngredientStock As Decimal
+            Get
+                Return _newIngredientStock
+            End Get
+            Set(value As Decimal)
+                SetProperty(_newIngredientStock, value)
+            End Set
+        End Property
+
+        Private _swapCostPolicyArabic As String = "متوسط التكلفة المرجح"
+        Public Property SwapCostPolicyArabic As String
+            Get
+                Return _swapCostPolicyArabic
+            End Get
+            Set(value As String)
+                SetProperty(_swapCostPolicyArabic, value)
+            End Set
+        End Property
+
+        Public ReadOnly Property HasSelectedOldIngredient As Boolean
+            Get
+                Return SelectedOldIngredient IsNot Nothing AndAlso SelectedOldIngredient.ProductID > 0
+            End Get
+        End Property
+
+        Public ReadOnly Property HasSelectedReplacementIngredient As Boolean
+            Get
+                Return SelectedReplacementIngredient IsNot Nothing AndAlso SelectedReplacementIngredient.ProductID > 0
+            End Get
+        End Property
+
+        Public ReadOnly Property SwapUnitCostDeltaDisplay As String
+            Get
+                If Not HasSelectedOldIngredient OrElse Not HasSelectedReplacementIngredient Then Return "-"
+                Dim effectiveNewCost = Math.Round(NewIngredientCost * If(SwapConversionRatio <= 0D, 1D, SwapConversionRatio), 3)
+                Dim diff = Math.Round(effectiveNewCost - OldIngredientCost, 3)
+                Return If(diff > 0D, $"+{diff:N3}", $"{diff:N3}")
+            End Get
         End Property
 
         Private _selectedOldIngredient As MaintenanceProductOption
@@ -456,6 +585,8 @@ Namespace ViewModels
                 If SetProperty(_selectedOldIngredient, value) Then
                     FilterReplacementIngredients(String.Empty)
                     SwapPreviewRows.Clear()
+                    RefreshOldIngredientCostContext()
+                    OnPropertyChanged(NameOf(HasSelectedOldIngredient))
                     NotifyTab2ActionStates()
                 End If
             End Set
@@ -469,6 +600,8 @@ Namespace ViewModels
             Set(value As MaintenanceProductOption)
                 If SetProperty(_selectedReplacementIngredient, value) Then
                     SwapPreviewRows.Clear()
+                    RefreshReplacementIngredientCostContext()
+                    OnPropertyChanged(NameOf(HasSelectedReplacementIngredient))
                     NotifyTab2ActionStates()
                 End If
             End Set
@@ -481,9 +614,140 @@ Namespace ViewModels
             End Get
             Set(value As Decimal)
                 If SetProperty(_swapConversionRatio, value) Then
+                    OnPropertyChanged(NameOf(SwapUnitCostDeltaDisplay))
                     NotifyTab2ActionStates()
                 End If
             End Set
+        End Property
+
+        ' === Stock-Only Transfer Modal (تحويل رصيد سالب ببطاقة جرد دون تعديل الوصفات) ===
+        Private _isStockTransferModalOpen As Boolean
+        Public Property IsStockTransferModalOpen As Boolean
+            Get
+                Return _isStockTransferModalOpen
+            End Get
+            Set(value As Boolean)
+                SetProperty(_isStockTransferModalOpen, value)
+            End Set
+        End Property
+
+        Private _stockTransferSourceItem As NegativeStockRecipeItem
+        Public Property StockTransferSourceItem As NegativeStockRecipeItem
+            Get
+                Return _stockTransferSourceItem
+            End Get
+            Set(value As NegativeStockRecipeItem)
+                If SetProperty(_stockTransferSourceItem, value) Then
+                    OnPropertyChanged(NameOf(StockTransferDeductedQty))
+                    OnPropertyChanged(NameOf(CanExecuteStockTransferOnlyVisible))
+                End If
+            End Set
+        End Property
+
+        Private _selectedStockTransferReplacement As MaintenanceProductOption
+        Public Property SelectedStockTransferReplacement As MaintenanceProductOption
+            Get
+                Return _selectedStockTransferReplacement
+            End Get
+            Set(value As MaintenanceProductOption)
+                If SetProperty(_selectedStockTransferReplacement, value) Then
+                    RefreshStockTransferNewCostContext()
+                    OnPropertyChanged(NameOf(HasStockTransferReplacement))
+                    OnPropertyChanged(NameOf(CanExecuteStockTransferOnlyVisible))
+                    CommandManager.InvalidateRequerySuggested()
+                End If
+            End Set
+        End Property
+
+        Private _stockTransferConversionRatio As Decimal = 1D
+        Public Property StockTransferConversionRatio As Decimal
+            Get
+                Return _stockTransferConversionRatio
+            End Get
+            Set(value As Decimal)
+                If SetProperty(_stockTransferConversionRatio, value) Then
+                    OnPropertyChanged(NameOf(StockTransferDeductedQty))
+                    OnPropertyChanged(NameOf(StockTransferProjectedNewQty))
+                    OnPropertyChanged(NameOf(CanExecuteStockTransferOnlyVisible))
+                    CommandManager.InvalidateRequerySuggested()
+                End If
+            End Set
+        End Property
+
+        Private _stockTransferOldCost As Decimal
+        Public Property StockTransferOldCost As Decimal
+            Get
+                Return _stockTransferOldCost
+            End Get
+            Set(value As Decimal)
+                SetProperty(_stockTransferOldCost, value)
+            End Set
+        End Property
+
+        Private _stockTransferNewCost As Decimal
+        Public Property StockTransferNewCost As Decimal
+            Get
+                Return _stockTransferNewCost
+            End Get
+            Set(value As Decimal)
+                SetProperty(_stockTransferNewCost, value)
+            End Set
+        End Property
+
+        Private _stockTransferNewStock As Decimal
+        Public Property StockTransferNewStock As Decimal
+            Get
+                Return _stockTransferNewStock
+            End Get
+            Set(value As Decimal)
+                If SetProperty(_stockTransferNewStock, value) Then
+                    OnPropertyChanged(NameOf(StockTransferProjectedNewQty))
+                End If
+            End Set
+        End Property
+
+        Private _stockTransferCostPolicyArabic As String = "متوسط التكلفة المرجح"
+        Public Property StockTransferCostPolicyArabic As String
+            Get
+                Return _stockTransferCostPolicyArabic
+            End Get
+            Set(value As String)
+                SetProperty(_stockTransferCostPolicyArabic, value)
+            End Set
+        End Property
+
+        Public ReadOnly Property HasStockTransferReplacement As Boolean
+            Get
+                Return SelectedStockTransferReplacement IsNot Nothing AndAlso SelectedStockTransferReplacement.ProductID > 0
+            End Get
+        End Property
+
+        Public ReadOnly Property StockTransferDeductedQty As Decimal
+            Get
+                If StockTransferSourceItem Is Nothing OrElse StockTransferSourceItem.CurrentQty >= 0D Then Return 0D
+                Dim ratio = If(StockTransferConversionRatio <= 0D, 1D, StockTransferConversionRatio)
+                Return Math.Round(Math.Abs(StockTransferSourceItem.CurrentQty) * ratio, 3)
+            End Get
+        End Property
+
+        Public ReadOnly Property StockTransferProjectedNewQty As Decimal
+            Get
+                Return Math.Round(StockTransferNewStock - StockTransferDeductedQty, 3)
+            End Get
+        End Property
+
+        Public ReadOnly Property CanExecuteStockTransferOnlyVisible As Boolean
+            Get
+                Return CanEditPerm AndAlso
+                       StockTransferSourceItem IsNot Nothing AndAlso
+                       StockTransferSourceItem.ProductID > 0 AndAlso
+                       StockTransferSourceItem.WarehouseID > 0 AndAlso
+                       StockTransferSourceItem.CurrentQty < 0D AndAlso
+                       SelectedStockTransferReplacement IsNot Nothing AndAlso
+                       SelectedStockTransferReplacement.ProductID > 0 AndAlso
+                       SelectedStockTransferReplacement.ProductID <> StockTransferSourceItem.ProductID AndAlso
+                       StockTransferConversionRatio > 0D
+            End Get
         End Property
 
         Public ReadOnly Property CanPreviewSwapVisible As Boolean
@@ -610,9 +874,15 @@ Namespace ViewModels
         Public Property ExcludeFromAuditCommand As ICommand
         Public Property IncludeInAuditCommand As ICommand
         Public Property RefreshNegativeStockCommand As ICommand
+        Public Property OpenFreeSwapCommand As ICommand
         Public Property SelectNegativeForSwapCommand As ICommand
+        Public Property CloseSwapModalCommand As ICommand
         Public Property PreviewSwapCommand As ICommand
         Public Property ExecuteSwapCommand As ICommand
+        Public Property OpenNegativeProductCardCommand As ICommand
+        Public Property OpenStockTransferModalCommand As ICommand
+        Public Property CloseStockTransferModalCommand As ICommand
+        Public Property ExecuteStockTransferOnlyCommand As ICommand
         Public Property RefreshIntegrityCommand As ICommand
         Public Property RecalculateAllRecipesCommand As ICommand
         Public Property OpenIssueInRecipeCommand As ICommand
@@ -731,7 +1001,7 @@ Namespace ViewModels
             Try
                 Dim whId = If(SelectedWarehouse IsNot Nothing, SelectedWarehouse.WarehouseID, 0)
                 Dim typeFilter = If(SelectedProductTypeFilter IsNot Nothing, SelectedProductTypeFilter.Code, -1)
-                _allUnassigned = _service.GetUnassignedRawAndRegular(IncludeExcludedItems, typeFilter, whId)
+                _allUnassigned = _service.GetUnassignedRawAndRegular(IncludeExcludedItems, typeFilter, whId, onlyWithStock:=OnlyWithStockItems)
                 ApplyUnassignedClientFilter()
             Catch ex As Exception
                 Helpers.SnackbarService.ShowError(ex, "تعذر جلب الأصناف غير المدرجة في الوصفات")
@@ -953,8 +1223,93 @@ Namespace ViewModels
 #End Region
 
 #Region "Tab 2 Actions"
+        Private Sub RefreshSwapIngredientCatalog()
+            Dim whId As Integer? = If(SwapEffectiveWarehouseId > 0, SwapEffectiveWarehouseId, CType(Nothing, Integer?))
+            _allIngredientOptions = _service.GetReplacementIngredientOptions(warehouseId:=whId)
+            FilterOldIngredients(String.Empty)
+            FilterReplacementIngredients(String.Empty)
+        End Sub
+
+        Private Sub RefreshOldIngredientCostContext()
+            If SelectedOldIngredient Is Nothing OrElse SelectedOldIngredient.ProductID <= 0 Then
+                OldIngredientCost = 0D
+                OldIngredientStock = 0D
+                Return
+            End If
+            Try
+                Dim ctx = _service.GetIngredientCostContext(SelectedOldIngredient.ProductID, SwapEffectiveWarehouseId, useStockTakeMode:=False)
+                OldIngredientCost = ctx.UnitCost
+                OldIngredientStock = ctx.CurrentStock
+                If Not String.IsNullOrWhiteSpace(ctx.CostPolicyArabic) Then
+                    SwapCostPolicyArabic = ctx.CostPolicyArabic
+                End If
+            Catch
+                OldIngredientCost = SelectedOldIngredient.PurchasePrice
+                OldIngredientStock = 0D
+            End Try
+        End Sub
+
+        Private Sub RefreshReplacementIngredientCostContext()
+            If SelectedReplacementIngredient Is Nothing OrElse SelectedReplacementIngredient.ProductID <= 0 Then
+                NewIngredientCost = 0D
+                NewIngredientStock = 0D
+                Return
+            End If
+            Try
+                Dim ctx = _service.GetIngredientCostContext(SelectedReplacementIngredient.ProductID, SwapEffectiveWarehouseId, useStockTakeMode:=False)
+                NewIngredientCost = ctx.UnitCost
+                NewIngredientStock = ctx.CurrentStock
+                If Not String.IsNullOrWhiteSpace(ctx.CostPolicyArabic) Then
+                    SwapCostPolicyArabic = ctx.CostPolicyArabic
+                End If
+            Catch
+                NewIngredientCost = SelectedReplacementIngredient.PurchasePrice
+                NewIngredientStock = 0D
+            End Try
+        End Sub
+
+        Private Sub OpenFreeSwapModal()
+            _swapContextWarehouseId = Nothing
+            _swapContextWarehouseName = String.Empty
+            OnPropertyChanged(NameOf(SwapEffectiveWarehouseId))
+            OnPropertyChanged(NameOf(SwapEffectiveWarehouseName))
+
+            RefreshSwapIngredientCatalog()
+            _selectedOldIngredient = Nothing
+            OnPropertyChanged(NameOf(SelectedOldIngredient))
+            OnPropertyChanged(NameOf(HasSelectedOldIngredient))
+            _selectedReplacementIngredient = Nothing
+            OnPropertyChanged(NameOf(SelectedReplacementIngredient))
+            OnPropertyChanged(NameOf(HasSelectedReplacementIngredient))
+            OldIngredientCost = 0D
+            OldIngredientStock = 0D
+            NewIngredientCost = 0D
+            NewIngredientStock = 0D
+            SwapConversionRatio = 1D
+
+            Dim policyProbe = _service.GetIngredientCostContext(0, SwapEffectiveWarehouseId, useStockTakeMode:=False)
+            If policyProbe IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(policyProbe.CostPolicyArabic) Then
+                SwapCostPolicyArabic = policyProbe.CostPolicyArabic
+            End If
+
+            For Each r In _allSwapPreviewRows
+                RemoveHandler r.PropertyChanged, AddressOf SwapPreviewRow_PropertyChanged
+            Next
+            _allSwapPreviewRows.Clear()
+            SwapPreviewRows.Clear()
+            NotifyTab2ActionStates()
+            IsSwapModalOpen = True
+            RaiseEvent SyncOldSwapDropdownRequested(Me, EventArgs.Empty)
+        End Sub
+
         Private Sub PickNegativeItemForSwap(item As NegativeStockRecipeItem)
             If item Is Nothing Then Return
+            _swapContextWarehouseId = item.WarehouseID
+            _swapContextWarehouseName = item.WarehouseName
+            OnPropertyChanged(NameOf(SwapEffectiveWarehouseId))
+            OnPropertyChanged(NameOf(SwapEffectiveWarehouseName))
+
+            RefreshSwapIngredientCatalog()
             Dim matched = _allIngredientOptions.FirstOrDefault(Function(x) x.ProductID = item.ProductID)
             If matched Is Nothing Then
                 matched = New MaintenanceProductOption With {
@@ -963,21 +1318,190 @@ Namespace ViewModels
                     .Barcode = item.Barcode,
                     .ProductType = item.ProductType,
                     .UnitName = item.UnitName,
-                    .PurchasePrice = item.PurchasePrice
+                    .PurchasePrice = item.PurchasePrice,
+                    .AvgCostPrice = item.AvgCostPrice
                 }
                 _allIngredientOptions.Insert(0, matched)
                 FilterOldIngredients(String.Empty)
             End If
             _selectedOldIngredient = matched
             OnPropertyChanged(NameOf(SelectedOldIngredient))
+            OnPropertyChanged(NameOf(HasSelectedOldIngredient))
+            _selectedReplacementIngredient = Nothing
+            OnPropertyChanged(NameOf(SelectedReplacementIngredient))
+            OnPropertyChanged(NameOf(HasSelectedReplacementIngredient))
+            SwapConversionRatio = 1D
             FilterReplacementIngredients(String.Empty)
+            RefreshOldIngredientCostContext()
+            NewIngredientCost = 0D
+            NewIngredientStock = 0D
+
             For Each r In _allSwapPreviewRows
                 RemoveHandler r.PropertyChanged, AddressOf SwapPreviewRow_PropertyChanged
             Next
             _allSwapPreviewRows.Clear()
             SwapPreviewRows.Clear()
             NotifyTab2ActionStates()
+            IsSwapModalOpen = True
             RaiseEvent SyncOldSwapDropdownRequested(Me, EventArgs.Empty)
+        End Sub
+
+        Private Sub ExecuteOpenNegativeProductCard(item As NegativeStockRecipeItem)
+            If item Is Nothing OrElse item.ProductID <= 0 Then Return
+            RaiseEvent OpenProductCardRequested(Me, (item.ProductID, item.ProductName, If(item.Barcode, String.Empty)))
+        End Sub
+
+        Private Sub ExecuteOpenStockTransferModal(item As NegativeStockRecipeItem)
+            If item Is Nothing OrElse item.ProductID <= 0 Then Return
+            If Not CanEditPerm Then
+                Errors.SnapMessageService.ShowWarning("ليست لديك صلاحية تعديل الأرصدة وإصدار بطاقات الجرد.", Errors.SystemMessages.Common.InsufficientPermissionsTitle)
+                Return
+            End If
+            If item.HasAffectedRecipes Then
+                Errors.SnapMessageService.ShowWarning("هذا الصنف مستخدم داخل وصفات نشطة؛ يرجى استخدام أداة استبدال المكوّن في الوصفات بدلاً من الجرد المنفرد.", "تنبيه الوصفات المرتبطة")
+                Return
+            End If
+
+            _allIngredientOptions = _service.GetReplacementIngredientOptions(warehouseId:=item.WarehouseID)
+            FilterReplacementIngredients(String.Empty)
+            StockTransferSourceItem = item
+            _selectedStockTransferReplacement = Nothing
+            OnPropertyChanged(NameOf(SelectedStockTransferReplacement))
+            OnPropertyChanged(NameOf(HasStockTransferReplacement))
+            StockTransferConversionRatio = 1D
+            StockTransferNewCost = 0D
+            StockTransferNewStock = 0D
+
+            Try
+                Dim oldCtx = _service.GetIngredientCostContext(item.ProductID, item.WarehouseID, useStockTakeMode:=True)
+                StockTransferOldCost = oldCtx.UnitCost
+                If Not String.IsNullOrWhiteSpace(oldCtx.CostPolicyArabic) Then
+                    StockTransferCostPolicyArabic = oldCtx.CostPolicyArabic
+                End If
+            Catch
+                StockTransferOldCost = item.AvgCostPrice
+            End Try
+
+            OnPropertyChanged(NameOf(CanExecuteStockTransferOnlyVisible))
+            CommandManager.InvalidateRequerySuggested()
+            IsStockTransferModalOpen = True
+            RaiseEvent SyncStockTransferDropdownRequested(Me, EventArgs.Empty)
+        End Sub
+
+        Private Sub RefreshStockTransferNewCostContext()
+            If StockTransferSourceItem Is Nothing OrElse SelectedStockTransferReplacement Is Nothing OrElse SelectedStockTransferReplacement.ProductID <= 0 Then
+                StockTransferNewCost = 0D
+                StockTransferNewStock = 0D
+                Return
+            End If
+            Try
+                Dim ctx = _service.GetIngredientCostContext(SelectedStockTransferReplacement.ProductID, StockTransferSourceItem.WarehouseID, useStockTakeMode:=True)
+                StockTransferNewCost = ctx.UnitCost
+                StockTransferNewStock = ctx.CurrentStock
+                If Not String.IsNullOrWhiteSpace(ctx.CostPolicyArabic) Then
+                    StockTransferCostPolicyArabic = ctx.CostPolicyArabic
+                End If
+            Catch
+                StockTransferNewCost = SelectedStockTransferReplacement.PurchasePrice
+                StockTransferNewStock = 0D
+            End Try
+        End Sub
+
+        Public Sub FilterStockTransferReplacements(searchText As String)
+            FilteredReplacementIngredients.Clear()
+            Dim q = If(searchText, "").Trim()
+            Dim excludeId = If(StockTransferSourceItem IsNot Nothing, StockTransferSourceItem.ProductID, 0)
+            For Each opt In _allIngredientOptions
+                If opt.ProductID = excludeId Then Continue For
+                If String.IsNullOrEmpty(q) OrElse opt.DisplayText.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0 Then
+                    FilteredReplacementIngredients.Add(opt)
+                End If
+            Next
+        End Sub
+
+        Private Shared Function BuildStockTakePreviewJsonAndNote(previewLines As List(Of SwapStockTakePreviewLine),
+                                                                whName As String,
+                                                                oldName As String,
+                                                                newName As String,
+                                                                ratio As Decimal,
+                                                                headerLine As String,
+                                                                actionLine As String) As String
+            Dim ser As New System.Web.Script.Serialization.JavaScriptSerializer()
+            Dim miniRows = previewLines.OrderBy(Function(l) l.LineOrder).Select(Function(l) New Dictionary(Of String, Object) From {
+                {"البند", If(l.LineOrder = 1, "الصنف القديم - تصفير", "الصنف البديل - خصم السالب")},
+                {"الصنف", l.ProductName},
+                {"الوحدة", If(String.IsNullOrWhiteSpace(l.UnitName), "-", l.UnitName)},
+                {"الدفتري", l.SystemQuantity.ToString("N3")},
+                {"المخصوم", If(l.LineOrder = 1, "-", l.DeductedQty.ToString("N3"))},
+                {"الفعلي", l.ActualQuantity.ToString("N3")},
+                {"التسوية", If(l.DifferenceQuantity > 0D, "+" & l.DifferenceQuantity.ToString("N3"), l.DifferenceQuantity.ToString("N3"))},
+                {"قيمة التسوية", l.DifferenceValue.ToString("N3")}
+            }).ToList()
+            Dim miniTableJson = ser.Serialize(miniRows)
+
+            Dim newLine = previewLines.FirstOrDefault(Function(l) l.LineOrder = 2)
+            Dim negNewNote = If(newLine IsNot Nothing AndAlso newLine.ActualQuantity < 0D,
+                                vbCrLf & $"ملاحظة: رصيد الصنف البديل ({newLine.SystemQuantity:N3}) أقل من الكمية المخصومة وسيصبح سالباً ({newLine.ActualQuantity:N3}) بعد الجرد.",
+                                "")
+
+            ' هام: عدم إدراج رموز [ أو { في النص التمهيدي حتى يتمكن محلل JSON المدمج من عرض الجدول بدقة
+            Return headerLine & negNewNote & vbCrLf & actionLine & vbCrLf & miniTableJson
+        End Function
+
+        Private Sub ExecuteStockTransferOnly()
+            If Not CanExecuteStockTransferOnlyVisible Then Return
+            Dim src = StockTransferSourceItem
+            Dim rep = SelectedStockTransferReplacement
+            Dim whName = If(String.IsNullOrWhiteSpace(src.WarehouseName), $"مخزن #{src.WarehouseID}", src.WarehouseName)
+
+            Dim previewLines As List(Of SwapStockTakePreviewLine)
+            Try
+                previewLines = _service.GetSwapStockTakePreview(src.ProductID, rep.ProductID, src.WarehouseID, StockTransferConversionRatio)
+            Catch ex As Exception
+                Helpers.SnackbarService.ShowError(ex, "تعذر تجهيز معاينة بطاقة جرد تحويل الرصيد السالب")
+                Return
+            End Try
+
+            If previewLines Is Nothing OrElse Not previewLines.Any(Function(l) l.HasNegativeOldStock) Then
+                Errors.SnapMessageService.ShowWarning($"رصيد «{src.ProductName}» في مخزن «{whName}» لم يعد سالباً.", "تنبيه الرصيد")
+                LoadNegativeStock()
+                IsStockTransferModalOpen = False
+                Return
+            End If
+
+            Dim totalDiffVal = previewLines.Sum(Function(l) l.DifferenceValue)
+            Dim confirmMsg = BuildStockTakePreviewJsonAndNote(
+                previewLines,
+                whName,
+                src.ProductName,
+                rep.ProductName,
+                StockTransferConversionRatio,
+                $"معاينة بطاقة جرد تحويل الرصيد السالب في مخزن «{whName}» من «{src.ProductName}» إلى «{rep.ProductName}» (معامل التحويل: {StockTransferConversionRatio:N4}، صافي فرق القيمة: {totalDiffVal:N3}) دون أي تعديل على الوصفات:",
+                "عند الموافقة سيتم حفظ واعتماد بطاقة الجرد أدناه ونقل الرصيد السالب مباشرة إلى الصنف البديل:")
+
+            If Not Errors.SnapMessageService.Confirm(
+                    confirmMsg,
+                    "تأكيد تحويل الرصيد السالب ببطاقة جرد",
+                    Errors.SnapConfirmIntent.Question,
+                    "✓ موافقة (حفظ واعتماد الجرد)",
+                    "✕ إلغاء") Then
+                Return
+            End If
+
+            Try
+                Dim execResult = _service.ExecuteStockTakeSwapOnly(src.ProductID, rep.ProductID, src.WarehouseID, StockTransferConversionRatio)
+                If execResult IsNot Nothing AndAlso execResult.StockTakeID.HasValue Then
+                    Helpers.SnackbarService.ShowSuccess($"تم تحويل الرصيد السالب وحفظ واعتماد بطاقة الجرد رقم #{execResult.StockTakeID.Value} بنجاح (دون تعديل الوصفات).")
+                Else
+                    Helpers.SnackbarService.ShowSuccess("تم تنفيذ التسوية الجردية بنجاح.")
+                End If
+                IsStockTransferModalOpen = False
+                LoadNegativeStock()
+                LoadUnassignedItems()
+                LoadIntegrityAndLog()
+            Catch ex As Exception
+                Helpers.SnackbarService.ShowError(ex, "فشل حفظ واعتماد بطاقة جرد تحويل الرصيد السالب")
+            End Try
         End Sub
 
         Private Sub ExecutePreviewSwap()
@@ -1046,9 +1570,11 @@ Namespace ViewModels
 
             Dim applyStockTake As Boolean = False
             Dim targetWarehouseId As Integer? = Nothing
+            Dim effWhId = SwapEffectiveWarehouseId
+            Dim effWhName = SwapEffectiveWarehouseName
 
-            If SelectedWarehouse Is Nothing OrElse SelectedWarehouse.WarehouseID <= 0 Then
-                Dim allWhMsg = $"لم يتم تحديد مخزن محدد في قائمة المخازن بالأعلى (المحدد حالياً: جميع المخازن)." & vbCrLf &
+            If effWhId <= 0 Then
+                Dim allWhMsg = $"لم يتم تحديد مخزن محدد (المحدد حالياً: جميع المخازن)." & vbCrLf &
                                "لن يتم إنشاء بطاقة جرد لتسوية الرصيد السالب قبل اختيار المخزن المطلوب." & vbCrLf & vbCrLf &
                                $"هل تريد تنفيذ استبدال ""{SelectedOldIngredient.ProductName}"" بـ ""{SelectedReplacementIngredient.ProductName}"" داخل {selectedIds.Count} وصفة فقط دون بطاقة جرد؟"
                 If Not Errors.SnapMessageService.Confirm(
@@ -1060,15 +1586,14 @@ Namespace ViewModels
                     Return
                 End If
             Else
-                targetWarehouseId = SelectedWarehouse.WarehouseID
-                Dim whName = If(String.IsNullOrWhiteSpace(SelectedWarehouse.WarehouseName), $"مخزن #{SelectedWarehouse.WarehouseID}", SelectedWarehouse.WarehouseName)
+                targetWarehouseId = effWhId
 
                 Dim previewLines As List(Of SwapStockTakePreviewLine)
                 Try
                     previewLines = _service.GetSwapStockTakePreview(
                         SelectedOldIngredient.ProductID,
                         SelectedReplacementIngredient.ProductID,
-                        SelectedWarehouse.WarehouseID,
+                        effWhId,
                         SwapConversionRatio)
                 Catch ex As Exception
                     Helpers.SnackbarService.ShowError(ex, "تعذر تجهيز معاينة بطاقة جرد التسوية للمخزن المحدد")
@@ -1077,31 +1602,15 @@ Namespace ViewModels
 
                 Dim hasNegOld = previewLines IsNot Nothing AndAlso previewLines.Any(Function(l) l.HasNegativeOldStock)
                 If hasNegOld Then
-                    Dim ser As New System.Web.Script.Serialization.JavaScriptSerializer()
-                    Dim miniRows = previewLines.OrderBy(Function(l) l.LineOrder).Select(Function(l) New Dictionary(Of String, Object) From {
-                        {"البند", If(l.LineOrder = 1, "الصنف القديم - تصفير", "الصنف البديل - خصم السالب")},
-                        {"الصنف", l.ProductName},
-                        {"الوحدة", If(String.IsNullOrWhiteSpace(l.UnitName), "-", l.UnitName)},
-                        {"الدفتري", l.SystemQuantity.ToString("N3")},
-                        {"المخصوم", If(l.LineOrder = 1, "-", l.DeductedQty.ToString("N3"))},
-                        {"الفعلي", l.ActualQuantity.ToString("N3")},
-                        {"التسوية", If(l.DifferenceQuantity > 0D, "+" & l.DifferenceQuantity.ToString("N3"), l.DifferenceQuantity.ToString("N3"))},
-                        {"قيمة التسوية", l.DifferenceValue.ToString("N3")}
-                    }).ToList()
-                    Dim miniTableJson = ser.Serialize(miniRows)
-
-                    Dim newLine = previewLines.FirstOrDefault(Function(l) l.LineOrder = 2)
                     Dim totalDiffVal = previewLines.Sum(Function(l) l.DifferenceValue)
-                    Dim negNewNote = If(newLine IsNot Nothing AndAlso newLine.ActualQuantity < 0D,
-                                        vbCrLf & $"ملاحظة: رصيد الصنف البديل ({newLine.SystemQuantity:N3}) أقل من الكمية المخصومة وسيصبح سالباً ({newLine.ActualQuantity:N3}) بعد الجرد.",
-                                        "")
-
-                    ' هام: عدم إدراج رموز [ أو { في النص التمهيدي حتى يتمكن محلل JSON المدمج من عرض الجدول بدقة
-                    Dim confirmWithStockTakeMsg =
-                        $"معاينة بطاقة جرد تسوية الرصيد السالب في مخزن «{whName}» قبل استبدال «{SelectedOldIngredient.ProductName}» بـ «{SelectedReplacementIngredient.ProductName}» (معامل التحويل: {SwapConversionRatio:N4}، الوصفات المختارة: {selectedIds.Count}، صافي فرق القيمة: {totalDiffVal:N3}):" &
-                        negNewNote & vbCrLf &
-                        "عند الموافقة سيتم استبدال المكوّن وحفظ واعتماد بطاقة الجرد أدناه معاً في معاملة ذرية واحدة:" & vbCrLf &
-                        miniTableJson
+                    Dim confirmWithStockTakeMsg = BuildStockTakePreviewJsonAndNote(
+                        previewLines,
+                        effWhName,
+                        SelectedOldIngredient.ProductName,
+                        SelectedReplacementIngredient.ProductName,
+                        SwapConversionRatio,
+                        $"معاينة بطاقة جرد تسوية الرصيد السالب في مخزن «{effWhName}» قبل استبدال «{SelectedOldIngredient.ProductName}» بـ «{SelectedReplacementIngredient.ProductName}» (معامل التحويل: {SwapConversionRatio:N4}، الوصفات المختارة: {selectedIds.Count}، صافي فرق القيمة: {totalDiffVal:N3}):",
+                        "عند الموافقة سيتم استبدال المكوّن وحفظ واعتماد بطاقة الجرد أدناه معاً في معاملة ذرية واحدة:")
 
                     If Errors.SnapMessageService.Confirm(
                             confirmWithStockTakeMsg,
@@ -1124,7 +1633,7 @@ Namespace ViewModels
                 Else
                     Dim oldLine = If(previewLines IsNot Nothing, previewLines.FirstOrDefault(Function(l) l.LineOrder = 1), Nothing)
                     Dim oldQtyText = If(oldLine IsNot Nothing, oldLine.SystemQuantity.ToString("N3"), "0.000")
-                    Dim confirmMsg = $"رصيد «{SelectedOldIngredient.ProductName}» في مخزن «{whName}» غير سالب ({oldQtyText})، لذا لا يلزم إصدار بطاقة جرد." & vbCrLf & vbCrLf &
+                    Dim confirmMsg = $"رصيد «{SelectedOldIngredient.ProductName}» في مخزن «{effWhName}» غير سالب ({oldQtyText})، لذا لا يلزم إصدار بطاقة جرد." & vbCrLf & vbCrLf &
                                      $"سيتم استبدال ""{SelectedOldIngredient.ProductName}"" بالصنف ""{SelectedReplacementIngredient.ProductName}"" (معامل تحويل: {SwapConversionRatio:N4}) داخل {selectedIds.Count} وصفة وإعادة احتساب التكاليف تلقائياً." &
                                      vbCrLf & vbCrLf & "هل تريد المتابعة؟"
                     If Not Errors.SnapMessageService.Confirm(
@@ -1158,6 +1667,7 @@ Namespace ViewModels
                 Next
                 _allSwapPreviewRows.Clear()
                 SwapPreviewRows.Clear()
+                IsSwapModalOpen = False
                 LoadNegativeStock()
                 LoadUnassignedItems()
                 LoadIntegrityAndLog()

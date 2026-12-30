@@ -106,6 +106,7 @@ Namespace ViewModels
             ToggleFilterBarCommand = New RelayCommand(Sub() IsFilterBarExpanded = Not IsFilterBarExpanded)
 
             ' Filter options
+            RefreshReportPermissions()
             InitializeReportNavigation()
             Dim warehouseList = _warehouseService.GetAllWarehouses()
             _allWarehouses.Clear()
@@ -139,8 +140,16 @@ Namespace ViewModels
             Partners = New ObservableCollection(Of Partner)(_allPartners)
             SelectedPartnerID = 0
 
-            ' By default, select the first report tab
-            SelectedReportTab = 0
+            ' Select first permitted report tab (preferring Tab 0 if authorized)
+            Dim firstAllowed = _allReportNavItems.FirstOrDefault(Function(n) (Not n.RequiresTempOrder OrElse IsTempOrderEnabled) AndAlso CanViewReportTab(n.TabIndex))
+            If CanViewReportTab(0) Then
+                SelectedReportTab = 0
+            ElseIf firstAllowed IsNot Nothing Then
+                SelectedReportTab = firstAllowed.TabIndex
+            Else
+                _selectedReportTab = -1
+                OnPropertyChanged(NameOf(SelectedReportTab))
+            End If
 
             ' Load data for the initial tab
             ExecuteLoadReport(Nothing)
@@ -181,9 +190,105 @@ Namespace ViewModels
 
         Public ReadOnly Property ReportsCountSubtitle As String
             Get
-                Return If(IsTempOrderEnabled, "23 تقرير تحليلي مصنّف", "21 تقرير تحليلي مصنّف")
+                Dim cnt = _allReportNavItems.Where(Function(n) (Not n.RequiresTempOrder OrElse IsTempOrderEnabled) AndAlso CanViewReportTab(n.TabIndex)).Count()
+                Return $"{cnt} تقرير متاح حسب الصلاحية"
             End Get
         End Property
+
+        Private ReadOnly _rolePermissionsCache As New Dictionary(Of String, RolePermission)(StringComparer.OrdinalIgnoreCase)
+        Private _hasExplicitReportPerms As Boolean = False
+
+        ''' <summary>
+        ''' تحديث صلاحيات التقارير التفصيلية للمستخدم الحالي وإعادة تصفية القائمة الجانبية وأزرار التصدير.
+        ''' </summary>
+        Public Sub RefreshReportPermissions()
+            _rolePermissionsCache.Clear()
+            _hasExplicitReportPerms = False
+            Try
+                If Services.Session.CurrentUser IsNot Nothing AndAlso Services.Session.CurrentUser.RoleID > 0 Then
+                    Dim perms = New Services.PermissionService().GetPermissionsForRole(Services.Session.CurrentUser.RoleID)
+                    For Each p In perms
+                        If p IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(p.FormName) AndAlso Not _rolePermissionsCache.ContainsKey(p.FormName) Then
+                            _rolePermissionsCache.Add(p.FormName, p)
+                            If p.FormName.StartsWith("Report_", StringComparison.OrdinalIgnoreCase) Then
+                                _hasExplicitReportPerms = True
+                            End If
+                        End If
+                    Next
+                End If
+            Catch
+            End Try
+
+            _reportNavItemsView?.Refresh()
+            OnPropertyChanged(NameOf(ReportsCountSubtitle))
+            OnPropertyChanged(NameOf(CanShowExportButtons))
+            EnsureSelectedReportAllowed()
+        End Sub
+
+        Public Function CanViewReportTab(tabIndex As Integer) As Boolean
+            If Services.Session.CurrentUser Is Nothing Then Return True
+            Dim parentPerm As RolePermission = Nothing
+            _rolePermissionsCache.TryGetValue("Reports", parentPerm)
+
+            If _hasExplicitReportPerms Then
+                Dim def = Helpers.PermissionCatalog.GetReportByTabIndex(tabIndex)
+                If def IsNot Nothing Then
+                    Dim repPerm As RolePermission = Nothing
+                    If _rolePermissionsCache.TryGetValue(def.FormName, repPerm) Then
+                        Return repPerm.CanView
+                    End If
+                    Return False
+                End If
+            End If
+
+            Return (parentPerm Is Nothing OrElse parentPerm.CanView)
+        End Function
+
+        Public Function CanPrintReportTab(tabIndex As Integer) As Boolean
+            If Not CanViewReportTab(tabIndex) Then Return False
+            If Services.Session.CurrentUser Is Nothing Then Return True
+            Dim parentPerm As RolePermission = Nothing
+            _rolePermissionsCache.TryGetValue("Reports", parentPerm)
+
+            If _hasExplicitReportPerms Then
+                Dim def = Helpers.PermissionCatalog.GetReportByTabIndex(tabIndex)
+                If def IsNot Nothing Then
+                    Dim repPerm As RolePermission = Nothing
+                    If _rolePermissionsCache.TryGetValue(def.FormName, repPerm) Then
+                        Return repPerm.CanPrint
+                    End If
+                    Return False
+                End If
+            End If
+
+            Return (parentPerm Is Nothing OrElse parentPerm.CanPrint)
+        End Function
+
+        Public ReadOnly Property CanShowExportButtons As Boolean
+            Get
+                Return SelectedReportTab >= 0 AndAlso CanPrintReportTab(SelectedReportTab)
+            End Get
+        End Property
+
+        Private Sub EnsureSelectedReportAllowed()
+            If _allReportNavItems.Count = 0 Then Return
+            If _selectedReportTab >= 0 AndAlso CanViewReportTab(_selectedReportTab) Then
+                Dim currDef = _allReportNavItems.FirstOrDefault(Function(n) n.TabIndex = _selectedReportTab)
+                If currDef Is Nothing OrElse Not currDef.RequiresTempOrder OrElse IsTempOrderEnabled Then
+                    Return
+                End If
+            End If
+
+            Dim firstAllowed = _allReportNavItems.FirstOrDefault(Function(n) (Not n.RequiresTempOrder OrElse IsTempOrderEnabled) AndAlso CanViewReportTab(n.TabIndex))
+            If firstAllowed IsNot Nothing Then
+                SelectedReportTab = firstAllowed.TabIndex
+            Else
+                _selectedReportTab = -1
+                OnPropertyChanged(NameOf(SelectedReportTab))
+                OnPropertyChanged(NameOf(CanShowExportButtons))
+                ExecuteLoadReport(Nothing)
+            End If
+        End Sub
 
         Private ReadOnly _allReportNavItems As New ObservableCollection(Of ReportNavItem)()
         Private _reportNavItemsView As ICollectionView
@@ -208,47 +313,15 @@ Namespace ViewModels
         Private Sub InitializeReportNavigation()
             _allReportNavItems.Clear()
 
-            ' 1. المبيعات والأرباح
-            Const catSales As String = "📈 المبيعات والأرباح"
-            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 2, .DisplayText = "📅 المبيعات اليومية / الشهرية", .Category = catSales, .CategoryAccent = "#2563EB"})
-            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 14, .DisplayText = "🏬 مبيعات الفروع والمخازن", .Category = catSales, .CategoryAccent = "#2563EB"})
-            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 0, .DisplayText = "📦 أرباح الأصناف والمنتجات", .Category = catSales, .CategoryAccent = "#2563EB"})
-            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 1, .DisplayText = "🧾 أرباح الفواتير التفصيلي", .Category = catSales, .CategoryAccent = "#2563EB"})
-            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 9, .DisplayText = "📜 عروض الأسعار", .Category = catSales, .CategoryAccent = "#2563EB"})
-
-            ' 2. العملاء والربحية
-            Const catCust As String = "👥 العملاء والربحية"
-            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 3, .DisplayText = "🏆 مبيعات العملاء - أقوى شركاء", .Category = catCust, .CategoryAccent = "#7C3AED"})
-            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 10, .DisplayText = "📊 ملخص ربحية العملاء", .Category = catCust, .CategoryAccent = "#7C3AED"})
-            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 11, .DisplayText = "📑 تفاصيل أرباح فواتير العميل", .Category = catCust, .CategoryAccent = "#7C3AED"})
-            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 12, .DisplayText = "🛒 ربحية أصناف العميل", .Category = catCust, .CategoryAccent = "#7C3AED"})
-
-            ' 3. المشتريات والتكلفة
-            Const catPurch As String = "🛒 المشتريات والتكلفة"
-            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 15, .DisplayText = "📥 تقرير فواتير المشتريات", .Category = catPurch, .CategoryAccent = "#0284C7"})
-            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 19, .DisplayText = "🛒 مشتريات الخام والعادية (تفصيلي)", .Category = catPurch, .CategoryAccent = "#0284C7"})
-            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 20, .DisplayText = "📦 مشتريات الخام والعادية (مجمع)", .Category = catPurch, .CategoryAccent = "#0284C7"})
-
-            ' 4. المخازن والتحويلات والتوالف
-            Const catInv As String = "🏭 المخازن والتحويلات"
-            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 5, .DisplayText = "🏢 جرد وتقييم المخزون", .Category = catInv, .CategoryAccent = "#0F766E"})
-            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 7, .DisplayText = "🔄 حركة صنف في مستودع", .Category = catInv, .CategoryAccent = "#0F766E"})
-            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 23, .DisplayText = "🧪 استهلاك ومشاركة الخام بالوصفات", .Category = catInv, .CategoryAccent = "#0F766E"})
-            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 21, .DisplayText = "🚚 سندات التحويلات المخزنية", .Category = catInv, .CategoryAccent = "#0F766E"})
-            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 22, .DisplayText = "📊 التحويلات المخزنية (مجمع بالأصناف)", .Category = catInv, .CategoryAccent = "#0F766E"})
-            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 6, .DisplayText = "🕸️ الأصناف الراكدة", .Category = catInv, .CategoryAccent = "#0F766E"})
-            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 13, .DisplayText = "🗑️ تقرير الهالك والتوالف", .Category = catInv, .CategoryAccent = "#0F766E"})
-
-            ' 5. المالية والذمم والمصروفات
-            Const catFin As String = "💰 المالية والذمم"
-            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 4, .DisplayText = "⏳ أعمار الديون - فواتير متأخرة", .Category = catFin, .CategoryAccent = "#D97706"})
-            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 16, .DisplayText = "⏳ أعمار ديون العملاء (القيود)", .Category = catFin, .CategoryAccent = "#D97706"})
-            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 8, .DisplayText = "💸 تحليل المصروفات", .Category = catFin, .CategoryAccent = "#D97706"})
-
-            ' 6. طلبات التوصيل
-            Const catDel As String = "🚚 طلبات التوصيل"
-            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 17, .DisplayText = "🚚 طلبات التوصيل (تاريخ التوصيل)", .Category = catDel, .CategoryAccent = "#059669", .RequiresTempOrder = True})
-            _allReportNavItems.Add(New ReportNavItem With {.TabIndex = 18, .DisplayText = "📦 طلبات التوصيل (تاريخ الطلب)", .Category = catDel, .CategoryAccent = "#059669", .RequiresTempOrder = True})
+            For Each rep In Helpers.PermissionCatalog.GetAllReports()
+                _allReportNavItems.Add(New ReportNavItem With {
+                    .TabIndex = rep.TabIndex,
+                    .DisplayText = rep.DisplayName,
+                    .Category = rep.Category,
+                    .CategoryAccent = rep.CategoryAccent,
+                    .RequiresTempOrder = rep.RequiresTempOrder
+                })
+            Next
 
             _reportNavItemsView = CollectionViewSource.GetDefaultView(_allReportNavItems)
             _reportNavItemsView.GroupDescriptions.Clear()
@@ -257,6 +330,7 @@ Namespace ViewModels
                                              Dim nav = TryCast(obj, ReportNavItem)
                                              If nav Is Nothing Then Return False
                                              If nav.RequiresTempOrder AndAlso Not IsTempOrderEnabled Then Return False
+                                             If Not CanViewReportTab(nav.TabIndex) Then Return False
                                              If String.IsNullOrWhiteSpace(_sidebarSearchText) Then Return True
                                              Dim q = _sidebarSearchText.Trim().ToLower()
                                              Return nav.DisplayText.ToLower().Contains(q) OrElse nav.Category.ToLower().Contains(q)
@@ -412,6 +486,7 @@ Namespace ViewModels
                     OnPropertyChanged(NameOf(IsJournalDebtAgingTabSelected))
                     OnPropertyChanged(NameOf(IsStandardReportTableVisible))
                     OnPropertyChanged(NameOf(CanShowColumnPickerButton))
+                    OnPropertyChanged(NameOf(CanShowExportButtons))
                     If SelectedReportTab = 16 Then
                         IsColumnPickerOpen = False
                     End If
@@ -453,7 +528,7 @@ Namespace ViewModels
 
         Public ReadOnly Property ShowWarehouseFilter As Boolean
             Get
-                Return SelectedReportTab = 0 OrElse SelectedReportTab = 5 OrElse SelectedReportTab = 7 OrElse SelectedReportTab = 13 OrElse SelectedReportTab = 14 OrElse SelectedReportTab = 15 OrElse SelectedReportTab = 17 OrElse SelectedReportTab = 18 OrElse SelectedReportTab = 19 OrElse SelectedReportTab = 20 OrElse SelectedReportTab = 21 OrElse SelectedReportTab = 22 OrElse SelectedReportTab = 23
+                Return SelectedReportTab = 0 OrElse SelectedReportTab = 1 OrElse SelectedReportTab = 5 OrElse SelectedReportTab = 7 OrElse SelectedReportTab = 13 OrElse SelectedReportTab = 14 OrElse SelectedReportTab = 15 OrElse SelectedReportTab = 17 OrElse SelectedReportTab = 18 OrElse SelectedReportTab = 19 OrElse SelectedReportTab = 20 OrElse SelectedReportTab = 21 OrElse SelectedReportTab = 22 OrElse SelectedReportTab = 23
             End Get
         End Property
 
@@ -1223,6 +1298,16 @@ Namespace ViewModels
                 _allReportData.Clear()
                 _reportPage = 0
 
+                If SelectedReportTab < 0 OrElse Not CanViewReportTab(SelectedReportTab) Then
+                    CurrentReportTitle = "🔒 لا توجد تقارير مفعّلة ضمن صلاحيات هذا الحساب"
+                    CurrentReportSubtitle = "يرجى مراجعة مسؤول النظام لتفعيل صلاحية العرض للتقارير المطلوبة."
+                    CurrentReportHeaders.Clear()
+                    CurrentReportRows.Clear()
+                    SummaryMetrics.Clear()
+                    OnPropertyChanged(NameOf(HasReportRows))
+                    Return
+                End If
+
                 Select Case SelectedReportTab
                     Case 0 ' أرباح المنتجات
                         CurrentReportTitle = "📦 تقرير أرباح الأصناف والمنتجات"
@@ -1242,8 +1327,13 @@ Namespace ViewModels
 
                     Case 1 ' أرباح الفواتير
                         CurrentReportTitle = "🧾 تقرير أرباح الفواتير التفصيلي"
-                        CurrentReportSubtitle = $"تحليل صافي المبيعات والتكلفة والربح لكل فاتورة من {SelectedStartDate:yyyy/MM/dd} إلى {SelectedEndDate:yyyy/MM/dd}"
-                        Dim data = _reportService.GetInvoiceProfits(SelectedStartDate, SelectedEndDate)
+                        Dim invWhLabel As String = "جميع الفروع والمخازن"
+                        If SelectedWarehouseID > 0 Then
+                            Dim foundInvWh = _allWarehouses.FirstOrDefault(Function(w) w.WarehouseID = SelectedWarehouseID)
+                            If foundInvWh IsNot Nothing Then invWhLabel = foundInvWh.WarehouseName
+                        End If
+                        CurrentReportSubtitle = $"المخزن: {invWhLabel} | تحليل صافي المبيعات والتكلفة والربح لكل فاتورة من {SelectedStartDate:yyyy/MM/dd} إلى {SelectedEndDate:yyyy/MM/dd}"
+                        Dim data = _reportService.GetInvoiceProfits(SelectedStartDate, SelectedEndDate, SelectedWarehouseID)
                         TotalNetProfit = 0
                         For Each item In data
                             _allReportData.Add(item)
@@ -1773,8 +1863,9 @@ Namespace ViewModels
                 Case 1 ' أرباح الفواتير
                     AddHeader("رقم الفاتورة", 0.9)
                     AddHeader("التاريخ", 1.2)
-                    AddHeader("العميل", 1.8)
-                    AddHeader("الكاشير", 1.2)
+                    AddHeader("العميل", 1.7)
+                    AddHeader("المخزن", 1.2)
+                    AddHeader("الكاشير", 1.1)
                     AddHeader("الإجمالي", 1.0)
                     AddHeader("الخصم", 0.9)
                     AddHeader("الصافي", 1.1)
@@ -1783,11 +1874,13 @@ Namespace ViewModels
 
                     Dim idx As Integer = 1
                     For Each item In _allReportData.OfType(Of ReportInvoiceProfit)()
-                        Dim row As New ReportRowItem() With {.RowNumber = idx, .IsEvenRow = (idx Mod 2 = 0), .RawItem = item, .SearchableText = $"{item.InvID} {item.CustomerName} {item.CashierName} {item.InvDate:yyyy/MM/dd}"}
+                        Dim whDisplay = If(String.IsNullOrWhiteSpace(item.WarehouseName), "غير محدد", item.WarehouseName)
+                        Dim row As New ReportRowItem() With {.RowNumber = idx, .IsEvenRow = (idx Mod 2 = 0), .RawItem = item, .SearchableText = $"{item.InvID} {item.CustomerName} {whDisplay} {item.CashierName} {item.InvDate:yyyy/MM/dd}"}
                         row.Cells.Add(CreateBadgeCell($"#{item.InvID}", 0.9, "#1E40AF", "#DBEAFE", "#BFDBFE"))
                         row.Cells.Add(CreateCell(item.InvDate.ToString("yyyy/MM/dd HH:mm"), 1.2, "#475569"))
-                        row.Cells.Add(CreateCell(item.CustomerName, 1.8, "#0F172A", True))
-                        row.Cells.Add(CreateCell(item.CashierName, 1.2, "#475569"))
+                        row.Cells.Add(CreateCell(item.CustomerName, 1.7, "#0F172A", True))
+                        row.Cells.Add(CreateCell(whDisplay, 1.2, "#0F766E", True))
+                        row.Cells.Add(CreateCell(item.CashierName, 1.1, "#475569"))
                         row.Cells.Add(CreateCell(item.TotalAmount.ToString("N2"), 1.0, "#334155"))
                         row.Cells.Add(CreateCell(item.Discount.ToString("N2"), 0.9, "#E11D48"))
                         row.Cells.Add(CreateCell(item.NetAmount.ToString("N2"), 1.1, "#0284C7", True))

@@ -26,6 +26,8 @@ Namespace Models
         Public Property InvDate As DateTime
         Public Property CustomerName As String
         Public Property CashierName As String = "-"
+        Public Property WarehouseID As Integer
+        Public Property WarehouseName As String = "غير محدد"
         Public Property GrossTotal As Decimal
         Public Property Discount As Decimal
         Public Property NetAmount As Decimal

@@ -193,6 +193,14 @@
       <DependentUpon>ReportColumnSelectorControl.xaml</DependentUpon>
       <SubType>Code</SubType>
     </Compile>
+    <Page Include="Controls\PermissionTreeControl.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Compile Include="Controls\PermissionTreeControl.xaml.vb">
+      <DependentUpon>PermissionTreeControl.xaml</DependentUpon>
+      <SubType>Code</SubType>
+    </Compile>
     <Page Include="MainWindow.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
@@ -564,6 +572,8 @@
     </Compile>
     <Compile Include="Models\InventoryCostingSettings.vb" />
     <Compile Include="Models\InventoryMaintenanceModels.vb" />
+    <Compile Include="Models\PermissionTreeModels.vb" />
+    <Compile Include="Helpers\PermissionCatalog.vb" />
     <Compile Include="ViewModels\InventoryCostingSettingsViewModel.vb" />
     <Compile Include="ViewModels\InventoryMaintenanceViewModel.vb" />
     <Compile Include="Controls\DynamicFieldEditorControl.xaml.vb">

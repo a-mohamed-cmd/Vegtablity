@@ -172,9 +172,21 @@ Namespace ViewModels
             End Get
         End Property
 
+        Private _canCopyWarehouseTransfer As Boolean = False
+
         Public ReadOnly Property CanShowAddButton As Boolean
             Get
                 Return CurrentPermissions Is Nothing OrElse CurrentPermissions.CanAdd
+            End Get
+        End Property
+
+        Public ReadOnly Property CanShowCopyButton As Boolean
+            Get
+                Return _canCopyWarehouseTransfer AndAlso
+                       CurrentTransfer IsNot Nothing AndAlso
+                       CurrentTransfer.TransferID > 0 AndAlso
+                       Not CurrentTransfer.IsCancelled AndAlso
+                       Not _isSaving
             End Get
         End Property
 
@@ -236,6 +248,7 @@ Namespace ViewModels
         End Function
 
         Public Property NewCommand As ICommand
+        Public Property CopyTransferCommand As ICommand
         Public Property AddItemCommand As ICommand
         Public Property RemoveItemCommand As ICommand
         Public Property SaveCommand As ICommand
@@ -254,6 +267,7 @@ Namespace ViewModels
         Public Sub New()
             InitializeInvoiceDetailsBase()
             NewCommand = New RelayCommand(AddressOf ExecuteNew, Function(o) CurrentPermissions Is Nothing OrElse CurrentPermissions.CanAdd)
+            CopyTransferCommand = New RelayCommand(AddressOf ExecuteCopyTransfer, AddressOf CanExecuteCopyTransfer)
             AddItemCommand = New RelayCommand(AddressOf ExecuteAddItem, Function(o) IsEditAllowed)
             RemoveItemCommand = New RelayCommand(AddressOf ExecuteRemoveItem, Function(o) IsEditAllowed)
             SaveCommand = New RelayCommand(AddressOf ExecuteSaveDraft, AddressOf CanExecuteSaveDraft)
@@ -271,6 +285,18 @@ Namespace ViewModels
             If CurrentPermissions Is Nothing Then
                 CurrentPermissions = New RolePermission With {.CanView = True, .CanAdd = True, .CanEdit = True, .CanDelete = True, .CanPrint = True}
             End If
+            Try
+                Dim compInfo = New SettingsService().GetCompanyInfo()
+                Dim isCopyEnabled = (compInfo IsNot Nothing AndAlso compInfo.EnableTransferCopy)
+                If Session.CurrentUser IsNot Nothing Then
+                    Dim copyPerm = _permissionService.GetPermissionsForForm(Session.CurrentUser.RoleID, "WarehouseTransfersCopy")
+                    _canCopyWarehouseTransfer = PermissionService.CanCopyDocument(isCopyEnabled, copyPerm, CurrentPermissions)
+                Else
+                    _canCopyWarehouseTransfer = False
+                End If
+            Catch
+                _canCopyWarehouseTransfer = False
+            End Try
             LoadReferenceData()
             ExecuteNew(Nothing)
         End Sub
@@ -281,6 +307,7 @@ Namespace ViewModels
             OnPropertyChanged(NameOf(IsEditAllowed))
             OnPropertyChanged(NameOf(IsTransferLocked))
             OnPropertyChanged(NameOf(CanShowAddButton))
+            OnPropertyChanged(NameOf(CanShowCopyButton))
             OnPropertyChanged(NameOf(CanShowSaveButton))
             OnPropertyChanged(NameOf(CanShowPostButton))
             OnPropertyChanged(NameOf(CanShowUnpostButton))
@@ -765,6 +792,54 @@ Namespace ViewModels
             If CurrentTransfer Is Nothing Then Return
             RecalculateTotals()
             WarehouseTransferPrinter.PrintTransfer(CurrentTransfer, _allInvoiceDetails)
+        End Sub
+
+        Private Function CanExecuteCopyTransfer(obj As Object) As Boolean
+            Return CanShowCopyButton
+        End Function
+
+        Private Sub ExecuteCopyTransfer(obj As Object)
+            CopyCurrentTransferAsNew()
+        End Sub
+
+        ''' <summary>تحويل سند التحويل المفتوح في الذاكرة إلى سند تحويل جديد دون المساس بالسند الأصلي.</summary>
+        Public Sub CopyCurrentTransferAsNew()
+            If Not CanShowCopyButton Then
+                Errors.SnapMessageService.ShowWarning("ميزة نسخ سندات التحويلات المخزنية غير مفعّلة في الإعدادات أو ليست ضمن صلاحياتك.")
+                Return
+            End If
+
+            Dim sourceTransferId = CurrentTransfer.TransferID
+            CurrentTransfer.TransferID = 0
+            CurrentTransfer.IsPosted = False
+            CurrentTransfer.IsCancelled = False
+            CurrentTransfer.ArchiveID = 0
+            CurrentTransfer.CancelledAt = Nothing
+            CurrentTransfer.CancelledByUserName = String.Empty
+            CurrentTransfer.PostedBy = Nothing
+            CurrentTransfer.PostedAt = Nothing
+            CurrentTransfer.TransferDate = DateTime.Now
+            CurrentTransfer.CreatedAt = DateTime.Now
+            CurrentTransfer.ShiftID = Nothing
+            CurrentTransfer.DeviceName = SafeMachineName()
+            CurrentTransfer.ClientRequestId = Guid.NewGuid().ToString("N")
+            If Session.CurrentUser IsNot Nothing Then
+                CurrentTransfer.UserID = Session.CurrentUser.UserID
+                CurrentTransfer.UserName = Session.CurrentUser.Username
+            End If
+            CurrentTransfer.Notes = BuildCopiedDocumentNotes($"منسوخ من سند تحويل رقم #{sourceTransferId}", CurrentTransfer.Notes)
+
+            For Each d In _allInvoiceDetails
+                d.DetID = 0
+                d.InvID = 0
+            Next
+
+            TransferDateText = CurrentTransfer.TransferDate.ToString("dd/MM/yyyy")
+            UpdateDetailsPagination()
+            RecalculateTotals()
+            RaiseAllTransferStateProperties()
+            RaiseEvent TransferLoaded()
+            Errors.SnapMessageService.ShowSuccess($"تم تجهيز نسخة جديدة من سند التحويل رقم #{sourceTransferId} — راجع البيانات ثم اضغط حفظ.")
         End Sub
 
         Public Sub LoadTransferById(transferID As Integer)

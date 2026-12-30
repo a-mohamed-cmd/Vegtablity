@@ -62,9 +62,10 @@ Namespace Services
                          ToList()
         End Function
 
-        Public Function GetReplacementIngredientOptions(Optional excludeProductId As Integer = 0) As List(Of MaintenanceProductOption)
+        Public Function GetReplacementIngredientOptions(Optional excludeProductId As Integer = 0, Optional warehouseId As Integer? = Nothing) As List(Of MaintenanceProductOption)
             ' Reuse SP_PRODUCT_GETFORRECIPEINGREDIENTS with IncludeManufactured = True to allow raw/regular/intermediate ingredients
-            Dim items = _productService.GetProductsForRecipeIngredients(warehouseID:=Nothing, includeManufactured:=True)
+            Dim resolvedWhId = If(warehouseId.HasValue AndAlso warehouseId.Value > 0, warehouseId.Value, CType(Nothing, Integer?))
+            Dim items = _productService.GetProductsForRecipeIngredients(warehouseID:=resolvedWhId, includeManufactured:=True)
             If items Is Nothing Then Return New List(Of MaintenanceProductOption)()
             Return items.Where(Function(p) p IsNot Nothing AndAlso p.IsActive AndAlso p.ProductID <> excludeProductId).
                          Select(Function(p) New MaintenanceProductOption With {
@@ -73,7 +74,8 @@ Namespace Services
                              .Barcode = p.Barcode,
                              .ProductType = p.ProductType,
                              .UnitName = p.UnitName,
-                             .PurchasePrice = p.PurchasePrice
+                             .PurchasePrice = p.PurchasePrice,
+                             .AvgCostPrice = p.PurchasePrice
                          }).
                          OrderBy(Function(x) x.ProductName).
                          ToList()
@@ -82,18 +84,37 @@ Namespace Services
         Public Function GetUnassignedRawAndRegular(includeExcluded As Boolean,
                                                    productTypeFilter As Integer,
                                                    warehouseId As Integer,
-                                                   Optional searchText As String = Nothing) As List(Of UnassignedIngredientItem)
+                                                   Optional searchText As String = Nothing,
+                                                   Optional onlyWithStock As Boolean = True) As List(Of UnassignedIngredientItem)
             Using conn As IDbConnection = _dbHelper.GetConnection()
                 Dim p As New DynamicParameters()
                 p.Add("@IncludeExcluded", includeExcluded)
                 p.Add("@ProductTypeFilter", productTypeFilter)
                 p.Add("@WarehouseID", warehouseId)
                 p.Add("@SearchText", If(String.IsNullOrWhiteSpace(searchText), Nothing, searchText.Trim()))
+                p.Add("@OnlyWithStock", onlyWithStock)
 
-                Return conn.Query(Of UnassignedIngredientItem)(
-                    Helpers.StoredProcedures.SP_MAINT_GET_UNASSIGNED,
-                    p,
-                    commandType:=CommandType.StoredProcedure).AsList()
+                Try
+                    Return conn.Query(Of UnassignedIngredientItem)(
+                        Helpers.StoredProcedures.SP_MAINT_GET_UNASSIGNED,
+                        p,
+                        commandType:=CommandType.StoredProcedure).AsList()
+                Catch ex As Global.System.Data.SqlClient.SqlException When ex.Number = 8145
+                    Dim fallback As New DynamicParameters()
+                    fallback.Add("@IncludeExcluded", includeExcluded)
+                    fallback.Add("@ProductTypeFilter", productTypeFilter)
+                    fallback.Add("@WarehouseID", warehouseId)
+                    fallback.Add("@SearchText", If(String.IsNullOrWhiteSpace(searchText), Nothing, searchText.Trim()))
+
+                    Dim rows = conn.Query(Of UnassignedIngredientItem)(
+                        Helpers.StoredProcedures.SP_MAINT_GET_UNASSIGNED,
+                        fallback,
+                        commandType:=CommandType.StoredProcedure).AsList()
+                    If onlyWithStock Then
+                        Return rows.Where(Function(r) r IsNot Nothing AndAlso r.CurrentStock <> 0D).ToList()
+                    End If
+                    Return rows
+                End Try
             End Using
         End Function
 
@@ -236,6 +257,56 @@ Namespace Services
                     p,
                     commandType:=CommandType.StoredProcedure)
 
+                Return If(result, New IngredientSwapExecuteResult())
+            End Using
+        End Function
+
+        Public Function GetIngredientCostContext(productId As Integer,
+                                                 Optional warehouseId As Integer = 0,
+                                                 Optional useStockTakeMode As Boolean = False) As IngredientCostContextResult
+            If productId <= 0 Then Return New IngredientCostContextResult()
+
+            Using conn As IDbConnection = _dbHelper.GetConnection()
+                Dim p As New DynamicParameters()
+                p.Add("@ProductID", productId)
+                p.Add("@WarehouseID", If(warehouseId > 0, warehouseId, 0))
+                p.Add("@UseStockTakeMode", useStockTakeMode)
+
+                Try
+                    Dim res = conn.QueryFirstOrDefault(Of IngredientCostContextResult)(
+                        Helpers.StoredProcedures.SP_MAINT_GET_INGREDIENT_COST_CONTEXT,
+                        p,
+                        commandType:=CommandType.StoredProcedure)
+                    Return If(res, New IngredientCostContextResult With {.ProductID = productId})
+                Catch ex As Global.System.Data.SqlClient.SqlException When ex.Number = 2812
+                    Return New IngredientCostContextResult With {.ProductID = productId, .CostPolicyArabic = "متوسط التكلفة"}
+                End Try
+            End Using
+        End Function
+
+        Public Function ExecuteStockTakeSwapOnly(oldProductId As Integer,
+                                                 newProductId As Integer,
+                                                 warehouseId As Integer,
+                                                 conversionRatio As Decimal) As IngredientSwapExecuteResult
+            If warehouseId <= 0 Then
+                Throw New ArgumentException("يرجى تحديد مخزن محدد لإنشاء بطاقة الجرد.")
+            End If
+
+            Dim identity = GetAuditIdentity()
+            Using conn As IDbConnection = _dbHelper.GetConnection()
+                Dim p As New DynamicParameters()
+                p.Add("@OldProductID", oldProductId)
+                p.Add("@NewProductID", newProductId)
+                p.Add("@WarehouseID", warehouseId)
+                p.Add("@ConversionRatio", If(conversionRatio <= 0D, 1D, conversionRatio))
+                p.Add("@UserID", identity.UserId)
+                p.Add("@UserName", identity.UserName)
+                p.Add("@DeviceName", identity.DeviceName)
+
+                Dim result = conn.QueryFirstOrDefault(Of IngredientSwapExecuteResult)(
+                    Helpers.StoredProcedures.SP_MAINT_EXECUTE_STOCKTAKE_ONLY,
+                    p,
+                    commandType:=CommandType.StoredProcedure)
                 Return If(result, New IngredientSwapExecuteResult())
             End Using
         End Function

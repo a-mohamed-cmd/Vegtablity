@@ -67,6 +67,44 @@ Namespace Services
             End Using
         End Sub
 
+        ''' <summary>
+        ''' حفظ كافة صلاحيات الدور دفعة واحدة عبر JSON مع احتياطي للتوافق مع النسخ الأقدم.
+        ''' </summary>
+        Public Sub SavePermissionsBatch(roleID As Integer, perms As IEnumerable(Of RolePermission))
+            Dim list = If(perms, Enumerable.Empty(Of RolePermission)()).
+                       Where(Function(p) p IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(p.FormName)).
+                       ToList()
+            If roleID <= 0 OrElse list.Count = 0 Then Return
+
+            Dim payload = list.Select(Function(p) New With {
+                .FormName = p.FormName,
+                .CanView = p.CanView,
+                .CanAdd = p.CanAdd,
+                .CanEdit = p.CanEdit,
+                .CanDelete = p.CanDelete,
+                .CanPrint = p.CanPrint
+            }).ToList()
+
+            Dim json = New Global.System.Web.Script.Serialization.JavaScriptSerializer() With {.MaxJsonLength = Integer.MaxValue}.Serialize(payload)
+
+            Try
+                Using conn As IDbConnection = _dbHelper.GetConnection()
+                    Dim dp As New DynamicParameters()
+                    dp.Add("@RoleID", roleID)
+                    dp.Add("@PermissionsJson", json)
+                    conn.Execute(
+                        Helpers.StoredProcedures.SP_PERMISSION_SAVE_BATCH,
+                        dp,
+                        commandType:=CommandType.StoredProcedure)
+                End Using
+            Catch ex As Global.System.Data.SqlClient.SqlException When ex.Number = 2812
+                For Each perm In list
+                    perm.RoleID = roleID
+                    SavePermission(perm)
+                Next
+            End Try
+        End Sub
+
         Public Sub DeletePermission(permID As Integer)
             Using conn As IDbConnection = _dbHelper.GetConnection()
                 conn.Execute(

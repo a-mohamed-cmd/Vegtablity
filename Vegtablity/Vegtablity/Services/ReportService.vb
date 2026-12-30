@@ -44,14 +44,26 @@ Namespace Services
         End Function
 
         ' 2. Invoice Profits
-        Public Function GetInvoiceProfits(startDate As DateTime, endDate As DateTime) As List(Of ReportInvoiceProfit)
+        Public Function GetInvoiceProfits(startDate As DateTime, endDate As DateTime, Optional warehouseId As Integer = 0) As List(Of ReportInvoiceProfit)
             Try
                 Using conn As IDbConnection = _dbHelper.GetConnection()
-                    Return conn.Query(Of ReportInvoiceProfit)(
-                        StoredProcedures.SP_REPORT_INVOICEPROFITS,
-                        New With {.StartDate = startDate, .EndDate = endDate},
-                        commandType:=CommandType.StoredProcedure
-                    ).AsList()
+                    Try
+                        Return conn.Query(Of ReportInvoiceProfit)(
+                            StoredProcedures.SP_REPORT_INVOICEPROFITS,
+                            New With {.StartDate = startDate, .EndDate = endDate, .WarehouseID = warehouseId},
+                            commandType:=CommandType.StoredProcedure
+                        ).AsList()
+                    Catch exSql As Global.System.Data.SqlClient.SqlException When exSql.Number = 8145
+                        Dim rows = conn.Query(Of ReportInvoiceProfit)(
+                            StoredProcedures.SP_REPORT_INVOICEPROFITS,
+                            New With {.StartDate = startDate, .EndDate = endDate},
+                            commandType:=CommandType.StoredProcedure
+                        ).AsList()
+                        If warehouseId > 0 Then
+                            Return rows.Where(Function(r) r.WarehouseID = warehouseId).ToList()
+                        End If
+                        Return rows
+                    End Try
                 End Using
             Catch ex As Exception
                 Throw New Exception("Error loading invoice profits report: " & ex.Message, ex)

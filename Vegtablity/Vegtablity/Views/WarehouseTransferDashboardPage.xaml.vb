@@ -33,6 +33,9 @@ Namespace Views
             RemoveHandler VM.RequestOpenCancelledTransfer, AddressOf OnRequestOpenCancelledTransfer
             AddHandler VM.RequestOpenCancelledTransfer, AddressOf OnRequestOpenCancelledTransfer
 
+            RemoveHandler VM.RequestCopyTransfer, AddressOf OnRequestCopyTransfer
+            AddHandler VM.RequestCopyTransfer, AddressOf OnRequestCopyTransfer
+
             RemoveHandler VM.RequestNewTransfer, AddressOf OnRequestNewTransfer
             AddHandler VM.RequestNewTransfer, AddressOf OnRequestNewTransfer
 
@@ -69,6 +72,18 @@ Namespace Views
             Dim page As New WarehouseTransferPage()
             Dim transferVm = TryCast(page.DataContext, WarehouseTransferViewModel)
             transferVm?.LoadCancelledTransfer(archiveID, originalTransferID)
+            parent.NavigateTo(page, keepCurrentInStack:=True)
+        End Sub
+
+        Private Sub OnRequestCopyTransfer(transferID As Integer)
+            Dim parent = TryCast(Window.GetWindow(Me), DashboardWindow)
+            If parent Is Nothing Then Return
+            Dim page As New WarehouseTransferPage()
+            Dim transferVm = TryCast(page.DataContext, WarehouseTransferViewModel)
+            If transferVm IsNot Nothing Then
+                transferVm.LoadTransferById(transferID)
+                transferVm.CopyCurrentTransferAsNew()
+            End If
             parent.NavigateTo(page, keepCurrentInStack:=True)
         End Sub
 
@@ -167,6 +182,10 @@ Namespace Views
 
         Private Sub OpenTransferBtn_Click(sender As Object, e As RoutedEventArgs)
             ExecuteRowCommand(sender, VM?.OpenTransferCommand)
+        End Sub
+
+        Private Sub CopyTransferBtn_Click(sender As Object, e As RoutedEventArgs)
+            ExecuteRowCommand(sender, VM?.CopyTransferCommand)
         End Sub
 
         Private Sub PostTransferBtn_Click(sender As Object, e As RoutedEventArgs)

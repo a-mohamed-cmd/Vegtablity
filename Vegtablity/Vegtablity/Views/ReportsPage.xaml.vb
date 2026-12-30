@@ -22,6 +22,7 @@ Namespace Views
             Dim vm = TryCast(Me.DataContext, ReportsViewModel)
             If vm IsNot Nothing Then
                 vm.RefreshTempOrderVisibility()
+                vm.RefreshReportPermissions()
                 RemoveHandler vm.ReportLoaded, AddressOf OnReportLoaded
                 AddHandler vm.ReportLoaded, AddressOf OnReportLoaded
                 RemoveHandler vm.ColumnsChanged, AddressOf OnColumnsChanged
@@ -229,7 +230,10 @@ Namespace Views
         ' ===================================================
         Private Sub BtnExportCsv_Click(sender As Object, e As RoutedEventArgs)
             Dim vm = TryCast(Me.DataContext, ReportsViewModel)
-            If vm Is Nothing Then Return
+            If vm Is Nothing OrElse Not vm.CanShowExportButtons Then
+                Helpers.SnackbarService.ShowWarning("ليس لديك صلاحية طباعة أو تصدير هذا التقرير.")
+                Return
+            End If
             If vm.IsJournalDebtAgingTabSelected Then
                 vm.JournalDebtAgingVM.ExportToExcel(vm.CurrentReportTitle, vm.SummaryMetrics)
                 Return
@@ -239,7 +243,10 @@ Namespace Views
 
         Private Sub BtnExportPdf_Click(sender As Object, e As RoutedEventArgs)
             Dim vm = TryCast(Me.DataContext, ReportsViewModel)
-            If vm Is Nothing Then Return
+            If vm Is Nothing OrElse Not vm.CanShowExportButtons Then
+                Helpers.SnackbarService.ShowWarning("ليس لديك صلاحية طباعة أو تصدير هذا التقرير.")
+                Return
+            End If
             If vm.IsJournalDebtAgingTabSelected Then
                 vm.JournalDebtAgingVM.ExportToPdf(vm.CurrentReportTitle, vm.SummaryMetrics)
                 Return

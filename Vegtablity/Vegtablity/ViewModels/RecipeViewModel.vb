@@ -34,6 +34,9 @@ Namespace ViewModels
         Private _isLoadingRecipeDetails As Boolean = False
         Private _allProducts As New List(Of Product)()
         Private ReadOnly _recipeNavigationStack As New Stack(Of RecipeParentNavState)()
+        Private ReadOnly _recipeSearchDebounceTimer As New System.Windows.Threading.DispatcherTimer() With {
+            .Interval = TimeSpan.FromMilliseconds(260)
+        }
 
         Public Property Warehouses As ObservableCollection(Of Warehouse)
         Public Property FilteredWarehouses As New ObservableCollection(Of Warehouse)()
@@ -95,7 +98,7 @@ Namespace ViewModels
                 Dim nextVal = If(value, String.Empty)
                 If SetProperty(_recipeSearchText, nextVal) Then
                     OnPropertyChanged(NameOf(HasRecipeSearch))
-                    FilterRecipes()
+                    ScheduleServerRecipeSearch(immediate:=String.IsNullOrWhiteSpace(nextVal))
                 End If
             End Set
         End Property
@@ -742,6 +745,7 @@ Namespace ViewModels
             ExportCsvCommand = New RelayCommand(AddressOf ExecuteExportCsv, AddressOf CanExportRecipe)
             PrintCardCommand = New RelayCommand(AddressOf ExecutePrintCard, AddressOf CanExecutePrintCard)
             ClearRecipeSearchCommand = New RelayCommand(Sub(o) RecipeSearchText = String.Empty, Function(o) HasRecipeSearch)
+            AddHandler _recipeSearchDebounceTimer.Tick, AddressOf OnRecipeSearchDebounceTick
             ClearDetailSearchCommand = New RelayCommand(Sub(o) DetailSearchText = String.Empty, Function(o) HasDetailSearch)
             ToggleHeaderCardCommand = New RelayCommand(Sub(o) IsHeaderCardExpanded = Not IsHeaderCardExpanded)
             NextPageCommand = New RelayCommand(AddressOf GoToNextPage, Function() HasNextPage)
@@ -933,9 +937,26 @@ Namespace ViewModels
             Next
         End Sub
 
+        Private Sub ScheduleServerRecipeSearch(immediate As Boolean)
+            _recipeSearchDebounceTimer.Stop()
+            If immediate Then
+                CurrentPage = 1
+                LoadAllRecipes()
+            Else
+                _recipeSearchDebounceTimer.Start()
+            End If
+        End Sub
+
+        Private Sub OnRecipeSearchDebounceTick(sender As Object, e As EventArgs)
+            _recipeSearchDebounceTimer.Stop()
+            CurrentPage = 1
+            LoadAllRecipes()
+        End Sub
+
         Private Sub LoadAllRecipes()
             Try
-                Dim result = _recipeService.GetRecipesPaged(_currentPage, PageSize)
+                Dim queryText = NormalizeSearchText(RecipeSearchText)
+                Dim result = _recipeService.GetRecipesPaged(_currentPage, PageSize, queryText)
                 Dim canPrintPerm = (CurrentPermissions Is Nothing OrElse CurrentPermissions.CanPrint)
                 Recipes.Clear()
                 If result.Data IsNot Nothing Then
@@ -945,6 +966,9 @@ Namespace ViewModels
                     Next
                 End If
                 _totalRecords = result.TotalCount
+                If _currentPage > TotalPages Then
+                    _currentPage = TotalPages
+                End If
                 NotifyPaginationChanged()
                 FilterRecipes()
             Catch ex As Exception

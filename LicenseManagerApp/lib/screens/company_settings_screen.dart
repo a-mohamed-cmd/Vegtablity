@@ -33,6 +33,7 @@ class _CompanySettingsScreenState extends State<CompanySettingsScreen> {
   bool _enableReportSignatures = false;
   bool _enableInvoiceCopy = false;
   bool _enableQuoteCopy = false;
+  bool _enableTransferCopy = false;
   String? _lastSyncedDb;
 
 
@@ -88,6 +89,7 @@ class _CompanySettingsScreenState extends State<CompanySettingsScreen> {
       _enableReportSignatures = settings['EnableReportSignatures'] == true || settings['EnableReportSignatures'] == 1 || settings['EnableReportSignatures'] == '1';
       _enableInvoiceCopy = settings['EnableInvoiceCopy'] == true || settings['EnableInvoiceCopy'] == 1 || settings['EnableInvoiceCopy'] == '1';
       _enableQuoteCopy = settings['EnableQuoteCopy'] == true || settings['EnableQuoteCopy'] == 1 || settings['EnableQuoteCopy'] == '1';
+      _enableTransferCopy = settings['EnableTransferCopy'] == true || settings['EnableTransferCopy'] == 1 || settings['EnableTransferCopy'] == '1';
       _deliverySystemModeController.text = settings['DeliverySystemMode']?.toString() ?? '';
 
       _lastSyncedDb = currentDb;
@@ -428,6 +430,20 @@ class _CompanySettingsScreenState extends State<CompanySettingsScreen> {
                                 value: _enableQuoteCopy,
                                 onChanged: (val) => setState(() => _enableQuoteCopy = val),
                               ),
+                              const Divider(color: Colors.white10),
+                              SwitchListTile(
+                                activeColor: Colors.teal,
+                                title: const Text(
+                                  "تفعيل نسخ سندات التحويلات المخزنية (EnableTransferCopy)",
+                                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15),
+                                ),
+                                subtitle: const Text(
+                                  "إظهار صلاحية وأزرار نسخ سندات التحويلات المخزنية لتجهيز سند تحويل جديد",
+                                  style: TextStyle(color: Colors.grey, fontSize: 13),
+                                ),
+                                value: _enableTransferCopy,
+                                onChanged: (val) => setState(() => _enableTransferCopy = val),
+                              ),
                               const SizedBox(height: 12),
                               DropdownButtonFormField<String>(
                                 value: ['direct', 'temp_order'].contains(_deliverySystemModeController.text.trim())
@@ -544,6 +560,7 @@ class _CompanySettingsScreenState extends State<CompanySettingsScreen> {
                             'EnableReportSignatures': _enableReportSignatures,
                             'EnableInvoiceCopy': _enableInvoiceCopy,
                             'EnableQuoteCopy': _enableQuoteCopy,
+                            'EnableTransferCopy': _enableTransferCopy,
                             'DeliverySystemMode': _deliverySystemModeController.text.trim(),
                           };
 

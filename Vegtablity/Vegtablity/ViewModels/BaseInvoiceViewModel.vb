@@ -255,7 +255,8 @@ Namespace ViewModels
             End If
 
             If cleanExisting.StartsWith("منسوخة من فاتورة رقم", StringComparison.Ordinal) OrElse
-               cleanExisting.StartsWith("منسوخ من عرض سعر", StringComparison.Ordinal) Then
+               cleanExisting.StartsWith("منسوخ من عرض سعر", StringComparison.Ordinal) OrElse
+               cleanExisting.StartsWith("منسوخ من سند تحويل رقم", StringComparison.Ordinal) Then
                 Dim sepIdx = cleanExisting.IndexOf("|", StringComparison.Ordinal)
                 cleanExisting = If(sepIdx >= 0, cleanExisting.Substring(sepIdx + 1).Trim(), String.Empty)
             End If

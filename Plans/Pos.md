@@ -3569,3 +3569,95 @@
   3. [QuoteViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/QuoteViewModel.vb) و[QuotePage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/QuotePage.xaml)
   4. [PurchaseQuoteViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/PurchaseQuoteViewModel.vb) و[PurchaseQuotePage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/PurchaseQuotePage.xaml)
   5. [InvoiceListItem.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Models/InvoiceListItem.vb)، [InvoiceDashboardViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/InvoiceDashboardViewModel.vb)، و[InvoiceDashboardPage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/InvoiceDashboardPage.xaml) / [InvoiceDashboardPage.xaml.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/InvoiceDashboardPage.xaml.vb).
+
+
+---
+
+## 97. تطوير شاشة المستخدمين والصلاحيات بالشكل الشجري المجمّع وتخصيص صلاحية مستقلة لكل تقرير
+### أ- قاعدة البيانات والفهرسة ([SQLVegtablity.sql](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/SQL/SQLVegtablity.sql)):
+- إضافة الفهرس المغطي `IX_RolePermissions_RoleID_FormName` على `[Security].[RolePermissions]` لتسريع استعلامات الصلاحيات والتحديث عبر `Index Seek`.
+- إنشاء إجراء الحفظ الجماعي `[Security].[sp_Permission_SaveBatch_JSON]` بنمط `SQL MVVM` داخل `Transaction / Savepoint` لحفظ كامل صلاحيات الدور في رحلة واحدة مع الحفاظ على `[Security].[sp_Permission_Save]` للتوافق الرجعي.
+- ترقية `[Security].[sp_Permission_AutoAssignAdmin]` ليشمل كافة الشاشات الجديدة وصلاحيات النسخ الأربع وصلاحيات التقارير المستقلة الـ `24` (`Report_*`)، مع تهيئة صلاحيات التقارير لدور المدير افتراضياً.
+
+### ب- البنية المشتركة وأداة الشجرة القابلة لإعادة الاستخدام في `WPF`:
+- إنشاء الكتالوج الموحّد [PermissionCatalog.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Helpers/PermissionCatalog.vb) لتجميع الصلاحيات في وحدات النظام وتصنيفات التقارير الـ `24` كمصدر وحيد مشترك بين [UserManagementViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/UserManagementViewModel.vb) و[ReportsViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/ReportsViewModel.vb).
+- إنشاء نماذج الشجرة [PermissionTreeModels.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Models/PermissionTreeModels.vb) (`PermissionTreeGroup`, `PermissionTreeItem`) وأداة التحكم المستقلة [PermissionTreeControl.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Controls/PermissionTreeControl.xaml) / [PermissionTreeControl.xaml.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Controls/PermissionTreeControl.xaml.vb) بدعم تحديد ثلاثي الحالة على مستوى كل قسم وكل فئة تقارير مع محاذاة تامة لأعمدة الأعطيات الخمسة.
+- تحديث [StoredProcedures.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Helpers/StoredProcedures.vb)، [RoleService.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Services/RoleService.vb) (`SavePermissionsBatch` مع احتياطي `SqlException 2812`)، وتسجيل الملفات في [Vegtablity.vbproj](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Vegtablity.vbproj).
+
+### ج- تحديث تبويبات إدارة المستخدمين وتطبيق صلاحيات التقارير التفصيلية:
+- ترقية [UserManagementPage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/UserManagementPage.xaml)، [UserManagementPage.xaml.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/UserManagementPage.xaml.vb)، و[UserManagementViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/UserManagementViewModel.vb):
+  - إحلال [SearchableDropdown](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Controls/SearchableDropdown.xaml.vb) بدلاً من جميع الـ `ComboBox`، وإضافة بحث فوري عبر `SearchFilterHelper` في تبويبات المستخدمين والأدوار وشجرة الصلاحيات.
+  - إضافة أزرار توسيع/طي الشجرة (`📂` / `📁`)، تحديد/إلغاء الكل مع تأكيد `SnapMessageService`، نسخ الصلاحيات من دور آخر (`📋`)، وتصدير مصفوفة صلاحيات الدور إلى `PDF` و`CSV` عبر [ReportExporter.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Helpers/ReportExporter.vb).
+- تحديث [ReportsViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/ReportsViewModel.vb)، [ReportsPage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/ReportsPage.xaml)، و[ReportsPage.xaml.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/ReportsPage.xaml.vb) لتصفية القائمة الجانبية لكل تقرير حسب صلاحية `CanView` والتحكم في أزرار وتنفيذ تصدير `PDF`/`Excel` حسب صلاحية `CanPrint` للتقرير النشط مع توافق رجعي كامل للأدوار القديمة.
+
+
+---
+
+## 98. ميزة نسخ سندات التحويلات المخزنية (`EnableTransferCopy` + `WarehouseTransfersCopy`)
+### أ- قاعدة البيانات والتحكم المركزي ([SQLVegtablity.sql](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/SQL/SQLVegtablity.sql) و`LicenseManagerApp` و`VegtablityApi`):
+- إضافة العمود `EnableTransferCopy BIT NOT NULL DEFAULT 0` إلى `[Settings].[CompanySettings]` وترقية الإجراءات `sp_CompanySettings_Get` و`sp_CompanySettings_Save` و`sp_CompanySettings_Save_Ctrl`.
+- إضافة صلاحية `WarehouseTransfersCopy` لتهيئة دور المدير افتراضياً وفي `[Security].[sp_Permission_AutoAssignAdmin]`.
+- مزامنة الحقل `EnableTransferCopy` في [db_procedures_controls.py](file:///d:/VB.NET/backup/Vegtablity_V2/VegtablityApi/app/core/db_procedures_controls.py)، [license_control_service.py](file:///d:/VB.NET/backup/Vegtablity_V2/VegtablityApi/app/services/license_control_service.py)، و[company_settings_screen.dart](file:///d:/VB.NET/backup/Vegtablity_V2/LicenseManagerApp/lib/screens/company_settings_screen.dart).
+
+### ب- طبقة WPF (الصلاحيات وشاشات التحويلات المخزنية):
+- تحديث [CompanyInfo.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Models/CompanyInfo.vb)، [SettingsService.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Services/SettingsService.vb)، [CompanySettingsViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/CompanySettingsViewModel.vb)، و[PermissionCatalog.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Helpers/PermissionCatalog.vb) لإظهار صلاحية `WarehouseTransfersCopy` ضمن مجموعة المخزون عند تفعيل `EnableTransferCopy`.
+- تحديث `BaseInvoiceViewModel.BuildCopiedDocumentNotes` في [BaseInvoiceViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/BaseInvoiceViewModel.vb) لإزالة بادئة `منسوخ من سند تحويل رقم` السابقة عند النسخ المتكرر.
+- إضافة زر وأمر النسخ **📑 نسخ إلى سند تحويل جديد** في:
+  1. [WarehouseTransferViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/WarehouseTransferViewModel.vb) و[WarehouseTransferPage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/WarehouseTransferPage.xaml) عبر `CopyCurrentTransferAsNew()` الذي يصفّر المعرّفات (`TransferID = 0`, `IsPosted = False`, `ShiftID = Nothing`, `DetID = 0`, `InvID = 0`) ويولّد `ClientRequestId` جديد ويُسند `منسوخ من سند تحويل رقم #...` في الملاحظات دون أي تعديل على السند الأصلي.
+  2. [WarehouseTransfer.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Models/WarehouseTransfer.vb) (`CanUserCopyPermission`, `CanCopyTransfer`)، [WarehouseTransferDashboardViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/WarehouseTransferDashboardViewModel.vb)، و[WarehouseTransferDashboardPage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/WarehouseTransferDashboardPage.xaml) / [WarehouseTransferDashboardPage.xaml.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/WarehouseTransferDashboardPage.xaml.vb).
+
+
+---
+
+## 99. تطوير فلترة الرصيد في تبويب «أصناف خارج الوصفات» بمركز الصيانة
+### أ- قاعدة البيانات والفهرسة ([SQLVegtablity.sql](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/SQL/SQLVegtablity.sql)):
+- إضافة الفهرس المغطي `IX_RecipeDetails_IngredientProductID` على `[Inventory].[RecipeDetails]` (`[IngredientProductID]` مع `INCLUDE ([RecipeID], [Qty])`) لتسريع فحص الأصناف غير المرتبطة بالوصفات عبر `Index Seek`.
+- ترقية `[Inventory].[sp_Maintenance_GetUnassignedRawAndRegular]` بإضافة المعامل `@OnlyWithStock BIT = 1` لعرض المواد غير المرتبطة بوصفات ذات الرصيد المخزني (`CurrentStock <> 0`) تلقائياً مع دعم إظهار الصفرية عند `@OnlyWithStock = 0`، وفحص الرصيد عبر `EXISTS` على مستوى صفوف `ProductStock` حتى لا يتلاشى الرصيد الموجب والسالب عند اختيار «جميع المخازن».
+
+### ب- طبقة WPF (مركز الصيانة):
+- تحديث [InventoryMaintenanceService.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Services/InventoryMaintenanceService.vb) (`GetUnassignedRawAndRegular` مع احتياطي التوافق الرجعي لـ `SqlException 8145`).
+- تحديث [InventoryMaintenanceViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/InventoryMaintenanceViewModel.vb) لإضافة خاصية `OnlyWithStockItems` بقيمة افتراضية `True`.
+- تحديث [InventoryMaintenancePage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/InventoryMaintenancePage.xaml) بإضافة خيار **`ذات رصيد مخزني فقط`** مفعّلاً تلقائياً بجانب خيار المستبعدة في شريط الفلاتر.
+
+
+---
+
+## 100. ترقية البحث السيرفري الشامل في شاشة إدارة الوصفات (`sp_Recipe_GetAll`)
+### أ- قاعدة البيانات والفهرسة ([SQLVegtablity.sql](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/SQL/SQLVegtablity.sql)):
+- إضافة الفهرس المغطي `IX_Recipes_CreatedDate_RecipeID` على `[Inventory].[Recipes] ([CreatedDate] DESC, [RecipeID] DESC)` لتسريع الترتيب والترقيم السيرفري.
+- ترقية `[Inventory].[sp_Recipe_GetAll]` بإضافة المعامل الاختياري `@SearchText NVARCHAR(150) = NULL` للبحث عبر **كامل الوصفات بقاعدة البيانات** بدعم البحث متعدد الكلمات (رقم الوصفة، رقم الصنف، الاسم العربي والإنجليزي، الباركود، المستودع، المستخدم)، مع الحفاظ على التوافق الرجعي الكامل مع `VegtablityApi` ([db_procedures.py](file:///d:/VB.NET/backup/Vegtablity_V2/VegtablityApi/app/core/db_procedures.py) / [recipe_service.py](file:///d:/VB.NET/backup/Vegtablity_V2/VegtablityApi/app/services/recipe_service.py)) واستدعاءات `GetAllRecipes()`.
+
+### ب- طبقة WPF (إدارة الوصفات):
+- تحديث `RecipeService.GetRecipesPaged` في [RecipeService.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Services/RecipeService.vb) لتمرير `@SearchText` مع مسار احتياطي آمن (`SqlException 8145`) للقواعد غير المحدّثة.
+- تحديث [RecipeViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/RecipeViewModel.vb) لإضافة مؤقّت `DispatcherTimer` (`260ms` Debounce) يعيد ضبط الصفحة إلى `1` ويُنفذ البحث السيرفري الشامل مع التطبيع الفوري للأرقام العربية وإلغاء الانتظار عند المسح.
+
+
+---
+
+## 101. تطوير تبويب «الأرصدة السالبة واستبدال المكونات» بمركز الصيانة بالنوافذ العائمة ومقارنة التكلفة
+### أ- قاعدة البيانات ([SQLVegtablity.sql](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/SQL/SQLVegtablity.sql)):
+- إضافة الإجراء `[Inventory].[sp_Maintenance_GetIngredientCostContext]` لجلب تكلفة ورصيد الصنف القديم والجديد وفق سياسة التسعير المعتمدة (`RecipeCostCalculationMode` / `StockTakeCostMode`) والمخزن النشط عبر `[Inventory].[fn_ResolveRecipeIngredientCost]`.
+- ترقية `[Inventory].[sp_Maintenance_ApplySwapStockTake_Sub]` بدعم المعامل الاختياري `@ActionType = N'StockTakeTransferOnly'` وإنشاء الإجراء المنسق `[Inventory].[sp_Maintenance_ExecuteStockTakeSwapOnly]` داخل `Transaction / Savepoint` لإنشاء واعتماد بطاقة جرد نقل الرصيد السالب لصنف بديل دون تعديل الوصفات، وتحديث `[Inventory].[sp_Maintenance_GetAuditLog]`.
+
+### ب- طبقة WPF ([InventoryMaintenancePage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/InventoryMaintenancePage.xaml)):
+- توسيع جدول الأرصدة السالبة ليأخذ عرض الشاشة بالكامل مع زر أيقوني `🔁` في رأس التبويب لفتح أداة الاستبدال الحر، وإضافة عمود **إجراءات** بضوابط أيقونية و`Tag`:
+  - **`💳` فتح بطاقة الصنف**: إعادة استخدام `ProductCardControl` + `ProductCardViewModel` في Overlay داخل الصفحة.
+  - **`🔁` استبدال المكوّن في الوصفات**: يظهر للأصناف المرتبطة بوصفات (`UsedInRecipesCount > 0`) ويفتح أداة الاستبدال كنافذة عائمة معتمدة تلقائياً على مخزن الصف ومع عرض تكلفة المكوّن القديم والبديل وفرق التكلفة وفق إعدادات التسعير.
+  - **`⚖️` تحويل لصنف آخر (بطاقة جرد)**: يظهر للأصناف غير المرتبطة بأي وصفة (`UsedInRecipesCount = 0`)، ويفتح نافذة عائمة لاختيار الصنف البديل ومعامل التحويل ثم يعرض جدول المعاينة المصغر via `SnapMessageService` ويحفظ ويعتمد بطاقة الجرد في مخزن الصف.
+- تحديث [StoredProcedures.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Helpers/StoredProcedures.vb)، [InventoryMaintenanceModels.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Models/InventoryMaintenanceModels.vb)، [InventoryMaintenanceService.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Services/InventoryMaintenanceService.vb)، [InventoryMaintenanceViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/InventoryMaintenanceViewModel.vb)، و[InventoryMaintenancePage.xaml.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/InventoryMaintenancePage.xaml.vb).
+
+
+---
+
+## 102. إضافة عمود وفلتر المخزن لتقرير أرباح الفواتير التفصيلي (`sp_Report_InvoiceProfits`)
+### أ- قاعدة البيانات ([SQLVegtablity.sql](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/SQL/SQLVegtablity.sql)):
+- ترقية `[Reports].[sp_Report_InvoiceProfits]` بربط `[Settings].[Warehouses]` عبر `[Sales].[InvoiceHeader].[WarehouseID]` (فهرس `IX_InvoiceHeader_WarehouseID` القائم) وإرجاع `WarehouseID` و`WarehouseName` مع معامل اختياري `@WarehouseID INT = 0` للتوافق الرجعي الكامل مع `VegtablityApi` و`VegtablityManagerApp`.
+
+### ب- طبقة WPF:
+- تحديث [ReportModels.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Models/ReportModels.vb) (`ReportInvoiceProfit.WarehouseID`, `WarehouseName`)، و[ReportService.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Services/ReportService.vb) (`GetInvoiceProfits` مع مسار احتياطي `SqlException 8145`).
+- تحديث [ReportsViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/ReportsViewModel.vb) لعرض عمود **المخزن** في تقرير أرباح الفواتير التفصيلي وتضمينه في البحث والتصدير وفلتر الفرع/المخزن.
+
+
+
+
+

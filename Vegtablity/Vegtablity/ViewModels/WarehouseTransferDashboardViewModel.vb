@@ -32,6 +32,7 @@ Namespace ViewModels
         ' ── Events for View ──
         Public Event RequestOpenTransfer As Action(Of Integer)
         Public Event RequestOpenCancelledTransfer As Action(Of Integer?, Integer)
+        Public Event RequestCopyTransfer As Action(Of Integer)
         Public Event RequestNewTransfer As Action
         Public Event RequestWarehouseSelectionSync As Action(Of String)
 
@@ -255,6 +256,7 @@ Namespace ViewModels
         Private _canEditPerm As Boolean
         Private _canDeletePerm As Boolean
         Private _canPrintPerm As Boolean
+        Private _canCopyPerm As Boolean
 
         Public ReadOnly Property CanAddTransfer As Boolean
             Get
@@ -269,6 +271,7 @@ Namespace ViewModels
         Public Property ClearSearchCommand As ICommand
         Public Property NewTransferCommand As ICommand
         Public Property OpenTransferCommand As ICommand
+        Public Property CopyTransferCommand As ICommand
         Public Property PostTransferCommand As ICommand
         Public Property UnpostTransferCommand As ICommand
         Public Property PrintTransferCommand As ICommand
@@ -297,6 +300,7 @@ Namespace ViewModels
                                                       RaiseEvent RequestNewTransfer()
                                                   End Sub, Function(p) CanAddTransfer)
             OpenTransferCommand = New RelayCommand(AddressOf ExecuteOpenTransfer, AddressOf CanExecuteOpenTransfer)
+            CopyTransferCommand = New RelayCommand(AddressOf ExecuteCopyTransfer, AddressOf CanExecuteCopyTransfer)
             PostTransferCommand = New RelayCommand(AddressOf ExecutePostTransfer, AddressOf CanExecutePostTransfer)
             UnpostTransferCommand = New RelayCommand(AddressOf ExecuteUnpostTransfer, AddressOf CanExecuteUnpostTransfer)
             PrintTransferCommand = New RelayCommand(AddressOf ExecutePrintTransfer, AddressOf CanExecutePrintTransfer)
@@ -309,18 +313,23 @@ Namespace ViewModels
 
         Public Sub RefreshPermissions()
             Try
+                Dim compInfo = New SettingsService().GetCompanyInfo()
+                Dim isCopyEnabled = (compInfo IsNot Nothing AndAlso compInfo.EnableTransferCopy)
                 If Services.Session.CurrentUser IsNot Nothing Then
                     Dim permSvc As New PermissionService()
                     Dim perm = permSvc.GetPermissionsForForm(Services.Session.CurrentUser.RoleID, "WarehouseTransfers")
+                    Dim copyPerm = permSvc.GetPermissionsForForm(Services.Session.CurrentUser.RoleID, "WarehouseTransfersCopy")
                     _canAddPerm = (perm IsNot Nothing AndAlso perm.CanAdd)
                     _canEditPerm = (perm IsNot Nothing AndAlso perm.CanEdit)
                     _canDeletePerm = (perm IsNot Nothing AndAlso perm.CanDelete)
                     _canPrintPerm = (perm IsNot Nothing AndAlso perm.CanPrint)
+                    _canCopyPerm = PermissionService.CanCopyDocument(isCopyEnabled, copyPerm, perm)
                 Else
                     _canAddPerm = True
                     _canEditPerm = True
                     _canDeletePerm = True
                     _canPrintPerm = True
+                    _canCopyPerm = isCopyEnabled
                 End If
                 OnPropertyChanged(NameOf(CanAddTransfer))
                 CommandManager.InvalidateRequerySuggested()
@@ -361,6 +370,7 @@ Namespace ViewModels
                         item.CanUserEditPermission = _canEditPerm
                         item.CanUserDeletePermission = _canDeletePerm
                         item.CanUserPrintPermission = _canPrintPerm
+                        item.CanUserCopyPermission = (Not item.IsCancelled) AndAlso _canCopyPerm
                         _allCachedTransfers.Add(item)
                     Next
                 End If
@@ -389,6 +399,7 @@ Namespace ViewModels
                         item.CanUserEditPermission = False
                         item.CanUserDeletePermission = False
                         item.CanUserPrintPermission = _canPrintPerm
+                        item.CanUserCopyPermission = False
                         _allCancelledTransfers.Add(item)
                     Next
                 End If
@@ -526,6 +537,17 @@ Namespace ViewModels
                     RaiseEvent RequestOpenTransfer(item.TransferID)
                 End If
             End If
+        End Sub
+
+        Private Function CanExecuteCopyTransfer(parameter As Object) As Boolean
+            Dim item = If(TryCast(parameter, TransferHeader), SelectedTransfer)
+            Return item IsNot Nothing AndAlso item.CanCopyTransfer
+        End Function
+
+        Private Sub ExecuteCopyTransfer(parameter As Object)
+            Dim item = If(TryCast(parameter, TransferHeader), SelectedTransfer)
+            If item Is Nothing OrElse Not item.CanCopyTransfer Then Return
+            RaiseEvent RequestCopyTransfer(item.TransferID)
         End Sub
 
         Private Function CanExecutePostTransfer(parameter As Object) As Boolean

@@ -79,6 +79,7 @@ Namespace Models
         ' === Document Copy Feature Toggles ===
         Public Property EnableInvoiceCopy As Boolean = False
         Public Property EnableQuoteCopy As Boolean = False
+        Public Property EnableTransferCopy As Boolean = False
 
         Public ReadOnly Property HasAnyIntegrationEnabled As Boolean
             Get

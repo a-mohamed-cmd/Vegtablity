@@ -206,7 +206,8 @@ Namespace ViewModels
                     .EnableReportSignatures = EnableReportSignatures,
                     .ReportSignaturesJson = CompanyInfo.SerializeReportSignatures(ReportSignatures),
                     .EnableInvoiceCopy = If(_currentCompanyInfo IsNot Nothing, _currentCompanyInfo.EnableInvoiceCopy, False),
-                    .EnableQuoteCopy = If(_currentCompanyInfo IsNot Nothing, _currentCompanyInfo.EnableQuoteCopy, False)
+                    .EnableQuoteCopy = If(_currentCompanyInfo IsNot Nothing, _currentCompanyInfo.EnableQuoteCopy, False),
+                    .EnableTransferCopy = If(_currentCompanyInfo IsNot Nothing, _currentCompanyInfo.EnableTransferCopy, False)
                 }
                 _settingsService.SaveCompanyInfo(info)
                 _currentCompanyInfo = info

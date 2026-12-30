@@ -20,17 +20,31 @@ Namespace Services
             End Using
         End Function
 
-        Public Function GetRecipesPaged(pageNumber As Integer, pageSize As Integer) As (Data As List(Of Recipe), TotalCount As Integer)
+        Public Function GetRecipesPaged(pageNumber As Integer, pageSize As Integer, Optional searchText As String = Nothing) As (Data As List(Of Recipe), TotalCount As Integer)
             Using conn As IDbConnection = _dbHelper.GetConnection()
                 Dim p As New DynamicParameters()
                 p.Add("@PageNumber", pageNumber)
                 p.Add("@PageSize", pageSize)
+                Dim cleanSearch = If(String.IsNullOrWhiteSpace(searchText), Nothing, searchText.Trim())
+                p.Add("@SearchText", cleanSearch)
 
-                Using multi = conn.QueryMultiple(Helpers.StoredProcedures.SP_RECIPE_GETALL, p, commandType:=CommandType.StoredProcedure)
-                    Dim totalCount = multi.Read(Of Integer)().FirstOrDefault()
-                    Dim data = multi.Read(Of Recipe)().ToList()
-                    Return (data, totalCount)
-                End Using
+                Try
+                    Using multi = conn.QueryMultiple(Helpers.StoredProcedures.SP_RECIPE_GETALL, p, commandType:=CommandType.StoredProcedure)
+                        Dim totalCount = multi.Read(Of Integer)().FirstOrDefault()
+                        Dim data = multi.Read(Of Recipe)().ToList()
+                        Return (data, totalCount)
+                    End Using
+                Catch ex As SqlException When ex.Number = 8145
+                    Dim fallback As New DynamicParameters()
+                    fallback.Add("@PageNumber", pageNumber)
+                    fallback.Add("@PageSize", pageSize)
+
+                    Using multi = conn.QueryMultiple(Helpers.StoredProcedures.SP_RECIPE_GETALL, fallback, commandType:=CommandType.StoredProcedure)
+                        Dim totalCount = multi.Read(Of Integer)().FirstOrDefault()
+                        Dim data = multi.Read(Of Recipe)().ToList()
+                        Return (data, totalCount)
+                    End Using
+                End Try
             End Using
         End Function
 

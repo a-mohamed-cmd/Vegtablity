@@ -48755,3 +48755,1187 @@ BEGIN
       );
 END
 GO
+
+
+-- ============================================================================================================
+-- 97. ترقية منظومة الصلاحيات: صلاحية مستقلة لكل تقرير + حفظ جماعي JSON + فهرسة RolePermissions
+--     - فهرس مغطٍ IX_RolePermissions_RoleID_FormName لتحسين Index Seek
+--     - إجراء [Security].[sp_Permission_SaveBatch_JSON] لحفظ كامل صلاحيات الدور في معاملة ذرية واحدة
+--     - ترقية [Security].[sp_Permission_AutoAssignAdmin] وتهيئة صلاحيات التقارير الـ 24 لدور المدير افتراضياً
+-- ============================================================================================================
+
+IF OBJECT_ID('[Security].[RolePermissions]', 'U') IS NOT NULL
+   AND NOT EXISTS (
+       SELECT 1 FROM sys.indexes
+       WHERE name = N'IX_RolePermissions_RoleID_FormName'
+         AND object_id = OBJECT_ID('[Security].[RolePermissions]')
+   )
+BEGIN
+    CREATE NONCLUSTERED INDEX [IX_RolePermissions_RoleID_FormName]
+    ON [Security].[RolePermissions] ([RoleID], [FormName])
+    INCLUDE ([CanView], [CanAdd], [CanEdit], [CanDelete], [CanPrint]);
+END
+GO
+
+IF OBJECT_ID('[Security].[sp_Permission_SaveBatch_JSON]', 'P') IS NOT NULL
+    DROP PROCEDURE [Security].[sp_Permission_SaveBatch_JSON];
+GO
+CREATE PROCEDURE [Security].[sp_Permission_SaveBatch_JSON]
+    @RoleID          INT,
+    @PermissionsJson NVARCHAR(MAX)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    IF ISNULL(@RoleID, 0) <= 0 OR NOT EXISTS (SELECT 1 FROM [Security].[Roles] WHERE RoleID = @RoleID)
+        THROW 50390, N'يرجى تحديد دور صالح قبل حفظ الصلاحيات.', 1;
+
+    IF @PermissionsJson IS NULL OR ISJSON(@PermissionsJson) <> 1
+        THROW 50391, N'تنسيق بيانات الصلاحيات المرسل (JSON) غير صالح.', 1;
+
+    DECLARE @Parsed TABLE (
+        FormName  NVARCHAR(100) NOT NULL PRIMARY KEY,
+        CanView   BIT NOT NULL,
+        CanAdd    BIT NOT NULL,
+        CanEdit   BIT NOT NULL,
+        CanDelete BIT NOT NULL,
+        CanPrint  BIT NOT NULL
+    );
+
+    INSERT INTO @Parsed (FormName, CanView, CanAdd, CanEdit, CanDelete, CanPrint)
+    SELECT
+        LTRIM(RTRIM(FormName)),
+        MAX(CAST(ISNULL(CanView, 0) AS TINYINT)),
+        MAX(CAST(ISNULL(CanAdd, 0) AS TINYINT)),
+        MAX(CAST(ISNULL(CanEdit, 0) AS TINYINT)),
+        MAX(CAST(ISNULL(CanDelete, 0) AS TINYINT)),
+        MAX(CAST(ISNULL(CanPrint, 0) AS TINYINT))
+    FROM OPENJSON(@PermissionsJson)
+    WITH (
+        FormName  NVARCHAR(100) N'$.FormName',
+        CanView   BIT           N'$.CanView',
+        CanAdd    BIT           N'$.CanAdd',
+        CanEdit   BIT           N'$.CanEdit',
+        CanDelete BIT           N'$.CanDelete',
+        CanPrint  BIT           N'$.CanPrint'
+    )
+    WHERE NULLIF(LTRIM(RTRIM(ISNULL(FormName, N''))), N'') IS NOT NULL
+    GROUP BY LTRIM(RTRIM(FormName));
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION sp_PermSaveBatch_SP;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        UPDATE rp
+        SET rp.CanView   = p.CanView,
+            rp.CanAdd    = p.CanAdd,
+            rp.CanEdit   = p.CanEdit,
+            rp.CanDelete = p.CanDelete,
+            rp.CanPrint  = p.CanPrint
+        FROM [Security].[RolePermissions] rp
+        INNER JOIN @Parsed p ON p.FormName = rp.FormName
+        WHERE rp.RoleID = @RoleID;
+
+        INSERT INTO [Security].[RolePermissions] (RoleID, FormName, CanAdd, CanEdit, CanDelete, CanView, CanPrint)
+        SELECT @RoleID, p.FormName, p.CanAdd, p.CanEdit, p.CanDelete, p.CanView, p.CanPrint
+        FROM @Parsed p
+        WHERE NOT EXISTS (
+            SELECT 1 FROM [Security].[RolePermissions] rp2
+            WHERE rp2.RoleID = @RoleID AND rp2.FormName = p.FormName
+        );
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        DECLARE @ErrNum INT = CASE WHEN ERROR_NUMBER() >= 50000 THEN ERROR_NUMBER() ELSE 50392 END;
+
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() = 1
+        BEGIN
+            ROLLBACK TRANSACTION sp_PermSaveBatch_SP;
+        END
+
+        ;THROW @ErrNum, @ErrMsg, 1;
+    END CATCH
+END
+GO
+
+IF OBJECT_ID('[Security].[sp_Permission_AutoAssignAdmin]', 'P') IS NOT NULL
+    DROP PROCEDURE [Security].[sp_Permission_AutoAssignAdmin];
+GO
+CREATE PROCEDURE [Security].[sp_Permission_AutoAssignAdmin]
+    @UserID INT = 1
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @RoleID INT;
+    SELECT @RoleID = RoleID FROM [Security].[Users] WHERE UserID = @UserID;
+
+    IF @RoleID IS NULL
+    BEGIN
+        RAISERROR(N'المستخدم غير موجود بقاعدة البيانات أو ليس لديه دور محدد.', 16, 1);
+        RETURN;
+    END
+
+    DECLARE @Permissions TABLE (FormName NVARCHAR(100) NOT NULL PRIMARY KEY);
+    INSERT INTO @Permissions (FormName) VALUES
+    (N'Dashboard'),
+    (N'Sales'), (N'SalesCopy'), (N'Purchases'), (N'PurchasesCopy'),
+    (N'Inventory'), (N'Recipes'), (N'MaintenanceCenter'), (N'Wastage'), (N'StockTaking'),
+    (N'WarehouseTransfers'), (N'InventoryCostingSettings'),
+    (N'InvoiceDashboard'), (N'QuoteDashboard'),
+    (N'Accounting'), (N'ChartOfAccounts'), (N'ReceiptVoucher'), (N'PaymentVoucher'),
+    (N'JournalEntries'), (N'AccountStatement'), (N'TrialBalance'), (N'BalanceSheet'), (N'ProfitLoss'), (N'YearEndClose'),
+    (N'Partners'), (N'Quotes'), (N'QuotesCopy'), (N'PurchaseQuotes'), (N'PurchaseQuotesCopy'),
+    (N'SalesDiscounts'), (N'DailyOrders'), (N'Shifts'), (N'Reports'),
+    (N'SettingsParent'), (N'Settings'), (N'CompanySettings'), (N'UserManagement'),
+    (N'IntegrationSettings'), (N'PaymentGatewayInvoices'), (N'TalabatOrders'),
+    (N'Report_DailyMonthlySales'), (N'Report_BranchWarehouseSales'), (N'Report_ProductProfits'), (N'Report_InvoiceProfits'), (N'Report_Quotes'),
+    (N'Report_TopCustomers'), (N'Report_CustomerProfitSummary'), (N'Report_CustomerInvoiceProfits'), (N'Report_CustomerProductProfits'),
+    (N'Report_PurchaseInvoices'), (N'Report_RawPurchasesDetailed'), (N'Report_RawPurchasesSummary'),
+    (N'Report_InventoryValuation'), (N'Report_StockMovement'), (N'Report_RawRecipeConsumption'), (N'Report_WarehouseTransfers'), (N'Report_WarehouseTransfersSummary'), (N'Report_SlowMovingProducts'), (N'Report_Wastage'),
+    (N'Report_AgingOverdueInvoices'), (N'Report_CustomerLedgerAging'), (N'Report_ExpensesAnalysis'),
+    (N'Report_DeliveryByDeliveryDate'), (N'Report_DeliveryByOrderDate');
+
+    UPDATE target
+    SET CanView = 1, CanAdd = 1, CanEdit = 1, CanDelete = 1, CanPrint = 1
+    FROM [Security].[RolePermissions] target
+    WHERE target.RoleID = @RoleID;
+
+    INSERT INTO [Security].[RolePermissions] (RoleID, FormName, CanAdd, CanEdit, CanDelete, CanView, CanPrint)
+    SELECT @RoleID, src.FormName, 1, 1, 1, 1, 1
+    FROM @Permissions src
+    WHERE NOT EXISTS (
+        SELECT 1 FROM [Security].[RolePermissions] rp
+        WHERE rp.RoleID = @RoleID AND rp.FormName = src.FormName
+    );
+END
+GO
+
+-- تهيئة صلاحيات التقارير الـ 24 لدور المدير افتراضياً فقط دون التأثير على الأدوار الأخرى
+IF OBJECT_ID('[Security].[RolePermissions]', 'U') IS NOT NULL
+   AND OBJECT_ID('[Security].[Roles]', 'U') IS NOT NULL
+BEGIN
+    DECLARE @ReportForms TABLE (FormName NVARCHAR(100) NOT NULL PRIMARY KEY);
+    INSERT INTO @ReportForms (FormName) VALUES
+    (N'Report_DailyMonthlySales'), (N'Report_BranchWarehouseSales'), (N'Report_ProductProfits'), (N'Report_InvoiceProfits'), (N'Report_Quotes'),
+    (N'Report_TopCustomers'), (N'Report_CustomerProfitSummary'), (N'Report_CustomerInvoiceProfits'), (N'Report_CustomerProductProfits'),
+    (N'Report_PurchaseInvoices'), (N'Report_RawPurchasesDetailed'), (N'Report_RawPurchasesSummary'),
+    (N'Report_InventoryValuation'), (N'Report_StockMovement'), (N'Report_RawRecipeConsumption'), (N'Report_WarehouseTransfers'), (N'Report_WarehouseTransfersSummary'), (N'Report_SlowMovingProducts'), (N'Report_Wastage'),
+    (N'Report_AgingOverdueInvoices'), (N'Report_CustomerLedgerAging'), (N'Report_ExpensesAnalysis'),
+    (N'Report_DeliveryByDeliveryDate'), (N'Report_DeliveryByOrderDate');
+
+    INSERT INTO [Security].[RolePermissions] (RoleID, FormName, CanAdd, CanEdit, CanDelete, CanView, CanPrint)
+    SELECT r.RoleID, f.FormName, 0, 0, 0, 1, 1
+    FROM [Security].[Roles] r
+    CROSS JOIN @ReportForms f
+    WHERE (r.RoleID = 1 OR LOWER(ISNULL(r.RoleName, N'')) LIKE N'%admin%' OR ISNULL(r.RoleName, N'') LIKE N'%مدير%')
+      AND NOT EXISTS (
+          SELECT 1 FROM [Security].[RolePermissions] rp
+          WHERE rp.RoleID = r.RoleID AND rp.FormName = f.FormName
+      );
+END
+GO
+
+
+-- ============================================================================================================
+-- 98. تفعيل ميزة نسخ سندات التحويلات المخزنية (EnableTransferCopy + WarehouseTransfersCopy)
+--     - إضافة EnableTransferCopy لجدول [Settings].[CompanySettings]
+--     - ترقية sp_CompanySettings_Get و sp_CompanySettings_Save و sp_CompanySettings_Save_Ctrl بتوافق رجعي كامل
+--     - إضافة صلاحية WarehouseTransfersCopy لدور المدير افتراضياً وفي sp_Permission_AutoAssignAdmin
+-- ============================================================================================================
+
+IF OBJECT_ID('[Settings].[CompanySettings]', 'U') IS NOT NULL
+   AND COL_LENGTH('[Settings].[CompanySettings]', 'EnableTransferCopy') IS NULL
+BEGIN
+    ALTER TABLE [Settings].[CompanySettings]
+    ADD [EnableTransferCopy] BIT NOT NULL CONSTRAINT [DF_CompanySettings_EnableTransferCopy] DEFAULT 0;
+END
+GO
+
+IF OBJECT_ID('[Settings].[sp_CompanySettings_Get]', 'P') IS NOT NULL
+    DROP PROCEDURE [Settings].[sp_CompanySettings_Get];
+GO
+CREATE PROCEDURE [Settings].[sp_CompanySettings_Get]
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT TOP 1
+        SettingID,
+        CompanyName,
+        Address,
+        Phone,
+        Email,
+        Logo,
+        ISNULL(UnifiedPartnerSearch, 1) AS UnifiedPartnerSearch,
+        ISNULL(CurrencySymbol, N'') AS CurrencySymbol,
+        ISNULL(UseDetailedInvoiceDesign, 0) AS UseDetailedInvoiceDesign,
+        ISNULL(UseCustomInvoiceDesign, 0) AS UseCustomInvoiceDesign,
+        ISNULL(ProductionMode, 0) AS ProductionMode,
+        ISNULL(EnableDailyOrders, 0) AS EnableDailyOrders,
+        DeliverySystemMode,
+        ISNULL(EnableSalesDiscounts, 0) AS EnableSalesDiscounts,
+        ISNULL(EnableHR, 0) AS EnableHR,
+        ISNULL(EnableTapIntegration, 0) AS EnableTapIntegration,
+        ISNULL(EnableMyFatoorahIntegration, 0) AS EnableMyFatoorahIntegration,
+        ISNULL(EnableUPaymentsIntegration, 0) AS EnableUPaymentsIntegration,
+        ISNULL(EnableTalabatIntegration, 0) AS EnableTalabatIntegration,
+        ISNULL(EnableJahezIntegration, 0) AS EnableJahezIntegration,
+        ISNULL(PromptSendPaymentLinkOnSave, 0) AS PromptSendPaymentLinkOnSave,
+        ISNULL(EnableReportSignatures, 0) AS EnableReportSignatures,
+        ISNULL(ReportSignaturesJson, N'') AS ReportSignaturesJson,
+        ISNULL(EnableInvoiceCopy, 0) AS EnableInvoiceCopy,
+        ISNULL(EnableQuoteCopy, 0) AS EnableQuoteCopy,
+        ISNULL(EnableTransferCopy, 0) AS EnableTransferCopy
+    FROM [Settings].[CompanySettings];
+END
+GO
+
+IF OBJECT_ID('[Settings].[sp_CompanySettings_Save]', 'P') IS NOT NULL
+    DROP PROCEDURE [Settings].[sp_CompanySettings_Save];
+GO
+CREATE PROCEDURE [Settings].[sp_CompanySettings_Save]
+    @CompanyName                 NVARCHAR(200),
+    @Address                     NVARCHAR(255) = NULL,
+    @Phone                       NVARCHAR(50) = NULL,
+    @Email                       NVARCHAR(100) = NULL,
+    @Logo                        VARBINARY(MAX) = NULL,
+    @UnifiedPartnerSearch        BIT = 1,
+    @CurrencySymbol              NVARCHAR(100) = NULL,
+    @UseDetailedInvoiceDesign    BIT = 0,
+    @UseCustomInvoiceDesign      BIT = 0,
+    @ProductionMode              BIT = 0,
+    @EnableDailyOrders           BIT = 0,
+    @DeliverySystemMode          NVARCHAR(50) = NULL,
+    @EnableSalesDiscounts        BIT = 0,
+    @EnableHR                    BIT = 0,
+    @EnableTapIntegration        BIT = NULL,
+    @EnableMyFatoorahIntegration BIT = NULL,
+    @EnableUPaymentsIntegration  BIT = NULL,
+    @EnableTalabatIntegration    BIT = NULL,
+    @EnableJahezIntegration      BIT = NULL,
+    @PromptSendPaymentLinkOnSave BIT = NULL,
+    @EnableReportSignatures      BIT = NULL,
+    @ReportSignaturesJson        NVARCHAR(MAX) = NULL,
+    @EnableInvoiceCopy           BIT = NULL,
+    @EnableQuoteCopy             BIT = NULL,
+    @EnableTransferCopy          BIT = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION sp_CompSet_SP;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        IF @ReportSignaturesJson IS NOT NULL AND LTRIM(RTRIM(@ReportSignaturesJson)) <> N'' AND ISJSON(@ReportSignaturesJson) <> 1
+            RAISERROR(N'تنسيق JSON الخاص بتوقيعات التقارير غير صالح.', 16, 1);
+
+        IF EXISTS (SELECT 1 FROM [Settings].[CompanySettings])
+        BEGIN
+            UPDATE [Settings].[CompanySettings]
+            SET CompanyName                 = @CompanyName,
+                Address                     = @Address,
+                Phone                       = @Phone,
+                Email                       = @Email,
+                Logo                        = @Logo,
+                UnifiedPartnerSearch        = @UnifiedPartnerSearch,
+                CurrencySymbol              = @CurrencySymbol,
+                UseDetailedInvoiceDesign    = @UseDetailedInvoiceDesign,
+                UseCustomInvoiceDesign      = @UseCustomInvoiceDesign,
+                ProductionMode              = @ProductionMode,
+                EnableDailyOrders           = @EnableDailyOrders,
+                DeliverySystemMode          = @DeliverySystemMode,
+                EnableSalesDiscounts        = @EnableSalesDiscounts,
+                EnableHR                    = @EnableHR,
+                EnableTapIntegration        = ISNULL(@EnableTapIntegration, EnableTapIntegration),
+                EnableMyFatoorahIntegration = ISNULL(@EnableMyFatoorahIntegration, EnableMyFatoorahIntegration),
+                EnableUPaymentsIntegration  = ISNULL(@EnableUPaymentsIntegration, EnableUPaymentsIntegration),
+                EnableTalabatIntegration    = ISNULL(@EnableTalabatIntegration, EnableTalabatIntegration),
+                EnableJahezIntegration      = ISNULL(@EnableJahezIntegration, EnableJahezIntegration),
+                PromptSendPaymentLinkOnSave = ISNULL(@PromptSendPaymentLinkOnSave, PromptSendPaymentLinkOnSave),
+                EnableReportSignatures      = ISNULL(@EnableReportSignatures, EnableReportSignatures),
+                ReportSignaturesJson        = CASE WHEN @ReportSignaturesJson IS NOT NULL THEN @ReportSignaturesJson ELSE ReportSignaturesJson END,
+                EnableInvoiceCopy           = ISNULL(@EnableInvoiceCopy, EnableInvoiceCopy),
+                EnableQuoteCopy             = ISNULL(@EnableQuoteCopy, EnableQuoteCopy),
+                EnableTransferCopy          = ISNULL(@EnableTransferCopy, EnableTransferCopy)
+            WHERE SettingID = 1;
+        END
+        ELSE
+        BEGIN
+            INSERT INTO [Settings].[CompanySettings] (
+                SettingID, CompanyName, Address, Phone, Email, Logo,
+                UnifiedPartnerSearch, CurrencySymbol, UseDetailedInvoiceDesign,
+                UseCustomInvoiceDesign, ProductionMode, EnableDailyOrders,
+                DeliverySystemMode, EnableSalesDiscounts, EnableHR,
+                EnableTapIntegration, EnableMyFatoorahIntegration, EnableUPaymentsIntegration,
+                EnableTalabatIntegration, EnableJahezIntegration, PromptSendPaymentLinkOnSave,
+                EnableReportSignatures, ReportSignaturesJson,
+                EnableInvoiceCopy, EnableQuoteCopy, EnableTransferCopy
+            )
+            VALUES (
+                1, @CompanyName, @Address, @Phone, @Email, @Logo,
+                @UnifiedPartnerSearch, @CurrencySymbol, @UseDetailedInvoiceDesign,
+                @UseCustomInvoiceDesign, @ProductionMode, @EnableDailyOrders,
+                @DeliverySystemMode, @EnableSalesDiscounts, @EnableHR,
+                ISNULL(@EnableTapIntegration, 0), ISNULL(@EnableMyFatoorahIntegration, 0), ISNULL(@EnableUPaymentsIntegration, 0),
+                ISNULL(@EnableTalabatIntegration, 0), ISNULL(@EnableJahezIntegration, 0), ISNULL(@PromptSendPaymentLinkOnSave, 0),
+                ISNULL(@EnableReportSignatures, 0), @ReportSignaturesJson,
+                ISNULL(@EnableInvoiceCopy, 0), ISNULL(@EnableQuoteCopy, 0), ISNULL(@EnableTransferCopy, 0)
+            );
+        END
+
+        IF @TranCounter = 0 COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0 AND @@TRANCOUNT > 0
+            ROLLBACK TRANSACTION;
+        ELSE IF @TranCounter > 0 AND XACT_STATE() = 1
+            ROLLBACK TRANSACTION sp_CompSet_SP;
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        RAISERROR(@ErrMsg, 16, 1);
+    END CATCH
+END
+GO
+
+IF OBJECT_ID(N'[Settings].[sp_CompanySettings_Save_Ctrl]', N'P') IS NOT NULL
+    DROP PROCEDURE [Settings].[sp_CompanySettings_Save_Ctrl];
+GO
+CREATE PROCEDURE [Settings].[sp_CompanySettings_Save_Ctrl]
+    @ProductionMode              BIT = NULL,
+    @UseCustomInvoiceDesign      BIT = NULL,
+    @UseDetailedInvoiceDesign    BIT = NULL,
+    @UnifiedPartnerSearch        BIT = NULL,
+    @CompanyName                 NVARCHAR(250) = NULL,
+    @CurrencySymbol              NVARCHAR(50) = NULL,
+    @Address                     NVARCHAR(500) = NULL,
+    @Phone                       NVARCHAR(50) = NULL,
+    @Email                       NVARCHAR(150) = NULL,
+    @EnableDailyOrders           BIT = NULL,
+    @DeliverySystemMode          NVARCHAR(50) = NULL,
+    @EnableSalesDiscounts        BIT = NULL,
+    @EnableHR                    BIT = NULL,
+    @EnableTapIntegration        BIT = NULL,
+    @EnableMyFatoorahIntegration BIT = NULL,
+    @EnableUPaymentsIntegration  BIT = NULL,
+    @EnableTalabatIntegration    BIT = NULL,
+    @EnableJahezIntegration      BIT = NULL,
+    @PromptSendPaymentLinkOnSave BIT = NULL,
+    @EnableReportSignatures      BIT = NULL,
+    @EnableInvoiceCopy           BIT = NULL,
+    @EnableQuoteCopy             BIT = NULL,
+    @EnableTransferCopy          BIT = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION sp_CompSetCtrl_SP;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        UPDATE [Settings].[CompanySettings]
+        SET ProductionMode              = ISNULL(@ProductionMode, ProductionMode),
+            UseCustomInvoiceDesign      = ISNULL(@UseCustomInvoiceDesign, UseCustomInvoiceDesign),
+            UseDetailedInvoiceDesign    = ISNULL(@UseDetailedInvoiceDesign, UseDetailedInvoiceDesign),
+            UnifiedPartnerSearch        = ISNULL(@UnifiedPartnerSearch, UnifiedPartnerSearch),
+            CompanyName                 = COALESCE(@CompanyName, CompanyName),
+            CurrencySymbol              = COALESCE(@CurrencySymbol, CurrencySymbol),
+            Address                     = COALESCE(@Address, Address),
+            Phone                       = COALESCE(@Phone, Phone),
+            Email                       = COALESCE(@Email, Email),
+            EnableDailyOrders           = ISNULL(@EnableDailyOrders, EnableDailyOrders),
+            DeliverySystemMode          = COALESCE(@DeliverySystemMode, DeliverySystemMode),
+            EnableSalesDiscounts        = ISNULL(@EnableSalesDiscounts, EnableSalesDiscounts),
+            EnableHR                    = ISNULL(@EnableHR, EnableHR),
+            EnableTapIntegration        = ISNULL(@EnableTapIntegration, EnableTapIntegration),
+            EnableMyFatoorahIntegration = ISNULL(@EnableMyFatoorahIntegration, EnableMyFatoorahIntegration),
+            EnableUPaymentsIntegration  = ISNULL(@EnableUPaymentsIntegration, EnableUPaymentsIntegration),
+            EnableTalabatIntegration    = ISNULL(@EnableTalabatIntegration, EnableTalabatIntegration),
+            EnableJahezIntegration      = ISNULL(@EnableJahezIntegration, EnableJahezIntegration),
+            PromptSendPaymentLinkOnSave = ISNULL(@PromptSendPaymentLinkOnSave, PromptSendPaymentLinkOnSave),
+            EnableReportSignatures      = ISNULL(@EnableReportSignatures, EnableReportSignatures),
+            EnableInvoiceCopy           = ISNULL(@EnableInvoiceCopy, EnableInvoiceCopy),
+            EnableQuoteCopy             = ISNULL(@EnableQuoteCopy, EnableQuoteCopy),
+            EnableTransferCopy          = ISNULL(@EnableTransferCopy, EnableTransferCopy);
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() <> -1
+        BEGIN
+            ROLLBACK TRANSACTION sp_CompSetCtrl_SP;
+        END
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        RAISERROR(@ErrMsg, 16, 1);
+    END CATCH
+END
+GO
+
+IF OBJECT_ID('[Security].[sp_Permission_AutoAssignAdmin]', 'P') IS NOT NULL
+    DROP PROCEDURE [Security].[sp_Permission_AutoAssignAdmin];
+GO
+CREATE PROCEDURE [Security].[sp_Permission_AutoAssignAdmin]
+    @UserID INT = 1
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @RoleID INT;
+    SELECT @RoleID = RoleID FROM [Security].[Users] WHERE UserID = @UserID;
+
+    IF @RoleID IS NULL
+    BEGIN
+        RAISERROR(N'المستخدم غير موجود بقاعدة البيانات أو ليس لديه دور محدد.', 16, 1);
+        RETURN;
+    END
+
+    DECLARE @Permissions TABLE (FormName NVARCHAR(100) NOT NULL PRIMARY KEY);
+    INSERT INTO @Permissions (FormName) VALUES
+    (N'Dashboard'),
+    (N'Sales'), (N'SalesCopy'), (N'Purchases'), (N'PurchasesCopy'),
+    (N'Inventory'), (N'Recipes'), (N'MaintenanceCenter'), (N'Wastage'), (N'StockTaking'),
+    (N'WarehouseTransfers'), (N'WarehouseTransfersCopy'), (N'InventoryCostingSettings'),
+    (N'InvoiceDashboard'), (N'QuoteDashboard'),
+    (N'Accounting'), (N'ChartOfAccounts'), (N'ReceiptVoucher'), (N'PaymentVoucher'),
+    (N'JournalEntries'), (N'AccountStatement'), (N'TrialBalance'), (N'BalanceSheet'), (N'ProfitLoss'), (N'YearEndClose'),
+    (N'Partners'), (N'Quotes'), (N'QuotesCopy'), (N'PurchaseQuotes'), (N'PurchaseQuotesCopy'),
+    (N'SalesDiscounts'), (N'DailyOrders'), (N'Shifts'), (N'Reports'),
+    (N'SettingsParent'), (N'Settings'), (N'CompanySettings'), (N'UserManagement'),
+    (N'IntegrationSettings'), (N'PaymentGatewayInvoices'), (N'TalabatOrders'),
+    (N'Report_DailyMonthlySales'), (N'Report_BranchWarehouseSales'), (N'Report_ProductProfits'), (N'Report_InvoiceProfits'), (N'Report_Quotes'),
+    (N'Report_TopCustomers'), (N'Report_CustomerProfitSummary'), (N'Report_CustomerInvoiceProfits'), (N'Report_CustomerProductProfits'),
+    (N'Report_PurchaseInvoices'), (N'Report_RawPurchasesDetailed'), (N'Report_RawPurchasesSummary'),
+    (N'Report_InventoryValuation'), (N'Report_StockMovement'), (N'Report_RawRecipeConsumption'), (N'Report_WarehouseTransfers'), (N'Report_WarehouseTransfersSummary'), (N'Report_SlowMovingProducts'), (N'Report_Wastage'),
+    (N'Report_AgingOverdueInvoices'), (N'Report_CustomerLedgerAging'), (N'Report_ExpensesAnalysis'),
+    (N'Report_DeliveryByDeliveryDate'), (N'Report_DeliveryByOrderDate');
+
+    UPDATE target
+    SET CanView = 1, CanAdd = 1, CanEdit = 1, CanDelete = 1, CanPrint = 1
+    FROM [Security].[RolePermissions] target
+    WHERE target.RoleID = @RoleID;
+
+    INSERT INTO [Security].[RolePermissions] (RoleID, FormName, CanAdd, CanEdit, CanDelete, CanView, CanPrint)
+    SELECT @RoleID, src.FormName, 1, 1, 1, 1, 1
+    FROM @Permissions src
+    WHERE NOT EXISTS (
+        SELECT 1 FROM [Security].[RolePermissions] rp
+        WHERE rp.RoleID = @RoleID AND rp.FormName = src.FormName
+    );
+END
+GO
+
+-- تهيئة صلاحية نسخ سندات التحويلات المخزنية لدور المدير افتراضياً دون المساس بباقي الأدوار
+IF OBJECT_ID('[Security].[RolePermissions]', 'U') IS NOT NULL
+   AND OBJECT_ID('[Security].[Roles]', 'U') IS NOT NULL
+BEGIN
+    INSERT INTO [Security].[RolePermissions] (RoleID, FormName, CanAdd, CanEdit, CanDelete, CanView, CanPrint)
+    SELECT r.RoleID, N'WarehouseTransfersCopy', 1, 1, 0, 1, 0
+    FROM [Security].[Roles] r
+    WHERE (r.RoleID = 1 OR LOWER(ISNULL(r.RoleName, N'')) LIKE N'%admin%' OR ISNULL(r.RoleName, N'') LIKE N'%مدير%')
+      AND NOT EXISTS (
+          SELECT 1 FROM [Security].[RolePermissions] rp
+          WHERE rp.RoleID = r.RoleID AND rp.FormName = N'WarehouseTransfersCopy'
+      );
+END
+GO
+
+
+-- ============================================================================================================
+-- 99. تطوير تبويب «أصناف خارج الوصفات» في مركز الصيانة:
+--     - فهرس IX_RecipeDetails_IngredientProductID لتسريع فحص الأصناف غير المرتبطة بالوصفات (Index Seek)
+--     - إضافة @OnlyWithStock BIT = 1 للإجراء [Inventory].[sp_Maintenance_GetUnassignedRawAndRegular]
+--       لعرض المواد ذات الرصيد المخزني (CurrentStock <> 0) افتراضياً مع إمكانية إظهار الصفرية عند @OnlyWithStock = 0
+--     - فحص الرصيد على مستوى صفوف ProductStock عبر EXISTS لمنع تلاشي الرصيد الموجب والسالب عند اختيار جميع المخازن
+-- ============================================================================================================
+
+IF OBJECT_ID('[Inventory].[RecipeDetails]', 'U') IS NOT NULL
+   AND NOT EXISTS (
+       SELECT 1 FROM sys.indexes
+       WHERE name = N'IX_RecipeDetails_IngredientProductID'
+         AND object_id = OBJECT_ID('[Inventory].[RecipeDetails]')
+   )
+BEGIN
+    CREATE NONCLUSTERED INDEX [IX_RecipeDetails_IngredientProductID]
+    ON [Inventory].[RecipeDetails] ([IngredientProductID])
+    INCLUDE ([RecipeID], [Qty]);
+END
+GO
+
+IF OBJECT_ID(N'[Inventory].[sp_Maintenance_GetUnassignedRawAndRegular]', N'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Maintenance_GetUnassignedRawAndRegular];
+GO
+CREATE PROCEDURE [Inventory].[sp_Maintenance_GetUnassignedRawAndRegular]
+    @IncludeExcluded   BIT = 0,
+    @ProductTypeFilter INT = -1,       -- -1 = الكل (0 + 1)، 0 = خام فقط، 1 = عادي فقط
+    @WarehouseID       INT = 0,        -- 0 = جميع المخازن
+    @SearchText        NVARCHAR(150) = NULL,
+    @OnlyWithStock     BIT = 1         -- 1 = ذات رصيد مخزني (CurrentStock <> 0) فقط، 0 = إظهار الكل شاملة الصفرية
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @RecipeMode NVARCHAR(40) = N'AvgCostPrice';
+    EXEC [Settings].[sp_InventoryCostingSettings_Get]
+         @ReturnResultSet = 0,
+         @RecipeCostCalculationMode = @RecipeMode OUTPUT;
+
+    SET @SearchText = NULLIF(LTRIM(RTRIM(ISNULL(@SearchText, N''))), N'');
+
+    SELECT
+        p.ProductID,
+        p.ProductName,
+        ISNULL(p.ProductNameEn, N'') AS ProductNameEn,
+        ISNULL(p.Barcode, N'') AS Barcode,
+        ISNULL(p.ProductType, 1) AS ProductType,
+        CASE ISNULL(p.ProductType, 1)
+            WHEN 0 THEN N'مادة خام'
+            ELSE N'صنف عادي'
+        END AS ProductTypeName,
+        p.CategoryID,
+        ISNULL(c.CatName, N'بدون تصنيف') AS CategoryName,
+        p.UnitID,
+        ISNULL(u.UnitName, N'') AS UnitName,
+        CAST(ISNULL(p.PurchasePrice, 0) AS DECIMAL(18, 3)) AS PurchasePrice,
+        CAST(ISNULL(p.SalePrice, 0) AS DECIMAL(18, 3)) AS SalePrice,
+        ISNULL(rc.CurrentStock, 0) AS CurrentStock,
+        ISNULL(rc.EffectiveAvgCost, 0) AS AvgCostPrice,
+        ISNULL(rc.ResolvedUnitCost, 0) AS ResolvedUnitCost,
+        CAST(ISNULL(p.ExcludeFromRecipeAudit, 0) AS BIT) AS ExcludeFromRecipeAudit,
+        CAST(ISNULL(p.IsActive, 1) AS BIT) AS IsActive
+    FROM [Inventory].[Products] p
+    LEFT JOIN [Settings].[Categories] c ON c.CatID = p.CategoryID
+    LEFT JOIN [Settings].[Units] u ON u.UnitID = p.UnitID
+    OUTER APPLY [Inventory].[fn_ResolveRecipeIngredientCost](p.ProductID, ISNULL(@WarehouseID, 0), @RecipeMode) rc
+    WHERE ISNULL(p.IsActive, 1) = 1
+      AND ISNULL(p.ProductType, 1) IN (0, 1)
+      AND (@ProductTypeFilter = -1 OR ISNULL(p.ProductType, 1) = @ProductTypeFilter)
+      AND (@IncludeExcluded = 1 OR ISNULL(p.ExcludeFromRecipeAudit, 0) = 0)
+      AND (
+            ISNULL(@OnlyWithStock, 1) = 0
+         OR EXISTS (
+                SELECT 1
+                FROM [Inventory].[ProductStock] psStock
+                WHERE psStock.ProductID = p.ProductID
+                  AND (ISNULL(@WarehouseID, 0) <= 0 OR psStock.WarehouseID = @WarehouseID)
+                  AND ISNULL(psStock.CurrentQty, 0) <> 0
+            )
+      )
+      AND NOT EXISTS (
+          SELECT 1
+          FROM [Inventory].[RecipeDetails] rd
+          WHERE rd.IngredientProductID = p.ProductID
+      )
+      AND (
+            @SearchText IS NULL
+         OR p.ProductName LIKE N'%' + @SearchText + N'%'
+         OR ISNULL(p.ProductNameEn, N'') LIKE N'%' + @SearchText + N'%'
+         OR ISNULL(p.Barcode, N'') LIKE N'%' + @SearchText + N'%'
+         OR ISNULL(c.CatName, N'') LIKE N'%' + @SearchText + N'%'
+      )
+    ORDER BY ISNULL(p.ExcludeFromRecipeAudit, 0) ASC, ISNULL(p.ProductType, 1) ASC, p.ProductName ASC;
+END
+GO
+
+
+-- ============================================================================================================
+-- 100. ترقية البحث في شاشة إدارة الوصفات إلى بحث شامل على مستوى قاعدة البيانات ([Inventory].[sp_Recipe_GetAll]):
+--      - فهرس IX_Recipes_CreatedDate_RecipeID لتسريع الترتيب والترقيم السيرفري على جدول الوصفات
+--      - إضافة المعامل الاختياري @SearchText NVARCHAR(150) = NULL مع دعم البحث متعدد الكلمات (الاسم، الكود، الرقم، المخزن، المستخدم)
+--      - توافق رجعي كامل مع استدعاءات VegtablityApi و GetAllRecipes() بدون معاملات
+-- ============================================================================================================
+
+IF OBJECT_ID('[Inventory].[Recipes]', 'U') IS NOT NULL
+   AND NOT EXISTS (
+       SELECT 1 FROM sys.indexes
+       WHERE name = N'IX_Recipes_CreatedDate_RecipeID'
+         AND object_id = OBJECT_ID('[Inventory].[Recipes]')
+   )
+BEGIN
+    CREATE NONCLUSTERED INDEX [IX_Recipes_CreatedDate_RecipeID]
+    ON [Inventory].[Recipes] ([CreatedDate] DESC, [RecipeID] DESC)
+    INCLUDE ([ProductID], [WarehouseID], [UserID], [YieldQty], [BatchTotalCost], [TotalCost]);
+END
+GO
+
+IF OBJECT_ID('[Inventory].[sp_Recipe_GetAll]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Recipe_GetAll];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_Recipe_GetAll]
+    @PageNumber INT = NULL,
+    @PageSize   INT = NULL,
+    @SearchText NVARCHAR(150) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SET @SearchText = NULLIF(LTRIM(RTRIM(ISNULL(@SearchText, N''))), N'');
+
+    DECLARE @SearchTerms TABLE (Term NVARCHAR(150) NOT NULL);
+    IF @SearchText IS NOT NULL
+    BEGIN
+        DECLARE @Work NVARCHAR(160) = @SearchText + N' ';
+        DECLARE @Pos INT = CHARINDEX(N' ', @Work);
+        DECLARE @Tok NVARCHAR(150);
+        WHILE @Pos > 0
+        BEGIN
+            SET @Tok = LTRIM(RTRIM(LEFT(@Work, @Pos - 1)));
+            IF LEN(@Tok) > 0
+                INSERT INTO @SearchTerms (Term) VALUES (@Tok);
+            SET @Work = SUBSTRING(@Work, @Pos + 1, 200);
+            SET @Pos = CHARINDEX(N' ', @Work);
+        END
+    END
+
+    IF @PageNumber IS NOT NULL AND @PageSize IS NOT NULL
+    BEGIN
+        IF @PageNumber < 1 SET @PageNumber = 1;
+        IF @PageSize < 1 SET @PageSize = 20;
+        DECLARE @Offset INT = (@PageNumber - 1) * @PageSize;
+
+        SELECT COUNT(1) AS TotalCount
+        FROM [Inventory].[Recipes] R
+        INNER JOIN [Inventory].[Products] P ON R.ProductID = P.ProductID
+        LEFT JOIN [Settings].[Warehouses] W ON R.WarehouseID = W.WarehouseID
+        LEFT JOIN [Security].[Users] U ON R.UserID = U.UserID
+        WHERE (
+            @SearchText IS NULL
+            OR NOT EXISTS (
+                SELECT 1
+                FROM @SearchTerms t
+                WHERE CAST(R.RecipeID AS NVARCHAR(20)) NOT LIKE N'%' + t.Term + N'%'
+                  AND CAST(R.ProductID AS NVARCHAR(20)) NOT LIKE N'%' + t.Term + N'%'
+                  AND ISNULL(P.ProductName, N'') NOT LIKE N'%' + t.Term + N'%'
+                  AND ISNULL(P.ProductNameEn, N'') NOT LIKE N'%' + t.Term + N'%'
+                  AND ISNULL(P.Barcode, N'') NOT LIKE N'%' + t.Term + N'%'
+                  AND ISNULL(W.WarehouseName, N'') NOT LIKE N'%' + t.Term + N'%'
+                  AND ISNULL(NULLIF(LTRIM(RTRIM(U.FullName)), N''), ISNULL(U.Username, N'')) NOT LIKE N'%' + t.Term + N'%'
+            )
+        );
+
+        SELECT
+            R.RecipeID,
+            R.ProductID,
+            P.ProductName,
+            P.Barcode,
+            ISNULL(P.ProductType, 2) AS ProductType,
+            R.WarehouseID,
+            W.WarehouseName,
+            R.UserID,
+            ISNULL(NULLIF(LTRIM(RTRIM(U.FullName)), N''), U.Username) AS UserName,
+            CAST(ISNULL(R.YieldQty, 1) AS DECIMAL(18, 4)) AS YieldQty,
+            CAST(ISNULL(R.BatchTotalCost, R.TotalCost) AS DECIMAL(18, 3)) AS BatchTotalCost,
+            CAST(ISNULL(R.TotalCost, 0) AS DECIMAL(18, 3)) AS TotalCost,
+            R.Notes,
+            R.CreatedDate,
+            (SELECT COUNT(1) FROM [Inventory].[RecipeDetails] RD WHERE RD.RecipeID = R.RecipeID) AS IngredientsCount
+        FROM [Inventory].[Recipes] R
+        INNER JOIN [Inventory].[Products] P ON R.ProductID = P.ProductID
+        LEFT JOIN [Settings].[Warehouses] W ON R.WarehouseID = W.WarehouseID
+        LEFT JOIN [Security].[Users] U ON R.UserID = U.UserID
+        WHERE (
+            @SearchText IS NULL
+            OR NOT EXISTS (
+                SELECT 1
+                FROM @SearchTerms t
+                WHERE CAST(R.RecipeID AS NVARCHAR(20)) NOT LIKE N'%' + t.Term + N'%'
+                  AND CAST(R.ProductID AS NVARCHAR(20)) NOT LIKE N'%' + t.Term + N'%'
+                  AND ISNULL(P.ProductName, N'') NOT LIKE N'%' + t.Term + N'%'
+                  AND ISNULL(P.ProductNameEn, N'') NOT LIKE N'%' + t.Term + N'%'
+                  AND ISNULL(P.Barcode, N'') NOT LIKE N'%' + t.Term + N'%'
+                  AND ISNULL(W.WarehouseName, N'') NOT LIKE N'%' + t.Term + N'%'
+                  AND ISNULL(NULLIF(LTRIM(RTRIM(U.FullName)), N''), ISNULL(U.Username, N'')) NOT LIKE N'%' + t.Term + N'%'
+            )
+        )
+        ORDER BY ISNULL(R.CreatedDate, CAST('1900-01-01' AS DATETIME)) DESC, R.RecipeID DESC
+        OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY;
+    END
+    ELSE
+    BEGIN
+        SELECT
+            R.RecipeID,
+            R.ProductID,
+            P.ProductName,
+            P.Barcode,
+            ISNULL(P.ProductType, 2) AS ProductType,
+            R.WarehouseID,
+            W.WarehouseName,
+            R.UserID,
+            ISNULL(NULLIF(LTRIM(RTRIM(U.FullName)), N''), U.Username) AS UserName,
+            CAST(ISNULL(R.YieldQty, 1) AS DECIMAL(18, 4)) AS YieldQty,
+            CAST(ISNULL(R.BatchTotalCost, R.TotalCost) AS DECIMAL(18, 3)) AS BatchTotalCost,
+            CAST(ISNULL(R.TotalCost, 0) AS DECIMAL(18, 3)) AS TotalCost,
+            R.Notes,
+            R.CreatedDate,
+            (SELECT COUNT(1) FROM [Inventory].[RecipeDetails] RD WHERE RD.RecipeID = R.RecipeID) AS IngredientsCount
+        FROM [Inventory].[Recipes] R
+        INNER JOIN [Inventory].[Products] P ON R.ProductID = P.ProductID
+        LEFT JOIN [Settings].[Warehouses] W ON R.WarehouseID = W.WarehouseID
+        LEFT JOIN [Security].[Users] U ON R.UserID = U.UserID
+        WHERE (
+            @SearchText IS NULL
+            OR NOT EXISTS (
+                SELECT 1
+                FROM @SearchTerms t
+                WHERE CAST(R.RecipeID AS NVARCHAR(20)) NOT LIKE N'%' + t.Term + N'%'
+                  AND CAST(R.ProductID AS NVARCHAR(20)) NOT LIKE N'%' + t.Term + N'%'
+                  AND ISNULL(P.ProductName, N'') NOT LIKE N'%' + t.Term + N'%'
+                  AND ISNULL(P.ProductNameEn, N'') NOT LIKE N'%' + t.Term + N'%'
+                  AND ISNULL(P.Barcode, N'') NOT LIKE N'%' + t.Term + N'%'
+                  AND ISNULL(W.WarehouseName, N'') NOT LIKE N'%' + t.Term + N'%'
+                  AND ISNULL(NULLIF(LTRIM(RTRIM(U.FullName)), N''), ISNULL(U.Username, N'')) NOT LIKE N'%' + t.Term + N'%'
+            )
+        )
+        ORDER BY ISNULL(R.CreatedDate, CAST('1900-01-01' AS DATETIME)) DESC, R.RecipeID DESC;
+    END
+END
+GO
+
+
+-- ============================================================================================================
+-- 101. تطوير تبويب «الأرصدة السالبة واستبدال المكونات» بمركز الصيانة:
+--      - ترقية sp_Maintenance_ApplySwapStockTake_Sub لدعم التحويل الجردي المستقل (StockTakeTransferOnly)
+--      - إنشاء sp_Maintenance_ExecuteStockTakeSwapOnly داخل Transaction/Savepoint لحفظ واعتماد الجرد مباشرة
+--      - إنشاء sp_Maintenance_GetIngredientCostContext لقراءة تكلفة ورصيد الصنف القديم والبديل وفق سياسة التكلفة
+--      - تحديث sp_Maintenance_GetAuditLog بعبارة StockTakeTransferOnly
+-- ============================================================================================================
+
+IF OBJECT_ID('[Inventory].[sp_Maintenance_GetIngredientCostContext]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Maintenance_GetIngredientCostContext];
+GO
+CREATE PROCEDURE [Inventory].[sp_Maintenance_GetIngredientCostContext]
+    @ProductID        INT,
+    @WarehouseID      INT = 0,
+    @UseStockTakeMode BIT = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF ISNULL(@ProductID, 0) <= 0
+    BEGIN
+        SELECT
+            0 AS ProductID,
+            CAST(0 AS DECIMAL(18, 3)) AS UnitCost,
+            CAST(0 AS DECIMAL(18, 3)) AS CurrentStock,
+            N'AvgCostPrice' AS CostPolicyMode,
+            N'متوسط التكلفة المرجح' AS CostPolicyArabic;
+        RETURN;
+    END
+
+    DECLARE @RecipeMode    NVARCHAR(40) = N'AvgCostPrice';
+    DECLARE @StockTakeMode NVARCHAR(40) = N'AvgCostPrice';
+    EXEC [Settings].[sp_InventoryCostingSettings_Get]
+         @ReturnResultSet           = 0,
+         @StockTakeCostMode         = @StockTakeMode OUTPUT,
+         @RecipeCostCalculationMode = @RecipeMode OUTPUT;
+
+    DECLARE @EffectiveMode NVARCHAR(40) = CASE
+        WHEN ISNULL(@UseStockTakeMode, 0) = 1 THEN @StockTakeMode
+        ELSE @RecipeMode
+    END;
+
+    DECLARE @PolicyArabic NVARCHAR(100) = CASE
+        WHEN @EffectiveMode = N'LastPurchasePrice' THEN N'آخر سعر شراء'
+        ELSE N'متوسط التكلفة المرجح'
+    END;
+
+    SELECT
+        p.ProductID,
+        CAST(ISNULL(rc.ResolvedUnitCost, 0) AS DECIMAL(18, 3)) AS UnitCost,
+        CAST(ISNULL(rc.CurrentStock, 0) AS DECIMAL(18, 3)) AS CurrentStock,
+        @EffectiveMode AS CostPolicyMode,
+        @PolicyArabic  AS CostPolicyArabic
+    FROM [Inventory].[Products] p
+    OUTER APPLY [Inventory].[fn_ResolveRecipeIngredientCost](p.ProductID, ISNULL(@WarehouseID, 0), @EffectiveMode) rc
+    WHERE p.ProductID = @ProductID;
+END
+GO
+
+IF OBJECT_ID('[Inventory].[sp_Maintenance_ApplySwapStockTake_Sub]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Maintenance_ApplySwapStockTake_Sub];
+GO
+CREATE PROCEDURE [Inventory].[sp_Maintenance_ApplySwapStockTake_Sub]
+    @OldProductID        INT,
+    @NewProductID        INT,
+    @WarehouseID         INT,
+    @ConversionRatio     DECIMAL(18, 6) = 1,
+    @SwappedRecipesCount INT            = 0,
+    @UserID              INT            = NULL,
+    @UserName            NVARCHAR(150)  = NULL,
+    @DeviceName          NVARCHAR(120)  = NULL,
+    @OutStockTakeID      INT            = NULL OUTPUT,
+    @ActionType          NVARCHAR(50)   = N'SwapStockTake',
+    @NotesOverride       NVARCHAR(500)  = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    SET @OutStockTakeID = NULL;
+    DECLARE @EffectiveAction NVARCHAR(50) = ISNULL(NULLIF(LTRIM(RTRIM(@ActionType)), N''), N'SwapStockTake');
+
+    IF ISNULL(@OldProductID, 0) <= 0 OR ISNULL(@NewProductID, 0) <= 0 OR @OldProductID = @NewProductID
+        THROW 50380, N'بيانات الأصناف غير صالحة لإنشاء بطاقة جرد التسوية.', 1;
+
+    IF ISNULL(@WarehouseID, 0) <= 0 OR NOT EXISTS (SELECT 1 FROM [Settings].[Warehouses] WHERE WarehouseID = @WarehouseID)
+        THROW 50381, N'يجب تحديد مخزن محدد لإنشاء واعتماد بطاقة جرد تسوية الرصيد السالب.', 1;
+
+    DECLARE @StockTakeMode NVARCHAR(40) = N'AvgCostPrice';
+    EXEC [Settings].[sp_InventoryCostingSettings_Get]
+         @ReturnResultSet   = 0,
+         @StockTakeCostMode = @StockTakeMode OUTPUT;
+
+    DECLARE @Lines TABLE (
+        LineOrder           INT            NOT NULL,
+        RoleLabel           NVARCHAR(100)  NOT NULL,
+        WarehouseID         INT            NOT NULL,
+        WarehouseName       NVARCHAR(200)  NOT NULL,
+        ProductID           INT            NOT NULL,
+        ProductName         NVARCHAR(200)  NOT NULL,
+        Barcode             NVARCHAR(100)  NOT NULL,
+        UnitName            NVARCHAR(100)  NOT NULL,
+        SystemQuantity      DECIMAL(18, 3) NOT NULL,
+        DeductedQty         DECIMAL(18, 3) NOT NULL,
+        ActualQuantity      DECIMAL(18, 3) NOT NULL,
+        DifferenceQuantity  DECIMAL(18, 3) NOT NULL,
+        CostPrice           DECIMAL(18, 3) NOT NULL,
+        DifferenceValue     DECIMAL(18, 3) NOT NULL,
+        HasNegativeOldStock BIT            NOT NULL,
+        ConversionRatio     DECIMAL(18, 6) NOT NULL
+    );
+
+    INSERT INTO @Lines
+    SELECT
+        LineOrder, RoleLabel, WarehouseID, WarehouseName,
+        ProductID, ProductName, Barcode, UnitName,
+        SystemQuantity, DeductedQty, ActualQuantity,
+        DifferenceQuantity, CostPrice, DifferenceValue,
+        HasNegativeOldStock, ConversionRatio
+    FROM [Inventory].[fn_Maintenance_ComputeSwapStockTakeLines](
+        @OldProductID,
+        @NewProductID,
+        @WarehouseID,
+        @ConversionRatio,
+        @StockTakeMode
+    )
+    ORDER BY LineOrder;
+
+    -- إذا لم يعد الرصيد الدفتري للصنف القديم سالباً فلا حاجة لإصدار ورقة جرد فارغة
+    IF NOT EXISTS (SELECT 1 FROM @Lines WHERE HasNegativeOldStock = 1)
+    BEGIN
+        SET @OutStockTakeID = NULL;
+        RETURN;
+    END
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION SP_Maint_SwapSt;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        DECLARE @EffectiveUserID INT = ISNULL(NULLIF(@UserID, 0), ISNULL((SELECT TOP 1 UserID FROM [Security].[Users] ORDER BY UserID ASC), 1));
+        DECLARE @OldProdName NVARCHAR(200) = ISNULL((SELECT TOP 1 ProductName FROM @Lines WHERE LineOrder = 1), N'');
+        DECLARE @NewProdName NVARCHAR(200) = ISNULL((SELECT TOP 1 ProductName FROM @Lines WHERE LineOrder = 2), N'');
+        DECLARE @WhName      NVARCHAR(200) = ISNULL((SELECT TOP 1 WarehouseName FROM @Lines), N'');
+
+        DECLARE @TotalDiffValue DECIMAL(18, 3) = ISNULL((SELECT SUM(DifferenceValue) FROM @Lines), 0);
+        DECLARE @StockTakeNotes NVARCHAR(500) = NULLIF(LTRIM(RTRIM(ISNULL(@NotesOverride, N''))), N'');
+        IF @StockTakeNotes IS NULL
+        BEGIN
+            IF @EffectiveAction = N'StockTakeTransferOnly'
+                SET @StockTakeNotes = N'تحويل رصيد سالب ببطاقة جرد إلى صنف بديل (دون تعديل الوصفات): '
+                    + LEFT(@OldProdName, 80) + N' -> ' + LEFT(@NewProdName, 80);
+            ELSE
+                SET @StockTakeNotes = N'تسوية جرد مع استبدال مكوّن: '
+                    + LEFT(@OldProdName, 80) + N' -> ' + LEFT(@NewProdName, 80)
+                    + N' (' + CAST(ISNULL(@SwappedRecipesCount, 0) AS NVARCHAR(20)) + N' وصفة)';
+        END
+
+        DECLARE @DetailsXml XML = (
+            SELECT
+                ProductID      AS [@ProductID],
+                SystemQuantity AS [@SystemQuantity],
+                ActualQuantity AS [@ActualQuantity],
+                CostPrice      AS [@CostPrice]
+            FROM @Lines
+            ORDER BY LineOrder
+            FOR XML PATH('Item'), ROOT('Details'), TYPE
+        );
+
+        DECLARE @CreatedStockTakeID INT = 0;
+        DECLARE @Now DATETIME = GETDATE();
+
+        EXEC [Inventory].[sp_StockTake_Save_XML]
+             @StockTakeID          = @CreatedStockTakeID OUTPUT,
+             @StockTakeDate        = @Now,
+             @UserID               = @EffectiveUserID,
+             @WarehouseID          = @WarehouseID,
+             @TotalDifferenceValue = @TotalDiffValue,
+             @Notes                = @StockTakeNotes,
+             @DetailsXml           = @DetailsXml,
+             @UserName             = @UserName,
+             @DeviceName           = @DeviceName;
+
+        EXEC [Inventory].[sp_StockTake_Approve]
+             @StockTakeID = @CreatedStockTakeID,
+             @ApprovedBy  = @EffectiveUserID;
+
+        SET @OutStockTakeID = @CreatedStockTakeID;
+
+        DECLARE @StAuditJson NVARCHAR(MAX) = (
+            SELECT
+                @CreatedStockTakeID AS [رقم الجرد],
+                WarehouseName       AS [المخزن],
+                RoleLabel           AS [البند],
+                ProductName         AS [الصنف],
+                UnitName            AS [الوحدة],
+                SystemQuantity      AS [الرصيد الدفتري],
+                DeductedQty         AS [المخصوم],
+                ActualQuantity      AS [الكمية الفعلية],
+                DifferenceQuantity  AS [كمية التسوية],
+                CostPrice           AS [تكلفة الوحدة],
+                DifferenceValue     AS [قيمة التسوية]
+            FROM @Lines
+            ORDER BY LineOrder
+            FOR JSON PATH
+        );
+
+        DECLARE @AuditNote NVARCHAR(500) = N'حفظ واعتماد بطاقة جرد #' + CAST(@CreatedStockTakeID AS NVARCHAR(20))
+            + N' في مخزن ' + @WhName
+            + CASE
+                WHEN @EffectiveAction = N'StockTakeTransferOnly'
+                    THEN N' لتحويل الرصيد السالب إلى الصنف البديل (دون تعديل الوصفات)'
+                ELSE N' بالتزامن مع استبدال المكوّن'
+              END;
+
+        EXEC [Inventory].[sp_Maintenance_LogAudit_Sub]
+             @ActionType       = @EffectiveAction,
+             @PrimaryProductID = @OldProductID,
+             @TargetProductID  = @NewProductID,
+             @AffectedCount    = 2,
+             @DetailsJson      = @StAuditJson,
+             @Notes            = @AuditNote,
+             @UserID           = @EffectiveUserID,
+             @UserName         = @UserName,
+             @DeviceName       = @DeviceName;
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() = 1
+        BEGIN
+            ROLLBACK TRANSACTION SP_Maint_SwapSt;
+        END
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        DECLARE @ErrNum INT = CASE WHEN ERROR_NUMBER() >= 50000 THEN ERROR_NUMBER() ELSE 50382 END;
+        ;THROW @ErrNum, @ErrMsg, 1;
+    END CATCH
+END
+GO
+
+IF OBJECT_ID('[Inventory].[sp_Maintenance_ExecuteStockTakeSwapOnly]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Maintenance_ExecuteStockTakeSwapOnly];
+GO
+CREATE PROCEDURE [Inventory].[sp_Maintenance_ExecuteStockTakeSwapOnly]
+    @OldProductID    INT,
+    @NewProductID    INT,
+    @WarehouseID     INT,
+    @ConversionRatio DECIMAL(18, 6) = 1,
+    @UserID          INT            = NULL,
+    @UserName        NVARCHAR(150)  = NULL,
+    @DeviceName      NVARCHAR(120)  = NULL,
+    @OutStockTakeID  INT            = NULL OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    SET @OutStockTakeID = NULL;
+
+    IF ISNULL(@OldProductID, 0) <= 0 OR ISNULL(@NewProductID, 0) <= 0 OR @OldProductID = @NewProductID
+        THROW 50384, N'يرجى تحديد الصنف القديم والصنف البديل بشكل صحيح قبل اعتماد الجرد.', 1;
+
+    IF ISNULL(@WarehouseID, 0) <= 0 OR NOT EXISTS (SELECT 1 FROM [Settings].[Warehouses] WHERE WarehouseID = @WarehouseID)
+        THROW 50385, N'المخزن المحدد لتحويل الرصيد السالب غير صالح.', 1;
+
+    IF NOT EXISTS (
+        SELECT 1
+        FROM [Inventory].[ProductStock]
+        WHERE ProductID = @OldProductID
+          AND WarehouseID = @WarehouseID
+          AND ISNULL(CurrentQty, 0) < 0
+    )
+        THROW 50386, N'الصنف المحدد لم يعد ذا رصيد سالب في هذا المخزن.', 1;
+
+    DECLARE @OwnTran BIT = 0;
+    DECLARE @CreatedStockTakeID INT = NULL;
+
+    BEGIN TRY
+        IF @@TRANCOUNT = 0
+        BEGIN
+            BEGIN TRANSACTION;
+            SET @OwnTran = 1;
+        END
+        ELSE
+        BEGIN
+            SAVE TRANSACTION SP_Maint_StOnly;
+        END
+
+        EXEC [Inventory].[sp_Maintenance_ApplySwapStockTake_Sub]
+             @OldProductID        = @OldProductID,
+             @NewProductID        = @NewProductID,
+             @WarehouseID         = @WarehouseID,
+             @ConversionRatio     = @ConversionRatio,
+             @SwappedRecipesCount = 0,
+             @UserID              = @UserID,
+             @UserName            = @UserName,
+             @DeviceName          = @DeviceName,
+             @OutStockTakeID      = @CreatedStockTakeID OUTPUT,
+             @ActionType          = N'StockTakeTransferOnly';
+
+        SET @OutStockTakeID = @CreatedStockTakeID;
+
+        IF @OwnTran = 1 COMMIT TRANSACTION;
+
+        SELECT
+            0 AS SwappedRecipesCount,
+            @CreatedStockTakeID AS StockTakeID,
+            CAST(CASE WHEN ISNULL(@CreatedStockTakeID, 0) > 0 THEN 1 ELSE 0 END AS BIT) AS AppliedStockTake;
+    END TRY
+    BEGIN CATCH
+        IF @OwnTran = 1 AND @@TRANCOUNT > 0
+            ROLLBACK TRANSACTION;
+        ELSE IF @OwnTran = 0 AND XACT_STATE() = 1
+            ROLLBACK TRANSACTION SP_Maint_StOnly;
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        DECLARE @ErrNum INT = CASE WHEN ERROR_NUMBER() >= 50000 THEN ERROR_NUMBER() ELSE 50387 END;
+        ;THROW @ErrNum, @ErrMsg, 1;
+    END CATCH
+END
+GO
+
+IF OBJECT_ID('[Inventory].[sp_Maintenance_GetAuditLog]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Maintenance_GetAuditLog];
+GO
+CREATE PROCEDURE [Inventory].[sp_Maintenance_GetAuditLog]
+    @Top        INT = 100,
+    @ActionType NVARCHAR(50) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF ISNULL(@Top, 0) <= 0 SET @Top = 100;
+    SET @ActionType = NULLIF(LTRIM(RTRIM(ISNULL(@ActionType, N''))), N'');
+    IF UPPER(@ActionType) = N'ALL' SET @ActionType = NULL;
+
+    SELECT TOP (@Top)
+        l.AuditID,
+        l.ActionType,
+        CASE l.ActionType
+            WHEN N'AppendToRecipe'        THEN N'إلحاق بوصفة'
+            WHEN N'SwapIngredient'        THEN N'استبدال مكوّن'
+            WHEN N'SwapStockTake'         THEN N'تسوية جرد مع الاستبدال'
+            WHEN N'StockTakeTransferOnly' THEN N'تحويل رصيد سالب بجرد'
+            WHEN N'RecipeSwap'            THEN N'استبدال من الوصفات'
+            WHEN N'RecipeEdit'            THEN N'تعديل وصفة'
+            WHEN N'RecipeCreate'          THEN N'إنشاء وصفة'
+            WHEN N'RecipeDelete'          THEN N'حذف وصفة'
+            WHEN N'ExcludeAudit'          THEN N'استبعاد من الرقابة'
+            WHEN N'IncludeAudit'          THEN N'إعادة للرقابة'
+            WHEN N'RecalcCosts'           THEN N'إعادة تسعير'
+            ELSE l.ActionType
+        END AS ActionTypeArabic,
+        l.PrimaryProductID,
+        ISNULL(p1.ProductName, N'') AS PrimaryProductName,
+        l.TargetProductID,
+        ISNULL(p2.ProductName, N'') AS TargetProductName,
+        l.AffectedCount,
+        ISNULL(l.DetailsJson, N'') AS DetailsJson,
+        ISNULL(l.Notes, N'') AS Notes,
+        ISNULL(NULLIF(LTRIM(RTRIM(ISNULL(l.UserName, N''))), N''), N'-') AS UserName,
+        ISNULL(NULLIF(LTRIM(RTRIM(ISNULL(l.DeviceName, N''))), N''), N'-') AS DeviceName,
+        l.CreatedAt
+    FROM [Inventory].[MaintenanceAuditLog] l
+    LEFT JOIN [Inventory].[Products] p1 ON p1.ProductID = l.PrimaryProductID
+    LEFT JOIN [Inventory].[Products] p2 ON p2.ProductID = l.TargetProductID
+    WHERE (@ActionType IS NULL OR l.ActionType = @ActionType)
+    ORDER BY l.CreatedAt DESC, l.AuditID DESC;
+END
+GO
+
+
+-- ============================================================================================================
+-- 102. إضافة عمود وفلتر المخزن إلى تقرير أرباح الفواتير التفصيلي ([Reports].[sp_Report_InvoiceProfits]):
+--      - الربط مع [Settings].[Warehouses] عبر عمود InvoiceHeader.WarehouseID (المغطى بفهرس IX_InvoiceHeader_WarehouseID)
+--      - إضافة المعامل الاختياري @WarehouseID INT = 0 للحفاظ على التوافق الرجعي مع VegtablityApi و VegtablityManagerApp
+-- ============================================================================================================
+
+IF OBJECT_ID('[Reports].[sp_Report_InvoiceProfits]', 'P') IS NOT NULL
+    DROP PROCEDURE [Reports].[sp_Report_InvoiceProfits];
+GO
+CREATE PROCEDURE [Reports].[sp_Report_InvoiceProfits]
+    @StartDate   DATE,
+    @EndDate     DATE,
+    @WarehouseID INT = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT
+        i.InvID,
+        i.InvDate,
+        ISNULL(p.PartnerName, N'عميل نقدي') AS CustomerName,
+        ISNULL(u.FullName, N'الكاشير') AS CashierName,
+        ISNULL(i.WarehouseID, 0) AS WarehouseID,
+        ISNULL(NULLIF(LTRIM(RTRIM(w.WarehouseName)), N''), N'غير محدد') AS WarehouseName,
+        i.TotalAmount AS GrossTotal,
+        ISNULL(i.Discount, 0) AS Discount,
+        i.NetAmount,
+        ISNULL((SELECT SUM(ISNULL(d.Quantity, 1) * ISNULL(d.CostPrice, ISNULL(pr.PurchasePrice, 0)))
+                FROM [Sales].[InvoiceDetails] d
+                INNER JOIN [Inventory].[Products] pr ON d.ProductID = pr.ProductID
+                WHERE d.InvID = i.InvID), 0) AS TotalCost,
+        i.NetAmount - ISNULL((SELECT SUM(ISNULL(d.Quantity, 1) * ISNULL(d.CostPrice, ISNULL(pr.PurchasePrice, 0)))
+                              FROM [Sales].[InvoiceDetails] d
+                              INNER JOIN [Inventory].[Products] pr ON d.ProductID = pr.ProductID
+                              WHERE d.InvID = i.InvID), 0) AS NetProfit,
+        ISNULL(i.PaidAmount, 0) AS PaidAmount,
+        ISNULL(i.Remainder, 0) AS Remainder
+    FROM [Sales].[InvoiceHeader] i
+    LEFT JOIN [Sales].[Partners] p ON i.PartnerID = p.PartnerID
+    LEFT JOIN [Security].[Users] u ON i.UserID = u.UserID
+    LEFT JOIN [Settings].[Warehouses] w ON i.WarehouseID = w.WarehouseID
+    WHERE CAST(i.InvDate AS DATE) BETWEEN @StartDate AND @EndDate
+      AND (ISNULL(@WarehouseID, 0) <= 0 OR i.WarehouseID = @WarehouseID)
+      AND (i.InvType = 'Sales' OR i.InvType = 'Sale' OR i.InvType IS NULL OR i.InvType = '' OR i.InvType = N'مبيعات' OR i.InvType NOT LIKE '%Purchase%')
+    ORDER BY i.InvDate DESC, i.InvID DESC;
+END
+GO

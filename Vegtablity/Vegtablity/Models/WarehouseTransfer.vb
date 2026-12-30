@@ -143,6 +143,7 @@ Namespace Models
                     OnPropertyChanged(NameOf(CanUnpostPosted))
                     OnPropertyChanged(NameOf(CanDeleteUnposted))
                     OnPropertyChanged(NameOf(CanPrintTransfer))
+                    OnPropertyChanged(NameOf(CanCopyTransfer))
                     OnPropertyChanged(NameOf(CancelledBadgeText))
                 End If
             End Set
@@ -281,6 +282,18 @@ Namespace Models
             End Set
         End Property
 
+        Private _canUserCopyPermission As Boolean
+        Public Property CanUserCopyPermission As Boolean
+            Get
+                Return _canUserCopyPermission
+            End Get
+            Set(value As Boolean)
+                If SetProperty(_canUserCopyPermission, value) Then
+                    OnPropertyChanged(NameOf(CanCopyTransfer))
+                End If
+            End Set
+        End Property
+
         Public ReadOnly Property CanOpenTransfer As Boolean
             Get
                 Return TransferID > 0
@@ -311,6 +324,12 @@ Namespace Models
         Public ReadOnly Property CanPrintTransfer As Boolean
             Get
                 Return CanUserPrintPermission AndAlso TransferID > 0
+            End Get
+        End Property
+
+        Public ReadOnly Property CanCopyTransfer As Boolean
+            Get
+                Return (Not IsCancelled) AndAlso TransferID > 0 AndAlso _canUserCopyPermission
             End Get
         End Property
     End Class

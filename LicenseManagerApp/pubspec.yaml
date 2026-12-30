@@ -1,7 +1,7 @@
 name: license_manager_app
 description: Standard standalone license manager application for Vegtablity server.
 publish_to: 'none'
-version: 1.0.2+3
+version: 1.0.3+4
 
 environment:
   sdk: '>=3.0.0 <4.0.0'

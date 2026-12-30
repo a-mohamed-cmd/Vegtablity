@@ -47,7 +47,8 @@ Namespace Services
                     .EnableReportSignatures = info.EnableReportSignatures,
                     .ReportSignaturesJson = info.ReportSignaturesJson,
                     .EnableInvoiceCopy = info.EnableInvoiceCopy,
-                    .EnableQuoteCopy = info.EnableQuoteCopy
+                    .EnableQuoteCopy = info.EnableQuoteCopy,
+                    .EnableTransferCopy = info.EnableTransferCopy
                 }
                 Try
                     conn.Execute(

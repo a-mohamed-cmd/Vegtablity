@@ -2,7 +2,10 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="clr-namespace:Vegtablity.ViewModels"
-             xmlns:helpers="clr-namespace:Vegtablity.Helpers">
+             xmlns:helpers="clr-namespace:Vegtablity.Helpers"
+             xmlns:controls="clr-namespace:Vegtablity.Controls"
+             FlowDirection="RightToLeft"
+             Background="#F1F5F9">
 
     <UserControl.DataContext>
         <vm:UserManagementViewModel/>
@@ -10,76 +13,153 @@
 
     <UserControl.Resources>
         <helpers:StringToVisibilityConverter x:Key="StringToVisConverter"/>
+        <helpers:BooleanToVisibilityConverter x:Key="BoolToVisConverter"/>
+
+        <Style x:Key="CompactIconBtn" TargetType="Button" BasedOn="{StaticResource ModernButtonStyle}">
+            <Setter Property="Padding" Value="10,7"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="MinWidth" Value="38"/>
+            <Setter Property="Height" Value="36"/>
+        </Style>
+
+        <Style x:Key="CardBorderStyle" TargetType="Border">
+            <Setter Property="Background" Value="White"/>
+            <Setter Property="BorderBrush" Value="#E2E8F0"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="12"/>
+        </Style>
     </UserControl.Resources>
 
-    <Grid>
+    <Grid Margin="10">
         <Grid.RowDefinitions>
-            <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <!-- Tab Control -->
-        <TabControl Grid.Row="0" BorderThickness="0" Background="Transparent">
+        <!-- Compact Page Header Strip (Reclaiming maximum vertical space) -->
+        <Border Grid.Row="0" Style="{StaticResource CardBorderStyle}" Padding="14,9" Margin="0,0,0,8">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Background="#EFF6FF" CornerRadius="8" Width="34" Height="34" Margin="0,0,10,0">
+                        <TextBlock Text="🛡️" FontSize="17" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="إدارة المستخدمين والأدوار والصلاحيات" FontSize="15.5" FontWeight="Bold" Foreground="#0F172A"/>
+                        <TextBlock Text="تصنيف شجري هرمي للصلاحيات والتقارير التفصيلية مع دعم البحث الفوري والتصدير" FontSize="11.5" Foreground="#64748B"/>
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Main 3-Tab Workspace -->
+        <TabControl Grid.Row="1" BorderThickness="0" Background="Transparent">
 
             <!-- ========== TAB 1: Users ========== -->
-            <TabItem Header="  👥 المستخدمين  " FontSize="14" FontWeight="SemiBold">
-                <Grid Margin="10">
+            <TabItem Header="  👥 المستخدمين  " FontSize="13.5" FontWeight="SemiBold">
+                <Grid Margin="0,8,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="340"/>
                     </Grid.ColumnDefinitions>
 
-                    <!-- Users List -->
-                    <DataGrid Grid.Column="0" ItemsSource="{Binding Users}" SelectedItem="{Binding SelectedUser}"
-                              AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
-                              HeadersVisibility="Column" GridLinesVisibility="Horizontal"
-                              BorderThickness="1" BorderBrush="#dcdde1" Margin="0,0,15,0"
-                              RowHeight="38" ColumnHeaderHeight="40">
-                        <DataGrid.Columns>
-                            <DataGridTextColumn Header="ID" Binding="{Binding UserID}" Width="50"/>
-                            <DataGridTextColumn Header="اسم المستخدم" Binding="{Binding Username}" Width="*"/>
-                            <DataGridTextColumn Header="الاسم الكامل" Binding="{Binding FullName}" Width="*"/>
-                            <DataGridTextColumn Header="الدور" Binding="{Binding RoleName}" Width="100"/>
-                            <DataGridCheckBoxColumn Header="نشط" Binding="{Binding IsActive}" Width="60"/>
-                        </DataGrid.Columns>
-                    </DataGrid>
+                    <!-- Left: Search + Users List Card -->
+                    <Border Grid.Column="0" Style="{StaticResource CardBorderStyle}" Margin="0,0,12,0" Padding="12">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
 
-                    <!-- Edit Panel -->
-                    <Border Grid.Column="1" CornerRadius="10" Background="#fafafa" Padding="15" BorderBrush="#eee" BorderThickness="1">
+                            <!-- Search Bar -->
+                            <Border Grid.Row="0" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="8,4" Margin="0,0,0,10">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="🔍" VerticalAlignment="Center" Margin="2,0,6,0" Foreground="#64748B"/>
+                                    <TextBox Grid.Column="1" Text="{Binding UserSearchText, UpdateSourceTrigger=PropertyChanged}"
+                                             BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center" FontSize="12.5"
+                                             helpers:WatermarkHelper.Watermark="ابحث باسم المستخدم، الاسم الكامل، الدور أو الحالة..."/>
+                                    <Button Grid.Column="2" Content="✕" Command="{Binding ClearUserSearchCommand}"
+                                            Visibility="{Binding HasUserSearch, Converter={StaticResource BoolToVisConverter}}"
+                                            Background="Transparent" BorderThickness="0" Foreground="#64748B" FontWeight="Bold" Cursor="Hand"
+                                            Padding="6,2" ToolTip="مسح البحث"/>
+                                </Grid>
+                            </Border>
+
+                            <DataGrid Grid.Row="1" ItemsSource="{Binding FilteredUsers}" SelectedItem="{Binding SelectedUser}"
+                                      AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
+                                      HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                                      HorizontalGridLinesBrush="#F1F5F9"
+                                      BorderThickness="1" BorderBrush="#E2E8F0"
+                                      RowHeight="38" ColumnHeaderHeight="40">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="#" Binding="{Binding UserID}" Width="55"/>
+                                    <DataGridTextColumn Header="اسم المستخدم" Binding="{Binding Username}" Width="*"/>
+                                    <DataGridTextColumn Header="الاسم الكامل" Binding="{Binding FullName}" Width="*"/>
+                                    <DataGridTextColumn Header="الدور" Binding="{Binding RoleName}" Width="120"/>
+                                    <DataGridCheckBoxColumn Header="نشط" Binding="{Binding IsActive}" Width="65"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Grid>
+                    </Border>
+
+                    <!-- Right: User Details Card -->
+                    <Border Grid.Column="1" Style="{StaticResource CardBorderStyle}" Padding="16">
                         <ScrollViewer VerticalScrollBarVisibility="Auto">
                             <StackPanel>
-                                <TextBlock Text="تفاصيل المستخدم" FontSize="16" FontWeight="Bold" Foreground="#2c3e50" Margin="0,0,0,15"/>
+                                <TextBlock Text="بيانات حساب المستخدم" FontSize="15" FontWeight="Bold" Foreground="#0F172A" Margin="0,0,0,14"/>
 
-                                <!-- اسم المستخدم -->
-                                <TextBlock Text="اسم المستخدم *" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                                <TextBlock Text="اسم المستخدم *" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,4"/>
                                 <TextBox Text="{Binding EditUserName, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource ModernTextBoxStyle}" Margin="0,0,0,2"/>
-                                <TextBlock Text="{Binding UserNameError}" Foreground="#e74c3c" FontSize="11" Margin="2,0,0,8" TextWrapping="Wrap"
+                                <TextBlock Text="{Binding UserNameError}" Foreground="#DC2626" FontSize="11" Margin="2,0,0,8" TextWrapping="Wrap"
                                            Visibility="{Binding UserNameError, Converter={StaticResource StringToVisConverter}}"/>
 
-                                <!-- الاسم الكامل -->
-                                <TextBlock Text="الاسم الكامل *" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                                <TextBlock Text="الاسم الكامل *" FontWeight="SemiBold" Foreground="#334155" Margin="0,6,0,4"/>
                                 <TextBox Text="{Binding EditFullName, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource ModernTextBoxStyle}" Margin="0,0,0,2"/>
-                                <TextBlock Text="{Binding FullNameError}" Foreground="#e74c3c" FontSize="11" Margin="2,0,0,8" TextWrapping="Wrap"
+                                <TextBlock Text="{Binding FullNameError}" Foreground="#DC2626" FontSize="11" Margin="2,0,0,8" TextWrapping="Wrap"
                                            Visibility="{Binding FullNameError, Converter={StaticResource StringToVisConverter}}"/>
 
-                                <!-- كلمة المرور -->
-                                <TextBlock Text="كلمة المرور *" FontWeight="SemiBold" Margin="0,0,0,4"/>
-                                <TextBox Text="{Binding EditPassword, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource ModernTextBoxStyle}" Margin="0,0,0,2"/>
-                                <TextBlock Text="{Binding PasswordError}" Foreground="#e74c3c" FontSize="11" Margin="2,0,0,8" TextWrapping="Wrap"
+                                <TextBlock Text="كلمة المرور *" FontWeight="SemiBold" Foreground="#334155" Margin="0,6,0,4"/>
+                                <TextBox Text="{Binding EditPassword, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource ModernTextBoxStyle}" Margin="0,0,0,2"
+                                         helpers:WatermarkHelper.Watermark="تُترك فارغة عند التعديل إن لم تتغير"/>
+                                <TextBlock Text="{Binding PasswordError}" Foreground="#DC2626" FontSize="11" Margin="2,0,0,8" TextWrapping="Wrap"
                                            Visibility="{Binding PasswordError, Converter={StaticResource StringToVisConverter}}"/>
 
-                                <!-- الدور -->
-                                <TextBlock Text="الدور *" FontWeight="SemiBold" Margin="0,0,0,4"/>
-                                <ComboBox ItemsSource="{Binding Roles}" SelectedValue="{Binding EditRoleID}" SelectedValuePath="RoleID" DisplayMemberPath="RoleName" Margin="0,0,0,2" Padding="8"/>
-                                <TextBlock Text="{Binding RoleError}" Foreground="#e74c3c" FontSize="11" Margin="2,0,0,8" TextWrapping="Wrap"
+                                <TextBlock Text="الدور *" FontWeight="SemiBold" Foreground="#334155" Margin="0,6,0,4"/>
+                                <controls:SearchableDropdown x:Name="EditRoleDropdown"
+                                                             ItemsSource="{Binding FilteredEditRoles}"
+                                                             SelectedItem="{Binding SelectedEditRole, Mode=TwoWay}"
+                                                             DisplayMemberPath="RoleName"
+                                                             Watermark="اختر دور المستخدم..."
+                                                             SearchChanged="EditRoleDropdown_SearchChanged"
+                                                             ItemSelected="EditRoleDropdown_ItemSelected"
+                                                             Height="38" Margin="0,0,0,2"/>
+                                <TextBlock Text="{Binding RoleError}" Foreground="#DC2626" FontSize="11" Margin="2,0,0,8" TextWrapping="Wrap"
                                            Visibility="{Binding RoleError, Converter={StaticResource StringToVisConverter}}"/>
 
-                                <CheckBox Content="  نشط (Active)" IsChecked="{Binding EditIsActive}" Margin="0,5,0,15"/>
+                                <CheckBox Content="حساب نشط ومفعّل (Active)" IsChecked="{Binding EditIsActive}"
+                                          FontWeight="SemiBold" Foreground="#1E293B" Margin="0,10,0,18"/>
 
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                    <Button Content="💾 حفظ" Command="{Binding SaveUserCommand}" Style="{StaticResource ModernButtonStyle}" Width="80" Margin="5"/>
-                                    <Button Content="🆕 جديد" Command="{Binding NewUserCommand}" Style="{StaticResource ModernButtonStyle}" Width="80" Margin="5" Background="#3498db"/>
-                                    <Button Content="🗑 حذف" Command="{Binding DeleteUserCommand}" Style="{StaticResource ModernButtonStyle}" Width="80" Margin="5" Background="#e74c3c"/>
+                                    <Button Content="💾 حفظ" Command="{Binding SaveUserCommand}"
+                                            Tag="حفظ بيانات المستخدم" ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                            Style="{StaticResource CompactIconBtn}" Background="#10B981" Padding="14,7" Margin="0,0,8,0"/>
+                                    <Button Content="➕" Command="{Binding NewUserCommand}"
+                                            Tag="مستخدم جديد" ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                            Style="{StaticResource CompactIconBtn}" Background="#3B82F6" Margin="0,0,8,0"/>
+                                    <Button Content="🗑️" Command="{Binding DeleteUserCommand}"
+                                            Visibility="{Binding CanShowDeleteUserButton, Converter={StaticResource BoolToVisConverter}}"
+                                            Tag="حذف المستخدم المحدد" ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                            Style="{StaticResource CompactIconBtn}" Background="#EF4444"/>
                                 </StackPanel>
                             </StackPanel>
                         </ScrollViewer>
@@ -88,92 +168,205 @@
             </TabItem>
 
             <!-- ========== TAB 2: Roles ========== -->
-            <TabItem Header="  🎭 الأدوار  " FontSize="14" FontWeight="SemiBold">
-                <Grid Margin="10">
+            <TabItem Header="  🎭 الأدوار  " FontSize="13.5" FontWeight="SemiBold">
+                <Grid Margin="0,8,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="300"/>
+                        <ColumnDefinition Width="320"/>
                     </Grid.ColumnDefinitions>
 
-                    <DataGrid Grid.Column="0" ItemsSource="{Binding Roles}" SelectedItem="{Binding SelectedRole}"
-                              AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
-                              HeadersVisibility="Column" GridLinesVisibility="Horizontal"
-                              BorderThickness="1" BorderBrush="#dcdde1" Margin="0,0,15,0"
-                              RowHeight="38" ColumnHeaderHeight="40">
-                        <DataGrid.Columns>
-                            <DataGridTextColumn Header="ID" Binding="{Binding RoleID}" Width="60"/>
-                            <DataGridTextColumn Header="اسم الدور" Binding="{Binding RoleName}" Width="*"/>
-                            <DataGridTextColumn Header="الوصف" Binding="{Binding Description}" Width="*"/>
-                        </DataGrid.Columns>
-                    </DataGrid>
+                    <!-- Left: Search + Roles List Card -->
+                    <Border Grid.Column="0" Style="{StaticResource CardBorderStyle}" Margin="0,0,12,0" Padding="12">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
 
-                    <Border Grid.Column="1" CornerRadius="10" Background="#fafafa" Padding="15" BorderBrush="#eee" BorderThickness="1">
+                            <Border Grid.Row="0" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="8,4" Margin="0,0,0,10">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="🔍" VerticalAlignment="Center" Margin="2,0,6,0" Foreground="#64748B"/>
+                                    <TextBox Grid.Column="1" Text="{Binding RoleSearchText, UpdateSourceTrigger=PropertyChanged}"
+                                             BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center" FontSize="12.5"
+                                             helpers:WatermarkHelper.Watermark="ابحث باسم الدور أو الوصف..."/>
+                                    <Button Grid.Column="2" Content="✕" Command="{Binding ClearRoleSearchCommand}"
+                                            Visibility="{Binding HasRoleSearch, Converter={StaticResource BoolToVisConverter}}"
+                                            Background="Transparent" BorderThickness="0" Foreground="#64748B" FontWeight="Bold" Cursor="Hand"
+                                            Padding="6,2" ToolTip="مسح البحث"/>
+                                </Grid>
+                            </Border>
+
+                            <DataGrid Grid.Row="1" ItemsSource="{Binding FilteredRoles}" SelectedItem="{Binding SelectedRole}"
+                                      AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
+                                      HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                                      HorizontalGridLinesBrush="#F1F5F9"
+                                      BorderThickness="1" BorderBrush="#E2E8F0"
+                                      RowHeight="38" ColumnHeaderHeight="40">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="#" Binding="{Binding RoleID}" Width="60"/>
+                                    <DataGridTextColumn Header="اسم الدور" Binding="{Binding RoleName}" Width="*"/>
+                                    <DataGridTextColumn Header="الوصف" Binding="{Binding Description}" Width="*"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Grid>
+                    </Border>
+
+                    <!-- Right: Role Details Card -->
+                    <Border Grid.Column="1" Style="{StaticResource CardBorderStyle}" Padding="16">
                         <StackPanel>
-                            <TextBlock Text="تفاصيل الدور" FontSize="16" FontWeight="Bold" Foreground="#2c3e50" Margin="0,0,0,15"/>
+                            <TextBlock Text="تفاصيل الدور الوظيفي" FontSize="15" FontWeight="Bold" Foreground="#0F172A" Margin="0,0,0,14"/>
 
-                            <!-- اسم الدور -->
-                            <TextBlock Text="اسم الدور *" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                            <TextBlock Text="اسم الدور *" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,4"/>
                             <TextBox Text="{Binding EditRoleName, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource ModernTextBoxStyle}" Margin="0,0,0,2"/>
-                            <TextBlock Text="{Binding RoleNameError}" Foreground="#e74c3c" FontSize="11" Margin="2,0,0,8" TextWrapping="Wrap"
+                            <TextBlock Text="{Binding RoleNameError}" Foreground="#DC2626" FontSize="11" Margin="2,0,0,8" TextWrapping="Wrap"
                                        Visibility="{Binding RoleNameError, Converter={StaticResource StringToVisConverter}}"/>
 
-                            <!-- الوصف -->
-                            <TextBlock Text="الوصف" FontWeight="SemiBold" Margin="0,0,0,4"/>
-                            <TextBox Text="{Binding EditRoleDescription, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource ModernTextBoxStyle}" Margin="0,0,0,15" TextWrapping="Wrap" Height="60" AcceptsReturn="True"/>
+                            <TextBlock Text="الوصف" FontWeight="SemiBold" Foreground="#334155" Margin="0,6,0,4"/>
+                            <TextBox Text="{Binding EditRoleDescription, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource ModernTextBoxStyle}"
+                                     Margin="0,0,0,18" TextWrapping="Wrap" Height="76" AcceptsReturn="True"/>
 
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                <Button Content="💾 حفظ" Command="{Binding SaveRoleCommand}" Style="{StaticResource ModernButtonStyle}" Width="80" Margin="5"/>
-                                <Button Content="🆕 جديد" Command="{Binding NewRoleCommand}" Style="{StaticResource ModernButtonStyle}" Width="80" Margin="5" Background="#3498db"/>
-                                <Button Content="🗑 حذف" Command="{Binding DeleteRoleCommand}" Style="{StaticResource ModernButtonStyle}" Width="80" Margin="5" Background="#e74c3c"/>
+                                <Button Content="💾 حفظ" Command="{Binding SaveRoleCommand}"
+                                        Tag="حفظ الدور" ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                        Style="{StaticResource CompactIconBtn}" Background="#10B981" Padding="14,7" Margin="0,0,8,0"/>
+                                <Button Content="➕" Command="{Binding NewRoleCommand}"
+                                        Tag="دور جديد" ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                        Style="{StaticResource CompactIconBtn}" Background="#3B82F6" Margin="0,0,8,0"/>
+                                <Button Content="🗑️" Command="{Binding DeleteRoleCommand}"
+                                        Visibility="{Binding CanShowDeleteRoleButton, Converter={StaticResource BoolToVisConverter}}"
+                                        Tag="حذف الدور المحدد" ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                        Style="{StaticResource CompactIconBtn}" Background="#EF4444"/>
                             </StackPanel>
                         </StackPanel>
                     </Border>
                 </Grid>
             </TabItem>
 
-            <!-- ========== TAB 3: Permissions ========== -->
-            <TabItem Header="  🛡 الصلاحيات  " FontSize="14" FontWeight="SemiBold">
-                <Grid Margin="10">
+            <!-- ========== TAB 3: Hierarchical Grouped Permissions Tree ========== -->
+            <TabItem Header="  🛡️ شجرة الصلاحيات والتقارير  " FontSize="13.5" FontWeight="SemiBold">
+                <Grid Margin="0,8,0,0">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
                         <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
 
-                    <!-- Role Selector -->
-                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,15">
-                        <TextBlock Text="اختر الدور:" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0" FontSize="14"/>
-                        <ComboBox ItemsSource="{Binding Roles}" SelectedItem="{Binding SelectedPermissionRole}" DisplayMemberPath="RoleName" Width="200" Padding="8" FontSize="14"/>
-                    </StackPanel>
+                    <!-- Compact Top Control Toolbar -->
+                    <Border Grid.Row="0" Style="{StaticResource CardBorderStyle}" Padding="12,10" Margin="0,0,0,8">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
 
-                    <!-- Permissions Grid -->
-                    <DataGrid Grid.Row="1" ItemsSource="{Binding Permissions}"
-                              AutoGenerateColumns="False" CanUserAddRows="False"
-                              HeadersVisibility="Column" GridLinesVisibility="All"
-                              BorderThickness="1" BorderBrush="#dcdde1"
-                              RowHeight="38" ColumnHeaderHeight="40">
-                        <DataGrid.Columns>
-                            <DataGridTextColumn Header="اسم النموذج" Binding="{Binding DisplayName}" Width="*" IsReadOnly="True"/>
-                            <DataGridCheckBoxColumn Header="عرض" Binding="{Binding CanView}" Width="70"/>
-                            <DataGridCheckBoxColumn Header="إضافة" Binding="{Binding CanAdd}" Width="70"/>
-                            <DataGridCheckBoxColumn Header="تعديل" Binding="{Binding CanEdit}" Width="70"/>
-                            <DataGridCheckBoxColumn Header="حذف" Binding="{Binding CanDelete}" Width="70"/>
-                            <DataGridCheckBoxColumn Header="طباعة" Binding="{Binding CanPrint}" Width="70"/>
-                        </DataGrid.Columns>
-                    </DataGrid>
+                            <!-- Start: Role Selector + Quick Copy From Role -->
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="الدور:" FontWeight="Bold" Foreground="#1E293B" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <controls:SearchableDropdown x:Name="PermissionRoleDropdown"
+                                                             ItemsSource="{Binding FilteredPermissionRoles}"
+                                                             SelectedItem="{Binding SelectedPermissionRole, Mode=TwoWay}"
+                                                             DisplayMemberPath="RoleName"
+                                                             Watermark="اختر الدور..."
+                                                             SearchChanged="PermissionRoleDropdown_SearchChanged"
+                                                             ItemSelected="PermissionRoleDropdown_ItemSelected"
+                                                             Width="190" Height="36" Margin="0,0,12,0"/>
 
-                    <!-- Save Button -->
-                    <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,15,0,0">
-                        <Button Content="✅ تحديد الكل" Command="{Binding SelectAllPermissionsCommand}" Style="{StaticResource ModernButtonStyle}" Background="#3498db" Width="120" Height="40" Margin="0,0,10,0"/>
-                        <Button Content="💾 حفظ الصلاحيات" Command="{Binding SavePermissionsCommand}" Style="{StaticResource ModernButtonStyle}" Width="160" Height="40"/>
-                    </StackPanel>
+                                <!-- Copy from Role -->
+                                <controls:SearchableDropdown x:Name="CopySourceRoleDropdown"
+                                                             ItemsSource="{Binding FilteredCopySourceRoles}"
+                                                             SelectedItem="{Binding SelectedCopySourceRole, Mode=TwoWay}"
+                                                             DisplayMemberPath="RoleName"
+                                                             Watermark="نسخ صلاحيات من دور..."
+                                                             SearchChanged="CopySourceRoleDropdown_SearchChanged"
+                                                             ItemSelected="CopySourceRoleDropdown_ItemSelected"
+                                                             Width="175" Height="36" Margin="0,0,6,0"/>
+                                <Button Content="📋" Command="{Binding CopyFromRoleCommand}"
+                                        Visibility="{Binding CanShowCopyFromRoleButton, Converter={StaticResource BoolToVisConverter}}"
+                                        Tag="تطبيق ونسخ صلاحيات الدور المصدر على الدور الحالي"
+                                        ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                        Style="{StaticResource CompactIconBtn}" Background="#0284C7" Margin="0,0,10,0"/>
+                            </StackPanel>
+
+                            <!-- Center: Live Tree Filter Search -->
+                            <Border Grid.Column="1" Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="8"
+                                    Height="36" Padding="8,2" Margin="0,0,10,0" VerticalAlignment="Center">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="🔍" VerticalAlignment="Center" Margin="2,0,6,0" Foreground="#64748B"/>
+                                    <TextBox Grid.Column="1" Text="{Binding PermissionSearchText, UpdateSourceTrigger=PropertyChanged}"
+                                             BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center" FontSize="12.5"
+                                             helpers:WatermarkHelper.Watermark="ابحث عن شاشة أو تقرير أو قسم..."/>
+                                    <Button Grid.Column="2" Content="✕" Command="{Binding ClearPermissionSearchCommand}"
+                                            Visibility="{Binding HasPermissionSearch, Converter={StaticResource BoolToVisConverter}}"
+                                            Background="Transparent" BorderThickness="0" Foreground="#64748B" FontWeight="Bold" Cursor="Hand"
+                                            Padding="6,2" ToolTip="مسح البحث"/>
+                                </Grid>
+                            </Border>
+
+                            <!-- End: Tree Collapse/Expand + Select/Deselect + Export + Save -->
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Content="📂" Command="{Binding ExpandAllGroupsCommand}"
+                                        Visibility="{Binding HasSelectedPermissionRole, Converter={StaticResource BoolToVisConverter}}"
+                                        Tag="توسيع كافة أقسام الصلاحيات والتقارير" ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                        Style="{StaticResource CompactIconBtn}" Background="#64748B" Margin="0,0,5,0"/>
+                                <Button Content="📁" Command="{Binding CollapseAllGroupsCommand}"
+                                        Visibility="{Binding HasSelectedPermissionRole, Converter={StaticResource BoolToVisConverter}}"
+                                        Tag="طي كافة أقسام الشجرة" ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                        Style="{StaticResource CompactIconBtn}" Background="#64748B" Margin="0,0,8,0"/>
+
+                                <Button Content="✅" Command="{Binding SelectAllPermissionsCommand}"
+                                        Visibility="{Binding HasSelectedPermissionRole, Converter={StaticResource BoolToVisConverter}}"
+                                        Tag="تحديد كافة الصلاحيات في الشجرة" ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                        Style="{StaticResource CompactIconBtn}" Background="#3B82F6" Margin="0,0,5,0"/>
+                                <Button Content="⬜" Command="{Binding DeselectAllPermissionsCommand}"
+                                        Visibility="{Binding HasSelectedPermissionRole, Converter={StaticResource BoolToVisConverter}}"
+                                        Tag="إلغاء كافة الصلاحيات المحددة" ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                        Style="{StaticResource CompactIconBtn}" Background="#F59E0B" Margin="0,0,8,0"/>
+
+                                <Button Content="📄" Command="{Binding ExportPermissionsPdfCommand}"
+                                        Visibility="{Binding HasSelectedPermissionRole, Converter={StaticResource BoolToVisConverter}}"
+                                        Tag="تصدير مصفوفة صلاحيات الدور إلى PDF" ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                        Style="{StaticResource CompactIconBtn}" Background="#E11D48" Margin="0,0,5,0"/>
+                                <Button Content="📊" Command="{Binding ExportPermissionsCsvCommand}"
+                                        Visibility="{Binding HasSelectedPermissionRole, Converter={StaticResource BoolToVisConverter}}"
+                                        Tag="تصدير مصفوفة صلاحيات الدور إلى Excel / CSV" ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                        Style="{StaticResource CompactIconBtn}" Background="#0D9488" Margin="0,0,8,0"/>
+
+                                <Button Content="💾 حفظ الصلاحيات" Command="{Binding SavePermissionsCommand}"
+                                        Visibility="{Binding HasSelectedPermissionRole, Converter={StaticResource BoolToVisConverter}}"
+                                        Tag="حفظ واعتماد صلاحيات الدور المحدد" ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                        Style="{StaticResource CompactIconBtn}" Background="#10B981" Padding="14,7" FontWeight="Bold"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- Summary Strip -->
+                    <Border Grid.Row="1" Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="8"
+                            Padding="12,6" Margin="0,0,0,8">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="{Binding PermissionStatsText}" FontSize="12" FontWeight="SemiBold" Foreground="#1E40AF" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Text="💡 يمكنك تفعيل قسم كامل أو فئة تقارير أو شاشة واحدة بنقرة واحدة" FontSize="11.5" Foreground="#3B82F6" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Border>
+
+                    <!-- Reusable Permission Tree Control -->
+                    <controls:PermissionTreeControl Grid.Row="2" TreeItemsSource="{Binding PermissionTreeGroups}"/>
                 </Grid>
             </TabItem>
         </TabControl>
-
-        <!-- Status Bar -->
-        <Border Grid.Row="1" CornerRadius="0,0,12,12" Background="#ecf0f1" Padding="15,8">
-            <TextBlock Text="{Binding UserStatusMessage}" Foreground="#2c3e50" FontSize="13"/>
-        </Border>
     </Grid>
 </UserControl>

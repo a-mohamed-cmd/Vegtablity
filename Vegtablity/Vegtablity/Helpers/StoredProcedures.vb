@@ -33,6 +33,7 @@ Namespace Helpers
         ' =============================================
         Public Const SP_PERMISSION_GETBYROLE As String = "[Security].[sp_Permission_GetByRole]"
         Public Const SP_PERMISSION_SAVE As String = "[Security].[sp_Permission_Save]"
+        Public Const SP_PERMISSION_SAVE_BATCH As String = "[Security].[sp_Permission_SaveBatch_JSON]"
         Public Const SP_PERMISSION_CANVIEW As String = "[Security].[sp_Permission_CanView]"
         Public Const SP_PERMISSION_DELETE As String = "[Security].[sp_Permission_Delete]"
 
@@ -377,6 +378,8 @@ Namespace Helpers
         Public Const SP_MAINT_PREVIEW_SWAP As String = "[Inventory].[sp_Maintenance_PreviewIngredientSwap]"
         Public Const SP_MAINT_GET_SWAP_STOCKTAKE_PREVIEW As String = "[Inventory].[sp_Maintenance_GetSwapStockTakePreview]"
         Public Const SP_MAINT_EXECUTE_SWAP As String = "[Inventory].[sp_Maintenance_ExecuteIngredientSwap]"
+        Public Const SP_MAINT_EXECUTE_STOCKTAKE_ONLY As String = "[Inventory].[sp_Maintenance_ExecuteStockTakeSwapOnly]"
+        Public Const SP_MAINT_GET_INGREDIENT_COST_CONTEXT As String = "[Inventory].[sp_Maintenance_GetIngredientCostContext]"
         Public Const SP_MAINT_GET_RECIPE_AUDIT As String = "[Inventory].[sp_Maintenance_GetRecipeIntegrityAudit]"
         Public Const SP_MAINT_GET_AUDIT_LOG As String = "[Inventory].[sp_Maintenance_GetAuditLog]"
     End Class
