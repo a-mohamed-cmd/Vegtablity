@@ -7,6 +7,7 @@
              HorizontalAlignment="Stretch">
 
     <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
         <helpers:StringToVisibilityConverter x:Key="StringToVisConverter"/>
         <Style x:Key="PayrollActionBtnStyle" TargetType="Button">
             <Setter Property="Height" Value="28"/>
@@ -32,7 +33,21 @@
         </Style>
     </UserControl.Resources>
 
-    <Border x:Name="MainRowBorder" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10,6" Margin="0,0,0,4" SnapsToDevicePixels="True">
+    <Border x:Name="MainRowBorder" CornerRadius="8" Padding="8,5" Margin="0,0,0,3" SnapsToDevicePixels="True">
+        <Border.Style>
+            <Style TargetType="Border">
+                <Setter Property="Background" Value="White"/>
+                <Setter Property="BorderBrush" Value="#E2E8F0"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsDirty}" Value="True">
+                        <Setter Property="Background" Value="#FFFBEB"/>
+                        <Setter Property="BorderBrush" Value="#F59E0B"/>
+                        <Setter Property="BorderThickness" Value="1.5"/>
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+        </Border.Style>
         <Border.Effect>
             <DropShadowEffect Color="#000000" Opacity="0.02" BlurRadius="4" ShadowDepth="1"/>
         </Border.Effect>
@@ -40,139 +55,176 @@
         <Grid VerticalAlignment="Center">
             <Grid.ColumnDefinitions>
                 <!-- 0: Code -->
-                <ColumnDefinition Width="72"/>
+                <ColumnDefinition Width="64"/>
                 <!-- 1: Name & Dept -->
-                <ColumnDefinition Width="1.2*" MinWidth="120"/>
+                <ColumnDefinition Width="1.2*" MinWidth="115"/>
                 <!-- 2: Basic Salary -->
-                <ColumnDefinition Width="78"/>
+                <ColumnDefinition Width="74"/>
                 <!-- 3: Allowances -->
-                <ColumnDefinition Width="70"/>
+                <ColumnDefinition Width="64"/>
                 <!-- 4: Overtime Hours -->
-                <ColumnDefinition Width="60"/>
+                <ColumnDefinition Width="54"/>
                 <!-- 5: Overtime Amount -->
-                <ColumnDefinition Width="74"/>
+                <ColumnDefinition Width="68"/>
                 <!-- 6: Deduction Days -->
-                <ColumnDefinition Width="60"/>
+                <ColumnDefinition Width="54"/>
                 <!-- 7: Deduction Amount -->
-                <ColumnDefinition Width="74"/>
-                <!-- 8: Advances / Loans -->
-                <ColumnDefinition Width="70"/>
-                <!-- 9: Net Salary -->
-                <ColumnDefinition Width="88"/>
-                <!-- 10: Payment Status -->
-                <ColumnDefinition Width="80"/>
-                <!-- 11: Notes -->
-                <ColumnDefinition Width="1*" MinWidth="105"/>
-                <!-- 12: Actions -->
-                <ColumnDefinition Width="96"/>
+                <ColumnDefinition Width="68"/>
+                <!-- 8: Delay Deductions (Editable) -->
+                <ColumnDefinition Width="66"/>
+                <!-- 9: Advances / Loans -->
+                <ColumnDefinition Width="66"/>
+                <!-- 10: Net Salary -->
+                <ColumnDefinition Width="82"/>
+                <!-- 11: Payment Status -->
+                <ColumnDefinition Width="76"/>
+                <!-- 12: Notes -->
+                <ColumnDefinition Width="1*" MinWidth="95"/>
+                <!-- 13: Actions -->
+                <ColumnDefinition Width="92"/>
             </Grid.ColumnDefinitions>
 
             <!-- 0: Code Badge -->
-            <Border Grid.Column="0" Background="#F1F5F9" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="6" Padding="6,3" HorizontalAlignment="Left" VerticalAlignment="Center">
-                <TextBlock Text="{Binding EmployeeCode}" FontWeight="Bold" FontSize="11.5" Foreground="#334155"/>
+            <Border Grid.Column="0" Background="#F1F5F9" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="6" Padding="5,2" HorizontalAlignment="Left" VerticalAlignment="Center">
+                <TextBlock Text="{Binding EmployeeCode}" FontWeight="Bold" FontSize="11" Foreground="#334155"/>
             </Border>
 
             <!-- 1: Employee Name & Subtitle -->
-            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="6,0">
-                <TextBlock Text="{Binding EmployeeName}" FontWeight="Bold" FontSize="12.5" Foreground="#0F172A" TextTrimming="CharacterEllipsis"/>
-                <TextBlock FontSize="11" Foreground="#64748B" Margin="0,1,0,0" TextTrimming="CharacterEllipsis">
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="5,0">
+                <TextBlock Text="{Binding EmployeeName}" FontWeight="Bold" FontSize="12" Foreground="#0F172A" TextTrimming="CharacterEllipsis"/>
+                <TextBlock FontSize="10.5" Foreground="#64748B" Margin="0,1,0,0" TextTrimming="CharacterEllipsis">
                     <Run Text="{Binding Department}"/>
                     <Run Text="•"/>
                     <Run Text="{Binding JobTitle}"/>
                 </TextBlock>
             </StackPanel>
 
-            <!-- 2: Basic Salary -->
-            <controls:NumericMathBox x:Name="TxtBasicSalary" Grid.Column="2" Height="32" Margin="2,0"
+            <!-- 2: Basic Salary (Auto-recalculates overtime, deduction, net) -->
+            <controls:NumericMathBox x:Name="TxtBasicSalary" Grid.Column="2" Height="30" Margin="2,0"
                                      Value="{Binding BasicSalary, Mode=TwoWay}" DecimalPlaces="3"
-                                     BoxFontSize="12.5" BoxFontWeight="Bold" TextForeground="#1E293B"
+                                     BoxFontSize="12" BoxFontWeight="Bold" TextForeground="#1E293B"
                                      EnterCommitted="InputBox_EnterCommitted" TabIndex="1"/>
 
             <!-- 3: Total Allowances -->
-            <Border Grid.Column="3" Background="#F0FDF4" BorderBrush="#BBF7D0" BorderThickness="1" CornerRadius="6" Height="32" Margin="2,0" VerticalAlignment="Center"
+            <Border Grid.Column="3" Background="#F0FDF4" BorderBrush="#BBF7D0" BorderThickness="1" CornerRadius="6" Height="30" Margin="2,0" VerticalAlignment="Center"
                     ToolTip="إجمالي البدلات (سكن، نقل، أخرى)">
-                <TextBlock Text="{Binding TotalAllowances, StringFormat=\{0:0.###\}}" FontWeight="Bold" FontSize="12" Foreground="#15803D" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                <TextBlock Text="{Binding TotalAllowances, StringFormat=\{0:0.###\}}" FontWeight="Bold" FontSize="11.5" Foreground="#15803D" HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
 
             <!-- 4: Overtime Hours -->
-            <controls:NumericMathBox x:Name="TxtOvertimeHours" Grid.Column="4" Height="32" Margin="2,0"
+            <controls:NumericMathBox x:Name="TxtOvertimeHours" Grid.Column="4" Height="30" Margin="2,0"
                                      Value="{Binding OvertimeHours, Mode=TwoWay}" DecimalPlaces="2" DisplayFormat="0.#"
-                                     BoxFontSize="12.5" BoxFontWeight="Bold" TextForeground="#0284C7"
+                                     BoxFontSize="12" BoxFontWeight="Bold" TextForeground="#0284C7"
                                      EnterCommitted="InputBox_EnterCommitted" TabIndex="2"
                                      ToolTip="ساعات الإضافي (يمكن إدخال عملية حسابية مثل 2+1.5)"/>
 
             <!-- 5: Overtime Amount -->
-            <controls:NumericMathBox x:Name="TxtOvertimeAmount" Grid.Column="5" Height="32" Margin="2,0"
+            <controls:NumericMathBox x:Name="TxtOvertimeAmount" Grid.Column="5" Height="30" Margin="2,0"
                                      Value="{Binding OvertimeAmount, Mode=TwoWay}" DecimalPlaces="3"
-                                     BoxFontSize="12.5" BoxFontWeight="Bold" TextForeground="#0369A1"
+                                     BoxFontSize="12" BoxFontWeight="Bold" TextForeground="#0369A1"
                                      EnterCommitted="InputBox_EnterCommitted" TabIndex="3"
                                      ToolTip="مبلغ الإضافي الإجمالي"/>
 
             <!-- 6: Deduction Days -->
-            <controls:NumericMathBox x:Name="TxtDeductionDays" Grid.Column="6" Height="32" Margin="2,0"
+            <controls:NumericMathBox x:Name="TxtDeductionDays" Grid.Column="6" Height="30" Margin="2,0"
                                      Value="{Binding DeductionDays, Mode=TwoWay}" DecimalPlaces="2" DisplayFormat="0.#"
-                                     BoxFontSize="12.5" BoxFontWeight="Bold" TextForeground="#DC2626"
+                                     BoxFontSize="12" BoxFontWeight="Bold" TextForeground="#DC2626"
                                      EnterCommitted="InputBox_EnterCommitted" TabIndex="4"
                                      ToolTip="أيام الغياب / الخصم"/>
 
             <!-- 7: Deduction Amount -->
-            <controls:NumericMathBox x:Name="TxtDeductionAmount" Grid.Column="7" Height="32" Margin="2,0"
+            <controls:NumericMathBox x:Name="TxtDeductionAmount" Grid.Column="7" Height="30" Margin="2,0"
                                      Value="{Binding DeductionAmount, Mode=TwoWay}" DecimalPlaces="3"
-                                     BoxFontSize="12.5" BoxFontWeight="Bold" TextForeground="#B91C1C"
+                                     BoxFontSize="12" BoxFontWeight="Bold" TextForeground="#B91C1C"
                                      EnterCommitted="InputBox_EnterCommitted" TabIndex="5"
-                                     ToolTip="مبلغ خصم الغياب والتأخير"/>
+                                     ToolTip="مبلغ خصم الغياب والجزاءات"/>
 
-            <!-- 8: Advances / Loans -->
-            <controls:NumericMathBox x:Name="TxtAdvancesDeductions" Grid.Column="8" Height="32" Margin="2,0"
-                                     Value="{Binding AdvancesDeductions, Mode=TwoWay}" DecimalPlaces="3"
-                                     BoxFontSize="12.5" BoxFontWeight="Bold" TextForeground="#9333EA"
+            <!-- 8: Delay Deductions (Editable) -->
+            <controls:NumericMathBox x:Name="TxtDelayDeductions" Grid.Column="8" Height="30" Margin="2,0"
+                                     Value="{Binding DelayDeductions, Mode=TwoWay}" DecimalPlaces="3"
+                                     BoxFontSize="12" BoxFontWeight="Bold" TextForeground="#D97706"
                                      EnterCommitted="InputBox_EnterCommitted" TabIndex="6"
+                                     ToolTip="خصم دقائق التأخير الصباحي (قابل للتعديل)"/>
+
+            <!-- 9: Advances / Loans -->
+            <controls:NumericMathBox x:Name="TxtAdvancesDeductions" Grid.Column="9" Height="30" Margin="2,0"
+                                     Value="{Binding AdvancesDeductions, Mode=TwoWay}" DecimalPlaces="3"
+                                     BoxFontSize="12" BoxFontWeight="Bold" TextForeground="#9333EA"
+                                     EnterCommitted="InputBox_EnterCommitted" TabIndex="7"
                                      ToolTip="سلف والتزامات"/>
 
-            <!-- 9: Net Salary (Auto-calculated) -->
-            <Border Grid.Column="9" Background="#ECFDF5" BorderBrush="#A7F3D0" BorderThickness="1" CornerRadius="6" Height="32" Margin="2,0" VerticalAlignment="Center">
-                <TextBlock Text="{Binding NetSalary, StringFormat=\{0:N3\}}" FontWeight="ExtraBold" FontSize="12.5" Foreground="#047857" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            <!-- 10: Net Salary (Auto-calculated, Red Alert if Negative) -->
+            <Border Grid.Column="10" CornerRadius="6" Height="30" Margin="2,0" VerticalAlignment="Center" BorderThickness="1">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Background" Value="#ECFDF5"/>
+                        <Setter Property="BorderBrush" Value="#A7F3D0"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsNegativeNet}" Value="True">
+                                <Setter Property="Background" Value="#FEF2F2"/>
+                                <Setter Property="BorderBrush" Value="#FCA5A5"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <TextBlock Text="{Binding NetSalary, StringFormat=\{0:N3\}}" FontWeight="ExtraBold" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Foreground" Value="#047857"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsNegativeNet}" Value="True">
+                                    <Setter Property="Foreground" Value="#DC2626"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
             </Border>
 
-            <!-- 10: Payment Status -->
-            <ComboBox x:Name="CmbPaymentStatus" Grid.Column="10" SelectedValue="{Binding PaymentStatus, UpdateSourceTrigger=PropertyChanged}"
-                      SelectedValuePath="Tag" Height="32" FontSize="11.5" FontWeight="Bold" Margin="2,0"
-                      PreviewKeyDown="InputBox_PreviewKeyDown" TabIndex="7">
+            <!-- 11: Payment Status -->
+            <ComboBox x:Name="CmbPaymentStatus" Grid.Column="11" SelectedValue="{Binding PaymentStatus, UpdateSourceTrigger=PropertyChanged}"
+                      SelectedValuePath="Tag" Height="30" FontSize="11" FontWeight="Bold" Margin="2,0"
+                      PreviewKeyDown="InputBox_PreviewKeyDown" TabIndex="8">
                 <ComboBoxItem Content="غير مدفوع" Tag="Unpaid" Foreground="#DC2626"/>
                 <ComboBoxItem Content="✓ مدفوع" Tag="Paid" Foreground="#15803D"/>
             </ComboBox>
 
-            <!-- 11: Notes Column -->
-            <TextBox x:Name="TxtNotes" Grid.Column="11"
+            <!-- 12: Notes Column -->
+            <TextBox x:Name="TxtNotes" Grid.Column="12"
                      Text="{Binding Notes, UpdateSourceTrigger=PropertyChanged}"
-                     Height="32" FontSize="12" Margin="3,0" Padding="6,0"
+                     Height="30" FontSize="11.5" Margin="3,0" Padding="6,0"
                      VerticalContentAlignment="Center"
                      Style="{DynamicResource ModernTextBoxStyle}"
                      helpers:TextBoxBehavior.SelectAllOnFocus="True"
                      helpers:WatermarkHelper.Watermark="ملاحظات..."
                      PreviewKeyDown="InputBox_PreviewKeyDown"
-                     ToolTip="{Binding Notes}" TabIndex="8"/>
+                     ToolTip="{Binding Notes}" TabIndex="9"/>
 
-            <!-- 12: Action Buttons (Mark-Only Icons) -->
-            <StackPanel Grid.Column="12" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="2,0,0,0">
-                <!-- Regenerate Single Employee (Icon Only) -->
+            <!-- 13: Action Buttons (Icon-First + Permission Driven) -->
+            <StackPanel Grid.Column="13" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="2,0,0,0">
+                <!-- Regenerate Single Employee -->
                 <Button x:Name="BtnRegenerateRow" Content="🔄"
+                        Tag="إعادة احتساب وتوليد راتب هذا الموظف فقط"
                         ToolTip="إعادة احتساب وتوليد راتب هذا الموظف فقط"
                         Style="{StaticResource PayrollActionBtnStyle}"
                         Background="#FEF3C7" BorderBrush="#FCD34D" Foreground="#B45309"
-                        Width="28" Margin="0,0,3,0" Click="RegenerateRow_Click" TabIndex="9"/>
+                        Width="26" Margin="0,0,3,0" Click="RegenerateRow_Click" TabIndex="10"/>
 
                 <!-- Save Row -->
-                <Button x:Name="BtnSaveRow" Content="💾" ToolTip="حفظ تعديلات هذا الموظف (Enter)"
+                <Button x:Name="BtnSaveRow" Content="💾"
+                        Tag="حفظ تعديلات هذا الموظف (Enter)"
+                        ToolTip="حفظ تعديلات هذا الموظف (Enter)"
                         Style="{StaticResource PayrollActionBtnStyle}"
                         Background="#EEF2FF" BorderBrush="#C7D2FE" Foreground="#4F46E5"
-                        Width="28" Margin="0,0,3,0" Click="SaveRow_Click" TabIndex="10"/>
+                        Width="26" Margin="0,0,3,0" Click="SaveRow_Click" TabIndex="11"/>
 
                 <!-- Print Payslip -->
-                <Button Content="🖨️" ToolTip="طباعة قسيمة الراتب المفصلة"
+                <Button x:Name="BtnPrintPayslip" Content="🖨️"
+                        Tag="طباعة قسيمة الراتب المفصلة"
+                        ToolTip="طباعة قسيمة الراتب المفصلة"
                         Style="{StaticResource PayrollActionBtnStyle}"
                         Background="#F1F5F9" BorderBrush="#CBD5E1" Foreground="#334155"
-                        Width="28" Click="PrintPayslip_Click" TabIndex="11"/>
+                        Width="26" Click="PrintPayslip_Click" TabIndex="12"/>
             </StackPanel>
         </Grid>
     </Border>

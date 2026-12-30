@@ -25,6 +25,12 @@ Namespace Helpers
         Private _payrollDetailsList As List(Of PayrollDetail)
         Private _extraNotes As String
 
+        ' Multi-page print state
+        Private _printRowIndex As Integer = 0
+        Private _printPageNumber As Integer = 1
+        Private _batchTableColWidths As Single()
+        Private _batchTableHeaders As String()
+
         Public Sub New()
             Try
                 Dim svc As New Services.SettingsService()
@@ -91,6 +97,13 @@ Namespace Helpers
             pd.DefaultPageSettings.Landscape = landscape
             pd.DefaultPageSettings.Margins = New Margins(25, 25, 25, 25)
 
+            _printRowIndex = 0
+            _printPageNumber = 1
+
+            AddHandler pd.BeginPrint, Sub(s, ev)
+                                          _printRowIndex = 0
+                                          _printPageNumber = 1
+                                      End Sub
             AddHandler pd.PrintPage, AddressOf OnPrintPage
 
             Dim dlg As New System.Windows.Forms.PrintDialog()
@@ -293,137 +306,271 @@ Namespace Helpers
                     Dim basic = If(_payrollDetail IsNot Nothing, _payrollDetail.BasicSalary.ToString("N3"), "0.000")
                     Dim allowances = If(_payrollDetail IsNot Nothing, _payrollDetail.TotalAllowances.ToString("N3"), "0.000")
                     Dim overtime = If(_payrollDetail IsNot Nothing, _payrollDetail.OvertimeAmount.ToString("N3"), "0.000")
-                    Dim deductions = If(_payrollDetail IsNot Nothing, _payrollDetail.TotalDeductions.ToString("N3"), "0.000")
+                    Dim absenceDed = If(_payrollDetail IsNot Nothing, _payrollDetail.DeductionAmount.ToString("N3"), "0.000")
+                    Dim delayDed = If(_payrollDetail IsNot Nothing, _payrollDetail.DelayDeductions.ToString("N3"), "0.000")
+                    Dim advDed = If(_payrollDetail IsNot Nothing, _payrollDetail.AdvancesDeductions.ToString("N3"), "0.000")
+                    Dim totalDed = If(_payrollDetail IsNot Nothing, _payrollDetail.TotalDeductions.ToString("N3"), "0.000")
+                    Dim payStatus = If(String.Equals(_payrollDetail?.PaymentStatus, "Paid", StringComparison.OrdinalIgnoreCase), "مدفوع", "غير مدفوع")
                     Dim net = If(_payrollDetail IsNot Nothing, _payrollDetail.NetSalary.ToString("N3"), "0.000")
 
                     DrawDataRow(g, "الراتب الأساسي:", basic, "إجمالي البدلات:", allowances, marginX, rightX, curY, width, rtl)
                     curY += 24
-                    DrawDataRow(g, "ساعات/قيمة الإضافي:", overtime, "إجمالي الاستقطاعات:", deductions, marginX, rightX, curY, width, rtl)
+                    DrawDataRow(g, "قيمة الإضافي:", overtime, "خصم الغياب والجزاءات:", absenceDed, marginX, rightX, curY, width, rtl)
+                    curY += 24
+                    DrawDataRow(g, "خصم التأخير:", delayDed, "استقطاع السلف:", advDed, marginX, rightX, curY, width, rtl)
+                    curY += 24
+                    DrawDataRow(g, "إجمالي الاستقطاعات:", totalDed, "حالة الصرف:", payStatus, marginX, rightX, curY, width, rtl)
                     curY += 28
 
                     Dim netBox As New RectangleF(marginX + 50, curY, width - 100, 32)
                     g.FillRectangle(New SolidBrush(Color.FromArgb(235, 250, 240)), netBox)
                     g.DrawRectangle(Pens.MediumSeaGreen, Rectangle.Round(netBox))
-                    g.DrawString($"صافي الراتب المستلم: {net}", _printFontBold, Brushes.DarkGreen, netBox, centerFmt)
-                    curY += 45
+                    g.DrawString($"صافي الراتب المستحق: {net}", _printFontBold, Brushes.DarkGreen, netBox, centerFmt)
+                    curY += 42
+
+                    ' ملاحظات الموظف مع التفاف النص
+                    Dim slipNotes As String = If(_payrollDetail?.Notes, "").Trim()
+                    If String.IsNullOrWhiteSpace(slipNotes) Then slipNotes = "لا توجد ملاحظات."
+                    Dim wrapNoteFmt As New StringFormat(StringFormatFlags.DirectionRightToLeft) With {
+                        .Alignment = StringAlignment.Near,
+                        .LineAlignment = StringAlignment.Center
+                    }
+                    Dim noteTextW As Single = Math.Max(120.0F, width - 130.0F)
+                    Dim measuredNoteH As Single = g.MeasureString(slipNotes, _printFontNormal, CInt(noteTextW), wrapNoteFmt).Height
+                    Dim noteBoxH As Single = Math.Max(34.0F, measuredNoteH + 12.0F)
+                    Dim noteBoxRect As New RectangleF(marginX, curY, width, noteBoxH)
+                    g.FillRectangle(New SolidBrush(Color.FromArgb(248, 250, 252)), noteBoxRect)
+                    g.DrawRectangle(Pens.LightGray, Rectangle.Round(noteBoxRect))
+                    g.DrawString("الملاحظات:", _printFontBold, Brushes.DimGray, New RectangleF(rightX - 110, curY, 105, noteBoxH), rtl)
+                    g.DrawString(slipNotes, _printFontNormal, Brushes.Black, New RectangleF(marginX + 8, curY, width - 122, noteBoxH), wrapNoteFmt)
+                    curY += noteBoxH + 16
 
                 Case "BatchReport"
-                    ' Summary Totals Card in Print Header
-                    Dim sumRect As New RectangleF(marginX, curY, width, 24)
-                    g.FillRectangle(New SolidBrush(Color.FromArgb(248, 250, 252)), sumRect)
-                    g.DrawRectangle(Pens.LightGray, Rectangle.Round(sumRect))
-                    Dim sumText = $"عدد الموظفين: {_payrollDetailsList.Count}  |  إجمالي الأساسي: {_payrollBatch?.TotalBasic:N3}  |  إجمالي البدلات: {_payrollBatch?.TotalAllowances:N3}  |  إجمالي الإضافي: {_payrollBatch?.TotalOvertime:N3}  |  إجمالي الخصومات: {_payrollBatch?.TotalDeductions:N3}  |  الصافي الإجمالي: {_payrollBatch?.TotalNetSalary:N3}"
-                    g.DrawString(sumText, _printFontBold, Brushes.DarkSlateGray, sumRect, centerFmt)
-                    curY += 30
+                    Dim footerReserve As Single = 24.0F
+                    Dim maxBodyBottom As Single = e.MarginBounds.Bottom - footerReserve
 
-                    ' Columns widths
-                    Dim colCodeW As Single = 75
-                    Dim colNameW As Single = 170
-                    Dim colDeptW As Single = 120
-                    Dim colBasicW As Single = 85
-                    Dim colAllowW As Single = 80
-                    Dim colOverW As Single = 80
-                    Dim colDeductW As Single = 85
-                    Dim colAdvW As Single = 80
-                    Dim colNetW As Single = 100
-                    Dim colStatusW As Single = width - (colCodeW + colNameW + colDeptW + colBasicW + colAllowW + colOverW + colDeductW + colAdvW + colNetW)
+                    ' Summary Totals Card on Page 1
+                    If _printPageNumber = 1 Then
+                        Dim totBasicHdr = _payrollDetailsList.Sum(Function(d) d.BasicSalary)
+                        Dim totAllowHdr = _payrollDetailsList.Sum(Function(d) d.TotalAllowances)
+                        Dim totOverHdr = _payrollDetailsList.Sum(Function(d) d.OvertimeAmount)
+                        Dim totDedHdr = _payrollDetailsList.Sum(Function(d) d.TotalDeductions)
+                        Dim totNetHdr = _payrollDetailsList.Sum(Function(d) d.NetSalary)
 
-                    Dim tblHeaderRect As New RectangleF(marginX, curY, width, 26)
-                    g.FillRectangle(New SolidBrush(Color.FromArgb(238, 242, 255)), tblHeaderRect)
-                    g.DrawRectangle(Pens.SlateGray, Rectangle.Round(tblHeaderRect))
+                        Dim sumRect As New RectangleF(marginX, curY, width, 24)
+                        g.FillRectangle(New SolidBrush(Color.FromArgb(248, 250, 252)), sumRect)
+                        g.DrawRectangle(Pens.LightGray, Rectangle.Round(sumRect))
+                        Dim sumText = $"عدد الموظفين: {_payrollDetailsList.Count}  |  الأساسي: {totBasicHdr:N3}  |  البدلات: {totAllowHdr:N3}  |  الإضافي: {totOverHdr:N3}  |  إجمالي الخصومات والسلف: {totDedHdr:N3}  |  الصافي: {totNetHdr:N3}"
+                        g.DrawString(sumText, _printFontBold, Brushes.DarkSlateGray, sumRect, centerFmt)
+                        curY += 30
+                    End If
 
-                    Dim curColX As Single = rightX
-                    Dim drawColHeader = Sub(title As String, w As Single)
-                                            curColX -= w
-                                            g.DrawString(title, _printFontBold, Brushes.MidnightBlue, New RectangleF(curColX, curY, w, 26), centerFmt)
-                                            g.DrawLine(Pens.LightGray, curColX, curY, curColX, curY + 26)
-                                        End Sub
+                    ' Columns widths (includes DelayDeductions & word-wrapped Notes)
+                    Dim colCodeW As Single = 54
+                    Dim colNameW As Single = 136
+                    Dim colBasicW As Single = 68
+                    Dim colAllowW As Single = 62
+                    Dim colOverW As Single = 62
+                    Dim colDeductW As Single = 66
+                    Dim colDelayW As Single = 62
+                    Dim colAdvW As Single = 62
+                    Dim colNetW As Single = 76
+                    Dim colStatusW As Single = 62
+                    Dim colNotesW As Single = Math.Max(140.0F, width - (colCodeW + colNameW + colBasicW + colAllowW + colOverW + colDeductW + colDelayW + colAdvW + colNetW + colStatusW))
 
-                    drawColHeader("الكود", colCodeW)
-                    drawColHeader("اسم الموظف", colNameW)
-                    drawColHeader("القسم", colDeptW)
-                    drawColHeader("الأساسي", colBasicW)
-                    drawColHeader("البدلات", colAllowW)
-                    drawColHeader("إضافي", colOverW)
-                    drawColHeader("خصومات", colDeductW)
-                    drawColHeader("سلف", colAdvW)
-                    drawColHeader("صافي الراتب", colNetW)
-                    drawColHeader("الحالة", colStatusW)
+                    Dim drawBatchHeaderRow = Sub()
+                                                 Dim tblHeaderRect As New RectangleF(marginX, curY, width, 26)
+                                                 g.FillRectangle(New SolidBrush(Color.FromArgb(238, 242, 255)), tblHeaderRect)
+                                                 g.DrawRectangle(Pens.SlateGray, Rectangle.Round(tblHeaderRect))
 
-                    curY += 26
+                                                 Dim cx As Single = rightX
+                                                 Dim drawH = Sub(title As String, w As Single)
+                                                                 cx -= w
+                                                                 g.DrawString(title, _printFontSmall, Brushes.MidnightBlue, New RectangleF(cx, curY, w, 26), centerFmt)
+                                                                 g.DrawLine(Pens.LightGray, cx, curY, cx, curY + 26)
+                                                             End Sub
 
-                    ' Data Rows
-                    Dim rowIdx As Integer = 0
-                    For Each row In _payrollDetailsList
-                        Dim rowRect As New RectangleF(marginX, curY, width, 22)
-                        If rowIdx Mod 2 = 1 Then
+                                                 drawH("الكود", colCodeW)
+                                                 drawH("اسم الموظف", colNameW)
+                                                 drawH("الأساسي", colBasicW)
+                                                 drawH("البدلات", colAllowW)
+                                                 drawH("إضافي", colOverW)
+                                                 drawH("خصم غياب", colDeductW)
+                                                 drawH("تأخير", colDelayW)
+                                                 drawH("سلف", colAdvW)
+                                                 drawH("صافي الراتب", colNetW)
+                                                 drawH("الحالة", colStatusW)
+                                                 drawH("الملاحظات", colNotesW)
+                                                 curY += 26
+                                             End Sub
+
+                    drawBatchHeaderRow()
+
+                    Dim wrapRtlFmt As New StringFormat(StringFormatFlags.DirectionRightToLeft) With {
+                        .Alignment = StringAlignment.Near,
+                        .LineAlignment = StringAlignment.Center
+                    }
+
+                    ' Multi-page Data Rows Loop
+                    While _printRowIndex < _payrollDetailsList.Count
+                        Dim row = _payrollDetailsList(_printRowIndex)
+                        Dim noteTxt As String = If(row.Notes, "").Trim()
+                        Dim empTxt As String = If(row.EmployeeName, "").Trim()
+
+                        Dim nameH As Single = g.MeasureString(If(empTxt = "", " ", empTxt), _printFontSmall, CInt(Math.Max(40.0F, colNameW - 6)), wrapRtlFmt).Height
+                        Dim notesH As Single = If(String.IsNullOrEmpty(noteTxt), 14.0F, g.MeasureString(noteTxt, _printFontSmall, CInt(Math.Max(60.0F, colNotesW - 8)), wrapRtlFmt).Height)
+                        Dim rowH As Single = Math.Max(22.0F, Math.Max(nameH, notesH) + 8.0F)
+
+                        If curY + rowH > maxBodyBottom Then
+                            DrawPageNumberFooter(g, marginX, width, e.MarginBounds.Bottom, _printPageNumber)
+                            _printPageNumber += 1
+                            e.HasMorePages = True
+                            Return
+                        End If
+
+                        Dim rowRect As New RectangleF(marginX, curY, width, rowH)
+                        If _printRowIndex Mod 2 = 1 Then
                             g.FillRectangle(New SolidBrush(Color.FromArgb(248, 250, 252)), rowRect)
                         End If
                         g.DrawRectangle(Pens.LightGray, Rectangle.Round(rowRect))
 
-                        curColX = rightX
-                        Dim drawCell = Sub(text As String, w As Single, isBold As Boolean, fontBrush As Brush)
+                        Dim curColX As Single = rightX
+                        Dim drawCell = Sub(text As String, w As Single, isBold As Boolean, fontBrush As Brush, useWrapRtl As Boolean)
                                            curColX -= w
                                            Dim f = If(isBold, _printFontBold, _printFontSmall)
-                                           g.DrawString(text, f, fontBrush, New RectangleF(curColX, curY, w, 22), centerFmt)
-                                           g.DrawLine(Pens.LightGray, curColX, curY, curColX, curY + 22)
+                                           Dim pad As Single = If(useWrapRtl, 4.0F, 0.0F)
+                                           g.DrawString(If(text, ""), f, fontBrush, New RectangleF(curColX + pad, curY, Math.Max(10.0F, w - pad * 2), rowH), If(useWrapRtl, wrapRtlFmt, centerFmt))
+                                           g.DrawLine(Pens.LightGray, curColX, curY, curColX, curY + rowH)
                                        End Sub
 
-                        drawCell(row.EmployeeCode, colCodeW, True, Brushes.Black)
-                        drawCell(row.EmployeeName, colNameW, False, Brushes.Black)
-                        drawCell(row.Department, colDeptW, False, Brushes.DimGray)
-                        drawCell(row.BasicSalary.ToString("N3"), colBasicW, False, Brushes.Black)
-                        drawCell(row.TotalAllowances.ToString("N3"), colAllowW, False, Brushes.DarkGreen)
-                        drawCell(row.OvertimeAmount.ToString("N3"), colOverW, False, Brushes.DarkBlue)
-                        drawCell(row.DeductionAmount.ToString("N3"), colDeductW, False, Brushes.DarkRed)
-                        drawCell(row.AdvancesDeductions.ToString("N3"), colAdvW, False, Brushes.Purple)
-                        drawCell(row.NetSalary.ToString("N3"), colNetW, True, Brushes.DarkGreen)
-                        drawCell(If(row.PaymentStatus = "Paid", "مدفوع", "غير مدفوع"), colStatusW, False, If(row.PaymentStatus = "Paid", Brushes.Green, Brushes.Red))
+                        drawCell(row.EmployeeCode, colCodeW, True, Brushes.Black, False)
+                        drawCell(empTxt, colNameW, False, Brushes.Black, True)
+                        drawCell(row.BasicSalary.ToString("N3"), colBasicW, False, Brushes.Black, False)
+                        drawCell(row.TotalAllowances.ToString("N3"), colAllowW, False, Brushes.DarkGreen, False)
+                        drawCell(row.OvertimeAmount.ToString("N3"), colOverW, False, Brushes.DarkBlue, False)
+                        drawCell(row.DeductionAmount.ToString("N3"), colDeductW, False, Brushes.DarkRed, False)
+                        drawCell(row.DelayDeductions.ToString("N3"), colDelayW, False, Brushes.DarkGoldenrod, False)
+                        drawCell(row.AdvancesDeductions.ToString("N3"), colAdvW, False, Brushes.Purple, False)
+                        drawCell(row.NetSalary.ToString("N3"), colNetW, True, If(row.NetSalary < 0D, Brushes.Red, Brushes.DarkGreen), False)
+                        drawCell(If(String.Equals(row.PaymentStatus, "Paid", StringComparison.OrdinalIgnoreCase), "مدفوع", "غير مدفوع"), colStatusW, False, If(String.Equals(row.PaymentStatus, "Paid", StringComparison.OrdinalIgnoreCase), Brushes.Green, Brushes.Red), False)
+                        drawCell(If(String.IsNullOrEmpty(noteTxt), "-", noteTxt), colNotesW, False, Brushes.DarkSlateGray, True)
 
-                        curY += 22
-                        rowIdx += 1
-                    Next
+                        curY += rowH
+                        _printRowIndex += 1
+                    End While
 
-                    ' Totals Bottom Row
+                    ' Reserve space for Totals + Dynamic Signatures on Final Page
+                    Dim sigReserveH As Single = GetSignaturesBlockHeight(useHrDefaultFallback:=False)
+                    If curY + 34.0F + sigReserveH > maxBodyBottom Then
+                        DrawPageNumberFooter(g, marginX, width, e.MarginBounds.Bottom, _printPageNumber)
+                        _printPageNumber += 1
+                        e.HasMorePages = True
+                        Return
+                    End If
+
+                    ' Consistent Totals Bottom Row
                     Dim totRect As New RectangleF(marginX, curY, width, 26)
                     g.FillRectangle(New SolidBrush(Color.FromArgb(236, 253, 245)), totRect)
                     g.DrawRectangle(Pens.MediumSeaGreen, Rectangle.Round(totRect))
 
-                    curColX = rightX
+                    Dim totColX As Single = rightX
                     Dim drawTotCell = Sub(text As String, w As Single, isBold As Boolean, fontBrush As Brush)
-                                          curColX -= w
+                                          totColX -= w
                                           Dim f = If(isBold, _printFontBold, _printFontSmall)
-                                          g.DrawString(text, f, fontBrush, New RectangleF(curColX, curY, w, 26), centerFmt)
-                                          g.DrawLine(Pens.MediumSeaGreen, curColX, curY, curColX, curY + 26)
+                                          g.DrawString(text, f, fontBrush, New RectangleF(totColX, curY, w, 26), centerFmt)
+                                          g.DrawLine(Pens.MediumSeaGreen, totColX, curY, totColX, curY + 26)
                                       End Sub
 
-                    drawTotCell("الإجمالي", colCodeW + colNameW + colDeptW, True, Brushes.DarkSlateGray)
-                    drawTotCell(_payrollBatch?.TotalBasic.ToString("N3"), colBasicW, True, Brushes.Black)
-                    drawTotCell(_payrollBatch?.TotalAllowances.ToString("N3"), colAllowW, True, Brushes.DarkGreen)
-                    drawTotCell(_payrollBatch?.TotalOvertime.ToString("N3"), colOverW, True, Brushes.DarkBlue)
-                    drawTotCell(_payrollBatch?.TotalDeductions.ToString("N3"), colDeductW, True, Brushes.DarkRed)
+                    drawTotCell("الإجمالي", colCodeW + colNameW, True, Brushes.DarkSlateGray)
+                    drawTotCell(_payrollDetailsList.Sum(Function(d) d.BasicSalary).ToString("N3"), colBasicW, True, Brushes.Black)
+                    drawTotCell(_payrollDetailsList.Sum(Function(d) d.TotalAllowances).ToString("N3"), colAllowW, True, Brushes.DarkGreen)
+                    drawTotCell(_payrollDetailsList.Sum(Function(d) d.OvertimeAmount).ToString("N3"), colOverW, True, Brushes.DarkBlue)
+                    drawTotCell(_payrollDetailsList.Sum(Function(d) d.DeductionAmount).ToString("N3"), colDeductW, True, Brushes.DarkRed)
+                    drawTotCell(_payrollDetailsList.Sum(Function(d) d.DelayDeductions).ToString("N3"), colDelayW, True, Brushes.DarkGoldenrod)
                     drawTotCell(_payrollDetailsList.Sum(Function(d) d.AdvancesDeductions).ToString("N3"), colAdvW, True, Brushes.Purple)
-                    drawTotCell(_payrollBatch?.TotalNetSalary.ToString("N3"), colNetW, True, Brushes.DarkGreen)
+                    drawTotCell(_payrollDetailsList.Sum(Function(d) d.NetSalary).ToString("N3"), colNetW, True, Brushes.DarkGreen)
                     drawTotCell("-", colStatusW, False, Brushes.Gray)
+                    drawTotCell("-", colNotesW, False, Brushes.Gray)
 
-                    curY += 35
+                    curY += 32
             End Select
 
-            ' Signatures Footer
-            curY = Math.Max(curY + 30, e.MarginBounds.Bottom - 85)
-            g.DrawLine(New Pen(Color.LightGray, 1) With {.DashStyle = Drawing2D.DashStyle.Dash}, marginX, curY, rightX, curY)
-            curY += 15
-
-            Dim colSignW = width / 3.0F
-            g.DrawString("المحاسب / إعداد", _printFontBold, Brushes.Black, New RectangleF(rightX - colSignW, curY, colSignW, 20), centerFmt)
-            g.DrawString("الموارد البشرية / تدقيق", _printFontBold, Brushes.Black, New RectangleF(rightX - 2 * colSignW, curY, colSignW, 20), centerFmt)
-            g.DrawString("المدير المالي / اعتماد", _printFontBold, Brushes.Black, New RectangleF(marginX, curY, colSignW, 20), centerFmt)
-
-            g.DrawLine(Pens.Gray, rightX - colSignW + 30, curY + 45, rightX - 30, curY + 45)
-            g.DrawLine(Pens.Gray, rightX - 2 * colSignW + 30, curY + 45, rightX - colSignW - 30, curY + 45)
-            g.DrawLine(Pens.Gray, marginX + 30, curY + 45, marginX + colSignW - 30, curY + 45)
+            ' Dynamic Signatures Footer
+            DrawSignaturesSection(g, marginX, rightX, width, curY, e.MarginBounds.Bottom, centerFmt, useHrDefaultFallback:=(_docType <> "BatchReport"))
+            DrawPageNumberFooter(g, marginX, width, e.MarginBounds.Bottom, _printPageNumber)
 
             e.HasMorePages = False
+        End Sub
+
+        Private Function GetSignaturesList(useHrDefaultFallback As Boolean) As List(Of ReportSignatureItem)
+            Dim active = _companyInfo?.GetActiveReportSignatures()
+            If active IsNot Nothing AndAlso active.Count > 0 Then
+                Return active
+            End If
+            If useHrDefaultFallback Then
+                Return New List(Of ReportSignatureItem) From {
+                    New ReportSignatureItem With {.Title = "المحاسب / إعداد", .IsEnabled = True},
+                    New ReportSignatureItem With {.Title = "الموارد البشرية / تدقيق", .IsEnabled = True},
+                    New ReportSignatureItem With {.Title = "المدير المالي / اعتماد", .IsEnabled = True}
+                }
+            End If
+            Return New List(Of ReportSignatureItem)()
+        End Function
+
+        Private Function GetSignaturesBlockHeight(useHrDefaultFallback As Boolean) As Single
+            Dim sigs = GetSignaturesList(useHrDefaultFallback)
+            If sigs.Count = 0 Then Return 0.0F
+            Dim rowCount As Integer = CInt(Math.Ceiling(sigs.Count / 4.0R))
+            Return (rowCount * 62.0F) + 20.0F
+        End Function
+
+        Private Sub DrawSignaturesSection(g As Graphics,
+                                          marginX As Single,
+                                          rightX As Single,
+                                          width As Single,
+                                          ByRef curY As Single,
+                                          marginBottom As Single,
+                                          centerFmt As StringFormat,
+                                          useHrDefaultFallback As Boolean)
+            Dim sigs = GetSignaturesList(useHrDefaultFallback)
+            If sigs.Count = 0 Then Return
+
+            Dim blockH As Single = GetSignaturesBlockHeight(useHrDefaultFallback)
+            If curY + blockH < marginBottom - 24.0F AndAlso _docType <> "BatchReport" Then
+                curY = Math.Max(curY + 20.0F, marginBottom - blockH - 22.0F)
+            Else
+                curY += 12.0F
+            End If
+
+            g.DrawLine(New Pen(Color.LightGray, 1) With {.DashStyle = Drawing2D.DashStyle.Dash}, marginX, curY, rightX, curY)
+            curY += 10.0F
+
+            Dim maxPerRow As Integer = 4
+            Dim idx As Integer = 0
+            While idx < sigs.Count
+                Dim rowCountThisLine = Math.Min(maxPerRow, sigs.Count - idx)
+                Dim colSignW As Single = width / CSng(rowCountThisLine)
+                For col As Integer = 0 To rowCountThisLine - 1
+                    Dim item = sigs(idx + col)
+                    Dim boxLeft As Single = rightX - ((col + 1) * colSignW)
+                    g.DrawString(If(item.Title, ""), _printFontBold, Brushes.Black, New RectangleF(boxLeft, curY, colSignW, 18), centerFmt)
+                    If Not String.IsNullOrWhiteSpace(item.SignerName) Then
+                        g.DrawString(item.SignerName, _printFontSmall, Brushes.DimGray, New RectangleF(boxLeft, curY + 18, colSignW, 16), centerFmt)
+                    End If
+                    Dim linePad As Single = Math.Min(30.0F, colSignW * 0.18F)
+                    g.DrawLine(Pens.Gray, boxLeft + linePad, curY + 50, boxLeft + colSignW - linePad, curY + 50)
+                Next
+                curY += 62.0F
+                idx += rowCountThisLine
+            End While
+        End Sub
+
+        Private Sub DrawPageNumberFooter(g As Graphics, marginX As Single, width As Single, marginBottom As Single, pageNumber As Integer)
+            Dim fmt As New StringFormat(StringFormatFlags.DirectionRightToLeft) With {
+                .Alignment = StringAlignment.Center,
+                .LineAlignment = StringAlignment.Center
+            }
+            g.DrawString($"صفحة {pageNumber}", _printFontSmall, Brushes.Gray, New RectangleF(marginX, marginBottom - 18.0F, width, 16.0F), fmt)
         End Sub
 
         Private Sub DrawSectionHeader(g As Graphics, title As String, rightX As Single, curY As Single, width As Single, rtl As StringFormat)

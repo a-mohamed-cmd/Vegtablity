@@ -4,7 +4,7 @@ Imports System.Windows
 Imports System.Windows.Controls
 Imports System.Windows.Input
 Imports System.Windows.Media.Animation
-Imports System.Windows.Threading
+Imports Vegtablity.Controls
 Imports Vegtablity.ViewModels
 
 Namespace Views
@@ -12,7 +12,6 @@ Namespace Views
         Inherits UserControl
 
         Private _isSidePanelCollapsed As Boolean = False
-        Private _snackbarTimer As DispatcherTimer
 
         Public Sub New()
             Me.New(0)
@@ -70,19 +69,21 @@ Namespace Views
             Errors.SnapMessageService.ShowFromLegacyMessage(message, Nothing, "HRSettingsPage")
         End Sub
 
-        Private Sub OnSnackbarTimerTick(sender As Object, e As EventArgs)
-            If _snackbarTimer IsNot Nothing Then _snackbarTimer.Stop()
-            If SnackbarBorder Is Nothing Then Return
+        Private Sub AccountDropdown_SearchChanged(sender As Object, query As String)
+            Dim vm = TryCast(Me.DataContext, HRSettingsViewModel)
+            Dim dd = TryCast(sender, SearchableDropdown)
+            If vm Is Nothing OrElse dd Is Nothing Then Return
+            Dim slot = TryCast(dd.Tag, String)
+            If Not String.IsNullOrEmpty(slot) Then
+                vm.FilterAccountSlot(slot, query)
+            End If
+        End Sub
 
-            Dim fadeOut As New DoubleAnimation With {
-                .From = 1,
-                .To = 0,
-                .Duration = TimeSpan.FromSeconds(0.3)
-            }
-            AddHandler fadeOut.Completed, Sub()
-                                              SnackbarBorder.Visibility = Visibility.Collapsed
-                                          End Sub
-            SnackbarBorder.BeginAnimation(UIElement.OpacityProperty, fadeOut)
+        Private Sub ClearAllowancesAccount_Click(sender As Object, e As RoutedEventArgs)
+            Dim vm = TryCast(Me.DataContext, HRSettingsViewModel)
+            If vm IsNot Nothing Then
+                vm.ClearAllowancesExpenseAccount()
+            End If
         End Sub
 
         ' ══════════════════════════════════════════════════════

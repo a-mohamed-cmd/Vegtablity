@@ -49,11 +49,11 @@
     *   [LeaveRowControl.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Controls/LeaveRowControl.xaml) & [LeaveRowControl.xaml.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Controls/LeaveRowControl.xaml.vb) - بطاقة سجل الإجازات الموحدة بالتصميم القياسي (`#LeaveID`، `CreatedAt`، اسم المستخدم والجهاز `👤/💻`، وأزرار الرموز الفورية المرتبطة بالصلاحيات والحالة مع شارة الاعتماد الخضراء، بدون شارات نصية للحالة).
     *   [HRAttendancePage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/HRAttendancePage.xaml) - شاشة تسجيل الحضور والانصراف، ساعات الإضافي، دقائق التأخير، وخصومات الغياب وزر التحضير الجماعي.
     *   [AttendanceRowControl.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Controls/AttendanceRowControl.xaml) - أداة السطر التفاعلية لسجل الحضور والانصراف مع التلوين حسب الحالة.
-    *   [HRPayrollPage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/HRPayrollPage.xaml) - شاشة توليد مسير الرواتب الشهري، تعديل الاستحقاقات والاستقطاعات، الاعتماد المالي وقفل التعديل، وطباعة قسائم الرواتب، مع حظر قاطع لتوليد مسير جديد لشهر معتمد ومقفل وإلزام المستخدم بإلغاء الاعتماد أولاً لحماية سلامة البيانات المالية.
-    *   [PayrollRowControl.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Controls/PayrollRowControl.xaml) - أداة السطر التفاعلية الذكية لمسير الرواتب بالتنقل بـ Enter وإعادة الاحتساب الفوري وقفل السطور المعتمدة.
+    *   [HRPayrollPage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/HRPayrollPage.xaml) & [HRPayrollViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/HRPayrollViewModel.vb) - شاشة مسير الرواتب المطورة وفق معايير `rolles.md`: تعظيم مساحة الجدول عبر طي لوحة ضوابط الاحتساب واللوحة الجانبية، شريط بحث لحظي بالذاكرة (`SearchFilterHelper`)، زر **حفظ الكل** الذري عبر JSON (`sp_Payroll_SaveBatch_JSON`) مع حراسة التعديلات غير المحفوظة قبل الاعتماد، ربط الصلاحيات (`HRPayroll`)، شارة رقم القيد المرتبط، وتصدير PDF / CSV مع الطباعة متعددة الصفحات.
+    *   [PayrollRowControl.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Controls/PayrollRowControl.xaml) - أداة السطر التفاعلية لمسير الرواتب مع إضافة عمود خصم التأخير القابل للتعديل (`DelayDeductions`)، إعادة احتساب الإضافي والخصم والصافي عند تغيير الراتب الأساسي، تمييز السطور المعدلة غير المحفوظة (`IsDirty`)، وإخفاء أزرار الإجراء ديناميكياً حسب الصلاحية وحالة الاعتماد.
     *   [HREndOfServicePage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/HREndOfServicePage.xaml) - حاسبة مكافأة نهاية الخدمة، البحث بالموظف عبر SearchableDropdown، والتحكم الذكي بالأرقام وبدل الإجازات النقدي.
     *   [EndOfServiceRowControl.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Controls/EndOfServiceRowControl.xaml) - أداة السطر المخصصة لسجل تصفيات نهاية الخدمة وبادجات أسباب الترك والطباعة الفورية.
-    *   [HRSettingsPage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/HRSettingsPage.xaml) - إعدادات وتخصيص الحقول بتصميم شبكي (Cards Grid) وتلميحات الأنواع الفورية (Tooltips & Tags).
+    *   [HRSettingsPage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/HRSettingsPage.xaml) & [HRSettingsViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/HRSettingsViewModel.vb) - إعدادات الموارد البشرية: ضوابط احتساب الرواتب، **قسم الربط المحاسبي التلقائي للرواتب** (تفعيل/إيقاف القيد الآلي واختيار حسابات الرواتب الأساسية، البدلات، الإضافية، الرواتب المستحقة، وسلف الموظفين عبر `SearchableDropdown`)، وتخصيص الحقول والتنبيهات.
     *   [CustomFieldCardControl.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Controls/CustomFieldCardControl.xaml) - أداة البطاقة الشبكية للحقول المخصصة بأيقونات الأنواع (📅 📝 🔢) وتلميحات التاج وشارات التفعيل.
     *   [DateBoxControl.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Controls/DateBoxControl.xaml) - أداة الإدخال والتنسيق التلقائي الموحد للتواريخ بدلاً من DatePicker.
 
@@ -3656,6 +3656,35 @@
 ### ب- طبقة WPF:
 - تحديث [ReportModels.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Models/ReportModels.vb) (`ReportInvoiceProfit.WarehouseID`, `WarehouseName`)، و[ReportService.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Services/ReportService.vb) (`GetInvoiceProfits` مع مسار احتياطي `SqlException 8145`).
 - تحديث [ReportsViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/ReportsViewModel.vb) لعرض عمود **المخزن** في تقرير أرباح الفواتير التفصيلي وتضمينه في البحث والتصدير وفلتر الفرع/المخزن.
+
+
+---
+
+## 103. تطوير منظومة مسير الرواتب وإعدادات القيد المحاسبي التلقائي (SQL MVVM + JSON + Triggers + طباعة متعددة الصفحات)
+### أ- قاعدة البيانات والفهرسة ([SQLVegtablity.sql](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/SQL/SQLVegtablity.sql)):
+- **إعدادات الربط المحاسبي (`[HR].[PayrollSettings]`):** إضافة الأعمدة `EnableAutoJournal`، `BasicSalaryExpenseAccountID`، `AllowancesExpenseAccountID`، `OvertimeExpenseAccountID`، `SalariesPayableAccountID`، `EmployeeAdvancesAccountID` مع تحديث `[HR].[sp_PayrollSettings_Get]` و`[HR].[sp_PayrollSettings_Save]`.
+- **الفهارس غير العنقودية:** إضافة الفهرس `IX_PayrollBatches_YearMonthStatus` على `[HR].[PayrollBatches]` والفهرس المغطي `IX_PayrollDetails_BatchID_EmployeeID` على `[HR].[PayrollDetails]`.
+- **الإصلاح والحفظ الجماعي الذري:**
+  - تحديث `[HR].[sp_Payroll_SaveDetail]` ليحفظ `BasicSalary` و`DelayDeductions` و`PaymentStatus` مع التحقق من قفل المسير المعتمد وحماية `Transaction / Savepoint`.
+  - إنشاء `[HR].[sp_PayrollBatch_RecalculateTotals_Sub]` و`[HR].[sp_Payroll_SaveBatch_JSON]` (`OPENJSON` + `Transaction / Savepoint`) لحفظ كافة التعديلات دفعة واحدة وتحديث إجماليات الرأس ذرياً.
+- **الاعتماد والقيد المحاسبي التلقائي (`SQL MVVM`):**
+  - إنشاء الإجراءين الفرعيين `[HR].[sp_PayrollBatch_OnApprove_PostJournals_Sub]` و`[HR].[sp_PayrollBatch_OnUnapprove_DeleteJournals_Sub]` مع `Trigger` منسّق خفيف `[HR].[trg_PayrollBatch_StatusChange]` و`Trigger` حماية التفاصيل `[HR].[trg_PayrollDetails_PreventEditApproved]` لتوليد قيد رواتب متوازن تلقائياً عند الاعتماد (مع سطر مستقل لكل موظف له سلفة باسمه في البيان والتحقق من توازن المدين والدائن قبل الترحيل) وحذف القيد وتصفير `JournalID` عند فك الاعتماد.
+  - تحديث `[HR].[sp_Payroll_ApproveBatch]` و`[HR].[sp_Payroll_UnapproveBatch]` بحماية المعاملات وإرجاع سجل الرأس المحدّث.
+
+### ب- طبقة النماذج والخدمات والواجهات (WPF):
+- تحديث [StoredProcedures.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Helpers/StoredProcedures.vb)، [SystemMessages.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Errors/SystemMessages.vb)، [PayrollSettings.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Models/HR/PayrollSettings.vb)، [PayrollDetail.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Models/HR/PayrollDetail.vb) (تتبع التعديل `IsDirty` وإعادة الاحتساب التلقائي عند تعديل الأساسي)، و[HRService.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Services/HRService.vb) (`SavePayrollBatchJson`).
+- تطوير [HRSettingsViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/HRSettingsViewModel.vb) و[HRSettingsPage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/HRSettingsPage.xaml) / [HRSettingsPage.xaml.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/HRSettingsPage.xaml.vb) لإضافة قسم تفعيل القيد التلقائي واختيار الحسابات عبر `SearchableDropdown`.
+- تطوير [HRPayrollViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/HRPayrollViewModel.vb)، [HRPayrollPage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/HRPayrollPage.xaml) / [HRPayrollPage.xaml.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/HRPayrollPage.xaml.vb)، و[PayrollRowControl.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Controls/PayrollRowControl.xaml) / [PayrollRowControl.xaml.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Controls/PayrollRowControl.xaml.vb) لإعطاء الأولوية لجدول الرواتب، تفعيل الصلاحيات، إضافة زر **حفظ الكل** مستقل مع التنبيه لحفظ التعديلات قبل الاعتماد، إظهار `DelayDeductions` قابلاً للتعديل، البحث اللحظي، وإشعارات `SnapMessageService`.
+- ترقية [HRDocumentPrinter.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Helpers/HRDocumentPrinter.vb) و[ReportExporter.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Helpers/ReportExporter.vb) لإظهار **الملاحظات مع التفاف النص** وخصم التأخير في الطباعة والتصدير، إصلاح تعدد الصفحات وترقيمها وتطابق صف الإجمالي، واعتماد التوقيعات الديناميكية.
+
+
+---
+
+## 104. إصلاح تحميل وبحث قائمة الموظفين في شاشة الإجازات ومباشرة العمل (`HRLeavesViewModel`)
+- إصلاح تمرير معامل الحالة بالخطأ في مكان `@SearchText` داخل `HRLeavesViewModel.LoadInitialData` (`GetEmployeesPaged(1, 500, "Active")`) والذي كان يمنع ظهور أسماء الموظفين في `EmployeeDropdown`؛ وتخصيص دالة `LoadEmployeesForDropdown()` لجلب الموظفين النشطين والمجازين (`<> Terminated / Resigned`) وتحديثها عند النقر على **➕ طلب جديد** أو **🔄 تحديث**.
+- ترقية [HRLeavesViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/HRLeavesViewModel.vb) و[HRLeavesPage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/HRLeavesPage.xaml) لفلترة الموظفين بالذاكرة عبر `SearchFilterHelper` بناءً على **اسم الموظف والرقم الوظيفي (`EmployeeCode`)** مع تطبيع النص العربي.
+
+
 
 
 

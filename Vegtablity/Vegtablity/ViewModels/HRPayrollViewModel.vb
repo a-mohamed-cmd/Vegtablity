@@ -111,6 +111,9 @@ Namespace ViewModels
                             OnPropertyChanged(NameOf(SelectedYear))
                         End If
                         LoadBatchDetails(value.BatchID)
+                    Else
+                        PayrollDetailsList.Clear()
+                        ApplyEmployeeSearchFilter()
                     End If
                     NotifyBatchStatusChanged()
                 End If
@@ -118,6 +121,76 @@ Namespace ViewModels
         End Property
 
         Public Property PayrollDetailsList As ObservableCollection(Of PayrollDetail)
+        Public Property FilteredPayrollDetails As ObservableCollection(Of PayrollDetail)
+
+        Private _searchText As String = String.Empty
+        Public Property SearchText As String
+            Get
+                Return _searchText
+            End Get
+            Set(value As String)
+                If SetProperty(_searchText, value) Then
+                    ApplyEmployeeSearchFilter()
+                End If
+            End Set
+        End Property
+
+        Private _isRulesBannerVisible As Boolean = False
+        Public Property IsRulesBannerVisible As Boolean
+            Get
+                Return _isRulesBannerVisible
+            End Get
+            Set(value As Boolean)
+                If SetProperty(_isRulesBannerVisible, value) Then
+                    OnPropertyChanged(NameOf(RulesToggleToolTip))
+                End If
+            End Set
+        End Property
+
+        Public ReadOnly Property RulesToggleToolTip As String
+            Get
+                Return If(IsRulesBannerVisible, "إخفاء شريط ضوابط الرواتب لتكبير الجدول", "إظهار شريط ضوابط احتساب الرواتب المعتمدة")
+            End Get
+        End Property
+
+        ' === Permissions & Dynamic Button Visibility (rolles.md §7.7) ===
+        Public ReadOnly Property CanAddPayroll As Boolean
+            Get
+                Return CurrentPermissions Is Nothing OrElse CurrentPermissions.CanAdd
+            End Get
+        End Property
+
+        Public ReadOnly Property CanEditPayroll As Boolean
+            Get
+                Return CurrentPermissions Is Nothing OrElse CurrentPermissions.CanEdit
+            End Get
+        End Property
+
+        Public ReadOnly Property CanPrintPayroll As Boolean
+            Get
+                Return CurrentPermissions Is Nothing OrElse CurrentPermissions.CanPrint
+            End Get
+        End Property
+
+        Public ReadOnly Property UnsavedChangesCount As Integer
+            Get
+                If PayrollDetailsList Is Nothing Then Return 0
+                Return PayrollDetailsList.Where(Function(d) d.IsDirty).Count()
+            End Get
+        End Property
+
+        Public ReadOnly Property HasUnsavedChanges As Boolean
+            Get
+                Return UnsavedChangesCount > 0
+            End Get
+        End Property
+
+        Public ReadOnly Property SaveAllBadgeText As String
+            Get
+                Dim cnt = UnsavedChangesCount
+                Return If(cnt > 0, $"حفظ الكل ({cnt})", "حفظ الكل")
+            End Get
+        End Property
 
         ' === Batch Approval State Properties ===
         Public ReadOnly Property IsBatchApproved As Boolean
@@ -132,12 +205,66 @@ Namespace ViewModels
             End Get
         End Property
 
+        Public ReadOnly Property CanGenerateBatchVisible As Boolean
+            Get
+                If Not CanAddPayroll Then Return False
+                If SelectedBatch IsNot Nothing AndAlso SelectedBatch.Month = SelectedMonth AndAlso SelectedBatch.Year = SelectedYear AndAlso SelectedBatch.IsApproved Then
+                    Return False
+                End If
+                Return True
+            End Get
+        End Property
+
+        Public ReadOnly Property CanSaveAllVisible As Boolean
+            Get
+                Return IsBatchEditable AndAlso CanEditPayroll AndAlso HasUnsavedChanges
+            End Get
+        End Property
+
+        Public ReadOnly Property CanApproveOrUnapproveVisible As Boolean
+            Get
+                If Not CanEditPayroll OrElse SelectedBatch Is Nothing Then Return False
+                Return IsBatchApproved OrElse (PayrollDetailsList IsNot Nothing AndAlso PayrollDetailsList.Count > 0)
+            End Get
+        End Property
+
+        Public ReadOnly Property CanPrintBatchVisible As Boolean
+            Get
+                Return CanPrintPayroll AndAlso SelectedBatch IsNot Nothing AndAlso PayrollDetailsList IsNot Nothing AndAlso PayrollDetailsList.Count > 0
+            End Get
+        End Property
+
+        Public ReadOnly Property HasJournalLinked As Boolean
+            Get
+                Return SelectedBatch IsNot Nothing AndAlso SelectedBatch.JournalID.HasValue AndAlso SelectedBatch.JournalID.Value > 0
+            End Get
+        End Property
+
+        Public ReadOnly Property JournalDisplayText As String
+            Get
+                If HasJournalLinked Then
+                    Return $"📒 قيد #{SelectedBatch.JournalID.Value}"
+                End If
+                Return String.Empty
+            End Get
+        End Property
+
         Public ReadOnly Property ApproveButtonText As String
             Get
                 If IsBatchApproved Then
-                    Return "إلغاء الاعتماد"
+                    Return "فك الاعتماد"
                 Else
                     Return "اعتماد"
+                End If
+            End Get
+        End Property
+
+        Public ReadOnly Property ApproveButtonToolTip As String
+            Get
+                If IsBatchApproved Then
+                    Return "إلغاء اعتماد المسير وحذف القيد التلقائي (إن وجد) لإعادة التعديل"
+                Else
+                    Return "اعتماد مسير الرواتب نهائياً وترحيل القيد المحاسبي التلقائي"
                 End If
             End Get
         End Property
@@ -160,9 +287,14 @@ Namespace ViewModels
         Public Property GenerateBatchCommand As ICommand
         Public Property RegenerateEmployeeCommand As ICommand
         Public Property SaveDetailCommand As ICommand
+        Public Property SaveAllCommand As ICommand
         Public Property ApproveBatchCommand As ICommand
         Public Property PrintPayslipCommand As ICommand
         Public Property PrintFullBatchCommand As ICommand
+        Public Property ExportPdfCommand As ICommand
+        Public Property ExportCsvCommand As ICommand
+        Public Property ToggleRulesBannerCommand As ICommand
+        Public Property ClearSearchCommand As ICommand
         Public Property RefreshCommand As ICommand
 
         ' === Active Payroll Settings & Rules Permissions ===
@@ -191,24 +323,31 @@ Namespace ViewModels
         Public Sub New()
             Batches = New ObservableCollection(Of PayrollBatch)()
             PayrollDetailsList = New ObservableCollection(Of PayrollDetail)()
+            FilteredPayrollDetails = New ObservableCollection(Of PayrollDetail)()
 
             MonthsList = New ObservableCollection(Of Integer) From {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}
             YearsList = New ObservableCollection(Of Integer) From {DateTime.Today.Year - 1, DateTime.Today.Year, DateTime.Today.Year + 1}
 
             NextPageCommand = New RelayCommand(AddressOf GoToNextPage, Function() HasNextPage)
             PreviousPageCommand = New RelayCommand(AddressOf GoToPreviousPage, Function() HasPreviousPage)
-            GenerateBatchCommand = New RelayCommand(AddressOf GenerateBatch)
-            RegenerateEmployeeCommand = New RelayCommand(AddressOf RegenerateSingleEmployee)
-            SaveDetailCommand = New RelayCommand(AddressOf SaveDetail)
-            ApproveBatchCommand = New RelayCommand(AddressOf ApproveBatch)
-            PrintPayslipCommand = New RelayCommand(AddressOf PrintPayslip)
-            PrintFullBatchCommand = New RelayCommand(AddressOf PrintFullBatch)
+            GenerateBatchCommand = New RelayCommand(AddressOf GenerateBatch, Function() CanAddPayroll)
+            RegenerateEmployeeCommand = New RelayCommand(AddressOf RegenerateSingleEmployee, Function() CanAddPayroll AndAlso IsBatchEditable)
+            SaveDetailCommand = New RelayCommand(AddressOf SaveDetail, Function() CanEditPayroll AndAlso IsBatchEditable)
+            SaveAllCommand = New RelayCommand(AddressOf SaveAllPayroll, Function() CanEditPayroll AndAlso IsBatchEditable AndAlso HasUnsavedChanges)
+            ApproveBatchCommand = New RelayCommand(AddressOf ApproveBatch, Function() CanApproveOrUnapproveVisible)
+            PrintPayslipCommand = New RelayCommand(AddressOf PrintPayslip, Function() CanPrintPayroll)
+            PrintFullBatchCommand = New RelayCommand(AddressOf PrintFullBatch, Function() CanPrintBatchVisible)
+            ExportPdfCommand = New RelayCommand(AddressOf ExportBatchPdf, Function() CanPrintBatchVisible)
+            ExportCsvCommand = New RelayCommand(AddressOf ExportBatchCsv, Function() CanPrintBatchVisible)
+            ToggleRulesBannerCommand = New RelayCommand(Sub() IsRulesBannerVisible = Not IsRulesBannerVisible)
+            ClearSearchCommand = New RelayCommand(Sub() SearchText = String.Empty)
             RefreshCommand = New RelayCommand(Sub()
                                                   LoadPayrollSettings()
                                                   LoadBatches()
                                               End Sub)
 
             LoadPermissions("HRPayroll")
+            NotifyBatchStatusChanged()
             CheckRulesPermissions()
             LoadPayrollSettings()
             LoadBatches()
@@ -251,9 +390,14 @@ Namespace ViewModels
 
                 If Batches.Any() AndAlso SelectedBatch Is Nothing Then
                     SelectedBatch = Batches.First()
+                ElseIf SelectedBatch IsNot Nothing Then
+                    Dim matching = Batches.FirstOrDefault(Function(b) b.BatchID = SelectedBatch.BatchID)
+                    If matching IsNot Nothing Then
+                        SyncBatchHeaderValues(SelectedBatch, matching)
+                    End If
                 End If
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "تعذر جلب مسيرات الرواتب")
+                Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.HR.PayrollLoadBatchesError, "HRPayrollViewModel")
             End Try
         End Sub
 
@@ -261,24 +405,72 @@ Namespace ViewModels
             Try
                 Dim batch = _hrService.GetPayrollBatchDetails(batchID)
                 If batch IsNot Nothing Then
+                    For Each existing In PayrollDetailsList
+                        RemoveHandler existing.PropertyChanged, AddressOf OnDetailPropertyChanged
+                    Next
                     PayrollDetailsList.Clear()
                     For Each d In batch.Details
                         AddHandler d.PropertyChanged, AddressOf OnDetailPropertyChanged
                         PayrollDetailsList.Add(d)
                     Next
                     If SelectedBatch IsNot Nothing Then
+                        SyncBatchHeaderValues(SelectedBatch, batch)
                         SelectedBatch.Details = PayrollDetailsList
                         SelectedBatch.RecalculateTotals()
                     End If
+                    ApplyEmployeeSearchFilter()
                 End If
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, "تعذر جلب تفاصيل المسير")
+                Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.HR.PayrollLoadDetailsError, "HRPayrollViewModel")
             End Try
+        End Sub
+
+        Private Sub SyncBatchHeaderValues(target As PayrollBatch, source As PayrollBatch)
+            If target Is Nothing OrElse source Is Nothing Then Return
+            target.TotalBasic = source.TotalBasic
+            target.TotalAllowances = source.TotalAllowances
+            target.TotalOvertime = source.TotalOvertime
+            target.TotalDeductions = source.TotalDeductions
+            target.TotalNetSalary = source.TotalNetSalary
+            target.Status = source.Status
+            target.ApprovedBy = source.ApprovedBy
+            target.ApprovedAt = source.ApprovedAt
+            target.JournalID = source.JournalID
+        End Sub
+
+        Public Sub ApplyEmployeeSearchFilter()
+            FilteredPayrollDetails.Clear()
+            If PayrollDetailsList Is Nothing Then Return
+
+            Dim terms = SearchFilterHelper.ParseSearchTerms(SearchText)
+            For Each d In PayrollDetailsList
+                If terms.Length = 0 Then
+                    FilteredPayrollDetails.Add(d)
+                Else
+                    Dim statusText = If(String.Equals(d.PaymentStatus, "Paid", StringComparison.OrdinalIgnoreCase), "مدفوع Paid", "غير مدفوع Unpaid")
+                    Dim values As New List(Of String) From {
+                        If(d.EmployeeCode, String.Empty),
+                        If(d.EmployeeName, String.Empty),
+                        If(d.Department, String.Empty),
+                        If(d.JobTitle, String.Empty),
+                        statusText,
+                        If(d.Notes, String.Empty)
+                    }
+                    SearchFilterHelper.AppendSearchableAmount(values, d.NetSalary)
+                    SearchFilterHelper.AppendSearchableAmount(values, d.BasicSalary)
+                    If SearchFilterHelper.MatchesSearchTerms(terms, values.ToArray()) Then
+                        FilteredPayrollDetails.Add(d)
+                    End If
+                End If
+            Next
         End Sub
 
         Private Sub OnDetailPropertyChanged(sender As Object, e As PropertyChangedEventArgs)
             If SelectedBatch IsNot Nothing Then
                 SelectedBatch.RecalculateTotals()
+            End If
+            If e.PropertyName = NameOf(PayrollDetail.IsDirty) OrElse e.PropertyName = NameOf(PayrollDetail.NetSalary) Then
+                NotifyBatchStatusChanged()
             End If
         End Sub
 
@@ -307,6 +499,11 @@ Namespace ViewModels
         End Sub
 
         Private Sub GenerateBatch(parameter As Object)
+            If Not CanAddPayroll Then
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.PayrollNoAddPerm, "تنبيه الصلاحيات", "HRPayrollViewModel")
+                Return
+            End If
+
             Try
                 ' 1. التحقق أولاً من القائمة المحملة محلياً
                 Dim existingBatch = Batches.FirstOrDefault(Function(b) b.Month = SelectedMonth AndAlso b.Year = SelectedYear)
@@ -333,7 +530,8 @@ Namespace ViewModels
                 If SelectedBatch Is Nothing Then
                     SelectedBatch = _hrService.GetPayrollBatchDetails(batchID)
                 End If
-                RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.PayrollGeneratedSuccess(SelectedMonth, SelectedYear))
+                NotifyBatchStatusChanged()
+                Errors.SnapMessageService.ShowSuccess(Errors.SystemMessages.HR.PayrollGeneratedSuccess(SelectedMonth, SelectedYear), "HRPayrollViewModel")
             Catch ex As Exception
                 Dim msg = ex.Message
                 If msg.Contains("لا يمكن توليد مسير رواتب جديد") OrElse msg.Contains("إلغاء الاعتماد") Then
@@ -345,6 +543,11 @@ Namespace ViewModels
         End Sub
 
         Public Sub RegenerateSingleEmployee(parameter As Object)
+            If Not CanAddPayroll Then
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.PayrollNoAddPerm, "تنبيه الصلاحيات", "HRPayrollViewModel")
+                Return
+            End If
+
             If IsBatchApproved Then
                 Errors.SnapMessageService.ShowWarning(
                     Errors.SystemMessages.HR.PayrollGenerateLocked(SelectedMonth, SelectedYear),
@@ -365,15 +568,21 @@ Namespace ViewModels
                 If refreshed IsNot Nothing Then
                     SelectedBatch = refreshed
                 End If
-                RaiseEvent RequestSnackbar($"✅ تم إعادة احتساب وتوليد راتب الموظف ({detail.EmployeeName}) بنجاح")
+                NotifyBatchStatusChanged()
+                Errors.SnapMessageService.ShowSuccess($"✅ تم إعادة احتساب وتوليد راتب الموظف ({detail.EmployeeName}) بنجاح", "HRPayrollViewModel")
             Catch ex As Exception
                 Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.HR.PayrollGenerateError, "HRPayrollViewModel")
             End Try
         End Sub
 
         Public Sub SaveDetail(parameter As Object)
+            If Not CanEditPayroll Then
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.PayrollNoEditPerm, "تنبيه الصلاحيات", "HRPayrollViewModel")
+                Return
+            End If
+
             If IsBatchApproved Then
-                RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.PayrollDetailLocked)
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.PayrollDetailLocked, Errors.SystemMessages.HR.PayrollLockedTitle, "HRPayrollViewModel")
                 Return
             End If
 
@@ -385,62 +594,170 @@ Namespace ViewModels
                 If SelectedBatch IsNot Nothing Then
                     SelectedBatch.RecalculateTotals()
                 End If
-                RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.PayrollDetailSaved(d.EmployeeName, d.NetSalary))
+                NotifyBatchStatusChanged()
+                Errors.SnapMessageService.ShowSuccess(Errors.SystemMessages.HR.PayrollDetailSaved(d.EmployeeName, d.NetSalary), "HRPayrollViewModel")
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.HR.PayrollDetailSaveError)
+                Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.HR.PayrollDetailSaveError, "HRPayrollViewModel")
             End Try
         End Sub
 
-        Private Sub ApproveBatch(parameter As Object)
+        Public Function SaveAllPayrollInternal(showNoChangesMessage As Boolean) As Boolean
+            If Not CanEditPayroll Then
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.PayrollNoEditPerm, "تنبيه الصلاحيات", "HRPayrollViewModel")
+                Return False
+            End If
+
             If SelectedBatch Is Nothing Then
-                RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.PayrollSelectBatchFirst)
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.PayrollSelectBatchFirst, "تنبيه", "HRPayrollViewModel")
+                Return False
+            End If
+
+            If IsBatchApproved Then
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.PayrollDetailLocked, Errors.SystemMessages.HR.PayrollLockedTitle, "HRPayrollViewModel")
+                Return False
+            End If
+
+            Dim dirtyRows = PayrollDetailsList.Where(Function(d) d.IsDirty).ToList()
+            If dirtyRows.Count = 0 Then
+                If showNoChangesMessage Then
+                    Errors.SnapMessageService.ShowInfo(Errors.SystemMessages.HR.PayrollSaveAllNoChanges, "HRPayrollViewModel")
+                End If
+                Return True
+            End If
+
+            Try
+                For Each d In dirtyRows
+                    d.Recalculate()
+                Next
+
+                Dim updatedBatch = _hrService.SavePayrollBatchJson(SelectedBatch.BatchID, dirtyRows)
+                If updatedBatch IsNot Nothing Then
+                    SyncBatchHeaderValues(SelectedBatch, updatedBatch)
+                    Dim listEntry = Batches.FirstOrDefault(Function(b) b.BatchID = updatedBatch.BatchID)
+                    If listEntry IsNot Nothing AndAlso listEntry IsNot SelectedBatch Then
+                        SyncBatchHeaderValues(listEntry, updatedBatch)
+                    End If
+                Else
+                    SelectedBatch.RecalculateTotals()
+                End If
+
+                NotifyBatchStatusChanged()
+                Errors.SnapMessageService.ShowSuccess(Errors.SystemMessages.HR.PayrollSaveAllSuccess(dirtyRows.Count), "HRPayrollViewModel")
+                Return True
+            Catch ex As Exception
+                Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.HR.PayrollSaveAllError, "HRPayrollViewModel")
+                Return False
+            End Try
+        End Function
+
+        Private Sub SaveAllPayroll(parameter As Object)
+            SaveAllPayrollInternal(showNoChangesMessage:=True)
+        End Sub
+
+        Private Sub ApproveBatch(parameter As Object)
+            If Not CanEditPayroll Then
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.PayrollNoEditPerm, "تنبيه الصلاحيات", "HRPayrollViewModel")
+                Return
+            End If
+
+            If SelectedBatch Is Nothing Then
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.PayrollSelectBatchFirst, "تنبيه", "HRPayrollViewModel")
                 Return
             End If
 
             If SelectedBatch.IsApproved Then
-                ' Re-open / Unapprove batch
+                ' Re-open / Unapprove batch (Trigger deletes linked JournalEntries & resets JournalID)
                 If Errors.SnapMessageService.Confirm(Errors.SystemMessages.HR.ConfirmUnapprovePayroll(SelectedBatch.Month, SelectedBatch.Year), Errors.SystemMessages.HR.PayrollUnapproveTitle, Errors.SnapConfirmIntent.WarningAction, Errors.SystemMessages.HR.PayrollUnapproveBtn, Errors.SystemMessages.Common.BtnBack) Then
                     Try
-                        _hrService.UnapprovePayrollBatch(SelectedBatch.BatchID)
-                        SelectedBatch.Status = "Draft"
-                        SelectedBatch.ApprovedBy = Nothing
-                        SelectedBatch.ApprovedAt = Nothing
+                        Dim updated = _hrService.UnapprovePayrollBatch(SelectedBatch.BatchID)
+                        If updated IsNot Nothing Then
+                            SyncBatchHeaderValues(SelectedBatch, updated)
+                            Dim listEntry = Batches.FirstOrDefault(Function(b) b.BatchID = updated.BatchID)
+                            If listEntry IsNot Nothing AndAlso listEntry IsNot SelectedBatch Then
+                                SyncBatchHeaderValues(listEntry, updated)
+                            End If
+                        Else
+                            SelectedBatch.Status = "Draft"
+                            SelectedBatch.ApprovedBy = Nothing
+                            SelectedBatch.ApprovedAt = Nothing
+                            SelectedBatch.JournalID = Nothing
+                        End If
                         NotifyBatchStatusChanged()
-                        RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.PayrollUnapprovedSuccess)
+                        Errors.SnapMessageService.ShowSuccess(Errors.SystemMessages.HR.PayrollUnapprovedSuccess, "HRPayrollViewModel")
                     Catch ex As Exception
-                        Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.HR.PayrollUnapproveError)
+                        Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.HR.PayrollUnapproveError, "HRPayrollViewModel")
                     End Try
                 End If
             Else
-                ' Final approve batch
+                ' Check unsaved row edits BEFORE final approval
+                If HasUnsavedChanges Then
+                    If Errors.SnapMessageService.Confirm(
+                        Errors.SystemMessages.HR.PayrollUnsavedBeforeApproveMsg(UnsavedChangesCount),
+                        Errors.SystemMessages.HR.PayrollUnsavedBeforeApproveTitle,
+                        Errors.SnapConfirmIntent.Question,
+                        Errors.SystemMessages.HR.PayrollUnsavedBeforeApproveBtn,
+                        Errors.SystemMessages.Common.BtnCancel) Then
+                        If Not SaveAllPayrollInternal(showNoChangesMessage:=False) Then Return
+                    Else
+                        Return
+                    End If
+                End If
+
+                ' Final approve batch (Trigger creates Auto-Journal if enabled)
                 If Errors.SnapMessageService.Confirm(Errors.SystemMessages.HR.ConfirmApprovePayroll(SelectedBatch.Month, SelectedBatch.Year), Errors.SystemMessages.HR.PayrollApproveTitle, Errors.SnapConfirmIntent.Question, Errors.SystemMessages.HR.PayrollApproveBtn, Errors.SystemMessages.Common.BtnCancel) Then
                     Try
                         Dim user = If(Session.CurrentUser?.Username, "Admin")
-                        _hrService.ApprovePayrollBatch(SelectedBatch.BatchID, user)
-                        SelectedBatch.Status = "Approved"
-                        SelectedBatch.ApprovedBy = user
-                        SelectedBatch.ApprovedAt = DateTime.Now
+                        Dim updated = _hrService.ApprovePayrollBatch(SelectedBatch.BatchID, user)
+                        If updated IsNot Nothing Then
+                            SyncBatchHeaderValues(SelectedBatch, updated)
+                            Dim listEntry = Batches.FirstOrDefault(Function(b) b.BatchID = updated.BatchID)
+                            If listEntry IsNot Nothing AndAlso listEntry IsNot SelectedBatch Then
+                                SyncBatchHeaderValues(listEntry, updated)
+                            End If
+                        Else
+                            SelectedBatch.Status = "Approved"
+                            SelectedBatch.ApprovedBy = user
+                            SelectedBatch.ApprovedAt = DateTime.Now
+                        End If
                         NotifyBatchStatusChanged()
-                        RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.PayrollApprovedSuccess)
+                        Errors.SnapMessageService.ShowSuccess(Errors.SystemMessages.HR.PayrollApprovedSuccess, "HRPayrollViewModel")
                     Catch ex As Exception
-                        Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.HR.PayrollApproveError)
+                        Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.HR.PayrollApproveError, "HRPayrollViewModel")
                     End Try
                 End If
             End If
         End Sub
 
         Public Sub NotifyBatchStatusChanged()
+            OnPropertyChanged(NameOf(CanAddPayroll))
+            OnPropertyChanged(NameOf(CanEditPayroll))
+            OnPropertyChanged(NameOf(CanPrintPayroll))
             OnPropertyChanged(NameOf(IsBatchApproved))
             OnPropertyChanged(NameOf(IsBatchEditable))
+            OnPropertyChanged(NameOf(HasUnsavedChanges))
+            OnPropertyChanged(NameOf(UnsavedChangesCount))
+            OnPropertyChanged(NameOf(SaveAllBadgeText))
+            OnPropertyChanged(NameOf(CanGenerateBatchVisible))
+            OnPropertyChanged(NameOf(CanSaveAllVisible))
+            OnPropertyChanged(NameOf(CanApproveOrUnapproveVisible))
+            OnPropertyChanged(NameOf(CanPrintBatchVisible))
+            OnPropertyChanged(NameOf(HasJournalLinked))
+            OnPropertyChanged(NameOf(JournalDisplayText))
             OnPropertyChanged(NameOf(ApproveButtonText))
+            OnPropertyChanged(NameOf(ApproveButtonToolTip))
             OnPropertyChanged(NameOf(ApproveButtonBackground))
             CommandManager.InvalidateRequerySuggested()
         End Sub
 
         Private Sub PrintPayslip(parameter As Object)
+            If Not CanPrintPayroll Then
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.PayrollNoPrintPerm, "تنبيه الصلاحيات", "HRPayrollViewModel")
+                Return
+            End If
+
             Dim detail = TryCast(parameter, PayrollDetail)
             If detail Is Nothing Then
-                RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.PayrollSelectEmpSlip)
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.PayrollSelectEmpSlip, "تنبيه", "HRPayrollViewModel")
                 Return
             End If
 
@@ -449,12 +766,48 @@ Namespace ViewModels
         End Sub
 
         Private Sub PrintFullBatch(parameter As Object)
-            If SelectedBatch Is Nothing OrElse Not PayrollDetailsList.Any() Then
-                RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.PayrollNoDataToPrint)
+            If Not CanPrintPayroll Then
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.PayrollNoPrintPerm, "تنبيه الصلاحيات", "HRPayrollViewModel")
                 Return
             End If
 
-            _printer.PrintPayrollBatchReport(SelectedBatch, PayrollDetailsList)
+            Dim rowsToPrint = If(String.IsNullOrWhiteSpace(SearchText), PayrollDetailsList, FilteredPayrollDetails)
+            If SelectedBatch Is Nothing OrElse rowsToPrint Is Nothing OrElse Not rowsToPrint.Any() Then
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.PayrollNoDataToPrint, "تنبيه", "HRPayrollViewModel")
+                Return
+            End If
+
+            _printer.PrintPayrollBatchReport(SelectedBatch, rowsToPrint)
+        End Sub
+
+        Private Sub ExportBatchPdf(parameter As Object)
+            If Not CanPrintPayroll Then
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.PayrollNoPrintPerm, "تنبيه الصلاحيات", "HRPayrollViewModel")
+                Return
+            End If
+
+            Dim rowsToExport = If(String.IsNullOrWhiteSpace(SearchText), PayrollDetailsList.ToList(), FilteredPayrollDetails.ToList())
+            If SelectedBatch Is Nothing OrElse rowsToExport.Count = 0 Then
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.PayrollNoDataToPrint, "تنبيه", "HRPayrollViewModel")
+                Return
+            End If
+
+            Helpers.ReportExporter.ExportPayrollBatchToPdf(SelectedBatch, rowsToExport)
+        End Sub
+
+        Private Sub ExportBatchCsv(parameter As Object)
+            If Not CanPrintPayroll Then
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.PayrollNoPrintPerm, "تنبيه الصلاحيات", "HRPayrollViewModel")
+                Return
+            End If
+
+            Dim rowsToExport = If(String.IsNullOrWhiteSpace(SearchText), PayrollDetailsList.ToList(), FilteredPayrollDetails.ToList())
+            If SelectedBatch Is Nothing OrElse rowsToExport.Count = 0 Then
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.PayrollNoDataToPrint, "تنبيه", "HRPayrollViewModel")
+                Return
+            End If
+
+            Helpers.ReportExporter.ExportPayrollBatchToCsv(SelectedBatch, rowsToExport)
         End Sub
 
         Private Sub NotifyPaginationChanged()

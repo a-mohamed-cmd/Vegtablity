@@ -136,11 +136,12 @@
             <!-- ════════════════════════════════════════════════════════════════ -->
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                           Visibility="{Binding IsPayrollTab, Converter={StaticResource BoolToVis}}">
-                <Grid Margin="0,0,0,20">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
+                <StackPanel Margin="0,0,0,20">
+                    <Grid Margin="0,0,0,16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
 
                     <!-- Right Column: Standards & Overtime -->
                     <StackPanel Grid.Column="0" Margin="0,0,8,0">
@@ -340,7 +341,156 @@
                             </StackPanel>
                         </Border>
                     </StackPanel>
-                </Grid>
+                    </Grid>
+
+                    <!-- Card 5: الربط المحاسبي التلقائي لمسيرات الرواتب -->
+                    <Border Background="White" CornerRadius="12" Padding="20">
+                        <Border.Effect>
+                            <DropShadowEffect Color="#E2E8F0" BlurRadius="8" ShadowDepth="2" Opacity="0.5"/>
+                        </Border.Effect>
+                        <StackPanel>
+                            <Grid Margin="0,0,0,14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Orientation="Horizontal">
+                                    <Border Background="#EEF2FF" CornerRadius="8" Width="36" Height="36" Margin="0,0,10,0">
+                                        <TextBlock Text="📒" FontSize="18" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="الربط المحاسبي التلقائي للرواتب (القيد الآلي)" FontSize="15" FontWeight="Bold" Foreground="#1E293B"/>
+                                        <TextBlock Text="تفعيل أو إيقاف إنشاء قيد اليومية التلقائي عند اعتماد المسير، وحذفه تلقائياً عند فك الاعتماد" FontSize="11.5" Foreground="#64748B"/>
+                                    </StackPanel>
+                                </StackPanel>
+
+                                <Border Grid.Column="1" CornerRadius="8" Padding="10,6" VerticalAlignment="Center" BorderThickness="1">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="Background" Value="#F1F5F9"/>
+                                            <Setter Property="BorderBrush" Value="#CBD5E1"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding PayrollRules.EnableAutoJournal}" Value="True">
+                                                    <Setter Property="Background" Value="#ECFDF5"/>
+                                                    <Setter Property="BorderBrush" Value="#86EFAC"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <CheckBox IsChecked="{Binding PayrollRules.EnableAutoJournal, UpdateSourceTrigger=PropertyChanged}"
+                                              Content="تفعيل القيد المحاسبي التلقائي عند الاعتماد"
+                                              FontSize="13" FontWeight="Bold" Foreground="#0F172A" VerticalContentAlignment="Center"/>
+                                </Border>
+                            </Grid>
+
+                            <Grid IsEnabled="{Binding PayrollRules.EnableAutoJournal}">
+                                <Grid.Style>
+                                    <Style TargetType="Grid">
+                                        <Setter Property="Opacity" Value="0.55"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding PayrollRules.EnableAutoJournal}" Value="True">
+                                                <Setter Property="Opacity" Value="1.0"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Grid.Style>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+
+                                <!-- 1. Basic Salaries Expense -->
+                                <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,10,12">
+                                    <TextBlock Text="حساب مصروف الرواتب الأساسية (مدين المصروف ودائن الخصم) *" FontWeight="Bold" FontSize="12" Foreground="#334155" Margin="0,0,0,4"/>
+                                    <controls:SearchableDropdown x:Name="BasicExpAccountDropdown"
+                                                                 ItemsSource="{Binding FilteredBasicExpAccounts}"
+                                                                 SelectedItem="{Binding SelectedBasicExpAccount, Mode=TwoWay}"
+                                                                 DisplayMemberPath="DisplayText"
+                                                                 Watermark="ابحث بالكود أو اسم حساب الرواتب الأساسية..."
+                                                                 Height="36"
+                                                                 SearchChanged="AccountDropdown_SearchChanged"
+                                                                 Tag="BasicExp"/>
+                                </StackPanel>
+
+                                <!-- 2. Allowances Expense (Optional) -->
+                                <StackPanel Grid.Row="0" Grid.Column="1" Margin="10,0,0,12">
+                                    <TextBlock Text="حساب مصروف البدلات (اختياري — يُدمج مع الرواتب الأساسية إن تُرك فارغاً)" FontWeight="Bold" FontSize="12" Foreground="#334155" Margin="0,0,0,4"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <controls:SearchableDropdown x:Name="AllowExpAccountDropdown" Grid.Column="0"
+                                                                     ItemsSource="{Binding FilteredAllowExpAccounts}"
+                                                                     SelectedItem="{Binding SelectedAllowExpAccount, Mode=TwoWay}"
+                                                                     DisplayMemberPath="DisplayText"
+                                                                     Watermark="اختر حساب مصروف البدلات (اختياري)..."
+                                                                     Height="36"
+                                                                     SearchChanged="AccountDropdown_SearchChanged"
+                                                                     Tag="AllowExp"/>
+                                        <Button Grid.Column="1" Content="✖" ToolTip="مسح حساب البدلات والدمج مع الرواتب الأساسية"
+                                                Click="ClearAllowancesAccount_Click"
+                                                Style="{StaticResource ModernButtonStyle}" Background="#F1F5F9" Foreground="#64748B"
+                                                Width="34" Height="36" Margin="6,0,0,0" Cursor="Hand"/>
+                                    </Grid>
+                                </StackPanel>
+
+                                <!-- 3. Overtime Expense -->
+                                <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,10,12">
+                                    <TextBlock Text="حساب مصروف الرواتب الإضافية *" FontWeight="Bold" FontSize="12" Foreground="#334155" Margin="0,0,0,4"/>
+                                    <controls:SearchableDropdown x:Name="OvertimeExpAccountDropdown"
+                                                                 ItemsSource="{Binding FilteredOvertimeExpAccounts}"
+                                                                 SelectedItem="{Binding SelectedOvertimeExpAccount, Mode=TwoWay}"
+                                                                 DisplayMemberPath="DisplayText"
+                                                                 Watermark="ابحث بالكود أو اسم حساب الرواتب الإضافية..."
+                                                                 Height="36"
+                                                                 SearchChanged="AccountDropdown_SearchChanged"
+                                                                 Tag="OvertimeExp"/>
+                                </StackPanel>
+
+                                <!-- 4. Salaries Payable (Credit) -->
+                                <StackPanel Grid.Row="1" Grid.Column="1" Margin="10,0,0,12">
+                                    <TextBlock Text="الحساب الدائن للرواتب المستحقة *" FontWeight="Bold" FontSize="12" Foreground="#334155" Margin="0,0,0,4"/>
+                                    <controls:SearchableDropdown x:Name="PayableAccountDropdown"
+                                                                 ItemsSource="{Binding FilteredPayableAccounts}"
+                                                                 SelectedItem="{Binding SelectedPayableAccount, Mode=TwoWay}"
+                                                                 DisplayMemberPath="DisplayText"
+                                                                 Watermark="ابحث بالكود أو اسم حساب الرواتب المستحقة..."
+                                                                 Height="36"
+                                                                 SearchChanged="AccountDropdown_SearchChanged"
+                                                                 Tag="Payable"/>
+                                </StackPanel>
+
+                                <!-- 5. Employee Advances Account -->
+                                <StackPanel Grid.Row="2" Grid.Column="0" Margin="0,0,10,0">
+                                    <TextBlock Text="حساب سلف الموظفين (عام - يُذكر اسم كل موظف في البيان) *" FontWeight="Bold" FontSize="12" Foreground="#334155" Margin="0,0,0,4"/>
+                                    <controls:SearchableDropdown x:Name="AdvancesAccountDropdown"
+                                                                 ItemsSource="{Binding FilteredAdvancesAccounts}"
+                                                                 SelectedItem="{Binding SelectedAdvancesAccount, Mode=TwoWay}"
+                                                                 DisplayMemberPath="DisplayText"
+                                                                 Watermark="ابحث بالكود أو اسم حساب سلف الموظفين..."
+                                                                 Height="36"
+                                                                 SearchChanged="AccountDropdown_SearchChanged"
+                                                                 Tag="Advances"/>
+                                </StackPanel>
+
+                                <!-- Double-Entry Template Preview -->
+                                <Border Grid.Row="2" Grid.Column="1" Margin="10,0,0,0" Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="8" Padding="12">
+                                    <StackPanel>
+                                        <TextBlock Text="📐 هيكل القيد المحاسبي المُرحّل عند الاعتماد:" FontSize="12" FontWeight="Bold" Foreground="#1E40AF" Margin="0,0,0,4"/>
+                                        <TextBlock Text="• مدين: مصروف الرواتب الأساسية (إجمالي الأساسي) + مصروف البدلات + مصروف الإضافي" FontSize="11" Foreground="#334155" TextWrapping="Wrap" Margin="0,0,0,2"/>
+                                        <TextBlock Text="• دائن: الرواتب المستحقة (صافي المسير) + الرواتب الأساسية (الغياب والتأخير) + سلف الموظفين (سطر باسم كل موظف)" FontSize="11" Foreground="#334155" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
             </ScrollViewer>
 
             <!-- ════════════════════════════════════════════════════════════════ -->
@@ -444,18 +594,5 @@
                 </Border>
             </Grid>
         </Grid>
-
-        <!-- Modern Floating Snackbar Notification (Always at bottom of entire page) -->
-        <Border x:Name="SnackbarBorder" Grid.RowSpan="3" VerticalAlignment="Bottom" HorizontalAlignment="Center" 
-                Background="#0F172A" CornerRadius="12" Padding="20,12" Margin="0,0,0,30" 
-                Visibility="Collapsed" Panel.ZIndex="500" Opacity="0" IsHitTestVisible="False">
-            <Border.Effect>
-                <DropShadowEffect BlurRadius="25" ShadowDepth="4" Opacity="0.45" Color="#000000"/>
-            </Border.Effect>
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <TextBlock x:Name="SnackbarIcon" Text="✅" FontSize="18" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                <TextBlock x:Name="SnackbarText" Text="تمت العملية بنجاح" FontSize="13.5" FontWeight="Bold" Foreground="#F8FAFC" VerticalAlignment="Center"/>
-            </StackPanel>
-        </Border>
     </Grid>
 </UserControl>

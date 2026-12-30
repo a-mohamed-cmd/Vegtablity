@@ -584,6 +584,22 @@ Namespace Errors
             Public Const PayrollApproveError As String = "تعذر اعتماد المسير"
             Public Const PayrollSelectEmpSlip As String = "⚠️ يرجى اختيار موظف لطباعة قسيمة راتبه"
             Public Const PayrollNoDataToPrint As String = "⚠️ لا يوجد بيانات مسير حالية للطباعة"
+            Public Const PayrollNoAddPerm As String = "⚠️ ليس لديك صلاحية توليد أو إعادة احتساب مسير الرواتب!"
+            Public Const PayrollNoEditPerm As String = "⚠️ ليس لديك صلاحية تعديل أو حفظ أو اعتماد مسير الرواتب!"
+            Public Const PayrollNoPrintPerm As String = "⚠️ ليس لديك صلاحية طباعة أو تصدير مسير الرواتب!"
+            Public Const PayrollSaveAllNoChanges As String = "ℹ️ لا توجد تعديلات جديدة غير محفوظة في مسير الرواتب الحالي"
+            Public Const PayrollSaveAllError As String = "تعذر حفظ تعديلات مسير الرواتب"
+            Public Const PayrollUnsavedBeforeApproveTitle As String = "تعديلات غير محفوظة قبل الاعتماد"
+            Public Const PayrollUnsavedBeforeApproveBtn As String = "نعم، حفظ الكل والمتابعة"
+            Public Const PayrollAutoJournalMissingAccounts As String = "⚠️ عند تفعيل القيد المحاسبي التلقائي للرواتب يجب اختيار حسابات: الرواتب الأساسية، الإضافية، الرواتب المستحقة، وسلف الموظفين."
+
+            Public Shared Function PayrollSaveAllSuccess(savedCount As Integer) As String
+                Return $"💾 تم حفظ جميع تعديلات مسير الرواتب ({savedCount} موظف) بنجاح في قاعدة البيانات 👌"
+            End Function
+
+            Public Shared Function PayrollUnsavedBeforeApproveMsg(dirtyCount As Integer) As String
+                Return $"توجد تعديلات غير محفوظة على ({dirtyCount}) موظف في المسير الحالي. هل تريد حفظ جميع التعديلات أولاً ثم المتابعة للاعتماد؟"
+            End Function
 
             Public Shared Function PayrollGenerateLocked(monthNum As Integer, yearNum As Integer) As String
                 Return $"لا يمكن توليد مسير رواتب جديد لشهر {monthNum:D2} / {yearNum} لأنه معتمد ومقفل! يجب إلغاء الاعتماد أولاً."

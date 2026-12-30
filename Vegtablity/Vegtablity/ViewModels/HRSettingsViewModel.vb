@@ -4,6 +4,7 @@ Imports System.ComponentModel
 Imports System.Windows
 Imports System.Windows.Input
 Imports Vegtablity.Helpers
+Imports Vegtablity.Models
 Imports Vegtablity.Models.HR
 Imports Vegtablity.Services
 
@@ -13,10 +14,20 @@ Namespace ViewModels
 
         Private ReadOnly _hrService As New HRService()
         Private ReadOnly _settingsService As New SettingsService()
+        Private ReadOnly _accountingService As New AccountingService()
+
+        Private _allTransactionalAccounts As New List(Of Account)()
 
         Public Property CustomFields As ObservableCollection(Of CustomFieldDefinition)
         Public Property LeaveTypesList As ObservableCollection(Of LeaveType)
         Public Property FieldTypesList As ObservableCollection(Of String)
+
+        ' === Filtered Accounts Collections (In-Memory SearchableDropdown Sources) ===
+        Public Property FilteredBasicExpAccounts As New ObservableCollection(Of Account)()
+        Public Property FilteredAllowExpAccounts As New ObservableCollection(Of Account)()
+        Public Property FilteredOvertimeExpAccounts As New ObservableCollection(Of Account)()
+        Public Property FilteredPayableAccounts As New ObservableCollection(Of Account)()
+        Public Property FilteredAdvancesAccounts As New ObservableCollection(Of Account)()
 
         ' === Tab Navigation (0 = Payroll Rules, 1 = Custom Fields) ===
         Private _selectedTabIndex As Integer = 0
@@ -80,6 +91,66 @@ Namespace ViewModels
             Get
                 Return CurrentPermissions Is Nothing OrElse CurrentPermissions.CanEdit OrElse CurrentPermissions.CanAdd
             End Get
+        End Property
+
+        Private _selectedBasicExpAccount As Account
+        Public Property SelectedBasicExpAccount As Account
+            Get
+                Return _selectedBasicExpAccount
+            End Get
+            Set(value As Account)
+                If SetProperty(_selectedBasicExpAccount, value) AndAlso PayrollRules IsNot Nothing Then
+                    PayrollRules.BasicSalaryExpenseAccountID = If(value IsNot Nothing, CType(value.AccountID, Integer?), Nothing)
+                End If
+            End Set
+        End Property
+
+        Private _selectedAllowExpAccount As Account
+        Public Property SelectedAllowExpAccount As Account
+            Get
+                Return _selectedAllowExpAccount
+            End Get
+            Set(value As Account)
+                If SetProperty(_selectedAllowExpAccount, value) AndAlso PayrollRules IsNot Nothing Then
+                    PayrollRules.AllowancesExpenseAccountID = If(value IsNot Nothing, CType(value.AccountID, Integer?), Nothing)
+                End If
+            End Set
+        End Property
+
+        Private _selectedOvertimeExpAccount As Account
+        Public Property SelectedOvertimeExpAccount As Account
+            Get
+                Return _selectedOvertimeExpAccount
+            End Get
+            Set(value As Account)
+                If SetProperty(_selectedOvertimeExpAccount, value) AndAlso PayrollRules IsNot Nothing Then
+                    PayrollRules.OvertimeExpenseAccountID = If(value IsNot Nothing, CType(value.AccountID, Integer?), Nothing)
+                End If
+            End Set
+        End Property
+
+        Private _selectedPayableAccount As Account
+        Public Property SelectedPayableAccount As Account
+            Get
+                Return _selectedPayableAccount
+            End Get
+            Set(value As Account)
+                If SetProperty(_selectedPayableAccount, value) AndAlso PayrollRules IsNot Nothing Then
+                    PayrollRules.SalariesPayableAccountID = If(value IsNot Nothing, CType(value.AccountID, Integer?), Nothing)
+                End If
+            End Set
+        End Property
+
+        Private _selectedAdvancesAccount As Account
+        Public Property SelectedAdvancesAccount As Account
+            Get
+                Return _selectedAdvancesAccount
+            End Get
+            Set(value As Account)
+                If SetProperty(_selectedAdvancesAccount, value) AndAlso PayrollRules IsNot Nothing Then
+                    PayrollRules.EmployeeAdvancesAccountID = If(value IsNot Nothing, CType(value.AccountID, Integer?), Nothing)
+                End If
+            End Set
         End Property
 
         Private _selectedField As CustomFieldDefinition
@@ -176,11 +247,84 @@ Namespace ViewModels
                     LeaveTypesList.Add(lt)
                 Next
 
+                LoadAccountsReferenceList()
+                SyncSelectedAccountsFromRules()
                 EvaluatePayrollReadiness()
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.HR.SettingsLoadError)
+                Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.HR.SettingsLoadError, "HRSettingsViewModel")
                 EvaluatePayrollReadiness()
             End Try
+        End Sub
+
+        Private Sub LoadAccountsReferenceList()
+            Try
+                Dim allAccs = _accountingService.GetAllAccounts()
+                _allTransactionalAccounts = If(allAccs, New List(Of Account)()).
+                    Where(Function(a) a IsNot Nothing AndAlso a.IsTransactional).
+                    OrderBy(Function(a) a.AccountCode).
+                    ToList()
+            Catch
+                _allTransactionalAccounts = New List(Of Account)()
+            End Try
+
+            FilterAccountSlot("BasicExp", String.Empty)
+            FilterAccountSlot("AllowExp", String.Empty)
+            FilterAccountSlot("OvertimeExp", String.Empty)
+            FilterAccountSlot("Payable", String.Empty)
+            FilterAccountSlot("Advances", String.Empty)
+        End Sub
+
+        Private Function GetAccountCollectionForSlot(slot As String) As ObservableCollection(Of Account)
+            Select Case slot
+                Case "BasicExp" : Return FilteredBasicExpAccounts
+                Case "AllowExp" : Return FilteredAllowExpAccounts
+                Case "OvertimeExp" : Return FilteredOvertimeExpAccounts
+                Case "Payable" : Return FilteredPayableAccounts
+                Case "Advances" : Return FilteredAdvancesAccounts
+                Case Else : Return Nothing
+            End Select
+        End Function
+
+        Public Sub FilterAccountSlot(slot As String, query As String)
+            Dim target = GetAccountCollectionForSlot(slot)
+            If target Is Nothing Then Return
+
+            Dim terms = SearchFilterHelper.ParseSearchTerms(query)
+            target.Clear()
+            For Each acc In _allTransactionalAccounts
+                If SearchFilterHelper.MatchesSearchTerms(terms, acc.AccountCode, acc.AccountName, acc.ParentAccountName) Then
+                    target.Add(acc)
+                End If
+            Next
+        End Sub
+
+        Private Sub SyncSelectedAccountsFromRules()
+            Dim r = PayrollRules
+            If r Is Nothing Then Return
+
+            _selectedBasicExpAccount = FindAccountById(r.BasicSalaryExpenseAccountID)
+            OnPropertyChanged(NameOf(SelectedBasicExpAccount))
+
+            _selectedAllowExpAccount = FindAccountById(r.AllowancesExpenseAccountID)
+            OnPropertyChanged(NameOf(SelectedAllowExpAccount))
+
+            _selectedOvertimeExpAccount = FindAccountById(r.OvertimeExpenseAccountID)
+            OnPropertyChanged(NameOf(SelectedOvertimeExpAccount))
+
+            _selectedPayableAccount = FindAccountById(r.SalariesPayableAccountID)
+            OnPropertyChanged(NameOf(SelectedPayableAccount))
+
+            _selectedAdvancesAccount = FindAccountById(r.EmployeeAdvancesAccountID)
+            OnPropertyChanged(NameOf(SelectedAdvancesAccount))
+        End Sub
+
+        Private Function FindAccountById(accountId As Integer?) As Account
+            If Not accountId.HasValue OrElse accountId.Value <= 0 Then Return Nothing
+            Return _allTransactionalAccounts.FirstOrDefault(Function(a) a.AccountID = accountId.Value)
+        End Function
+
+        Public Sub ClearAllowancesExpenseAccount()
+            SelectedAllowExpAccount = Nothing
         End Sub
 
         Private Sub OnPayrollRulesPropertyChanged(sender As Object, e As PropertyChangedEventArgs)
@@ -259,6 +403,22 @@ Namespace ViewModels
                 }
             }
 
+            If rules.EnableAutoJournal Then
+                Dim autoJournalReady As Boolean =
+                    rules.BasicSalaryExpenseAccountID.GetValueOrDefault() > 0 AndAlso
+                    rules.OvertimeExpenseAccountID.GetValueOrDefault() > 0 AndAlso
+                    rules.SalariesPayableAccountID.GetValueOrDefault() > 0 AndAlso
+                    rules.EmployeeAdvancesAccountID.GetValueOrDefault() > 0
+                checks.Add(New SetupReadinessItem With {
+                    .Key = "AutoJournalAccountsReady",
+                    .Title = "حسابات القيد المحاسبي التلقائي للرواتب",
+                    .Hint = "القيد التلقائي مفعّل — اختر حسابات الرواتب الأساسية، الإضافية، الرواتب المستحقة، وسلف الموظفين.",
+                    .Weight = 15,
+                    .IsCompleted = autoJournalReady,
+                    .TargetTabIndex = 0
+                })
+            End If
+
             PayrollReadinessReport = SetupReadinessEvaluator.Evaluate(
                 checks,
                 "ضوابط ومعايير احتساب الرواتب مكتملة وجاهزة للعمل",
@@ -270,11 +430,27 @@ Namespace ViewModels
 
         Private Sub SavePayrollSettings(parameter As Object)
             If Not CanEditSettings Then
-                RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.SettingsNoEditPerm)
+                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.HR.SettingsNoEditPerm, "تنبيه الصلاحيات", "HRSettingsViewModel")
                 Return
             End If
 
             If PayrollRules Is Nothing Then Return
+
+            If PayrollRules.EnableAutoJournal Then
+                Dim missingAccounts =
+                    PayrollRules.BasicSalaryExpenseAccountID.GetValueOrDefault() <= 0 OrElse
+                    PayrollRules.OvertimeExpenseAccountID.GetValueOrDefault() <= 0 OrElse
+                    PayrollRules.SalariesPayableAccountID.GetValueOrDefault() <= 0 OrElse
+                    PayrollRules.EmployeeAdvancesAccountID.GetValueOrDefault() <= 0
+
+                If missingAccounts Then
+                    Errors.SnapMessageService.ShowWarning(
+                        Errors.SystemMessages.HR.PayrollAutoJournalMissingAccounts,
+                        "بيانات الحسابات المحاسبية ناقصة",
+                        "HRSettingsViewModel")
+                    Return
+                End If
+            End If
 
             Try
                 Dim user As String = Nothing
@@ -288,11 +464,11 @@ Namespace ViewModels
                 End If
                 _hrService.SavePayrollSettings(PayrollRules, user.Trim())
                 _hasSavedPayrollInSession = True
-                RaiseEvent RequestSnackbar(Errors.SystemMessages.HR.SettingsSavedSuccess)
+                Errors.SnapMessageService.ShowSuccess(Errors.SystemMessages.HR.SettingsSavedSuccess, "HRSettingsViewModel")
                 LoadData()
                 Helpers.SetupReadinessHub.NotifySettingsChanged("HRSettings")
             Catch ex As Exception
-                Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.HR.SettingsSaveError)
+                Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.HR.SettingsSaveError, "HRSettingsViewModel")
             End Try
         End Sub
 

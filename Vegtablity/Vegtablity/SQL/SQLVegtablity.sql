@@ -49939,3 +49939,985 @@ BEGIN
     ORDER BY i.InvDate DESC, i.InvID DESC;
 END
 GO
+
+
+
+-- ============================================================================================================
+-- 103. تطوير منظومة مسير الرواتب وإعدادات القيد المحاسبي التلقائي (SQL MVVM + JSON + Triggers + Indexes):
+--      1) إضافة حقول القيد التلقائي والحسابات إلى [HR].[PayrollSettings]
+--      2) فهارس غير عنقودية على [HR].[PayrollBatches] و [HR].[PayrollDetails]
+--      3) تحديث [HR].[sp_PayrollSettings_Get] و [HR].[sp_PayrollSettings_Save]
+--      4) إصلاح [HR].[sp_Payroll_SaveDetail] وإضافة [HR].[sp_Payroll_SaveBatch_JSON] للحفظ الجماعي الذري
+--      5) تقسيم الاعتماد وفك الاعتماد والقيد المحاسبي التلقائي إلى Sub-SPs + Trigger منسّق خفيف
+-- ============================================================================================================
+
+-- 103.1. إضافة أعمدة القيد المحاسبي التلقائي إلى [HR].[PayrollSettings]
+IF COL_LENGTH('[HR].[PayrollSettings]', 'EnableAutoJournal') IS NULL
+BEGIN
+    ALTER TABLE [HR].[PayrollSettings]
+        ADD EnableAutoJournal BIT NOT NULL
+        CONSTRAINT DF_PayrollSettings_EnableAutoJournal DEFAULT 0;
+END
+GO
+
+IF COL_LENGTH('[HR].[PayrollSettings]', 'BasicSalaryExpenseAccountID') IS NULL
+BEGIN
+    ALTER TABLE [HR].[PayrollSettings] ADD BasicSalaryExpenseAccountID INT NULL;
+END
+GO
+
+IF COL_LENGTH('[HR].[PayrollSettings]', 'AllowancesExpenseAccountID') IS NULL
+BEGIN
+    ALTER TABLE [HR].[PayrollSettings] ADD AllowancesExpenseAccountID INT NULL;
+END
+GO
+
+IF COL_LENGTH('[HR].[PayrollSettings]', 'OvertimeExpenseAccountID') IS NULL
+BEGIN
+    ALTER TABLE [HR].[PayrollSettings] ADD OvertimeExpenseAccountID INT NULL;
+END
+GO
+
+IF COL_LENGTH('[HR].[PayrollSettings]', 'SalariesPayableAccountID') IS NULL
+BEGIN
+    ALTER TABLE [HR].[PayrollSettings] ADD SalariesPayableAccountID INT NULL;
+END
+GO
+
+IF COL_LENGTH('[HR].[PayrollSettings]', 'EmployeeAdvancesAccountID') IS NULL
+BEGIN
+    ALTER TABLE [HR].[PayrollSettings] ADD EmployeeAdvancesAccountID INT NULL;
+END
+GO
+
+-- 103.2. الفهارس غير العنقودية (Nonclustered Indexes)
+IF OBJECT_ID('[HR].[PayrollBatches]', 'U') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_PayrollBatches_YearMonthStatus' AND object_id = OBJECT_ID('[HR].[PayrollBatches]'))
+BEGIN
+    CREATE NONCLUSTERED INDEX [IX_PayrollBatches_YearMonthStatus]
+        ON [HR].[PayrollBatches] ([Year] DESC, [Month] DESC, [BatchID] DESC)
+        INCLUDE ([Status], [JournalID], [TotalBasic], [TotalAllowances], [TotalOvertime], [TotalDeductions], [TotalNetSalary]);
+END
+GO
+
+IF OBJECT_ID('[HR].[PayrollDetails]', 'U') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_PayrollDetails_BatchID_EmployeeID' AND object_id = OBJECT_ID('[HR].[PayrollDetails]'))
+BEGIN
+    CREATE NONCLUSTERED INDEX [IX_PayrollDetails_BatchID_EmployeeID]
+        ON [HR].[PayrollDetails] ([BatchID], [EmployeeID])
+        INCLUDE ([BasicSalary], [HousingAllowance], [TransportAllowance], [OtherAllowances], [OvertimeAmount], [DeductionAmount], [DelayDeductions], [AdvancesDeductions], [NetSalary], [PaymentStatus]);
+END
+GO
+
+-- 103.3. تحديث إجراءات جلب وحفظ ضوابط وإعدادات الموارد البشرية والقيد المحاسبي التلقائي
+IF OBJECT_ID('[HR].[sp_PayrollSettings_Get]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_PayrollSettings_Get];
+GO
+CREATE PROCEDURE [HR].[sp_PayrollSettings_Get]
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF NOT EXISTS (SELECT 1 FROM [HR].[PayrollSettings] WHERE SettingID = 1)
+    BEGIN
+        INSERT INTO [HR].[PayrollSettings] (
+            SettingID, StandardMonthlyDays, DailyWorkHours, OvertimeHourMultiplier,
+            OvertimeDayMultiplier, CalculationBasis, EnableDelayDeduction,
+            DelayGracePeriodMinutes, AbsenceDayMultiplier, Notes, UpdatedBy,
+            EnableAutoJournal
+        ) VALUES (
+            1, 30, 8.0, 1.5, 1.5, 'BasicOnly', 1, 0, 1.0,
+            N'الإعدادات والضوابط الافتراضية لحساب الرواتب', N'System', 0
+        );
+    END
+
+    SELECT TOP 1
+        SettingID,
+        StandardMonthlyDays,
+        DailyWorkHours,
+        OvertimeHourMultiplier,
+        OvertimeDayMultiplier,
+        CalculationBasis,
+        EnableDelayDeduction,
+        DelayGracePeriodMinutes,
+        AbsenceDayMultiplier,
+        Notes,
+        UpdatedAt,
+        UpdatedBy,
+        ISNULL(EnableAutoJournal, 0) AS EnableAutoJournal,
+        BasicSalaryExpenseAccountID,
+        AllowancesExpenseAccountID,
+        OvertimeExpenseAccountID,
+        SalariesPayableAccountID,
+        EmployeeAdvancesAccountID
+    FROM [HR].[PayrollSettings]
+    WHERE SettingID = 1;
+END
+GO
+
+IF OBJECT_ID('[HR].[sp_PayrollSettings_Save]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_PayrollSettings_Save];
+GO
+CREATE PROCEDURE [HR].[sp_PayrollSettings_Save]
+    @StandardMonthlyDays          INT = 30,
+    @DailyWorkHours               DECIMAL(4,2) = 8.0,
+    @OvertimeHourMultiplier       DECIMAL(4,2) = 1.5,
+    @OvertimeDayMultiplier        DECIMAL(4,2) = 1.5,
+    @CalculationBasis             NVARCHAR(50) = 'BasicOnly',
+    @EnableDelayDeduction         BIT = 1,
+    @DelayGracePeriodMinutes      INT = 0,
+    @AbsenceDayMultiplier         DECIMAL(4,2) = 1.0,
+    @Notes                        NVARCHAR(MAX) = NULL,
+    @UpdatedBy                    NVARCHAR(100) = NULL,
+    @EnableAutoJournal            BIT = 0,
+    @BasicSalaryExpenseAccountID  INT = NULL,
+    @AllowancesExpenseAccountID   INT = NULL,
+    @OvertimeExpenseAccountID     INT = NULL,
+    @SalariesPayableAccountID     INT = NULL,
+    @EmployeeAdvancesAccountID    INT = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION SP_PayrollSettings_Save_Pt;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        SET @BasicSalaryExpenseAccountID = NULLIF(@BasicSalaryExpenseAccountID, 0);
+        SET @AllowancesExpenseAccountID  = NULLIF(@AllowancesExpenseAccountID, 0);
+        SET @OvertimeExpenseAccountID    = NULLIF(@OvertimeExpenseAccountID, 0);
+        SET @SalariesPayableAccountID    = NULLIF(@SalariesPayableAccountID, 0);
+        SET @EmployeeAdvancesAccountID   = NULLIF(@EmployeeAdvancesAccountID, 0);
+
+        IF ISNULL(@EnableAutoJournal, 0) = 1
+        BEGIN
+            IF @BasicSalaryExpenseAccountID IS NULL
+               OR @OvertimeExpenseAccountID IS NULL
+               OR @SalariesPayableAccountID IS NULL
+               OR @EmployeeAdvancesAccountID IS NULL
+            BEGIN
+                RAISERROR(N'عند تفعيل القيد المحاسبي التلقائي للرواتب يجب تحديد حسابات: الرواتب الأساسية، الإضافية، الرواتب المستحقة، وسلف الموظفين.', 16, 1);
+            END
+        END
+
+        IF (@BasicSalaryExpenseAccountID IS NOT NULL AND NOT EXISTS (SELECT 1 FROM [Accounting].[ChartOfAccounts] WHERE AccountID = @BasicSalaryExpenseAccountID))
+           OR (@AllowancesExpenseAccountID IS NOT NULL AND NOT EXISTS (SELECT 1 FROM [Accounting].[ChartOfAccounts] WHERE AccountID = @AllowancesExpenseAccountID))
+           OR (@OvertimeExpenseAccountID IS NOT NULL AND NOT EXISTS (SELECT 1 FROM [Accounting].[ChartOfAccounts] WHERE AccountID = @OvertimeExpenseAccountID))
+           OR (@SalariesPayableAccountID IS NOT NULL AND NOT EXISTS (SELECT 1 FROM [Accounting].[ChartOfAccounts] WHERE AccountID = @SalariesPayableAccountID))
+           OR (@EmployeeAdvancesAccountID IS NOT NULL AND NOT EXISTS (SELECT 1 FROM [Accounting].[ChartOfAccounts] WHERE AccountID = @EmployeeAdvancesAccountID))
+        BEGIN
+            RAISERROR(N'أحد الحسابات المحاسبية المحددة في إعدادات الرواتب غير موجود في دليل الحسابات.', 16, 1);
+        END
+
+        IF EXISTS (SELECT 1 FROM [HR].[PayrollSettings] WHERE SettingID = 1)
+        BEGIN
+            UPDATE [HR].[PayrollSettings]
+            SET StandardMonthlyDays         = @StandardMonthlyDays,
+                DailyWorkHours              = @DailyWorkHours,
+                OvertimeHourMultiplier      = @OvertimeHourMultiplier,
+                OvertimeDayMultiplier       = @OvertimeDayMultiplier,
+                CalculationBasis            = @CalculationBasis,
+                EnableDelayDeduction        = @EnableDelayDeduction,
+                DelayGracePeriodMinutes     = @DelayGracePeriodMinutes,
+                AbsenceDayMultiplier        = @AbsenceDayMultiplier,
+                Notes                       = @Notes,
+                UpdatedAt                   = GETDATE(),
+                UpdatedBy                   = @UpdatedBy,
+                EnableAutoJournal           = ISNULL(@EnableAutoJournal, 0),
+                BasicSalaryExpenseAccountID = @BasicSalaryExpenseAccountID,
+                AllowancesExpenseAccountID  = @AllowancesExpenseAccountID,
+                OvertimeExpenseAccountID    = @OvertimeExpenseAccountID,
+                SalariesPayableAccountID    = @SalariesPayableAccountID,
+                EmployeeAdvancesAccountID   = @EmployeeAdvancesAccountID
+            WHERE SettingID = 1;
+        END
+        ELSE
+        BEGIN
+            INSERT INTO [HR].[PayrollSettings] (
+                SettingID, StandardMonthlyDays, DailyWorkHours, OvertimeHourMultiplier,
+                OvertimeDayMultiplier, CalculationBasis, EnableDelayDeduction,
+                DelayGracePeriodMinutes, AbsenceDayMultiplier, Notes, UpdatedAt, UpdatedBy,
+                EnableAutoJournal, BasicSalaryExpenseAccountID, AllowancesExpenseAccountID,
+                OvertimeExpenseAccountID, SalariesPayableAccountID, EmployeeAdvancesAccountID
+            ) VALUES (
+                1, @StandardMonthlyDays, @DailyWorkHours, @OvertimeHourMultiplier,
+                @OvertimeDayMultiplier, @CalculationBasis, @EnableDelayDeduction,
+                @DelayGracePeriodMinutes, @AbsenceDayMultiplier, @Notes, GETDATE(), @UpdatedBy,
+                ISNULL(@EnableAutoJournal, 0), @BasicSalaryExpenseAccountID, @AllowancesExpenseAccountID,
+                @OvertimeExpenseAccountID, @SalariesPayableAccountID, @EmployeeAdvancesAccountID
+            );
+        END
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() <> -1
+        BEGIN
+            ROLLBACK TRANSACTION SP_PayrollSettings_Save_Pt;
+        END
+
+        DECLARE @ErrMsg   NVARCHAR(4000) = ERROR_MESSAGE(),
+                @ErrSev   INT            = ERROR_SEVERITY(),
+                @ErrState INT            = ERROR_STATE();
+        RAISERROR(@ErrMsg, @ErrSev, @ErrState);
+    END CATCH
+END
+GO
+
+-- 103.4. إجراء فرعي: إعادة احتساب إجماليات رأس مسير الرواتب
+IF OBJECT_ID('[HR].[sp_PayrollBatch_RecalculateTotals_Sub]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_PayrollBatch_RecalculateTotals_Sub];
+GO
+CREATE PROCEDURE [HR].[sp_PayrollBatch_RecalculateTotals_Sub]
+    @BatchID INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    UPDATE b
+    SET TotalBasic      = ISNULL(t.TotBasic, 0),
+        TotalAllowances = ISNULL(t.TotAllowances, 0),
+        TotalOvertime   = ISNULL(t.TotOvertime, 0),
+        TotalDeductions = ISNULL(t.TotDeductions, 0),
+        TotalNetSalary  = ISNULL(t.TotNetSalary, 0)
+    FROM [HR].[PayrollBatches] b
+    OUTER APPLY (
+        SELECT
+            SUM(d.BasicSalary) AS TotBasic,
+            SUM(d.HousingAllowance + d.TransportAllowance + d.OtherAllowances) AS TotAllowances,
+            SUM(d.OvertimeAmount) AS TotOvertime,
+            SUM(d.DeductionAmount + d.DelayDeductions + d.AdvancesDeductions) AS TotDeductions,
+            SUM(d.NetSalary) AS TotNetSalary
+        FROM [HR].[PayrollDetails] d
+        WHERE d.BatchID = b.BatchID
+    ) t
+    WHERE b.BatchID = @BatchID;
+END
+GO
+
+-- 103.5. إصلاح sp_Payroll_SaveDetail (حفظ الأساسي والتأخير وحالة الصرف والتحقق من القفل و Transaction)
+IF OBJECT_ID('[HR].[sp_Payroll_SaveDetail]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_Payroll_SaveDetail];
+GO
+CREATE PROCEDURE [HR].[sp_Payroll_SaveDetail]
+    @PayrollDetailID    INT,
+    @OvertimeHours      DECIMAL(5,2),
+    @OvertimeAmount     DECIMAL(18,3),
+    @DeductionDays      DECIMAL(5,2) = 0,
+    @DeductionAmount    DECIMAL(18,3),
+    @AdvancesDeductions DECIMAL(18,3),
+    @NetSalary          DECIMAL(18,3),
+    @Notes              NVARCHAR(MAX) = NULL,
+    @BasicSalary        DECIMAL(18,3) = NULL,
+    @DelayDeductions    DECIMAL(18,3) = NULL,
+    @PaymentStatus      NVARCHAR(50) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION SP_PayrollSaveDetail_Pt;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        DECLARE @BatchID INT,
+                @BatchStatus NVARCHAR(50);
+
+        SELECT @BatchID = d.BatchID,
+               @BatchStatus = b.Status
+        FROM [HR].[PayrollDetails] d
+        INNER JOIN [HR].[PayrollBatches] b ON b.BatchID = d.BatchID
+        WHERE d.PayrollDetailID = @PayrollDetailID;
+
+        IF @BatchID IS NULL
+            RAISERROR(N'تفاصيل راتب الموظف غير موجودة أو تم حذفها.', 16, 1);
+
+        IF @BatchStatus = N'Approved'
+            RAISERROR(N'مسير الرواتب معتمد ومقفل ولا يمكن تعديل أي بند قبل إلغاء الاعتماد.', 16, 1);
+
+        UPDATE [HR].[PayrollDetails]
+        SET BasicSalary        = ISNULL(@BasicSalary, BasicSalary),
+            OvertimeHours      = ISNULL(@OvertimeHours, 0),
+            OvertimeAmount     = ISNULL(@OvertimeAmount, 0),
+            DeductionDays      = ISNULL(@DeductionDays, 0),
+            DeductionAmount    = ISNULL(@DeductionAmount, 0),
+            DelayDeductions    = ISNULL(@DelayDeductions, DelayDeductions),
+            AdvancesDeductions = ISNULL(@AdvancesDeductions, 0),
+            NetSalary          = ISNULL(@NetSalary, 0),
+            PaymentStatus      = ISNULL(NULLIF(LTRIM(RTRIM(@PaymentStatus)), N''), PaymentStatus),
+            Notes              = @Notes
+        WHERE PayrollDetailID = @PayrollDetailID;
+
+        EXEC [HR].[sp_PayrollBatch_RecalculateTotals_Sub] @BatchID = @BatchID;
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() <> -1
+        BEGIN
+            ROLLBACK TRANSACTION SP_PayrollSaveDetail_Pt;
+        END
+
+        DECLARE @ErrMsg   NVARCHAR(4000) = ERROR_MESSAGE(),
+                @ErrSev   INT            = ERROR_SEVERITY(),
+                @ErrState INT            = ERROR_STATE();
+        RAISERROR(@ErrMsg, @ErrSev, @ErrState);
+    END CATCH
+END
+GO
+
+-- 103.6. إجراء الحفظ الجماعي الذري عبر JSON: [HR].[sp_Payroll_SaveBatch_JSON]
+IF OBJECT_ID('[HR].[sp_Payroll_SaveBatch_JSON]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_Payroll_SaveBatch_JSON];
+GO
+CREATE PROCEDURE [HR].[sp_Payroll_SaveBatch_JSON]
+    @BatchID   INT,
+    @ItemsJson NVARCHAR(MAX)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION SP_PayrollSaveBatchJson_Pt;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        DECLARE @BatchStatus NVARCHAR(50);
+        SELECT @BatchStatus = Status
+        FROM [HR].[PayrollBatches]
+        WHERE BatchID = @BatchID;
+
+        IF @BatchStatus IS NULL
+            RAISERROR(N'مسير الرواتب المحدد غير موجود.', 16, 1);
+
+        IF @BatchStatus = N'Approved'
+            RAISERROR(N'مسير الرواتب معتمد ومقفل ولا يمكن حفظ التعديلات قبل فك الاعتماد.', 16, 1);
+
+        IF ISNULL(@ItemsJson, N'') = N'' OR ISJSON(@ItemsJson) <> 1
+            RAISERROR(N'صيغة بيانات الرواتب المرسلة للحفظ غير صالحة.', 16, 1);
+
+        UPDATE d
+        SET d.BasicSalary        = ISNULL(j.BasicSalary, d.BasicSalary),
+            d.OvertimeHours      = ISNULL(j.OvertimeHours, 0),
+            d.OvertimeAmount     = ISNULL(j.OvertimeAmount, 0),
+            d.DeductionDays      = ISNULL(j.DeductionDays, 0),
+            d.DeductionAmount    = ISNULL(j.DeductionAmount, 0),
+            d.DelayDeductions    = ISNULL(j.DelayDeductions, d.DelayDeductions),
+            d.AdvancesDeductions = ISNULL(j.AdvancesDeductions, 0),
+            d.NetSalary          = ISNULL(j.NetSalary, 0),
+            d.PaymentStatus      = ISNULL(NULLIF(LTRIM(RTRIM(j.PaymentStatus)), N''), d.PaymentStatus),
+            d.Notes              = j.Notes
+        FROM [HR].[PayrollDetails] d
+        INNER JOIN OPENJSON(@ItemsJson)
+        WITH (
+            PayrollDetailID    INT            '$.PayrollDetailID',
+            BasicSalary        DECIMAL(18, 3) '$.BasicSalary',
+            OvertimeHours      DECIMAL(5, 2)  '$.OvertimeHours',
+            OvertimeAmount     DECIMAL(18, 3) '$.OvertimeAmount',
+            DeductionDays      DECIMAL(5, 2)  '$.DeductionDays',
+            DeductionAmount    DECIMAL(18, 3) '$.DeductionAmount',
+            DelayDeductions    DECIMAL(18, 3) '$.DelayDeductions',
+            AdvancesDeductions DECIMAL(18, 3) '$.AdvancesDeductions',
+            NetSalary          DECIMAL(18, 3) '$.NetSalary',
+            PaymentStatus      NVARCHAR(50)   '$.PaymentStatus',
+            Notes              NVARCHAR(MAX)  '$.Notes'
+        ) j ON d.PayrollDetailID = j.PayrollDetailID
+        WHERE d.BatchID = @BatchID;
+
+        EXEC [HR].[sp_PayrollBatch_RecalculateTotals_Sub] @BatchID = @BatchID;
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+
+        SELECT TOP 1 * FROM [HR].[PayrollBatches] WHERE BatchID = @BatchID;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() <> -1
+        BEGIN
+            ROLLBACK TRANSACTION SP_PayrollSaveBatchJson_Pt;
+        END
+
+        DECLARE @ErrMsg   NVARCHAR(4000) = ERROR_MESSAGE(),
+                @ErrSev   INT            = ERROR_SEVERITY(),
+                @ErrState INT            = ERROR_STATE();
+        RAISERROR(@ErrMsg, @ErrSev, @ErrState);
+    END CATCH
+END
+GO
+
+-- 103.7. Sub-SP (1): ترحيل القيد المحاسبي التلقائي عند اعتماد مسير الرواتب
+IF OBJECT_ID('[HR].[sp_PayrollBatch_OnApprove_PostJournals_Sub]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_PayrollBatch_OnApprove_PostJournals_Sub];
+GO
+CREATE PROCEDURE [HR].[sp_PayrollBatch_OnApprove_PostJournals_Sub]
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF OBJECT_ID('tempdb..#TrgPayrollApproved') IS NULL
+        THROW 50501, N'الجدول المرحلي #TrgPayrollApproved غير مهيأ قبل استدعاء sp_PayrollBatch_OnApprove_PostJournals_Sub.', 1;
+
+    DECLARE @EnableAutoJournal BIT = 0,
+            @BasicAccID        INT = NULL,
+            @AllowAccID        INT = NULL,
+            @OvertimeAccID     INT = NULL,
+            @PayableAccID      INT = NULL,
+            @AdvancesAccID     INT = NULL;
+
+    SELECT TOP 1
+        @EnableAutoJournal = ISNULL(EnableAutoJournal, 0),
+        @BasicAccID        = NULLIF(BasicSalaryExpenseAccountID, 0),
+        @AllowAccID        = NULLIF(AllowancesExpenseAccountID, 0),
+        @OvertimeAccID     = NULLIF(OvertimeExpenseAccountID, 0),
+        @PayableAccID      = NULLIF(SalariesPayableAccountID, 0),
+        @AdvancesAccID     = NULLIF(EmployeeAdvancesAccountID, 0)
+    FROM [HR].[PayrollSettings]
+    WHERE SettingID = 1;
+
+    -- إذا كان القيد التلقائي غير مفعّل من إعدادات الموارد البشرية نخرج بأمان دون إنشاء قيد
+    IF @EnableAutoJournal = 0
+        RETURN;
+
+    IF @BasicAccID IS NULL OR @OvertimeAccID IS NULL OR @PayableAccID IS NULL OR @AdvancesAccID IS NULL
+    BEGIN
+        RAISERROR(N'القيد المحاسبي التلقائي للرواتب مفعّل، لكن الحسابات اللازمة (الرواتب الأساسية / الإضافية / المستحقة / السلف) غير مكتملة في إعدادات الموارد البشرية.', 16, 1);
+        RETURN;
+    END
+
+    DECLARE @EffectiveAllowAccID INT = ISNULL(@AllowAccID, @BasicAccID);
+
+    IF NOT EXISTS (SELECT 1 FROM [Accounting].[ChartOfAccounts] WHERE AccountID = @BasicAccID)
+       OR NOT EXISTS (SELECT 1 FROM [Accounting].[ChartOfAccounts] WHERE AccountID = @EffectiveAllowAccID)
+       OR NOT EXISTS (SELECT 1 FROM [Accounting].[ChartOfAccounts] WHERE AccountID = @OvertimeAccID)
+       OR NOT EXISTS (SELECT 1 FROM [Accounting].[ChartOfAccounts] WHERE AccountID = @PayableAccID)
+       OR NOT EXISTS (SELECT 1 FROM [Accounting].[ChartOfAccounts] WHERE AccountID = @AdvancesAccID)
+    BEGIN
+        RAISERROR(N'أحد حسابات الرواتب المربوطة في الإعدادات غير موجود في دليل الحسابات.', 16, 1);
+        RETURN;
+    END
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION Sub_PayrollPostJournal_Pt;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        DECLARE @BatchID    INT,
+                @Month      INT,
+                @Year       INT,
+                @BatchDate  DATETIME,
+                @ApprovedBy NVARCHAR(100);
+
+        DECLARE curPayroll CURSOR LOCAL FAST_FORWARD FOR
+            SELECT BatchID, Month, Year, BatchDate, ApprovedBy
+            FROM #TrgPayrollApproved;
+
+        OPEN curPayroll;
+        FETCH NEXT FROM curPayroll INTO @BatchID, @Month, @Year, @BatchDate, @ApprovedBy;
+
+        WHILE @@FETCH_STATUS = 0
+        BEGIN
+            -- تنظيف أي قيد قديم مرتبط بنفس المسير لمنع التكرار
+            DELETE FROM [Accounting].[JournalEntries]
+            WHERE ReferenceType = N'Payroll' AND ReferenceID = @BatchID;
+
+            DECLARE @TotBasic           DECIMAL(18,3) = 0,
+                    @TotAllowances      DECIMAL(18,3) = 0,
+                    @TotOvertime        DECIMAL(18,3) = 0,
+                    @TotAbsenceAndDelay DECIMAL(18,3) = 0,
+                    @TotAdvances        DECIMAL(18,3) = 0,
+                    @TotNet             DECIMAL(18,3) = 0;
+
+            SELECT
+                @TotBasic           = ISNULL(SUM(d.BasicSalary), 0),
+                @TotAllowances      = ISNULL(SUM(d.HousingAllowance + d.TransportAllowance + d.OtherAllowances), 0),
+                @TotOvertime        = ISNULL(SUM(d.OvertimeAmount), 0),
+                @TotAbsenceAndDelay = ISNULL(SUM(d.DeductionAmount + d.DelayDeductions), 0),
+                @TotAdvances        = ISNULL(SUM(d.AdvancesDeductions), 0),
+                @TotNet             = ISNULL(SUM(d.NetSalary), 0)
+            FROM [HR].[PayrollDetails] d
+            WHERE d.BatchID = @BatchID;
+
+            DECLARE @TotalDebit  DECIMAL(18,3) = @TotBasic + @TotAllowances + @TotOvertime;
+            DECLARE @TotalCredit DECIMAL(18,3) = @TotNet + @TotAbsenceAndDelay + @TotAdvances;
+
+            IF ABS(@TotalDebit - @TotalCredit) > 0.005
+            BEGIN
+                DECLARE @MismatchEmp NVARCHAR(200);
+                SELECT TOP 1 @MismatchEmp = e.FullName
+                FROM [HR].[PayrollDetails] d
+                INNER JOIN [HR].[Employees] e ON e.EmployeeID = d.EmployeeID
+                WHERE d.BatchID = @BatchID
+                  AND ABS(((d.BasicSalary + d.HousingAllowance + d.TransportAllowance + d.OtherAllowances + d.OvertimeAmount)
+                          - (d.DeductionAmount + d.DelayDeductions + d.AdvancesDeductions)) - d.NetSalary) > 0.005;
+
+                DECLARE @ImbalanceMsg NVARCHAR(500) =
+                    N'تعذر إنشاء القيد المحاسبي التلقائي لعدم توازن المسير (المدين '
+                    + CAST(@TotalDebit AS NVARCHAR(30)) + N' <> الدائن ' + CAST(@TotalCredit AS NVARCHAR(30)) + N').'
+                    + CASE WHEN @MismatchEmp IS NOT NULL
+                           THEN N' يرجى مراجعة صافي واستقطاعات الموظف: ' + @MismatchEmp
+                           ELSE N' يرجى حفظ التعديلات ومراجعة قيم الخصومات والسلف.'
+                      END;
+                RAISERROR(@ImbalanceMsg, 16, 1);
+            END
+
+            IF @TotalDebit > 0
+            BEGIN
+                DECLARE @EntryNo        INT = NEXT VALUE FOR [Accounting].[seq_EntryNo];
+                DECLARE @ResolvedUserID INT = (
+                    SELECT TOP 1 UserID
+                    FROM [Security].[Users]
+                    WHERE Username = @ApprovedBy OR FullName = @ApprovedBy
+                );
+                DECLARE @EntryDate      DATETIME = ISNULL(@BatchDate, GETDATE());
+                DECLARE @Prefix         NVARCHAR(120) = N'مسير رواتب ' + RIGHT('0' + CAST(@Month AS NVARCHAR(2)), 2) + N'/' + CAST(@Year AS NVARCHAR(4)) + N' (#' + CAST(@BatchID AS NVARCHAR(10)) + N')';
+
+                -- 1) مدين: الرواتب الأساسية
+                IF @TotBasic > 0
+                BEGIN
+                    INSERT INTO [Accounting].[JournalEntries]
+                        (EntryNo, EntryDate, ReferenceType, ReferenceID, AccountID, DebitAmount, CreditAmount, Description, UserID)
+                    VALUES
+                        (@EntryNo, @EntryDate, N'Payroll', @BatchID, @BasicAccID, @TotBasic, 0,
+                         LEFT(N'استحقاق الرواتب الأساسية - ' + @Prefix, 255), @ResolvedUserID);
+                END
+
+                -- 2) مدين: البدلات (من حساب البدلات أو مصروف الرواتب الأساسي إذا لم يُفصل)
+                IF @TotAllowances > 0
+                BEGIN
+                    INSERT INTO [Accounting].[JournalEntries]
+                        (EntryNo, EntryDate, ReferenceType, ReferenceID, AccountID, DebitAmount, CreditAmount, Description, UserID)
+                    VALUES
+                        (@EntryNo, @EntryDate, N'Payroll', @BatchID, @EffectiveAllowAccID, @TotAllowances, 0,
+                         LEFT(N'استحقاق البدلات - ' + @Prefix, 255), @ResolvedUserID);
+                END
+
+                -- 3) مدين: الرواتب الإضافية
+                IF @TotOvertime > 0
+                BEGIN
+                    INSERT INTO [Accounting].[JournalEntries]
+                        (EntryNo, EntryDate, ReferenceType, ReferenceID, AccountID, DebitAmount, CreditAmount, Description, UserID)
+                    VALUES
+                        (@EntryNo, @EntryDate, N'Payroll', @BatchID, @OvertimeAccID, @TotOvertime, 0,
+                         LEFT(N'استحقاق الرواتب الإضافية - ' + @Prefix, 255), @ResolvedUserID);
+                END
+
+                -- 4) دائن: الرواتب المستحقة (صافي الرواتب المستحقة للدفع)
+                IF @TotNet > 0
+                BEGIN
+                    INSERT INTO [Accounting].[JournalEntries]
+                        (EntryNo, EntryDate, ReferenceType, ReferenceID, AccountID, DebitAmount, CreditAmount, Description, UserID)
+                    VALUES
+                        (@EntryNo, @EntryDate, N'Payroll', @BatchID, @PayableAccID, 0, @TotNet,
+                         LEFT(N'صافي الرواتب المستحقة - ' + @Prefix, 255), @ResolvedUserID);
+                END
+
+                -- 5) دائن: الرواتب الأساسية بقيمة الخصم والغياب والتأخير
+                IF @TotAbsenceAndDelay > 0
+                BEGIN
+                    INSERT INTO [Accounting].[JournalEntries]
+                        (EntryNo, EntryDate, ReferenceType, ReferenceID, AccountID, DebitAmount, CreditAmount, Description, UserID)
+                    VALUES
+                        (@EntryNo, @EntryDate, N'Payroll', @BatchID, @BasicAccID, 0, @TotAbsenceAndDelay,
+                         LEFT(N'خصم الغياب والتأخير - ' + @Prefix, 255), @ResolvedUserID);
+                END
+
+                -- 6) دائن: سلف الموظفين (سطر منفصل لكل موظف له سلفة مع اسمه في البيان)
+                IF @TotAdvances > 0
+                BEGIN
+                    INSERT INTO [Accounting].[JournalEntries]
+                        (EntryNo, EntryDate, ReferenceType, ReferenceID, AccountID, DebitAmount, CreditAmount, Description, UserID)
+                    SELECT
+                        @EntryNo,
+                        @EntryDate,
+                        N'Payroll',
+                        @BatchID,
+                        @AdvancesAccID,
+                        0,
+                        d.AdvancesDeductions,
+                        LEFT(N'سلفة موظف: ' + ISNULL(e.FullName, N'موظف') + N' - ' + @Prefix, 255),
+                        @ResolvedUserID
+                    FROM [HR].[PayrollDetails] d
+                    INNER JOIN [HR].[Employees] e ON e.EmployeeID = d.EmployeeID
+                    WHERE d.BatchID = @BatchID
+                      AND d.AdvancesDeductions > 0;
+                END
+
+                UPDATE [HR].[PayrollBatches]
+                SET JournalID = @EntryNo
+                WHERE BatchID = @BatchID;
+            END
+
+            FETCH NEXT FROM curPayroll INTO @BatchID, @Month, @Year, @BatchDate, @ApprovedBy;
+        END
+
+        CLOSE curPayroll;
+        DEALLOCATE curPayroll;
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF CURSOR_STATUS('local', 'curPayroll') >= 0
+        BEGIN
+            CLOSE curPayroll;
+            DEALLOCATE curPayroll;
+        END
+
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() <> -1
+        BEGIN
+            ROLLBACK TRANSACTION Sub_PayrollPostJournal_Pt;
+        END
+
+        DECLARE @ErrMsg   NVARCHAR(4000) = ERROR_MESSAGE(),
+                @ErrSev   INT            = ERROR_SEVERITY(),
+                @ErrState INT            = ERROR_STATE();
+        RAISERROR(@ErrMsg, @ErrSev, @ErrState);
+    END CATCH
+END
+GO
+
+-- 103.8. Sub-SP (2): حذف القيد المحاسبي المرتبط عند فك اعتماد مسير الرواتب
+IF OBJECT_ID('[HR].[sp_PayrollBatch_OnUnapprove_DeleteJournals_Sub]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_PayrollBatch_OnUnapprove_DeleteJournals_Sub];
+GO
+CREATE PROCEDURE [HR].[sp_PayrollBatch_OnUnapprove_DeleteJournals_Sub]
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF OBJECT_ID('tempdb..#TrgPayrollUnapproved') IS NULL
+        THROW 50502, N'الجدول المرحلي #TrgPayrollUnapproved غير مهيأ قبل استدعاء sp_PayrollBatch_OnUnapprove_DeleteJournals_Sub.', 1;
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION Sub_PayrollDeleteJournal_Pt;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        DELETE JE
+        FROM [Accounting].[JournalEntries] JE
+        INNER JOIN #TrgPayrollUnapproved u ON JE.ReferenceID = u.BatchID
+        WHERE JE.ReferenceType = N'Payroll';
+
+        UPDATE b
+        SET b.JournalID = NULL
+        FROM [HR].[PayrollBatches] b
+        INNER JOIN #TrgPayrollUnapproved u ON b.BatchID = u.BatchID;
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() <> -1
+        BEGIN
+            ROLLBACK TRANSACTION Sub_PayrollDeleteJournal_Pt;
+        END
+
+        DECLARE @ErrMsg   NVARCHAR(4000) = ERROR_MESSAGE(),
+                @ErrSev   INT            = ERROR_SEVERITY(),
+                @ErrState INT            = ERROR_STATE();
+        RAISERROR(@ErrMsg, @ErrSev, @ErrState);
+    END CATCH
+END
+GO
+
+-- 103.9. Trigger المنسّق الخفيف على [HR].[PayrollBatches] (حماية + ترحيل/حذف القيد عبر Sub-SPs)
+IF OBJECT_ID('[HR].[trg_PayrollBatch_StatusChange]', 'TR') IS NOT NULL
+    DROP TRIGGER [HR].[trg_PayrollBatch_StatusChange];
+GO
+CREATE TRIGGER [HR].[trg_PayrollBatch_StatusChange]
+ON [HR].[PayrollBatches]
+AFTER UPDATE, DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    -- 1. منع حذف أي مسير رواتب معتمد نهائياً
+    IF EXISTS (SELECT 1 FROM deleted d WHERE d.Status = N'Approved')
+       AND NOT EXISTS (SELECT 1 FROM inserted)
+    BEGIN
+        RAISERROR(N'لا يمكن حذف مسير رواتب معتمد! يجب فك الاعتماد أولاً.', 16, 1);
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        RETURN;
+    END
+
+    -- 2. منع تعديل الأرقام المالية لمسير معتمد وهو ما زال في حالة Approved (السماح فقط بتحديث JournalID أثناء الترحيل)
+    IF EXISTS (
+        SELECT 1
+        FROM inserted i
+        INNER JOIN deleted d ON d.BatchID = i.BatchID
+        WHERE d.Status = N'Approved'
+          AND i.Status = N'Approved'
+          AND (
+              d.Month <> i.Month
+              OR d.Year <> i.Year
+              OR d.TotalBasic <> i.TotalBasic
+              OR d.TotalAllowances <> i.TotalAllowances
+              OR d.TotalOvertime <> i.TotalOvertime
+              OR d.TotalDeductions <> i.TotalDeductions
+              OR d.TotalNetSalary <> i.TotalNetSalary
+          )
+    )
+    BEGIN
+        RAISERROR(N'مسير الرواتب معتمد ومقفل ولا يمكن تعديل مبالغه. يرجى إلغاء الاعتماد أولاً.', 16, 1);
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        RETURN;
+    END
+
+    -- 3. حالة فك الاعتماد (Approved -> Draft): حذف القيود المرتبطة وتصفير JournalID
+    IF EXISTS (
+        SELECT 1
+        FROM inserted i
+        INNER JOIN deleted d ON d.BatchID = i.BatchID
+        WHERE d.Status = N'Approved'
+          AND ISNULL(i.Status, N'Draft') <> N'Approved'
+    )
+    BEGIN
+        CREATE TABLE #TrgPayrollUnapproved (
+            BatchID INT NOT NULL
+        );
+
+        INSERT INTO #TrgPayrollUnapproved (BatchID)
+        SELECT i.BatchID
+        FROM inserted i
+        INNER JOIN deleted d ON d.BatchID = i.BatchID
+        WHERE d.Status = N'Approved'
+          AND ISNULL(i.Status, N'Draft') <> N'Approved';
+
+        EXEC [HR].[sp_PayrollBatch_OnUnapprove_DeleteJournals_Sub];
+
+        IF OBJECT_ID('tempdb..#TrgPayrollUnapproved') IS NOT NULL
+            DROP TABLE #TrgPayrollUnapproved;
+    END
+
+    -- 4. حالة الاعتماد (Draft -> Approved): ترحيل القيد المحاسبي التلقائي إن كان مفعّلاً
+    IF EXISTS (
+        SELECT 1
+        FROM inserted i
+        LEFT JOIN deleted d ON d.BatchID = i.BatchID
+        WHERE i.Status = N'Approved'
+          AND ISNULL(d.Status, N'Draft') <> N'Approved'
+    )
+    BEGIN
+        IF EXISTS (
+            SELECT 1
+            FROM inserted i
+            LEFT JOIN deleted d ON d.BatchID = i.BatchID
+            WHERE i.Status = N'Approved'
+              AND ISNULL(d.Status, N'Draft') <> N'Approved'
+              AND NOT EXISTS (SELECT 1 FROM [HR].[PayrollDetails] pd WHERE pd.BatchID = i.BatchID)
+        )
+        BEGIN
+            RAISERROR(N'لا يمكن اعتماد مسير رواتب فارغ لا يحتوي على أي موظف!', 16, 1);
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+            RETURN;
+        END
+
+        CREATE TABLE #TrgPayrollApproved (
+            BatchID    INT NOT NULL,
+            Month      INT NOT NULL,
+            Year       INT NOT NULL,
+            BatchDate  DATETIME NULL,
+            ApprovedBy NVARCHAR(100) NULL
+        );
+
+        INSERT INTO #TrgPayrollApproved (BatchID, Month, Year, BatchDate, ApprovedBy)
+        SELECT i.BatchID, i.Month, i.Year, i.BatchDate, i.ApprovedBy
+        FROM inserted i
+        LEFT JOIN deleted d ON d.BatchID = i.BatchID
+        WHERE i.Status = N'Approved'
+          AND ISNULL(d.Status, N'Draft') <> N'Approved';
+
+        EXEC [HR].[sp_PayrollBatch_OnApprove_PostJournals_Sub];
+
+        IF OBJECT_ID('tempdb..#TrgPayrollApproved') IS NOT NULL
+            DROP TABLE #TrgPayrollApproved;
+    END
+END
+GO
+
+-- 103.10. Trigger حماية تفاصيل المسير المعتمد من التعديل المباشر
+IF OBJECT_ID('[HR].[trg_PayrollDetails_PreventEditApproved]', 'TR') IS NOT NULL
+    DROP TRIGGER [HR].[trg_PayrollDetails_PreventEditApproved];
+GO
+CREATE TRIGGER [HR].[trg_PayrollDetails_PreventEditApproved]
+ON [HR].[PayrollDetails]
+AFTER INSERT, UPDATE, DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF EXISTS (
+        SELECT 1
+        FROM (
+            SELECT BatchID FROM inserted
+            UNION
+            SELECT BatchID FROM deleted
+        ) x
+        INNER JOIN [HR].[PayrollBatches] b ON b.BatchID = x.BatchID
+        WHERE b.Status = N'Approved'
+    )
+    BEGIN
+        RAISERROR(N'مسير الرواتب معتمد ومقفل ولا يمكن تعديل أو حذف تفاصيل الموظفين فيه قبل إلغاء الاعتماد.', 16, 1);
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        RETURN;
+    END
+END
+GO
+
+-- 103.11. تحديث sp_Payroll_ApproveBatch و sp_Payroll_UnapproveBatch بحماية المعاملات وإرجاع الرأس المحدث
+IF OBJECT_ID('[HR].[sp_Payroll_ApproveBatch]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_Payroll_ApproveBatch];
+GO
+CREATE PROCEDURE [HR].[sp_Payroll_ApproveBatch]
+    @BatchID    INT,
+    @ApprovedBy NVARCHAR(100) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION SP_PayrollApprove_Pt;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        DECLARE @CurrentStatus NVARCHAR(50);
+        SELECT @CurrentStatus = Status
+        FROM [HR].[PayrollBatches]
+        WHERE BatchID = @BatchID;
+
+        IF @CurrentStatus IS NULL
+            RAISERROR(N'مسير الرواتب المحدد غير موجود.', 16, 1);
+
+        IF @CurrentStatus = N'Approved'
+            RAISERROR(N'مسير الرواتب معتمد بالفعل.', 16, 1);
+
+        IF NOT EXISTS (SELECT 1 FROM [HR].[PayrollDetails] WHERE BatchID = @BatchID)
+            RAISERROR(N'لا يمكن اعتماد مسير رواتب لا يحتوي على أي موظفين.', 16, 1);
+
+        -- مزامنة إجماليات الرأس قبل الاعتماد مباشرةً لضمان مطابقتها للتفاصيل
+        EXEC [HR].[sp_PayrollBatch_RecalculateTotals_Sub] @BatchID = @BatchID;
+
+        UPDATE [HR].[PayrollBatches]
+        SET Status     = N'Approved',
+            ApprovedBy = @ApprovedBy,
+            ApprovedAt = GETDATE()
+        WHERE BatchID = @BatchID;
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+
+        SELECT TOP 1 * FROM [HR].[PayrollBatches] WHERE BatchID = @BatchID;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() <> -1
+        BEGIN
+            ROLLBACK TRANSACTION SP_PayrollApprove_Pt;
+        END
+
+        DECLARE @ErrMsg   NVARCHAR(4000) = ERROR_MESSAGE(),
+                @ErrSev   INT            = ERROR_SEVERITY(),
+                @ErrState INT            = ERROR_STATE();
+        RAISERROR(@ErrMsg, @ErrSev, @ErrState);
+    END CATCH
+END
+GO
+
+IF OBJECT_ID('[HR].[sp_Payroll_UnapproveBatch]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_Payroll_UnapproveBatch];
+GO
+CREATE PROCEDURE [HR].[sp_Payroll_UnapproveBatch]
+    @BatchID INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0
+        SAVE TRANSACTION SP_PayrollUnapprove_Pt;
+    ELSE
+        BEGIN TRANSACTION;
+
+    BEGIN TRY
+        DECLARE @CurrentStatus NVARCHAR(50);
+        SELECT @CurrentStatus = Status
+        FROM [HR].[PayrollBatches]
+        WHERE BatchID = @BatchID;
+
+        IF @CurrentStatus IS NULL
+            RAISERROR(N'مسير الرواتب المحدد غير موجود.', 16, 1);
+
+        IF @CurrentStatus <> N'Approved'
+            RAISERROR(N'مسير الرواتب غير معتمد حالياً.', 16, 1);
+
+        UPDATE [HR].[PayrollBatches]
+        SET Status     = N'Draft',
+            ApprovedBy = NULL,
+            ApprovedAt = NULL
+        WHERE BatchID = @BatchID;
+
+        IF @TranCounter = 0
+            COMMIT TRANSACTION;
+
+        SELECT TOP 1 * FROM [HR].[PayrollBatches] WHERE BatchID = @BatchID;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0
+        BEGIN
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        END
+        ELSE IF XACT_STATE() <> -1
+        BEGIN
+            ROLLBACK TRANSACTION SP_PayrollUnapprove_Pt;
+        END
+
+        DECLARE @ErrMsg   NVARCHAR(4000) = ERROR_MESSAGE(),
+                @ErrSev   INT            = ERROR_SEVERITY(),
+                @ErrState INT            = ERROR_STATE();
+        RAISERROR(@ErrMsg, @ErrSev, @ErrState);
+    END CATCH
+END
+GO

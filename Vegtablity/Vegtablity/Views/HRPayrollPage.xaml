@@ -10,68 +10,153 @@
              d:DesignHeight="750" d:DesignWidth="1100"
              FlowDirection="RightToLeft">
 
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+        <helpers:StringToVisibilityConverter x:Key="StringToVisConverter"/>
+    </UserControl.Resources>
+
     <UserControl.DataContext>
         <vm:HRPayrollViewModel/>
     </UserControl.DataContext>
 
-    <Grid Background="#F8FAFC" Margin="15">
+    <Grid Background="#F8FAFC" Margin="10">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <!-- Top Header & Generation Toolbar -->
-        <Border Grid.Row="0" Background="White" CornerRadius="12" Padding="16,12" Margin="0,0,0,12">
+        <!-- Compact Icon-First Header & Action Toolbar -->
+        <Border Grid.Row="0" Background="White" CornerRadius="10" Padding="12,8" Margin="0,0,0,8">
             <Border.Effect>
-                <DropShadowEffect Color="#E2E8F0" BlurRadius="8" ShadowDepth="2" Opacity="0.6"/>
+                <DropShadowEffect Color="#E2E8F0" BlurRadius="8" ShadowDepth="2" Opacity="0.5"/>
             </Border.Effect>
             <Grid>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
 
-                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="💵" FontSize="26" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                    <StackPanel>
-                        <TextBlock Text="مسير الرواتب الشهري" FontSize="18" FontWeight="Bold" Foreground="#1E293B"/>
-                        <TextBlock Text="احتساب الرواتب الأساسية، البدلات، ساعات الإضافي، خصومات التأخير والغياب، والاعتماد" FontSize="12" Foreground="#64748B"/>
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
+                    <TextBlock Text="💵" FontSize="22" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="مسير الرواتب الشهري" FontSize="16" FontWeight="Bold" Foreground="#1E293B"/>
+                        <TextBlock Text="مراجعة الرواتب والبدلات والتأخير والسلف والحفظ الجماعي والترحيل" FontSize="11" Foreground="#64748B"/>
                     </StackPanel>
                 </StackPanel>
 
-                <!-- Month & Year Selector -->
-                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,15,0">
-                    <TextBlock Text="شهر:" FontWeight="Bold" FontSize="12.5" Foreground="#334155" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                    <ComboBox ItemsSource="{Binding MonthsList}" SelectedItem="{Binding SelectedMonth}" Height="36" Width="60" FontSize="13" Margin="0,0,10,0"/>
+                <!-- Month & Year Selector + Compact Generate Button -->
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
+                    <TextBlock Text="شهر:" FontWeight="Bold" FontSize="12" Foreground="#334155" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                    <ComboBox ItemsSource="{Binding MonthsList}" SelectedItem="{Binding SelectedMonth}" Height="34" Width="56" FontSize="12.5" FontWeight="Bold" Margin="0,0,8,0"/>
 
-                    <TextBlock Text="سنة:" FontWeight="Bold" FontSize="12.5" Foreground="#334155" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                    <ComboBox ItemsSource="{Binding YearsList}" SelectedItem="{Binding SelectedYear}" Height="36" Width="80" FontSize="13" Margin="0,0,10,0"/>
+                    <TextBlock Text="سنة:" FontWeight="Bold" FontSize="12" Foreground="#334155" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                    <ComboBox ItemsSource="{Binding YearsList}" SelectedItem="{Binding SelectedYear}" Height="34" Width="76" FontSize="12.5" FontWeight="Bold" Margin="0,0,8,0"/>
 
-                    <Button Content="⚡ توليد مسير الرواتب" Command="{Binding GenerateBatchCommand}"
+                    <Button Content="⚡ توليد"
+                            Tag="توليد واحتساب مسير الرواتب للشهر والسنة المحددين"
+                            ToolTip="توليد واحتساب مسير الرواتب للشهر والسنة المحددين"
+                            Command="{Binding GenerateBatchCommand}"
+                            Visibility="{Binding CanGenerateBatchVisible, Converter={StaticResource BoolToVis}}"
                             Style="{StaticResource ModernButtonStyle}" Background="#4F46E5" Foreground="White"
-                            Height="36" Padding="12,0" FontSize="12.5" FontWeight="Bold" Cursor="Hand"/>
+                            Height="34" Padding="10,0" FontSize="12" FontWeight="Bold" Cursor="Hand"/>
                 </StackPanel>
 
-                <!-- Action Button -->
+                <!-- Action Buttons (Icon-First + Dynamic Visibility) -->
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button Content="🖨️" Tag="طباعة مسير الرواتب الكامل" ToolTip="طباعة مسير الرواتب الكامل مع الإجماليات"
-                            Command="{Binding PrintFullBatchCommand}"
-                            Style="{StaticResource ModernButtonStyle}" Background="#6366F1" Foreground="White"
-                            Height="38" Width="44" Padding="0" FontSize="16" FontWeight="Bold" Margin="0,0,8,0" Cursor="Hand"/>
-                    <Button x:Name="BtnToggleSidePanel" Content="◀ طي المسيرات" Click="ToggleSidePanel_Click"
+                    <Button Content="⚙️" Tag="ضوابط احتساب الرواتب" ToolTip="{Binding RulesToggleToolTip}"
+                            Command="{Binding ToggleRulesBannerCommand}"
                             Style="{StaticResource ModernButtonStyle}" Background="#F1F5F9" Foreground="#334155"
-                            Height="38" Padding="12,0" FontSize="12.5" FontWeight="SemiBold" Margin="0,0,8,0" Cursor="Hand"/>
-                    <Button Content="{Binding ApproveButtonText}" Command="{Binding ApproveBatchCommand}"
+                            Height="34" Width="36" Padding="0" FontSize="15" Margin="0,0,6,0" Cursor="Hand"/>
+
+                    <Button Content="🔄" Tag="تحديث" ToolTip="تحديث مسيرات الرواتب وضوابط الاحتساب"
+                            Command="{Binding RefreshCommand}"
+                            Style="{StaticResource ModernButtonStyle}" Background="#F1F5F9" Foreground="#334155"
+                            Height="34" Width="36" Padding="0" FontSize="15" Margin="0,0,6,0" Cursor="Hand"/>
+
+                    <Button Content="🖨️" Tag="طباعة مسير الرواتب الكامل" ToolTip="طباعة مسير الرواتب الكامل مع الملاحظات والإجماليات"
+                            Command="{Binding PrintFullBatchCommand}"
+                            Visibility="{Binding CanPrintBatchVisible, Converter={StaticResource BoolToVis}}"
+                            Style="{StaticResource ModernButtonStyle}" Background="#6366F1" Foreground="White"
+                            Height="34" Width="36" Padding="0" FontSize="15" Margin="0,0,6,0" Cursor="Hand"/>
+
+                    <Button Content="📄" Tag="تصدير PDF" ToolTip="تصدير مسير الرواتب إلى PDF مع الملاحظات والتوقيعات"
+                            Command="{Binding ExportPdfCommand}"
+                            Visibility="{Binding CanPrintBatchVisible, Converter={StaticResource BoolToVis}}"
+                            Style="{StaticResource ModernButtonStyle}" Background="#0EA5E9" Foreground="White"
+                            Height="34" Width="36" Padding="0" FontSize="15" Margin="0,0,6,0" Cursor="Hand"/>
+
+                    <Button Content="📊" Tag="تصدير Excel/CSV" ToolTip="تصدير مسير الرواتب إلى ملف CSV / Excel"
+                            Command="{Binding ExportCsvCommand}"
+                            Visibility="{Binding CanPrintBatchVisible, Converter={StaticResource BoolToVis}}"
+                            Style="{StaticResource ModernButtonStyle}" Background="#14B8A6" Foreground="White"
+                            Height="34" Width="36" Padding="0" FontSize="15" Margin="0,0,6,0" Cursor="Hand"/>
+
+                    <Button x:Name="BtnToggleSidePanel" Content="◀" Tag="طي/فتح قائمة المسيرات" ToolTip="طي أو إظهار قائمة سجل مسيرات الرواتب"
+                            Click="ToggleSidePanel_Click"
+                            Style="{StaticResource ModernButtonStyle}" Background="#F1F5F9" Foreground="#334155"
+                            Height="34" Width="36" Padding="0" FontSize="14" FontWeight="Bold" Margin="0,0,6,0" Cursor="Hand"/>
+
+                    <!-- Dedicated Save All Button -->
+                    <Button x:Name="BtnSaveAll"
+                            Click="CommitInputsBeforeBatchAction_Click"
+                            Command="{Binding SaveAllCommand}"
+                            Visibility="{Binding CanSaveAllVisible, Converter={StaticResource BoolToVis}}"
+                            Tag="حفظ كافة التعديلات"
+                            ToolTip="حفظ جميع تعديلات الصفوف في قاعدة البيانات دفعة واحدة"
+                            Style="{StaticResource ModernButtonStyle}" Background="#D97706" Foreground="White"
+                            Height="34" Padding="11,0" FontSize="12" FontWeight="Bold" Margin="0,0,6,0" Cursor="Hand">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="💾" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding SaveAllBadgeText}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+
+                    <!-- Approve / Unapprove Button (Standard rolles.md Check Vector when Draft) -->
+                    <Button Click="CommitInputsBeforeBatchAction_Click"
+                            Command="{Binding ApproveBatchCommand}"
+                            Visibility="{Binding CanApproveOrUnapproveVisible, Converter={StaticResource BoolToVis}}"
+                            Tag="{Binding ApproveButtonText}"
+                            ToolTip="{Binding ApproveButtonToolTip}"
                             Style="{StaticResource ModernButtonStyle}" Background="{Binding ApproveButtonBackground}" Foreground="White"
-                            Height="38" Padding="14,0" FontSize="13" FontWeight="Bold" Cursor="Hand"/>
+                            Height="34" Padding="12,0" FontSize="12.5" FontWeight="Bold" Cursor="Hand">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="M12,2C6.48,2 2,6.48 2,12C2,17.52 6.48,22 12,22C17.52,22 22,17.52 22,12C22,6.48 17.52,2 12,2ZM10,17L5,12L6.41,10.59L10,14.17L17.59,6.58L19,8L10,17Z"
+                                  Fill="White" Stretch="Uniform" Width="15" Height="15" Margin="0,0,5,0" VerticalAlignment="Center">
+                                <Path.Style>
+                                    <Style TargetType="Path">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsBatchApproved}" Value="True">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Path.Style>
+                            </Path>
+                            <TextBlock Text="🔓" Margin="0,0,5,0" VerticalAlignment="Center">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsBatchApproved}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <TextBlock Text="{Binding ApproveButtonText}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
                 </StackPanel>
             </Grid>
         </Border>
 
-        <!-- Active Payroll Calculation Rules Banner -->
-        <Border Grid.Row="1" Background="#F0FDF4" BorderBrush="#BBF7D0" BorderThickness="1.5" CornerRadius="12" Padding="14,10" Margin="0,0,0,12">
+        <!-- Collapsible Active Payroll Calculation Rules Banner (Collapsed by default to maximize table space) -->
+        <Border Grid.Row="1" Background="#F0FDF4" BorderBrush="#BBF7D0" BorderThickness="1.5" CornerRadius="10" Padding="12,8" Margin="0,0,0,8"
+                Visibility="{Binding IsRulesBannerVisible, Converter={StaticResource BoolToVis}}">
             <Border.Effect>
                 <DropShadowEffect Color="#E2E8F0" BlurRadius="6" ShadowDepth="1" Opacity="0.4"/>
             </Border.Effect>
@@ -169,7 +254,7 @@
             </Grid.ColumnDefinitions>
 
             <!-- Left: Payroll Batches List with Animated Collapse/Expand -->
-            <Border x:Name="SidePanelBorder" Grid.Column="0" Width="280" Background="White" CornerRadius="12" Padding="14" Margin="0,0,15,0" ClipToBounds="True">
+            <Border x:Name="SidePanelBorder" Grid.Column="0" Width="250" Background="White" CornerRadius="10" Padding="10" Margin="0,0,10,0" ClipToBounds="True">
                 <Border.Effect>
                     <DropShadowEffect Color="#E2E8F0" BlurRadius="8" ShadowDepth="2" Opacity="0.5"/>
                 </Border.Effect>
@@ -227,8 +312,8 @@
                 </Grid>
             </Border>
 
-            <!-- Right: Payroll Details Sheet -->
-            <Border Grid.Column="1" Background="White" CornerRadius="12" Padding="16">
+            <!-- Right: Payroll Details Sheet (Maximized Area) -->
+            <Border Grid.Column="1" Background="White" CornerRadius="10" Padding="10">
                 <Border.Effect>
                     <DropShadowEffect Color="#E2E8F0" BlurRadius="8" ShadowDepth="2" Opacity="0.5"/>
                 </Border.Effect>
@@ -239,83 +324,122 @@
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
 
-                    <!-- Totals Summary Bar -->
-                    <Border Grid.Row="0" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,0,0,12" DataContext="{Binding SelectedBatch}">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0">
-                                <TextBlock Text="إجمالي الأساسي:" FontSize="11" Foreground="#64748B"/>
-                                <TextBlock Text="{Binding TotalBasic, StringFormat={}{0:N3}}" FontSize="13.5" FontWeight="Bold" Foreground="#1E293B"/>
-                            </StackPanel>
-                            <StackPanel Grid.Column="1">
-                                <TextBlock Text="إجمالي البدلات:" FontSize="11" Foreground="#64748B"/>
-                                <TextBlock Text="{Binding TotalAllowances, StringFormat={}{0:N3}}" FontSize="13.5" FontWeight="Bold" Foreground="#1E293B"/>
-                            </StackPanel>
-                            <StackPanel Grid.Column="2">
-                                <TextBlock Text="إجمالي الإضافي:" FontSize="11" Foreground="#64748B"/>
-                                <TextBlock Text="{Binding TotalOvertime, StringFormat={}{0:N3}}" FontSize="13.5" FontWeight="Bold" Foreground="#4F46E5"/>
-                            </StackPanel>
-                            <StackPanel Grid.Column="3">
-                                <TextBlock Text="إجمالي الخصومات:" FontSize="11" Foreground="#64748B"/>
-                                <TextBlock Text="{Binding TotalDeductions, StringFormat={}{0:N3}}" FontSize="13.5" FontWeight="Bold" Foreground="#EF4444"/>
-                            </StackPanel>
-                            <StackPanel Grid.Column="4">
-                                <TextBlock Text="الصافي الإجمالي:" FontSize="11" Foreground="#047857"/>
-                                <TextBlock Text="{Binding TotalNetSalary, StringFormat={}{0:N3}}" FontSize="16" FontWeight="ExtraBold" Foreground="#059669"/>
-                            </StackPanel>
-                        </Grid>
-                    </Border>
+                    <!-- Compact Totals Summary + Instant Search Bar -->
+                    <Grid Grid.Row="0" Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="260"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Search Box (SearchFilterHelper) -->
+                        <Border Grid.Column="0" Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="8" Padding="6,2" Margin="0,0,8,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBox Grid.Column="0"
+                                         Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                                         BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center"
+                                         FontSize="12"
+                                         helpers:WatermarkHelper.Watermark="🔍 بحث باسم الموظف، الكود، القسم، الملاحظات..."/>
+                                <Button Grid.Column="1" Content="✖"
+                                        Command="{Binding ClearSearchCommand}"
+                                        Visibility="{Binding SearchText, Converter={StaticResource StringToVisConverter}}"
+                                        Background="Transparent" BorderThickness="0" Foreground="#94A3B8"
+                                        FontSize="11" Cursor="Hand" Padding="4,0" ToolTip="مسح البحث"/>
+                            </Grid>
+                        </Border>
+
+                        <!-- Totals Summary Bar + Linked Journal Badge -->
+                        <Border Grid.Column="1" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10,6">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" DataContext="{Binding SelectedBatch}">
+                                    <TextBlock Text="الأساسي:" FontSize="10.5" Foreground="#64748B"/>
+                                    <TextBlock Text="{Binding TotalBasic, StringFormat={}{0:N3}}" FontSize="12.5" FontWeight="Bold" Foreground="#1E293B"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" DataContext="{Binding SelectedBatch}">
+                                    <TextBlock Text="البدلات:" FontSize="10.5" Foreground="#64748B"/>
+                                    <TextBlock Text="{Binding TotalAllowances, StringFormat={}{0:N3}}" FontSize="12.5" FontWeight="Bold" Foreground="#1E293B"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" DataContext="{Binding SelectedBatch}">
+                                    <TextBlock Text="الإضافي:" FontSize="10.5" Foreground="#64748B"/>
+                                    <TextBlock Text="{Binding TotalOvertime, StringFormat={}{0:N3}}" FontSize="12.5" FontWeight="Bold" Foreground="#4F46E5"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="3" DataContext="{Binding SelectedBatch}">
+                                    <TextBlock Text="الخصومات والسلف:" FontSize="10.5" Foreground="#64748B"/>
+                                    <TextBlock Text="{Binding TotalDeductions, StringFormat={}{0:N3}}" FontSize="12.5" FontWeight="Bold" Foreground="#EF4444"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="4" DataContext="{Binding SelectedBatch}">
+                                    <TextBlock Text="الصافي الإجمالي:" FontSize="10.5" Foreground="#047857"/>
+                                    <TextBlock Text="{Binding TotalNetSalary, StringFormat={}{0:N3}}" FontSize="14" FontWeight="ExtraBold" Foreground="#059669"/>
+                                </StackPanel>
+                                <Border Grid.Column="5" Background="#EEF2FF" BorderBrush="#C7D2FE" BorderThickness="1" CornerRadius="6" Padding="8,4" VerticalAlignment="Center"
+                                        Visibility="{Binding HasJournalLinked, Converter={StaticResource BoolToVis}}"
+                                        ToolTip="رقم قيد اليومية المحاسبي المرتبط باعتماد هذا المسير">
+                                    <TextBlock Text="{Binding JournalDisplayText}" FontSize="11.5" FontWeight="Bold" Foreground="#4338CA"/>
+                                </Border>
+                            </Grid>
+                        </Border>
+                    </Grid>
 
                     <!-- Table Headers (1:1 synchronized with PayrollRowControl columns & scrollbar width) -->
                     <Border Grid.Row="1" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1,1,1,0" 
-                            CornerRadius="8,8,0,0" Padding="17,10,34,10">
+                            CornerRadius="8,8,0,0" Padding="15,8,32,8">
                         <Grid>
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="72"/>
-                                <ColumnDefinition Width="1.2*" MinWidth="120"/>
-                                <ColumnDefinition Width="78"/>
-                                <ColumnDefinition Width="70"/>
-                                <ColumnDefinition Width="60"/>
+                                <ColumnDefinition Width="64"/>
+                                <ColumnDefinition Width="1.2*" MinWidth="115"/>
                                 <ColumnDefinition Width="74"/>
-                                <ColumnDefinition Width="60"/>
-                                <ColumnDefinition Width="74"/>
-                                <ColumnDefinition Width="70"/>
-                                <ColumnDefinition Width="88"/>
-                                <ColumnDefinition Width="80"/>
-                                <ColumnDefinition Width="1*" MinWidth="105"/>
-                                <ColumnDefinition Width="96"/>
+                                <ColumnDefinition Width="64"/>
+                                <ColumnDefinition Width="54"/>
+                                <ColumnDefinition Width="68"/>
+                                <ColumnDefinition Width="54"/>
+                                <ColumnDefinition Width="68"/>
+                                <ColumnDefinition Width="66"/>
+                                <ColumnDefinition Width="66"/>
+                                <ColumnDefinition Width="82"/>
+                                <ColumnDefinition Width="76"/>
+                                <ColumnDefinition Width="1*" MinWidth="95"/>
+                                <ColumnDefinition Width="92"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="الكود" FontWeight="Bold" FontSize="11.5" Foreground="#475569"/>
-                            <TextBlock Grid.Column="1" Text="اسم الموظف / القسم" FontWeight="Bold" FontSize="11.5" Foreground="#475569" Margin="6,0"/>
-                            <TextBlock Grid.Column="2" Text="الأساسي" FontWeight="Bold" FontSize="11.5" Foreground="#475569" TextAlignment="Center"/>
-                            <TextBlock Grid.Column="3" Text="البدلات" FontWeight="Bold" FontSize="11.5" Foreground="#15803D" TextAlignment="Center"/>
-                            <TextBlock Grid.Column="4" Text="إضافي (س)" FontWeight="Bold" FontSize="11.5" Foreground="#0284C7" TextAlignment="Center"/>
-                            <TextBlock Grid.Column="5" Text="مبلغ إضافي" FontWeight="Bold" FontSize="11.5" Foreground="#0369A1" TextAlignment="Center"/>
-                            <TextBlock Grid.Column="6" Text="خصم (ي)" FontWeight="Bold" FontSize="11.5" Foreground="#DC2626" TextAlignment="Center"/>
-                            <TextBlock Grid.Column="7" Text="مبلغ خصم" FontWeight="Bold" FontSize="11.5" Foreground="#B91C1C" TextAlignment="Center"/>
-                            <TextBlock Grid.Column="8" Text="سلف" FontWeight="Bold" FontSize="11.5" Foreground="#9333EA" TextAlignment="Center"/>
-                            <TextBlock Grid.Column="9" Text="صافي الراتب" FontWeight="Bold" FontSize="11.5" Foreground="#047857" TextAlignment="Center"/>
-                            <TextBlock Grid.Column="10" Text="حالة الصرف" FontWeight="Bold" FontSize="11.5" Foreground="#475569" TextAlignment="Center"/>
-                            <TextBlock Grid.Column="11" Text="الملاحظات" FontWeight="Bold" FontSize="11.5" Foreground="#475569" Margin="6,0"/>
-                            <TextBlock Grid.Column="12" Text="إجراء" FontWeight="Bold" FontSize="11.5" Foreground="#475569" TextAlignment="Center"/>
+                            <TextBlock Grid.Column="0" Text="الكود" FontWeight="Bold" FontSize="11" Foreground="#475569"/>
+                            <TextBlock Grid.Column="1" Text="اسم الموظف / القسم" FontWeight="Bold" FontSize="11" Foreground="#475569" Margin="5,0"/>
+                            <TextBlock Grid.Column="2" Text="الأساسي" FontWeight="Bold" FontSize="11" Foreground="#475569" TextAlignment="Center"/>
+                            <TextBlock Grid.Column="3" Text="البدلات" FontWeight="Bold" FontSize="11" Foreground="#15803D" TextAlignment="Center"/>
+                            <TextBlock Grid.Column="4" Text="إضافي(س)" FontWeight="Bold" FontSize="11" Foreground="#0284C7" TextAlignment="Center"/>
+                            <TextBlock Grid.Column="5" Text="م. إضافي" FontWeight="Bold" FontSize="11" Foreground="#0369A1" TextAlignment="Center"/>
+                            <TextBlock Grid.Column="6" Text="غياب(ي)" FontWeight="Bold" FontSize="11" Foreground="#DC2626" TextAlignment="Center"/>
+                            <TextBlock Grid.Column="7" Text="خصم غياب" FontWeight="Bold" FontSize="11" Foreground="#B91C1C" TextAlignment="Center"/>
+                            <TextBlock Grid.Column="8" Text="تأخير" FontWeight="Bold" FontSize="11" Foreground="#D97706" TextAlignment="Center"/>
+                            <TextBlock Grid.Column="9" Text="سلف" FontWeight="Bold" FontSize="11" Foreground="#9333EA" TextAlignment="Center"/>
+                            <TextBlock Grid.Column="10" Text="الصافي" FontWeight="Bold" FontSize="11" Foreground="#047857" TextAlignment="Center"/>
+                            <TextBlock Grid.Column="11" Text="الحالة" FontWeight="Bold" FontSize="11" Foreground="#475569" TextAlignment="Center"/>
+                            <TextBlock Grid.Column="12" Text="الملاحظات" FontWeight="Bold" FontSize="11" Foreground="#475569" Margin="5,0"/>
+                            <TextBlock Grid.Column="13" Text="إجراء" FontWeight="Bold" FontSize="11" Foreground="#475569" TextAlignment="Center"/>
                         </Grid>
                     </Border>
 
                     <!-- Interactive Payroll ListBox with PayrollRowControl -->
-                    <ListBox Grid.Row="2" ItemsSource="{Binding PayrollDetailsList}"
+                    <ListBox x:Name="PayrollDetailsListBox" Grid.Row="2" ItemsSource="{Binding FilteredPayrollDetails}"
                              BorderBrush="#E2E8F0" BorderThickness="1" Background="#FAFAFA"
                              HorizontalContentAlignment="Stretch" Padding="6,6"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                              ScrollViewer.VerticalScrollBarVisibility="Visible">
                         <ListBox.ItemTemplate>
                             <DataTemplate>
-                                <controls:PayrollRowControl IsLocked="{Binding DataContext.IsBatchApproved, RelativeSource={RelativeSource AncestorType=UserControl}}"/>
+                                <controls:PayrollRowControl IsLocked="{Binding DataContext.IsBatchApproved, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                            CanAdd="{Binding DataContext.CanAddPayroll, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                            CanEdit="{Binding DataContext.CanEditPayroll, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                            CanPrint="{Binding DataContext.CanPrintPayroll, RelativeSource={RelativeSource AncestorType=UserControl}}"/>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                         <ListBox.ItemContainerStyle>
@@ -346,18 +470,5 @@
                 </Grid>
             </Border>
         </Grid>
-
-        <!-- Modern Floating Snackbar Notification (Always at bottom of entire page) -->
-        <Border x:Name="SnackbarBorder" Grid.RowSpan="2" VerticalAlignment="Bottom" HorizontalAlignment="Center" 
-                Background="#0F172A" CornerRadius="12" Padding="20,12" Margin="0,0,0,30" 
-                Visibility="Collapsed" Panel.ZIndex="500" Opacity="0" IsHitTestVisible="False">
-            <Border.Effect>
-                <DropShadowEffect BlurRadius="25" ShadowDepth="4" Opacity="0.45" Color="#000000"/>
-            </Border.Effect>
-            <StackPanel Orientation="Horizontal">
-                <TextBlock x:Name="SnackbarIcon" Text="✅" FontSize="16" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                <TextBlock x:Name="SnackbarText" Text="تمت العملية بنجاح" Foreground="White" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
-            </StackPanel>
-        </Border>
     </Grid>
 </UserControl>

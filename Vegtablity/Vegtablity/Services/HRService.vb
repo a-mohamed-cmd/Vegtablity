@@ -302,6 +302,9 @@ Namespace Services
                     Dim batch = multi.Read(Of PayrollBatch)().FirstOrDefault()
                     If batch IsNot Nothing Then
                         Dim details = multi.Read(Of PayrollDetail)().ToList()
+                        For Each d In details
+                            d.MarkClean()
+                        Next
                         batch.Details = New System.Collections.ObjectModel.ObservableCollection(Of PayrollDetail)(details)
                     End If
                     Return batch
@@ -332,22 +335,67 @@ Namespace Services
                 p.Add("@AdvancesDeductions", detail.AdvancesDeductions)
                 p.Add("@NetSalary", detail.NetSalary)
                 p.Add("@Notes", detail.Notes)
+                p.Add("@BasicSalary", detail.BasicSalary)
+                p.Add("@DelayDeductions", detail.DelayDeductions)
+                p.Add("@PaymentStatus", detail.PaymentStatus)
 
                 conn.Execute(Helpers.StoredProcedures.SP_HR_PAYROLL_SAVEDETAIL, p, commandType:=CommandType.StoredProcedure)
             End Using
+            detail.MarkClean()
         End Sub
 
-        Public Sub ApprovePayrollBatch(batchID As Integer, Optional user As String = Nothing)
-            Using conn As IDbConnection = _dbHelper.GetConnection()
-                conn.Execute(Helpers.StoredProcedures.SP_HR_PAYROLL_APPROVEBATCH, New With {.BatchID = batchID, .ApprovedBy = user}, commandType:=CommandType.StoredProcedure)
-            End Using
-        End Sub
+        Public Function SavePayrollBatchJson(batchID As Integer, details As IEnumerable(Of PayrollDetail)) As PayrollBatch
+            Dim payload = details.Select(Function(d) New With {
+                .PayrollDetailID = d.PayrollDetailID,
+                .BasicSalary = d.BasicSalary,
+                .OvertimeHours = d.OvertimeHours,
+                .OvertimeAmount = d.OvertimeAmount,
+                .DeductionDays = d.DeductionDays,
+                .DeductionAmount = d.DeductionAmount,
+                .DelayDeductions = d.DelayDeductions,
+                .AdvancesDeductions = d.AdvancesDeductions,
+                .NetSalary = d.NetSalary,
+                .PaymentStatus = d.PaymentStatus,
+                .Notes = d.Notes
+            }).ToList()
 
-        Public Sub UnapprovePayrollBatch(batchID As Integer)
+            Dim ser As New Global.System.Web.Script.Serialization.JavaScriptSerializer() With {.MaxJsonLength = Integer.MaxValue}
+            Dim json = ser.Serialize(payload)
+
             Using conn As IDbConnection = _dbHelper.GetConnection()
-                conn.Execute(Helpers.StoredProcedures.SP_HR_PAYROLL_UNAPPROVEBATCH, New With {.BatchID = batchID}, commandType:=CommandType.StoredProcedure)
+                Dim p As New DynamicParameters()
+                p.Add("@BatchID", batchID)
+                p.Add("@ItemsJson", json)
+
+                Dim updatedBatch = conn.QueryFirstOrDefault(Of PayrollBatch)(
+                    Helpers.StoredProcedures.SP_HR_PAYROLL_SAVEBATCH_JSON,
+                    p,
+                    commandType:=CommandType.StoredProcedure)
+
+                For Each d In details
+                    d.MarkClean()
+                Next
+                Return updatedBatch
             End Using
-        End Sub
+        End Function
+
+        Public Function ApprovePayrollBatch(batchID As Integer, Optional user As String = Nothing) As PayrollBatch
+            Using conn As IDbConnection = _dbHelper.GetConnection()
+                Return conn.QueryFirstOrDefault(Of PayrollBatch)(
+                    Helpers.StoredProcedures.SP_HR_PAYROLL_APPROVEBATCH,
+                    New With {.BatchID = batchID, .ApprovedBy = user},
+                    commandType:=CommandType.StoredProcedure)
+            End Using
+        End Function
+
+        Public Function UnapprovePayrollBatch(batchID As Integer) As PayrollBatch
+            Using conn As IDbConnection = _dbHelper.GetConnection()
+                Return conn.QueryFirstOrDefault(Of PayrollBatch)(
+                    Helpers.StoredProcedures.SP_HR_PAYROLL_UNAPPROVEBATCH,
+                    New With {.BatchID = batchID},
+                    commandType:=CommandType.StoredProcedure)
+            End Using
+        End Function
 
         Public Function GetPayrollBatchByMonthYear(month As Integer, year As Integer) As PayrollBatch
             Using conn As IDbConnection = _dbHelper.GetConnection()
@@ -467,6 +515,12 @@ Namespace Services
                 p.Add("@AbsenceDayMultiplier", settings.AbsenceDayMultiplier)
                 p.Add("@Notes", settings.Notes)
                 p.Add("@UpdatedBy", If(user, "System"))
+                p.Add("@EnableAutoJournal", settings.EnableAutoJournal)
+                p.Add("@BasicSalaryExpenseAccountID", settings.BasicSalaryExpenseAccountID)
+                p.Add("@AllowancesExpenseAccountID", settings.AllowancesExpenseAccountID)
+                p.Add("@OvertimeExpenseAccountID", settings.OvertimeExpenseAccountID)
+                p.Add("@SalariesPayableAccountID", settings.SalariesPayableAccountID)
+                p.Add("@EmployeeAdvancesAccountID", settings.EmployeeAdvancesAccountID)
 
                 conn.Execute(Helpers.StoredProcedures.SP_HR_PAYROLLSETTINGS_SAVE, p, commandType:=CommandType.StoredProcedure)
             End Using

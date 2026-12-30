@@ -446,7 +446,10 @@ Namespace ViewModels
             RecordResumptionCommand = New RelayCommand(AddressOf RecordResumption, Function() CanRecordResumptionVisible)
             PrintLeaveCommand = New RelayCommand(AddressOf PrintLeave, AddressOf CanExecutePrintLeave)
             PrintCommencementCommand = New RelayCommand(AddressOf PrintCommencement, AddressOf CanExecutePrintCommencement)
-            RefreshCommand = New RelayCommand(Sub() LoadLeaves())
+            RefreshCommand = New RelayCommand(Sub()
+                                                  LoadEmployeesForDropdown()
+                                                  LoadLeaves()
+                                              End Sub)
             ClearSearchCommand = New RelayCommand(Sub() HistorySearchText = String.Empty, Function() HasHistorySearch)
 
             LoadPermissions("HRLeaves")
@@ -462,13 +465,10 @@ Namespace ViewModels
 
         Public Sub FilterEmployees(searchText As String)
             If EmployeesList Is Nothing Then Return
-            Dim q = If(searchText, String.Empty).Trim().ToLower()
+            Dim terms = SearchFilterHelper.ParseSearchTerms(searchText)
             FilteredEmployees.Clear()
             For Each emp In EmployeesList
-                If String.IsNullOrEmpty(q) OrElse
-                   (emp.FullName IsNot Nothing AndAlso emp.FullName.ToLower().Contains(q)) OrElse
-                   (emp.EmployeeCode IsNot Nothing AndAlso emp.EmployeeCode.ToLower().Contains(q)) OrElse
-                   (emp.Department IsNot Nothing AndAlso emp.Department.ToLower().Contains(q)) Then
+                If SearchFilterHelper.MatchesSearchTerms(terms, emp.FullName, emp.EmployeeCode, emp.DisplayText, emp.Department) Then
                     FilteredEmployees.Add(emp)
                 End If
             Next
@@ -496,16 +496,30 @@ Namespace ViewModels
             Next
         End Sub
 
-        Private Sub LoadInitialData()
+        Private Sub LoadEmployeesForDropdown()
             Try
-                Dim emps = _hrService.GetEmployeesPaged(1, 500, "Active").Data
+                Dim res = _hrService.GetEmployeesPaged(1, 2000, Nothing, Nothing, Nothing)
+                Dim emps = If(res.Data, New List(Of Employee)()).
+                    Where(Function(e) e IsNot Nothing AndAlso
+                                      Not String.Equals(e.Status, "Terminated", StringComparison.OrdinalIgnoreCase) AndAlso
+                                      Not String.Equals(e.Status, "Resigned", StringComparison.OrdinalIgnoreCase)).
+                    OrderBy(Function(e) e.FullName).
+                    ToList()
+
                 EmployeesList.Clear()
                 FilteredEmployees.Clear()
                 For Each e In emps
                     EmployeesList.Add(e)
                     FilteredEmployees.Add(e)
                 Next
+            Catch ex As Exception
+                Errors.SnapMessageService.ShowError(ex, Errors.SystemMessages.HR.EmpLoadError, "HRLeavesViewModel")
+            End Try
+        End Sub
 
+        Private Sub LoadInitialData()
+            LoadEmployeesForDropdown()
+            Try
                 Dim types = _hrService.GetLeaveTypes()
                 LeaveTypesList.Clear()
                 FilteredLeaveTypes.Clear()
@@ -581,7 +595,11 @@ Namespace ViewModels
 
             _selectedEmployeeForLeave = Nothing
             OnPropertyChanged(NameOf(SelectedEmployeeForLeave))
-            FilterEmployees(String.Empty)
+            If parameter IsNot Nothing OrElse EmployeesList.Count = 0 Then
+                LoadEmployeesForDropdown()
+            Else
+                FilterEmployees(String.Empty)
+            End If
             FilterLeaveTypes(String.Empty)
 
             AccruedDays = 0

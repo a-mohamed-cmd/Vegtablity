@@ -121,7 +121,7 @@
                                     ItemsSource="{Binding FilteredEmployees}"
                                     SelectedItem="{Binding SelectedEmployeeForLeave, Mode=TwoWay}"
                                     DisplayMemberPath="DisplayText"
-                                    Watermark="🔍 ابحث باسم أو كود الموظف..."
+                                    Watermark="🔍 ابحث باسم الموظف أو الرقم الوظيفي..."
                                     Height="36" Margin="0,0,0,8"
                                     SearchChanged="EmployeeDropdown_SearchChanged"
                                     ItemSelected="EmployeeDropdown_ItemSelected"

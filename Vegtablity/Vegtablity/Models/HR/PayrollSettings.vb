@@ -20,6 +20,12 @@ Namespace Models.HR
         Private _enableDelayDeduction As Boolean = True
         Private _delayGracePeriodMinutes As Integer = 0
         Private _absenceDayMultiplier As Decimal = 1.0D
+        Private _enableAutoJournal As Boolean = False
+        Private _basicSalaryExpenseAccountID As Integer? = Nothing
+        Private _allowancesExpenseAccountID As Integer? = Nothing
+        Private _overtimeExpenseAccountID As Integer? = Nothing
+        Private _salariesPayableAccountID As Integer? = Nothing
+        Private _employeeAdvancesAccountID As Integer? = Nothing
         Private _notes As String = ""
         Private _updatedAt As DateTime = DateTime.Now
         Private _updatedBy As String = "System"
@@ -191,6 +197,79 @@ Namespace Models.HR
             End Set
         End Property
 
+        Public Property EnableAutoJournal As Boolean
+            Get
+                Return _enableAutoJournal
+            End Get
+            Set(value As Boolean)
+                If _enableAutoJournal <> value Then
+                    _enableAutoJournal = value
+                    OnPropertyChanged(NameOf(EnableAutoJournal))
+                    OnPropertyChanged(NameOf(SummaryText))
+                End If
+            End Set
+        End Property
+
+        Public Property BasicSalaryExpenseAccountID As Integer?
+            Get
+                Return _basicSalaryExpenseAccountID
+            End Get
+            Set(value As Integer?)
+                If Not Nullable.Equals(_basicSalaryExpenseAccountID, value) Then
+                    _basicSalaryExpenseAccountID = value
+                    OnPropertyChanged(NameOf(BasicSalaryExpenseAccountID))
+                End If
+            End Set
+        End Property
+
+        Public Property AllowancesExpenseAccountID As Integer?
+            Get
+                Return _allowancesExpenseAccountID
+            End Get
+            Set(value As Integer?)
+                If Not Nullable.Equals(_allowancesExpenseAccountID, value) Then
+                    _allowancesExpenseAccountID = value
+                    OnPropertyChanged(NameOf(AllowancesExpenseAccountID))
+                End If
+            End Set
+        End Property
+
+        Public Property OvertimeExpenseAccountID As Integer?
+            Get
+                Return _overtimeExpenseAccountID
+            End Get
+            Set(value As Integer?)
+                If Not Nullable.Equals(_overtimeExpenseAccountID, value) Then
+                    _overtimeExpenseAccountID = value
+                    OnPropertyChanged(NameOf(OvertimeExpenseAccountID))
+                End If
+            End Set
+        End Property
+
+        Public Property SalariesPayableAccountID As Integer?
+            Get
+                Return _salariesPayableAccountID
+            End Get
+            Set(value As Integer?)
+                If Not Nullable.Equals(_salariesPayableAccountID, value) Then
+                    _salariesPayableAccountID = value
+                    OnPropertyChanged(NameOf(SalariesPayableAccountID))
+                End If
+            End Set
+        End Property
+
+        Public Property EmployeeAdvancesAccountID As Integer?
+            Get
+                Return _employeeAdvancesAccountID
+            End Get
+            Set(value As Integer?)
+                If Not Nullable.Equals(_employeeAdvancesAccountID, value) Then
+                    _employeeAdvancesAccountID = value
+                    OnPropertyChanged(NameOf(EmployeeAdvancesAccountID))
+                End If
+            End Set
+        End Property
+
         Public Property UpdatedAt As DateTime
             Get
                 Return _updatedAt
@@ -219,7 +298,8 @@ Namespace Models.HR
             Get
                 Dim basisText = If(CalculationBasis = "GrossTotal", "الإجمالي (الأساسي+البدلات)", "الأساسي فقط")
                 Dim delayText = If(EnableDelayDeduction, $"مفعل (سماح {DelayGracePeriodMinutes} د)", "معطل")
-                Return $"أيام العمل: {StandardMonthlyDays} يوم | ساعات اليوم: {DailyWorkHours} س ({MonthlyWorkHours} س/شهر) | وعاء الاحتساب: {basisText} | مضاعف الساعات الإضافية: {OvertimeHourMultiplier}x | مضاعف الأيام الإضافية: {OvertimeDayMultiplier}x | مضاعف الغياب: {AbsenceDayMultiplier}x | خصم التأخير: {delayText}"
+                Dim journalText = If(EnableAutoJournal, "مفعل", "معطل")
+                Return $"أيام العمل: {StandardMonthlyDays} يوم | ساعات اليوم: {DailyWorkHours} س ({MonthlyWorkHours} س/شهر) | وعاء الاحتساب: {basisText} | مضاعف الساعات الإضافية: {OvertimeHourMultiplier}x | مضاعف الأيام الإضافية: {OvertimeDayMultiplier}x | مضاعف الغياب: {AbsenceDayMultiplier}x | خصم التأخير: {delayText} | القيد التلقائي: {journalText}"
             End Get
         End Property
 
@@ -234,6 +314,12 @@ Namespace Models.HR
                 .EnableDelayDeduction = Me.EnableDelayDeduction,
                 .DelayGracePeriodMinutes = Me.DelayGracePeriodMinutes,
                 .AbsenceDayMultiplier = Me.AbsenceDayMultiplier,
+                .EnableAutoJournal = Me.EnableAutoJournal,
+                .BasicSalaryExpenseAccountID = Me.BasicSalaryExpenseAccountID,
+                .AllowancesExpenseAccountID = Me.AllowancesExpenseAccountID,
+                .OvertimeExpenseAccountID = Me.OvertimeExpenseAccountID,
+                .SalariesPayableAccountID = Me.SalariesPayableAccountID,
+                .EmployeeAdvancesAccountID = Me.EmployeeAdvancesAccountID,
                 .Notes = Me.Notes,
                 .UpdatedAt = Me.UpdatedAt,
                 .UpdatedBy = Me.UpdatedBy

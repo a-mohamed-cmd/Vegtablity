@@ -81,6 +81,35 @@ Namespace Models.HR
         Private _netSalary As Decimal = 0
         Private _paymentStatus As String = "Unpaid"
         Private _notes As String
+        Private _isDirty As Boolean = False
+        Private _isInitialized As Boolean = False
+
+        Public ReadOnly Property IsDirty As Boolean
+            Get
+                Return _isDirty
+            End Get
+        End Property
+
+        Public ReadOnly Property IsNegativeNet As Boolean
+            Get
+                Return _netSalary < 0D
+            End Get
+        End Property
+
+        Public Sub MarkClean()
+            _isInitialized = True
+            If _isDirty Then
+                _isDirty = False
+                OnPropertyChanged(NameOf(IsDirty))
+            End If
+        End Sub
+
+        Private Sub MarkDirty()
+            If _isInitialized AndAlso Not _isDirty Then
+                _isDirty = True
+                OnPropertyChanged(NameOf(IsDirty))
+            End If
+        End Sub
 
         Public Property PayrollDetailID As Integer
         Public Property BatchID As Integer
@@ -98,7 +127,12 @@ Namespace Models.HR
                 If _basicSalary <> value Then
                     _basicSalary = value
                     OnPropertyChanged(NameOf(BasicSalary))
-                    Recalculate()
+                    If _isInitialized Then
+                        RecalculateSmart(autoDeriveFromBasic:=True)
+                    Else
+                        Recalculate()
+                    End If
+                    MarkDirty()
                 End If
             End Set
         End Property
@@ -113,6 +147,7 @@ Namespace Models.HR
                     OnPropertyChanged(NameOf(HousingAllowance))
                     OnPropertyChanged(NameOf(TotalAllowances))
                     Recalculate()
+                    MarkDirty()
                 End If
             End Set
         End Property
@@ -127,6 +162,7 @@ Namespace Models.HR
                     OnPropertyChanged(NameOf(TransportAllowance))
                     OnPropertyChanged(NameOf(TotalAllowances))
                     Recalculate()
+                    MarkDirty()
                 End If
             End Set
         End Property
@@ -141,6 +177,7 @@ Namespace Models.HR
                     OnPropertyChanged(NameOf(OtherAllowances))
                     OnPropertyChanged(NameOf(TotalAllowances))
                     Recalculate()
+                    MarkDirty()
                 End If
             End Set
         End Property
@@ -177,18 +214,21 @@ Namespace Models.HR
                 If _overtimeHours <> value Then
                     _overtimeHours = value
                     OnPropertyChanged(NameOf(OvertimeHours))
-                    If value > 0 Then
-                        Dim baseSalary = GetCalculationBase()
-                        If baseSalary > 0 Then
-                            Dim hourlyWage = baseSalary / GetMonthlyWorkHours()
-                            _overtimeAmount = Math.Round(hourlyWage * value * GetOvertimeHourMultiplier(), 3)
+                    If _isInitialized Then
+                        If value > 0 Then
+                            Dim baseSalary = GetCalculationBase()
+                            If baseSalary > 0 Then
+                                Dim hourlyWage = baseSalary / GetMonthlyWorkHours()
+                                _overtimeAmount = Math.Round(hourlyWage * value * GetOvertimeHourMultiplier(), 3)
+                                OnPropertyChanged(NameOf(OvertimeAmount))
+                            End If
+                        ElseIf value = 0 Then
+                            _overtimeAmount = 0
                             OnPropertyChanged(NameOf(OvertimeAmount))
                         End If
-                    ElseIf value = 0 Then
-                        _overtimeAmount = 0
-                        OnPropertyChanged(NameOf(OvertimeAmount))
                     End If
                     Recalculate()
+                    MarkDirty()
                 End If
             End Set
         End Property
@@ -202,6 +242,7 @@ Namespace Models.HR
                     _overtimeAmount = value
                     OnPropertyChanged(NameOf(OvertimeAmount))
                     Recalculate()
+                    MarkDirty()
                 End If
             End Set
         End Property
@@ -214,18 +255,21 @@ Namespace Models.HR
                 If _overtimeDays <> value Then
                     _overtimeDays = value
                     OnPropertyChanged(NameOf(OvertimeDays))
-                    If value > 0 Then
-                        Dim baseSalary = GetCalculationBase()
-                        If baseSalary > 0 Then
-                            Dim dailyWage = baseSalary / GetStandardMonthlyDays()
-                            _overtimeAmount = Math.Round(dailyWage * value * GetOvertimeDayMultiplier(), 3)
+                    If _isInitialized Then
+                        If value > 0 Then
+                            Dim baseSalary = GetCalculationBase()
+                            If baseSalary > 0 Then
+                                Dim dailyWage = baseSalary / GetStandardMonthlyDays()
+                                _overtimeAmount = Math.Round(dailyWage * value * GetOvertimeDayMultiplier(), 3)
+                                OnPropertyChanged(NameOf(OvertimeAmount))
+                            End If
+                        ElseIf value = 0 Then
+                            _overtimeAmount = 0
                             OnPropertyChanged(NameOf(OvertimeAmount))
                         End If
-                    ElseIf value = 0 Then
-                        _overtimeAmount = 0
-                        OnPropertyChanged(NameOf(OvertimeAmount))
                     End If
                     Recalculate()
+                    MarkDirty()
                 End If
             End Set
         End Property
@@ -238,18 +282,21 @@ Namespace Models.HR
                 If _deductionDays <> value Then
                     _deductionDays = value
                     OnPropertyChanged(NameOf(DeductionDays))
-                    If value > 0 Then
-                        Dim baseSalary = GetCalculationBase()
-                        If baseSalary > 0 Then
-                            Dim dailyWage = baseSalary / GetStandardMonthlyDays()
-                            _deductionAmount = Math.Round(dailyWage * value * GetAbsenceDayMultiplier(), 3)
+                    If _isInitialized Then
+                        If value > 0 Then
+                            Dim baseSalary = GetCalculationBase()
+                            If baseSalary > 0 Then
+                                Dim dailyWage = baseSalary / GetStandardMonthlyDays()
+                                _deductionAmount = Math.Round(dailyWage * value * GetAbsenceDayMultiplier(), 3)
+                                OnPropertyChanged(NameOf(DeductionAmount))
+                            End If
+                        ElseIf value = 0 Then
+                            _deductionAmount = 0
                             OnPropertyChanged(NameOf(DeductionAmount))
                         End If
-                    ElseIf value = 0 Then
-                        _deductionAmount = 0
-                        OnPropertyChanged(NameOf(DeductionAmount))
                     End If
                     Recalculate()
+                    MarkDirty()
                 End If
             End Set
         End Property
@@ -264,6 +311,7 @@ Namespace Models.HR
                     OnPropertyChanged(NameOf(DeductionAmount))
                     OnPropertyChanged(NameOf(TotalDeductions))
                     Recalculate()
+                    MarkDirty()
                 End If
             End Set
         End Property
@@ -278,6 +326,7 @@ Namespace Models.HR
                     OnPropertyChanged(NameOf(DelayDeductions))
                     OnPropertyChanged(NameOf(TotalDeductions))
                     Recalculate()
+                    MarkDirty()
                 End If
             End Set
         End Property
@@ -292,6 +341,7 @@ Namespace Models.HR
                     OnPropertyChanged(NameOf(AdvancesDeductions))
                     OnPropertyChanged(NameOf(TotalDeductions))
                     Recalculate()
+                    MarkDirty()
                 End If
             End Set
         End Property
@@ -304,6 +354,7 @@ Namespace Models.HR
                 If _netSalary <> value Then
                     _netSalary = value
                     OnPropertyChanged(NameOf(NetSalary))
+                    OnPropertyChanged(NameOf(IsNegativeNet))
                 End If
             End Set
         End Property
@@ -316,6 +367,7 @@ Namespace Models.HR
                 If _paymentStatus <> value Then
                     _paymentStatus = value
                     OnPropertyChanged(NameOf(PaymentStatus))
+                    MarkDirty()
                 End If
             End Set
         End Property
@@ -328,6 +380,7 @@ Namespace Models.HR
                 If _notes <> value Then
                     _notes = value
                     OnPropertyChanged(NameOf(Notes))
+                    MarkDirty()
                 End If
             End Set
         End Property
@@ -351,6 +404,10 @@ Namespace Models.HR
                     If _overtimeHours > 0 Then
                         Dim hourlyWage = baseSalary / GetMonthlyWorkHours()
                         _overtimeAmount = Math.Round(hourlyWage * _overtimeHours * GetOvertimeHourMultiplier(), 3)
+                        OnPropertyChanged(NameOf(OvertimeAmount))
+                    ElseIf _overtimeDays > 0 Then
+                        Dim dailyWage = baseSalary / GetStandardMonthlyDays()
+                        _overtimeAmount = Math.Round(dailyWage * _overtimeDays * GetOvertimeDayMultiplier(), 3)
                         OnPropertyChanged(NameOf(OvertimeAmount))
                     End If
                     If _deductionDays > 0 Then

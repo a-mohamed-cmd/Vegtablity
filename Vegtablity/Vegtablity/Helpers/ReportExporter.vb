@@ -4755,5 +4755,96 @@ Namespace Helpers
             End Try
         End Sub
 
+        ' ===================================================
+        ' Export Payroll Batch Sheet to PDF & CSV (Dynamic Signatures & Wrapped Notes)
+        ' ===================================================
+        Private Shared Function BuildPayrollExportPayload(batch As Models.HR.PayrollBatch, details As IList(Of Models.HR.PayrollDetail)) As (Title As String, Headers As List(Of Models.ReportColumnHeader), Rows As List(Of Models.ReportRowItem), Metrics As List(Of Models.ReportSummaryMetric))
+            Dim list = If(details, New List(Of Models.HR.PayrollDetail)())
+            Dim statusText = If(batch IsNot Nothing AndAlso batch.IsApproved, "معتمد", "مسودة")
+            Dim title = $"كشف مسير الرواتب لشهر {batch?.Month:D2} / {batch?.Year} ({statusText})"
+
+            Dim headers As New List(Of Models.ReportColumnHeader) From {
+                New Models.ReportColumnHeader With {.Title = "الكود", .WidthWeight = 0.75},
+                New Models.ReportColumnHeader With {.Title = "اسم الموظف", .WidthWeight = 1.65},
+                New Models.ReportColumnHeader With {.Title = "الأساسي", .WidthWeight = 0.9},
+                New Models.ReportColumnHeader With {.Title = "البدلات", .WidthWeight = 0.85},
+                New Models.ReportColumnHeader With {.Title = "إضافي", .WidthWeight = 0.85},
+                New Models.ReportColumnHeader With {.Title = "خصم غياب", .WidthWeight = 0.9},
+                New Models.ReportColumnHeader With {.Title = "تأخير", .WidthWeight = 0.8},
+                New Models.ReportColumnHeader With {.Title = "سلف", .WidthWeight = 0.8},
+                New Models.ReportColumnHeader With {.Title = "الصافي", .WidthWeight = 1.0},
+                New Models.ReportColumnHeader With {.Title = "الحالة", .WidthWeight = 0.85},
+                New Models.ReportColumnHeader With {.Title = "الملاحظات", .WidthWeight = 2.25}
+            }
+
+            Dim rows As New List(Of Models.ReportRowItem)()
+            For idx As Integer = 0 To list.Count - 1
+                Dim d = list(idx)
+                rows.Add(New Models.ReportRowItem With {
+                    .RowNumber = idx + 1,
+                    .Cells = New List(Of Models.ReportCellInfo) From {
+                        New Models.ReportCellInfo With {.Text = If(d.EmployeeCode, "-")},
+                        New Models.ReportCellInfo With {.Text = If(d.EmployeeName, "-")},
+                        New Models.ReportCellInfo With {.Text = FormatAmount(d.BasicSalary)},
+                        New Models.ReportCellInfo With {.Text = FormatAmount(d.TotalAllowances)},
+                        New Models.ReportCellInfo With {.Text = FormatAmount(d.OvertimeAmount)},
+                        New Models.ReportCellInfo With {.Text = FormatAmount(d.DeductionAmount)},
+                        New Models.ReportCellInfo With {.Text = FormatAmount(d.DelayDeductions)},
+                        New Models.ReportCellInfo With {.Text = FormatAmount(d.AdvancesDeductions)},
+                        New Models.ReportCellInfo With {.Text = FormatAmount(d.NetSalary)},
+                        New Models.ReportCellInfo With {.Text = If(String.Equals(d.PaymentStatus, "Paid", StringComparison.OrdinalIgnoreCase), "مدفوع", "غير مدفوع")},
+                        New Models.ReportCellInfo With {.Text = If(String.IsNullOrWhiteSpace(d.Notes), "-", d.Notes.Trim())}
+                    }
+                })
+            Next
+
+            Dim totBasic = list.Sum(Function(x) x.BasicSalary)
+            Dim totAllow = list.Sum(Function(x) x.TotalAllowances)
+            Dim totOver = list.Sum(Function(x) x.OvertimeAmount)
+            Dim totDed = list.Sum(Function(x) x.DeductionAmount)
+            Dim totDelay = list.Sum(Function(x) x.DelayDeductions)
+            Dim totAdv = list.Sum(Function(x) x.AdvancesDeductions)
+            Dim totNet = list.Sum(Function(x) x.NetSalary)
+
+            ' Totals Summary Row
+            rows.Add(New Models.ReportRowItem With {
+                .RowNumber = list.Count + 1,
+                .Cells = New List(Of Models.ReportCellInfo) From {
+                    New Models.ReportCellInfo With {.Text = "الإجمالي"},
+                    New Models.ReportCellInfo With {.Text = $"{list.Count} موظف"},
+                    New Models.ReportCellInfo With {.Text = FormatAmount(totBasic)},
+                    New Models.ReportCellInfo With {.Text = FormatAmount(totAllow)},
+                    New Models.ReportCellInfo With {.Text = FormatAmount(totOver)},
+                    New Models.ReportCellInfo With {.Text = FormatAmount(totDed)},
+                    New Models.ReportCellInfo With {.Text = FormatAmount(totDelay)},
+                    New Models.ReportCellInfo With {.Text = FormatAmount(totAdv)},
+                    New Models.ReportCellInfo With {.Text = FormatAmount(totNet)},
+                    New Models.ReportCellInfo With {.Text = "-"},
+                    New Models.ReportCellInfo With {.Text = "-"}
+                }
+            })
+
+            Dim metrics As New List(Of Models.ReportSummaryMetric) From {
+                New Models.ReportSummaryMetric With {.Title = "عدد الموظفين", .ValueText = list.Count.ToString()},
+                New Models.ReportSummaryMetric With {.Title = "الأساسي", .ValueText = FormatAmount(totBasic)},
+                New Models.ReportSummaryMetric With {.Title = "البدلات", .ValueText = FormatAmount(totAllow)},
+                New Models.ReportSummaryMetric With {.Title = "الإضافي", .ValueText = FormatAmount(totOver)},
+                New Models.ReportSummaryMetric With {.Title = "الخصومات والسلف", .ValueText = FormatAmount(totDed + totDelay + totAdv)},
+                New Models.ReportSummaryMetric With {.Title = "الصافي المستحق", .ValueText = FormatAmount(totNet)}
+            }
+
+            Return (title, headers, rows, metrics)
+        End Function
+
+        Public Shared Sub ExportPayrollBatchToPdf(batch As Models.HR.PayrollBatch, details As IList(Of Models.HR.PayrollDetail))
+            Dim payload = BuildPayrollExportPayload(batch, details)
+            ExportReportRowsToPdf(payload.Title, payload.Headers, payload.Rows, payload.Metrics)
+        End Sub
+
+        Public Shared Sub ExportPayrollBatchToCsv(batch As Models.HR.PayrollBatch, details As IList(Of Models.HR.PayrollDetail))
+            Dim payload = BuildPayrollExportPayload(batch, details)
+            ExportReportRowsToCsv(payload.Title, payload.Headers, payload.Rows, payload.Metrics)
+        End Sub
+
     End Class
 End Namespace

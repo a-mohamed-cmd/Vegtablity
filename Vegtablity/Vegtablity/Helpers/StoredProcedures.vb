@@ -345,6 +345,7 @@ Namespace Helpers
         Public Const SP_HR_PAYROLL_GETBATCHDETAILS As String = "[HR].[sp_Payroll_GetBatchDetails]"
         Public Const SP_HR_PAYROLL_GENERATEBATCH As String = "[HR].[sp_Payroll_GenerateBatch]"
         Public Const SP_HR_PAYROLL_SAVEDETAIL As String = "[HR].[sp_Payroll_SaveDetail]"
+        Public Const SP_HR_PAYROLL_SAVEBATCH_JSON As String = "[HR].[sp_Payroll_SaveBatch_JSON]"
         Public Const SP_HR_PAYROLL_APPROVEBATCH As String = "[HR].[sp_Payroll_ApproveBatch]"
         Public Const SP_HR_PAYROLL_UNAPPROVEBATCH As String = "[HR].[sp_Payroll_UnapproveBatch]"
         Public Const SP_HR_PAYROLL_GETBATCHBYMONTHYEAR As String = "[HR].[sp_Payroll_GetBatchByMonthYear]"

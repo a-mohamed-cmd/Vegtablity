@@ -1,8 +1,8 @@
 Imports System
 Imports System.Windows
 Imports System.Windows.Controls
+Imports System.Windows.Media
 Imports System.Windows.Media.Animation
-Imports System.Windows.Threading
 Imports Vegtablity.ViewModels
 
 Namespace Views
@@ -10,7 +10,6 @@ Namespace Views
         Inherits UserControl
 
         Private _isSidePanelCollapsed As Boolean = False
-        Private _snackbarTimer As DispatcherTimer
 
         Public Sub New()
             InitializeComponent()
@@ -47,7 +46,7 @@ Namespace Views
         End Sub
 
         Private Sub ToggleSidePanel_Click(sender As Object, e As RoutedEventArgs)
-            Dim targetWidth As Double = If(_isSidePanelCollapsed, 280, 0)
+            Dim targetWidth As Double = If(_isSidePanelCollapsed, 250, 0)
             Dim anim As New DoubleAnimation With {
                 .To = targetWidth,
                 .Duration = TimeSpan.FromSeconds(0.35),
@@ -57,35 +56,35 @@ Namespace Views
             If Not _isSidePanelCollapsed Then
                 SidePanelBorder.Margin = New Thickness(0)
             Else
-                SidePanelBorder.Margin = New Thickness(0, 0, 15, 0)
+                SidePanelBorder.Margin = New Thickness(0, 0, 10, 0)
             End If
 
             SidePanelBorder.BeginAnimation(FrameworkElement.WidthProperty, anim)
             _isSidePanelCollapsed = Not _isSidePanelCollapsed
-            BtnToggleSidePanel.Content = If(_isSidePanelCollapsed, "▶ فتح المسيرات", "◀ طي المسيرات")
+            BtnToggleSidePanel.Content = If(_isSidePanelCollapsed, "▶", "◀")
         End Sub
 
-        ' ══════════════════════════════════════════════════════
-        '  Snackbar Notification System
-        ' ══════════════════════════════════════════════════════
+        Private Sub CommitInputsBeforeBatchAction_Click(sender As Object, e As RoutedEventArgs)
+            If PayrollDetailsListBox Is Nothing Then Return
+            CommitVisualTreeRowInputs(PayrollDetailsListBox)
+        End Sub
+
+        Private Sub CommitVisualTreeRowInputs(parent As DependencyObject)
+            If parent Is Nothing Then Return
+            Dim count = VisualTreeHelper.GetChildrenCount(parent)
+            For i As Integer = 0 To count - 1
+                Dim child = VisualTreeHelper.GetChild(parent, i)
+                Dim rowCtrl = TryCast(child, Controls.PayrollRowControl)
+                If rowCtrl IsNot Nothing Then
+                    rowCtrl.CommitActiveInputs()
+                Else
+                    CommitVisualTreeRowInputs(child)
+                End If
+            Next
+        End Sub
 
         Private Sub ShowSnackbar(message As String)
             Errors.SnapMessageService.ShowFromLegacyMessage(message, Nothing, "HRPayrollPage")
-        End Sub
-
-        Private Sub OnSnackbarTimerTick(sender As Object, e As EventArgs)
-            If _snackbarTimer IsNot Nothing Then _snackbarTimer.Stop()
-            If SnackbarBorder Is Nothing Then Return
-
-            Dim fadeOut As New DoubleAnimation With {
-                .From = 1,
-                .To = 0,
-                .Duration = TimeSpan.FromSeconds(0.3)
-            }
-            AddHandler fadeOut.Completed, Sub()
-                                              SnackbarBorder.Visibility = Visibility.Collapsed
-                                          End Sub
-            SnackbarBorder.BeginAnimation(UIElement.OpacityProperty, fadeOut)
         End Sub
     End Class
 End Namespace
