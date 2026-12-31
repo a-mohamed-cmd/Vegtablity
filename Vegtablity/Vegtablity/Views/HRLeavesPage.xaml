@@ -150,18 +150,37 @@
                                     </Grid>
                                 </Border>
 
-                                <!-- Leave Type (SearchableDropdown strictly - Rule 7.2) -->
+                                <!-- Leave Type (SearchableDropdown strictly + Customizable Types Shortcut) -->
                                 <TextBlock Text="نوع الإجازة *" FontWeight="Bold" FontSize="12" Foreground="#334155" Margin="0,0,0,3"/>
-                                <controls:SearchableDropdown
-                                    x:Name="LeaveTypeDropdown"
-                                    ItemsSource="{Binding FilteredLeaveTypes}"
-                                    SelectedItem="{Binding SelectedLeaveType, Mode=TwoWay}"
-                                    DisplayMemberPath="TypeName"
-                                    Watermark="اختر نوع الإجازة..."
-                                    Height="36" Margin="0,0,0,10"
-                                    SearchChanged="LeaveTypeDropdown_SearchChanged"
-                                    ItemSelected="LeaveTypeDropdown_ItemSelected"
-                                    ConfirmedAndMoveNext="Dropdown_MoveNext"/>
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <controls:SearchableDropdown
+                                        Grid.Column="0"
+                                        x:Name="LeaveTypeDropdown"
+                                        ItemsSource="{Binding FilteredLeaveTypes}"
+                                        SelectedItem="{Binding SelectedLeaveType, Mode=TwoWay}"
+                                        DisplayMemberPath="TypeName"
+                                        Watermark="اختر نوع الإجازة..."
+                                        Height="36"
+                                        SearchChanged="LeaveTypeDropdown_SearchChanged"
+                                        ItemSelected="LeaveTypeDropdown_ItemSelected"
+                                        ConfirmedAndMoveNext="Dropdown_MoveNext"/>
+                                    <Button Grid.Column="1" Content="⚙️" Tag="تخصيص وإدارة أنواع الإجازات"
+                                            ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                            Command="{Binding ManageLeaveTypesCommand}"
+                                            Visibility="{Binding CanCustomizeLeaveTypes, Converter={StaticResource BoolToVis}}"
+                                            Style="{StaticResource ModernButtonStyle}" Background="#0EA5E9" Foreground="White"
+                                            Width="36" Height="36" Padding="0" Margin="6,0,0,0" FontSize="15" Cursor="Hand"/>
+                                </Grid>
+
+                                <!-- Mode Indicator Pill: Settlement vs Attendance-Only -->
+                                <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="7" Padding="9,6" Margin="0,0,0,10">
+                                    <TextBlock Text="{Binding SelectedLeaveType.SettlementModeDisplay, FallbackValue='اختر نوع الإجازة لتحديد مسار التصفية أو العرضية'}"
+                                               FontSize="11" FontWeight="SemiBold" Foreground="#0F766E" TextWrapping="Wrap"/>
+                                </Border>
 
                                 <!-- Start & End Dates (DateBoxControl) -->
                                 <Grid Margin="0,0,0,10">
@@ -196,6 +215,168 @@
                                             <TextBlock Text="{Binding NewLeave.ExpectedReturnDate, StringFormat='{}{0:yyyy/MM/dd}'}" FontSize="13" FontWeight="Bold" Foreground="#0284C7"/>
                                         </StackPanel>
                                     </Grid>
+                                </Border>
+
+                                <!-- Excess Leave Balance Alert Banner -->
+                                <Border Background="#FFF7ED" BorderBrush="#FDBA74" BorderThickness="1.2" CornerRadius="8" Padding="10,8" Margin="0,0,0,10"
+                                        Visibility="{Binding NewLeave.ExceedsLeaveBalance, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="{Binding NewLeave.LeaveBalanceWarningText}" FontSize="11.5" FontWeight="Bold" Foreground="#C2410C" TextWrapping="Wrap"/>
+                                </Border>
+
+                                <!-- Editable Financial Settlement Card (Only When RequiresSettlement = True) -->
+                                <Border Background="#F0FDF4" BorderBrush="#86EFAC" BorderThickness="1.2" CornerRadius="10" Padding="12" Margin="0,0,0,10"
+                                        Visibility="{Binding NewLeave.RequiresSettlement, Converter={StaticResource BoolToVis}}">
+                                    <StackPanel>
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                <TextBlock Text="💰 كارت تفاصيل تصفية مستحقات الإجازة" FontSize="12.5" FontWeight="Bold" Foreground="#14532D"/>
+                                                <TextBlock Text="جميع الحقول قابلة للتعديل اليدوي ويُعاد الاحتساب والحفظ فورياً" FontSize="10.5" Foreground="#15803D"/>
+                                            </StackPanel>
+                                            <Button Grid.Column="1" Content="🔄" Tag="إعادة جلب واحتساب المستحقات من الحضور والرواتب"
+                                                    ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                                    Command="{Binding RecalculateSettlementCommand}"
+                                                    Style="{StaticResource ModernButtonStyle}" Background="#DCFCE7" Foreground="#166534"
+                                                    Width="30" Height="28" Padding="0" FontSize="13" Margin="4,0,0,0" Cursor="Hand"/>
+                                            <Button Grid.Column="2" Content="⚙️" Tag="الانتقال إلى إعدادات الرواتب والقيد الآلي"
+                                                    ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                                    Command="{Binding OpenPayrollSettingsCommand}"
+                                                    Visibility="{Binding CanCustomizeLeaveTypes, Converter={StaticResource BoolToVis}}"
+                                                    Style="{StaticResource ModernButtonStyle}" Background="#E0F2FE" Foreground="#0369A1"
+                                                    Width="30" Height="28" Padding="0" FontSize="13" Margin="4,0,0,0" Cursor="Hand"/>
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="6"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="الراتب الأساسي" FontSize="10.5" FontWeight="SemiBold" Foreground="#334155"/>
+                                                <controls:NumericMathBox Value="{Binding NewLeave.SettlementBasicSalary, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                         Height="32" DecimalPlaces="3" AllowNegative="False" MinValue="0" BoxFontSize="12.5" BoxFontWeight="Bold"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="البدلات الشهرية" FontSize="10.5" FontWeight="SemiBold" Foreground="#334155"/>
+                                                <controls:NumericMathBox Value="{Binding NewLeave.SettlementAllowances, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                         Height="32" DecimalPlaces="3" AllowNegative="False" MinValue="0" BoxFontSize="12.5" BoxFontWeight="Bold"/>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="6"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="6"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="أيام العمل" FontSize="10.5" FontWeight="SemiBold" Foreground="#334155"/>
+                                                <controls:NumericMathBox Value="{Binding NewLeave.SettlementGrossWorkDays, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                         Height="32" DecimalPlaces="1" AllowNegative="False" MinValue="0" BoxFontSize="12" BoxFontWeight="Bold"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="أيام الغياب" FontSize="10.5" FontWeight="SemiBold" Foreground="#334155"/>
+                                                <controls:NumericMathBox Value="{Binding NewLeave.SettlementAbsenceDays, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                         Height="32" DecimalPlaces="1" AllowNegative="False" MinValue="0" BoxFontSize="12" BoxFontWeight="Bold" TextForeground="#DC2626"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="4">
+                                                <TextBlock Text="ساعات إضافي" FontSize="10.5" FontWeight="SemiBold" Foreground="#334155"/>
+                                                <controls:NumericMathBox Value="{Binding NewLeave.SettlementOvertimeHours, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                         Height="32" DecimalPlaces="2" AllowNegative="False" MinValue="0" BoxFontSize="12" BoxFontWeight="Bold" TextForeground="#0369A1"/>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="6"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="مستحق الراتب الأساسي" FontSize="10.5" FontWeight="SemiBold" Foreground="#334155"/>
+                                                <controls:NumericMathBox Value="{Binding NewLeave.SettlementWorkedBasicAmount, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                         Height="32" DecimalPlaces="3" AllowNegative="False" MinValue="0" BoxFontSize="12" BoxFontWeight="Bold"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="مستحق البدلات" FontSize="10.5" FontWeight="SemiBold" Foreground="#334155"/>
+                                                <controls:NumericMathBox Value="{Binding NewLeave.SettlementWorkedAllowancesAmount, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                         Height="32" DecimalPlaces="3" AllowNegative="False" MinValue="0" BoxFontSize="12" BoxFontWeight="Bold"/>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="6"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="6"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="بدل الإضافي" FontSize="10.5" FontWeight="SemiBold" Foreground="#334155"/>
+                                                <controls:NumericMathBox Value="{Binding NewLeave.SettlementOvertimeAmount, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                         Height="32" DecimalPlaces="3" AllowNegative="False" MinValue="0" BoxFontSize="12" BoxFontWeight="Bold" TextForeground="#0369A1"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="خصم الغياب" FontSize="10.5" FontWeight="SemiBold" Foreground="#334155"/>
+                                                <controls:NumericMathBox Value="{Binding NewLeave.SettlementAbsenceAmount, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                         Height="32" DecimalPlaces="3" AllowNegative="False" MinValue="0" BoxFontSize="12" BoxFontWeight="Bold" TextForeground="#DC2626"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="4">
+                                                <TextBlock Text="خصم التأخير" FontSize="10.5" FontWeight="SemiBold" Foreground="#334155"/>
+                                                <controls:NumericMathBox Value="{Binding NewLeave.SettlementDelayDeductions, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                         Height="32" DecimalPlaces="3" AllowNegative="False" MinValue="0" BoxFontSize="12" BoxFontWeight="Bold" TextForeground="#DC2626"/>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="6"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="6"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="أيام الإجازة ببدل" FontSize="10.5" FontWeight="SemiBold" Foreground="#334155"/>
+                                                <controls:NumericMathBox Value="{Binding NewLeave.SettlementPaidLeaveDays, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                         Height="32" DecimalPlaces="1" AllowNegative="False" MinValue="0" BoxFontSize="12" BoxFontWeight="Bold" TextForeground="#0F766E"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="قيمة بدل الإجازة" FontSize="10.5" FontWeight="SemiBold" Foreground="#334155"/>
+                                                <controls:NumericMathBox Value="{Binding NewLeave.SettlementLeaveAllowanceAmount, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                         Height="32" DecimalPlaces="3" AllowNegative="False" MinValue="0" BoxFontSize="12" BoxFontWeight="Bold" TextForeground="#0F766E"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="4">
+                                                <TextBlock Text="استقطاع السلف" FontSize="10.5" FontWeight="SemiBold" Foreground="#334155"/>
+                                                <controls:NumericMathBox Value="{Binding NewLeave.SettlementAdvancesDeductions, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                         Height="32" DecimalPlaces="3" AllowNegative="False" MinValue="0" BoxFontSize="12" BoxFontWeight="Bold" TextForeground="#B45309"/>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <!-- Totals Strip -->
+                                        <Border Background="#14532D" CornerRadius="8" Padding="10,8">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding NewLeave.SettlementWorkedNetSalary, StringFormat='صافي راتب الفترة: {0:N3}'}" FontSize="10.5" Foreground="#BBF7D0"/>
+                                                    <TextBlock Text="إجمالي الصافي المستحق لتصفية الإجازة:" FontSize="11.5" FontWeight="Bold" Foreground="White"/>
+                                                </StackPanel>
+                                                <TextBlock Grid.Column="1" Text="{Binding NewLeave.SettlementNetAmount, StringFormat='{}{0:N3}'}"
+                                                           FontSize="17" FontWeight="Black" Foreground="#FDE047" VerticalAlignment="Center"/>
+                                            </Grid>
+                                        </Border>
+                                    </StackPanel>
                                 </Border>
 
                                 <!-- Reason / Notes -->
@@ -257,6 +438,34 @@
                                             <Run Text="   •   اعتُمدت بواسطة: "/>
                                             <Run Text="{Binding NewLeave.ApprovedBy, TargetNullValue='—'}" FontWeight="SemiBold"/>
                                         </TextBlock>
+
+                                        <!-- Approved Financial Settlement Summary & Auto-Journal Badge -->
+                                        <Border Background="#ECFDF5" BorderBrush="#86EFAC" BorderThickness="1" CornerRadius="7" Padding="8,6" Margin="0,8,0,0"
+                                                Visibility="{Binding NewLeave.RequiresSettlement, Converter={StaticResource BoolToVis}}">
+                                            <StackPanel>
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Grid.Column="0" Text="صافي مستحقات تصفية الإجازة المعتمدة:" FontSize="11" FontWeight="Bold" Foreground="#166534"/>
+                                                    <TextBlock Grid.Column="1" Text="{Binding NewLeave.SettlementNetAmount, StringFormat='{}{0:N3}'}" FontSize="13" FontWeight="Black" Foreground="#15803D"/>
+                                                </Grid>
+                                                <TextBlock FontSize="10.5" Foreground="#166534" Margin="0,2,0,0">
+                                                    <Run Text="صافي راتب الفترة: "/>
+                                                    <Run Text="{Binding NewLeave.SettlementWorkedNetSalary, StringFormat='{}{0:N3}', Mode=OneWay}" FontWeight="Bold"/>
+                                                    <Run Text="  |  بدل الإجازة ("/>
+                                                    <Run Text="{Binding NewLeave.SettlementPaidLeaveDays, StringFormat='{}{0:N1}'}" FontWeight="Bold"/>
+                                                    <Run Text=" يوم): "/>
+                                                    <Run Text="{Binding NewLeave.SettlementLeaveAllowanceAmount, StringFormat='{}{0:N3}'}" FontWeight="Bold"/>
+                                                    <Run Text="  |  سلف: "/>
+                                                    <Run Text="{Binding NewLeave.SettlementAdvancesDeductions, StringFormat='{}{0:N3}'}" FontWeight="Bold"/>
+                                                </TextBlock>
+                                                <TextBlock Visibility="{Binding NewLeave.HasJournalLinked, Converter={StaticResource BoolToVis}}"
+                                                           Text="{Binding NewLeave.JournalID, StringFormat='📒 مُرحّل آلياً بقيد محاسبي رقم #{0}'}"
+                                                           FontSize="10.5" FontWeight="Bold" Foreground="#0369A1" Margin="0,2,0,0"/>
+                                            </StackPanel>
+                                        </Border>
                                     </StackPanel>
                                 </Border>
 

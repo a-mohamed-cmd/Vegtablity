@@ -50921,3 +50921,2156 @@ BEGIN
     END CATCH
 END
 GO
+
+
+
+-- ============================================================================================================
+-- 105. تصفية مستحقات الإجازات المستحقة والشهر الأخير بنهاية الخدمة وتخصيص أنواع الإجازات والربط المحاسبي التلقائي
+--      (SQL MVVM + Triggers + Transactions + Kuwait Labor Law No. 6/2010 + Indexes)
+-- ============================================================================================================
+
+-- 105.1. توسيع جدول أنواع الإجازات [HR].[LeaveTypes]
+IF COL_LENGTH('[HR].[LeaveTypes]', 'RequiresSettlement') IS NULL
+BEGIN
+    ALTER TABLE [HR].[LeaveTypes]
+        ADD RequiresSettlement BIT NOT NULL
+        CONSTRAINT DF_LeaveTypes_RequiresSettlement DEFAULT 0;
+
+    -- تهيئة أولية لمرة واحدة فقط دون المساس بأي تخصيص مستقبلي من المستخدم
+    EXEC(N'
+        UPDATE [HR].[LeaveTypes] SET RequiresSettlement = 1, IsPaid = 1 WHERE TypeName LIKE N''%سنوية%'';
+        UPDATE [HR].[LeaveTypes] SET IsPaid = 0, RequiresSettlement = 0 WHERE TypeName LIKE N''%طارئة%'' OR TypeName LIKE N''%عارضة%'' OR TypeName LIKE N''%بدون راتب%'';
+    ');
+END
+GO
+
+-- 105.2. توسيع جدول ضوابط وإعدادات الرواتب [HR].[PayrollSettings] بإعدادات القيد التلقائي للإجازات ونهاية الخدمة
+IF COL_LENGTH('[HR].[PayrollSettings]', 'EnableLeaveAutoJournal') IS NULL
+    ALTER TABLE [HR].[PayrollSettings] ADD EnableLeaveAutoJournal BIT NOT NULL CONSTRAINT DF_PayrollSettings_EnableLeaveAutoJournal DEFAULT 0;
+GO
+IF COL_LENGTH('[HR].[PayrollSettings]', 'LeaveAllowanceAccountID') IS NULL
+    ALTER TABLE [HR].[PayrollSettings] ADD LeaveAllowanceAccountID INT NULL;
+GO
+IF COL_LENGTH('[HR].[PayrollSettings]', 'LeavePayableAccountID') IS NULL
+    ALTER TABLE [HR].[PayrollSettings] ADD LeavePayableAccountID INT NULL;
+GO
+IF COL_LENGTH('[HR].[PayrollSettings]', 'EnableEOSAutoJournal') IS NULL
+    ALTER TABLE [HR].[PayrollSettings] ADD EnableEOSAutoJournal BIT NOT NULL CONSTRAINT DF_PayrollSettings_EnableEOSAutoJournal DEFAULT 0;
+GO
+IF COL_LENGTH('[HR].[PayrollSettings]', 'EOSIndemnityAccountID') IS NULL
+    ALTER TABLE [HR].[PayrollSettings] ADD EOSIndemnityAccountID INT NULL;
+GO
+IF COL_LENGTH('[HR].[PayrollSettings]', 'EOSPayableAccountID') IS NULL
+    ALTER TABLE [HR].[PayrollSettings] ADD EOSPayableAccountID INT NULL;
+GO
+
+-- 105.3. توسيع جدول الإجازات [HR].[EmployeeLeaves] بحقول التصفية المالية ورقم القيد
+IF COL_LENGTH('[HR].[EmployeeLeaves]', 'RequiresSettlement') IS NULL
+    ALTER TABLE [HR].[EmployeeLeaves] ADD RequiresSettlement BIT NOT NULL CONSTRAINT DF_EmployeeLeaves_RequiresSettlement DEFAULT 0;
+GO
+IF COL_LENGTH('[HR].[EmployeeLeaves]', 'SettlementBasicSalary') IS NULL
+    ALTER TABLE [HR].[EmployeeLeaves] ADD SettlementBasicSalary DECIMAL(18,3) NOT NULL CONSTRAINT DF_EmployeeLeaves_SettleBasic DEFAULT 0;
+GO
+IF COL_LENGTH('[HR].[EmployeeLeaves]', 'SettlementAllowances') IS NULL
+    ALTER TABLE [HR].[EmployeeLeaves] ADD SettlementAllowances DECIMAL(18,3) NOT NULL CONSTRAINT DF_EmployeeLeaves_SettleAllow DEFAULT 0;
+GO
+IF COL_LENGTH('[HR].[EmployeeLeaves]', 'SettlementGrossWorkDays') IS NULL
+    ALTER TABLE [HR].[EmployeeLeaves] ADD SettlementGrossWorkDays DECIMAL(5,2) NOT NULL CONSTRAINT DF_EmployeeLeaves_SettleGrossDays DEFAULT 0;
+GO
+IF COL_LENGTH('[HR].[EmployeeLeaves]', 'SettlementAbsenceDays') IS NULL
+    ALTER TABLE [HR].[EmployeeLeaves] ADD SettlementAbsenceDays DECIMAL(5,2) NOT NULL CONSTRAINT DF_EmployeeLeaves_SettleAbsDays DEFAULT 0;
+GO
+IF COL_LENGTH('[HR].[EmployeeLeaves]', 'SettlementAbsenceAmount') IS NULL
+    ALTER TABLE [HR].[EmployeeLeaves] ADD SettlementAbsenceAmount DECIMAL(18,3) NOT NULL CONSTRAINT DF_EmployeeLeaves_SettleAbsAmt DEFAULT 0;
+GO
+IF COL_LENGTH('[HR].[EmployeeLeaves]', 'SettlementOvertimeHours') IS NULL
+    ALTER TABLE [HR].[EmployeeLeaves] ADD SettlementOvertimeHours DECIMAL(5,2) NOT NULL CONSTRAINT DF_EmployeeLeaves_SettleOtHrs DEFAULT 0;
+GO
+IF COL_LENGTH('[HR].[EmployeeLeaves]', 'SettlementOvertimeAmount') IS NULL
+    ALTER TABLE [HR].[EmployeeLeaves] ADD SettlementOvertimeAmount DECIMAL(18,3) NOT NULL CONSTRAINT DF_EmployeeLeaves_SettleOtAmt DEFAULT 0;
+GO
+IF COL_LENGTH('[HR].[EmployeeLeaves]', 'SettlementDelayDeductions') IS NULL
+    ALTER TABLE [HR].[EmployeeLeaves] ADD SettlementDelayDeductions DECIMAL(18,3) NOT NULL CONSTRAINT DF_EmployeeLeaves_SettleDelay DEFAULT 0;
+GO
+IF COL_LENGTH('[HR].[EmployeeLeaves]', 'SettlementWorkedBasicAmount') IS NULL
+    ALTER TABLE [HR].[EmployeeLeaves] ADD SettlementWorkedBasicAmount DECIMAL(18,3) NOT NULL CONSTRAINT DF_EmployeeLeaves_SettleWorkedBasic DEFAULT 0;
+GO
+IF COL_LENGTH('[HR].[EmployeeLeaves]', 'SettlementWorkedAllowancesAmount') IS NULL
+    ALTER TABLE [HR].[EmployeeLeaves] ADD SettlementWorkedAllowancesAmount DECIMAL(18,3) NOT NULL CONSTRAINT DF_EmployeeLeaves_SettleWorkedAllow DEFAULT 0;
+GO
+IF COL_LENGTH('[HR].[EmployeeLeaves]', 'SettlementAdvancesDeductions') IS NULL
+    ALTER TABLE [HR].[EmployeeLeaves] ADD SettlementAdvancesDeductions DECIMAL(18,3) NOT NULL CONSTRAINT DF_EmployeeLeaves_SettleAdvances DEFAULT 0;
+GO
+IF COL_LENGTH('[HR].[EmployeeLeaves]', 'SettlementLeaveBalanceDays') IS NULL
+    ALTER TABLE [HR].[EmployeeLeaves] ADD SettlementLeaveBalanceDays DECIMAL(5,2) NOT NULL CONSTRAINT DF_EmployeeLeaves_SettleLeaveBal DEFAULT 0;
+GO
+IF COL_LENGTH('[HR].[EmployeeLeaves]', 'SettlementPaidLeaveDays') IS NULL
+    ALTER TABLE [HR].[EmployeeLeaves] ADD SettlementPaidLeaveDays DECIMAL(5,2) NOT NULL CONSTRAINT DF_EmployeeLeaves_SettlePaidDays DEFAULT 0;
+GO
+IF COL_LENGTH('[HR].[EmployeeLeaves]', 'SettlementLeaveAllowanceAmount') IS NULL
+    ALTER TABLE [HR].[EmployeeLeaves] ADD SettlementLeaveAllowanceAmount DECIMAL(18,3) NOT NULL CONSTRAINT DF_EmployeeLeaves_SettleLeaveAmt DEFAULT 0;
+GO
+IF COL_LENGTH('[HR].[EmployeeLeaves]', 'SettlementNetAmount') IS NULL
+    ALTER TABLE [HR].[EmployeeLeaves] ADD SettlementNetAmount DECIMAL(18,3) NOT NULL CONSTRAINT DF_EmployeeLeaves_SettleNet DEFAULT 0;
+GO
+IF COL_LENGTH('[HR].[EmployeeLeaves]', 'JournalID') IS NULL
+    ALTER TABLE [HR].[EmployeeLeaves] ADD JournalID INT NULL;
+GO
+
+-- 105.4. توسيع جدول نهاية الخدمة [HR].[EndOfServiceSettlements] بحقول مستحقات الشهر الأخير ورقم القيد
+IF COL_LENGTH('[HR].[EndOfServiceSettlements]', 'LastMonthGrossDays') IS NULL
+    ALTER TABLE [HR].[EndOfServiceSettlements] ADD LastMonthGrossDays DECIMAL(5,2) NOT NULL CONSTRAINT DF_EOS_LastGrossDays DEFAULT 0;
+GO
+IF COL_LENGTH('[HR].[EndOfServiceSettlements]', 'LastMonthAbsenceDays') IS NULL
+    ALTER TABLE [HR].[EndOfServiceSettlements] ADD LastMonthAbsenceDays DECIMAL(5,2) NOT NULL CONSTRAINT DF_EOS_LastAbsDays DEFAULT 0;
+GO
+IF COL_LENGTH('[HR].[EndOfServiceSettlements]', 'LastMonthAbsenceAmount') IS NULL
+    ALTER TABLE [HR].[EndOfServiceSettlements] ADD LastMonthAbsenceAmount DECIMAL(18,3) NOT NULL CONSTRAINT DF_EOS_LastAbsAmt DEFAULT 0;
+GO
+IF COL_LENGTH('[HR].[EndOfServiceSettlements]', 'LastMonthOvertimeHours') IS NULL
+    ALTER TABLE [HR].[EndOfServiceSettlements] ADD LastMonthOvertimeHours DECIMAL(5,2) NOT NULL CONSTRAINT DF_EOS_LastOtHrs DEFAULT 0;
+GO
+IF COL_LENGTH('[HR].[EndOfServiceSettlements]', 'LastMonthOvertimeAmount') IS NULL
+    ALTER TABLE [HR].[EndOfServiceSettlements] ADD LastMonthOvertimeAmount DECIMAL(18,3) NOT NULL CONSTRAINT DF_EOS_LastOtAmt DEFAULT 0;
+GO
+IF COL_LENGTH('[HR].[EndOfServiceSettlements]', 'LastMonthDelayDeductions') IS NULL
+    ALTER TABLE [HR].[EndOfServiceSettlements] ADD LastMonthDelayDeductions DECIMAL(18,3) NOT NULL CONSTRAINT DF_EOS_LastDelay DEFAULT 0;
+GO
+IF COL_LENGTH('[HR].[EndOfServiceSettlements]', 'LastMonthBasicAmount') IS NULL
+    ALTER TABLE [HR].[EndOfServiceSettlements] ADD LastMonthBasicAmount DECIMAL(18,3) NOT NULL CONSTRAINT DF_EOS_LastBasicAmt DEFAULT 0;
+GO
+IF COL_LENGTH('[HR].[EndOfServiceSettlements]', 'LastMonthAllowancesAmount') IS NULL
+    ALTER TABLE [HR].[EndOfServiceSettlements] ADD LastMonthAllowancesAmount DECIMAL(18,3) NOT NULL CONSTRAINT DF_EOS_LastAllowAmt DEFAULT 0;
+GO
+IF COL_LENGTH('[HR].[EndOfServiceSettlements]', 'LastMonthNetSalary') IS NULL
+    ALTER TABLE [HR].[EndOfServiceSettlements] ADD LastMonthNetSalary DECIMAL(18,3) NOT NULL CONSTRAINT DF_EOS_LastNetSalary DEFAULT 0;
+GO
+IF COL_LENGTH('[HR].[EndOfServiceSettlements]', 'JournalID') IS NULL
+    ALTER TABLE [HR].[EndOfServiceSettlements] ADD JournalID INT NULL;
+GO
+
+-- 105.5. الفهارس غير العنقودية الداعمة للاستعلامات والترحيل
+IF OBJECT_ID('[HR].[EmployeeLeaves]', 'U') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_EmployeeLeaves_Emp_Status_Dates' AND object_id = OBJECT_ID('[HR].[EmployeeLeaves]'))
+BEGIN
+    CREATE NONCLUSTERED INDEX [IX_EmployeeLeaves_Emp_Status_Dates]
+        ON [HR].[EmployeeLeaves] ([EmployeeID], [Status], [StartDate], [EndDate])
+        INCLUDE ([LeaveTypeID], [RequiresSettlement], [ResumptionDate], [DaysCount], [SettlementPaidLeaveDays]);
+END
+GO
+
+IF OBJECT_ID('[HR].[EndOfServiceSettlements]', 'U') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_EndOfService_Emp_Status_EndDate' AND object_id = OBJECT_ID('[HR].[EndOfServiceSettlements]'))
+BEGIN
+    CREATE NONCLUSTERED INDEX [IX_EndOfService_Emp_Status_EndDate]
+        ON [HR].[EndOfServiceSettlements] ([EmployeeID], [Status], [EndDate])
+        INCLUDE ([NetSettlementAmount], [IndemnityAmount], [JournalID]);
+END
+GO
+
+-- 105.6. إجراءات إدارة وتخصيص أنواع الإجازات من الواجهة دون تدخل مباشر في قاعدة البيانات
+IF OBJECT_ID('[HR].[sp_LeaveType_GetAll]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_LeaveType_GetAll];
+GO
+CREATE PROCEDURE [HR].[sp_LeaveType_GetAll]
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT
+        LeaveTypeID,
+        TypeName,
+        AnnualDaysAllowance,
+        IsPaid,
+        RequiresApproval,
+        ISNULL(RequiresSettlement, 0) AS RequiresSettlement
+    FROM [HR].[LeaveTypes]
+    ORDER BY LeaveTypeID ASC;
+END
+GO
+
+IF OBJECT_ID('[HR].[sp_LeaveType_Save]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_LeaveType_Save];
+GO
+CREATE PROCEDURE [HR].[sp_LeaveType_Save]
+    @LeaveTypeID         INT OUTPUT,
+    @TypeName            NVARCHAR(100),
+    @AnnualDaysAllowance INT = 30,
+    @IsPaid              BIT = 1,
+    @RequiresApproval    BIT = 1,
+    @RequiresSettlement  BIT = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @CleanName NVARCHAR(100) = LTRIM(RTRIM(ISNULL(@TypeName, N'')));
+    IF @CleanName = N''
+    BEGIN
+        RAISERROR(N'يرجى إدخال مسمى نوع الإجازة.', 16, 1);
+        RETURN;
+    END
+
+    IF EXISTS (SELECT 1 FROM [HR].[LeaveTypes] WHERE TypeName = @CleanName AND LeaveTypeID <> ISNULL(@LeaveTypeID, 0))
+    BEGIN
+        RAISERROR(N'يوجد نوع إجازة مسجل بنفس المسمى مسبقاً.', 16, 1);
+        RETURN;
+    END
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0 SAVE TRANSACTION SP_LeaveTypeSave_Pt;
+    ELSE BEGIN TRANSACTION;
+
+    BEGIN TRY
+        -- عند تفعيل التصفية المستقلة، يكون نوع الإجازة مدفوع البدل تلقائياً
+        DECLARE @EffectiveIsPaid BIT = CASE WHEN ISNULL(@RequiresSettlement, 0) = 1 THEN 1 ELSE ISNULL(@IsPaid, 0) END;
+
+        IF ISNULL(@LeaveTypeID, 0) > 0 AND EXISTS (SELECT 1 FROM [HR].[LeaveTypes] WHERE LeaveTypeID = @LeaveTypeID)
+        BEGIN
+            UPDATE [HR].[LeaveTypes]
+            SET TypeName            = @CleanName,
+                AnnualDaysAllowance = ISNULL(@AnnualDaysAllowance, 0),
+                IsPaid              = @EffectiveIsPaid,
+                RequiresApproval    = ISNULL(@RequiresApproval, 1),
+                RequiresSettlement  = ISNULL(@RequiresSettlement, 0)
+            WHERE LeaveTypeID = @LeaveTypeID;
+        END
+        ELSE
+        BEGIN
+            INSERT INTO [HR].[LeaveTypes] (TypeName, AnnualDaysAllowance, IsPaid, RequiresApproval, RequiresSettlement)
+            VALUES (@CleanName, ISNULL(@AnnualDaysAllowance, 0), @EffectiveIsPaid, ISNULL(@RequiresApproval, 1), ISNULL(@RequiresSettlement, 0));
+
+            SET @LeaveTypeID = SCOPE_IDENTITY();
+        END
+
+        IF @TranCounter = 0 COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0 BEGIN IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION; END
+        ELSE IF XACT_STATE() <> -1 ROLLBACK TRANSACTION SP_LeaveTypeSave_Pt;
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE(), @ErrSev INT = ERROR_SEVERITY(), @ErrState INT = ERROR_STATE();
+        RAISERROR(@ErrMsg, @ErrSev, @ErrState);
+    END CATCH
+END
+GO
+
+IF OBJECT_ID('[HR].[sp_LeaveType_Delete]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_LeaveType_Delete];
+GO
+CREATE PROCEDURE [HR].[sp_LeaveType_Delete]
+    @LeaveTypeID INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    IF EXISTS (SELECT 1 FROM [HR].[EmployeeLeaves] WHERE LeaveTypeID = @LeaveTypeID)
+    BEGIN
+        RAISERROR(N'لا يمكن حذف نوع إجازة مرتبط بسجلات إجازات قائمة.', 16, 1);
+        RETURN;
+    END
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0 SAVE TRANSACTION SP_LeaveTypeDelete_Pt;
+    ELSE BEGIN TRANSACTION;
+
+    BEGIN TRY
+        DELETE FROM [HR].[LeaveTypes] WHERE LeaveTypeID = @LeaveTypeID;
+        IF @TranCounter = 0 COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0 BEGIN IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION; END
+        ELSE IF XACT_STATE() <> -1 ROLLBACK TRANSACTION SP_LeaveTypeDelete_Pt;
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE(), @ErrSev INT = ERROR_SEVERITY(), @ErrState INT = ERROR_STATE();
+        RAISERROR(@ErrMsg, @ErrSev, @ErrState);
+    END CATCH
+END
+GO
+
+-- 105.7. تحديث إجراءات جلب وحفظ إعدادات الرواتب والربط المحاسبي للإجازات ونهاية الخدمة
+IF OBJECT_ID('[HR].[sp_PayrollSettings_Get]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_PayrollSettings_Get];
+GO
+CREATE PROCEDURE [HR].[sp_PayrollSettings_Get]
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF NOT EXISTS (SELECT 1 FROM [HR].[PayrollSettings] WHERE SettingID = 1)
+    BEGIN
+        INSERT INTO [HR].[PayrollSettings] (
+            SettingID, StandardMonthlyDays, DailyWorkHours, OvertimeHourMultiplier,
+            OvertimeDayMultiplier, CalculationBasis, EnableDelayDeduction,
+            DelayGracePeriodMinutes, AbsenceDayMultiplier, Notes, UpdatedBy,
+            EnableAutoJournal, EnableLeaveAutoJournal, EnableEOSAutoJournal
+        ) VALUES (
+            1, 30, 8.0, 1.5, 1.5, 'BasicOnly', 1, 0, 1.0,
+            N'الإعدادات والضوابط الافتراضية لحساب الرواتب', N'System', 0, 0, 0
+        );
+    END
+
+    SELECT TOP 1
+        SettingID,
+        StandardMonthlyDays,
+        DailyWorkHours,
+        OvertimeHourMultiplier,
+        OvertimeDayMultiplier,
+        CalculationBasis,
+        EnableDelayDeduction,
+        DelayGracePeriodMinutes,
+        AbsenceDayMultiplier,
+        Notes,
+        UpdatedAt,
+        UpdatedBy,
+        ISNULL(EnableAutoJournal, 0) AS EnableAutoJournal,
+        BasicSalaryExpenseAccountID,
+        AllowancesExpenseAccountID,
+        OvertimeExpenseAccountID,
+        SalariesPayableAccountID,
+        EmployeeAdvancesAccountID,
+        ISNULL(EnableLeaveAutoJournal, 0) AS EnableLeaveAutoJournal,
+        LeaveAllowanceAccountID,
+        LeavePayableAccountID,
+        ISNULL(EnableEOSAutoJournal, 0) AS EnableEOSAutoJournal,
+        EOSIndemnityAccountID,
+        EOSPayableAccountID
+    FROM [HR].[PayrollSettings]
+    WHERE SettingID = 1;
+END
+GO
+
+IF OBJECT_ID('[HR].[sp_PayrollSettings_Save]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_PayrollSettings_Save];
+GO
+CREATE PROCEDURE [HR].[sp_PayrollSettings_Save]
+    @StandardMonthlyDays          INT = 30,
+    @DailyWorkHours               DECIMAL(4,2) = 8.0,
+    @OvertimeHourMultiplier       DECIMAL(4,2) = 1.5,
+    @OvertimeDayMultiplier        DECIMAL(4,2) = 1.5,
+    @CalculationBasis             NVARCHAR(50) = 'BasicOnly',
+    @EnableDelayDeduction         BIT = 1,
+    @DelayGracePeriodMinutes      INT = 0,
+    @AbsenceDayMultiplier         DECIMAL(4,2) = 1.0,
+    @Notes                        NVARCHAR(MAX) = NULL,
+    @UpdatedBy                    NVARCHAR(100) = NULL,
+    @EnableAutoJournal            BIT = 0,
+    @BasicSalaryExpenseAccountID  INT = NULL,
+    @AllowancesExpenseAccountID   INT = NULL,
+    @OvertimeExpenseAccountID     INT = NULL,
+    @SalariesPayableAccountID     INT = NULL,
+    @EmployeeAdvancesAccountID    INT = NULL,
+    @EnableLeaveAutoJournal       BIT = 0,
+    @LeaveAllowanceAccountID      INT = NULL,
+    @LeavePayableAccountID        INT = NULL,
+    @EnableEOSAutoJournal         BIT = 0,
+    @EOSIndemnityAccountID        INT = NULL,
+    @EOSPayableAccountID          INT = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0 SAVE TRANSACTION SP_PayrollSettings_Save_Pt;
+    ELSE BEGIN TRANSACTION;
+
+    BEGIN TRY
+        SET @BasicSalaryExpenseAccountID = NULLIF(@BasicSalaryExpenseAccountID, 0);
+        SET @AllowancesExpenseAccountID  = NULLIF(@AllowancesExpenseAccountID, 0);
+        SET @OvertimeExpenseAccountID    = NULLIF(@OvertimeExpenseAccountID, 0);
+        SET @SalariesPayableAccountID    = NULLIF(@SalariesPayableAccountID, 0);
+        SET @EmployeeAdvancesAccountID   = NULLIF(@EmployeeAdvancesAccountID, 0);
+        SET @LeaveAllowanceAccountID     = NULLIF(@LeaveAllowanceAccountID, 0);
+        SET @LeavePayableAccountID       = NULLIF(@LeavePayableAccountID, 0);
+        SET @EOSIndemnityAccountID       = NULLIF(@EOSIndemnityAccountID, 0);
+        SET @EOSPayableAccountID         = NULLIF(@EOSPayableAccountID, 0);
+
+        IF ISNULL(@EnableAutoJournal, 0) = 1
+        BEGIN
+            IF @BasicSalaryExpenseAccountID IS NULL
+               OR @OvertimeExpenseAccountID IS NULL
+               OR @SalariesPayableAccountID IS NULL
+               OR @EmployeeAdvancesAccountID IS NULL
+            BEGIN
+                RAISERROR(N'عند تفعيل القيد المحاسبي التلقائي للرواتب يجب تحديد حسابات: الرواتب الأساسية، الإضافية، الرواتب المستحقة، وسلف الموظفين.', 16, 1);
+            END
+        END
+
+        IF ISNULL(@EnableLeaveAutoJournal, 0) = 1
+        BEGIN
+            IF @LeaveAllowanceAccountID IS NULL
+               OR @BasicSalaryExpenseAccountID IS NULL
+               OR @OvertimeExpenseAccountID IS NULL
+               OR COALESCE(@LeavePayableAccountID, @SalariesPayableAccountID) IS NULL
+               OR @EmployeeAdvancesAccountID IS NULL
+            BEGIN
+                RAISERROR(N'عند تفعيل القيد التلقائي للإجازات المستحقة يجب تحديد حساب بدل الإجازات واستكمال حسابات الرواتب المستحقة والسلف والمصروفات.', 16, 1);
+            END
+        END
+
+        IF ISNULL(@EnableEOSAutoJournal, 0) = 1
+        BEGIN
+            IF @EOSIndemnityAccountID IS NULL
+               OR @LeaveAllowanceAccountID IS NULL
+               OR @BasicSalaryExpenseAccountID IS NULL
+               OR @OvertimeExpenseAccountID IS NULL
+               OR COALESCE(@EOSPayableAccountID, @SalariesPayableAccountID) IS NULL
+               OR @EmployeeAdvancesAccountID IS NULL
+            BEGIN
+                RAISERROR(N'عند تفعيل القيد التلقائي لنهاية الخدمة يجب تحديد حساب مكافأة نهاية الخدمة وحساب بدل الإجازات واستكمال حسابات الرواتب والمستحقات والسلف.', 16, 1);
+            END
+        END
+
+        IF (@BasicSalaryExpenseAccountID IS NOT NULL AND NOT EXISTS (SELECT 1 FROM [Accounting].[ChartOfAccounts] WHERE AccountID = @BasicSalaryExpenseAccountID))
+           OR (@AllowancesExpenseAccountID IS NOT NULL AND NOT EXISTS (SELECT 1 FROM [Accounting].[ChartOfAccounts] WHERE AccountID = @AllowancesExpenseAccountID))
+           OR (@OvertimeExpenseAccountID IS NOT NULL AND NOT EXISTS (SELECT 1 FROM [Accounting].[ChartOfAccounts] WHERE AccountID = @OvertimeExpenseAccountID))
+           OR (@SalariesPayableAccountID IS NOT NULL AND NOT EXISTS (SELECT 1 FROM [Accounting].[ChartOfAccounts] WHERE AccountID = @SalariesPayableAccountID))
+           OR (@EmployeeAdvancesAccountID IS NOT NULL AND NOT EXISTS (SELECT 1 FROM [Accounting].[ChartOfAccounts] WHERE AccountID = @EmployeeAdvancesAccountID))
+           OR (@LeaveAllowanceAccountID IS NOT NULL AND NOT EXISTS (SELECT 1 FROM [Accounting].[ChartOfAccounts] WHERE AccountID = @LeaveAllowanceAccountID))
+           OR (@LeavePayableAccountID IS NOT NULL AND NOT EXISTS (SELECT 1 FROM [Accounting].[ChartOfAccounts] WHERE AccountID = @LeavePayableAccountID))
+           OR (@EOSIndemnityAccountID IS NOT NULL AND NOT EXISTS (SELECT 1 FROM [Accounting].[ChartOfAccounts] WHERE AccountID = @EOSIndemnityAccountID))
+           OR (@EOSPayableAccountID IS NOT NULL AND NOT EXISTS (SELECT 1 FROM [Accounting].[ChartOfAccounts] WHERE AccountID = @EOSPayableAccountID))
+        BEGIN
+            RAISERROR(N'أحد الحسابات المحاسبية المحددة في الإعدادات غير موجود في دليل الحسابات.', 16, 1);
+        END
+
+        IF EXISTS (SELECT 1 FROM [HR].[PayrollSettings] WHERE SettingID = 1)
+        BEGIN
+            UPDATE [HR].[PayrollSettings]
+            SET StandardMonthlyDays         = @StandardMonthlyDays,
+                DailyWorkHours              = @DailyWorkHours,
+                OvertimeHourMultiplier      = @OvertimeHourMultiplier,
+                OvertimeDayMultiplier       = @OvertimeDayMultiplier,
+                CalculationBasis            = @CalculationBasis,
+                EnableDelayDeduction        = @EnableDelayDeduction,
+                DelayGracePeriodMinutes     = @DelayGracePeriodMinutes,
+                AbsenceDayMultiplier        = @AbsenceDayMultiplier,
+                Notes                       = @Notes,
+                UpdatedAt                   = GETDATE(),
+                UpdatedBy                   = @UpdatedBy,
+                EnableAutoJournal           = ISNULL(@EnableAutoJournal, 0),
+                BasicSalaryExpenseAccountID = @BasicSalaryExpenseAccountID,
+                AllowancesExpenseAccountID  = @AllowancesExpenseAccountID,
+                OvertimeExpenseAccountID    = @OvertimeExpenseAccountID,
+                SalariesPayableAccountID    = @SalariesPayableAccountID,
+                EmployeeAdvancesAccountID   = @EmployeeAdvancesAccountID,
+                EnableLeaveAutoJournal      = ISNULL(@EnableLeaveAutoJournal, 0),
+                LeaveAllowanceAccountID     = @LeaveAllowanceAccountID,
+                LeavePayableAccountID       = @LeavePayableAccountID,
+                EnableEOSAutoJournal        = ISNULL(@EnableEOSAutoJournal, 0),
+                EOSIndemnityAccountID       = @EOSIndemnityAccountID,
+                EOSPayableAccountID         = @EOSPayableAccountID
+            WHERE SettingID = 1;
+        END
+        ELSE
+        BEGIN
+            INSERT INTO [HR].[PayrollSettings] (
+                SettingID, StandardMonthlyDays, DailyWorkHours, OvertimeHourMultiplier,
+                OvertimeDayMultiplier, CalculationBasis, EnableDelayDeduction,
+                DelayGracePeriodMinutes, AbsenceDayMultiplier, Notes, UpdatedAt, UpdatedBy,
+                EnableAutoJournal, BasicSalaryExpenseAccountID, AllowancesExpenseAccountID,
+                OvertimeExpenseAccountID, SalariesPayableAccountID, EmployeeAdvancesAccountID,
+                EnableLeaveAutoJournal, LeaveAllowanceAccountID, LeavePayableAccountID,
+                EnableEOSAutoJournal, EOSIndemnityAccountID, EOSPayableAccountID
+            ) VALUES (
+                1, @StandardMonthlyDays, @DailyWorkHours, @OvertimeHourMultiplier,
+                @OvertimeDayMultiplier, @CalculationBasis, @EnableDelayDeduction,
+                @DelayGracePeriodMinutes, @AbsenceDayMultiplier, @Notes, GETDATE(), @UpdatedBy,
+                ISNULL(@EnableAutoJournal, 0), @BasicSalaryExpenseAccountID, @AllowancesExpenseAccountID,
+                @OvertimeExpenseAccountID, @SalariesPayableAccountID, @EmployeeAdvancesAccountID,
+                ISNULL(@EnableLeaveAutoJournal, 0), @LeaveAllowanceAccountID, @LeavePayableAccountID,
+                ISNULL(@EnableEOSAutoJournal, 0), @EOSIndemnityAccountID, @EOSPayableAccountID
+            );
+        END
+
+        IF @TranCounter = 0 COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @TranCounter = 0 BEGIN IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION; END
+        ELSE IF XACT_STATE() <> -1 ROLLBACK TRANSACTION SP_PayrollSettings_Save_Pt;
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE(), @ErrSev INT = ERROR_SEVERITY(), @ErrState INT = ERROR_STATE();
+        RAISERROR(@ErrMsg, @ErrSev, @ErrState);
+    END CATCH
+END
+GO
+
+-- 105.8. تحديث حساب رصيد الإجازات السنوية المستحقة (عدم خصم الإجازات الطارئة/بدون راتب من الرصيد السنوي)
+IF OBJECT_ID('[HR].[sp_Leave_GetBalance]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_Leave_GetBalance];
+GO
+CREATE PROCEDURE [HR].[sp_Leave_GetBalance]
+    @EmployeeID INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @HireDate DATE;
+    SELECT @HireDate = HireDate FROM [HR].[Employees] WHERE EmployeeID = @EmployeeID;
+
+    DECLARE @TotalServiceDays INT = CASE WHEN @HireDate IS NULL THEN 0 ELSE DATEDIFF(DAY, @HireDate, CAST(GETDATE() AS DATE)) END;
+    IF @TotalServiceDays < 0 SET @TotalServiceDays = 0;
+
+    DECLARE @AccruedDays DECIMAL(8,2) = (@TotalServiceDays / 365.25) * 30.0;
+    DECLARE @UsedDays INT = 0;
+
+    SELECT @UsedDays = ISNULL(SUM(
+        CAST(ROUND(
+            CASE WHEN ISNULL(l.RequiresSettlement, 0) = 1 AND ISNULL(l.SettlementPaidLeaveDays, 0) > 0
+                 THEN l.SettlementPaidLeaveDays
+                 ELSE l.DaysCount
+            END, 0) AS INT)
+    ), 0)
+    FROM [HR].[EmployeeLeaves] l
+    INNER JOIN [HR].[LeaveTypes] t ON t.LeaveTypeID = l.LeaveTypeID
+    WHERE l.EmployeeID = @EmployeeID
+      AND l.Status IN (N'Approved', N'Completed')
+      AND (ISNULL(l.RequiresSettlement, 0) = 1 OR ISNULL(t.RequiresSettlement, 0) = 1 OR t.TypeName LIKE N'%سنوية%');
+
+    SELECT
+        @EmployeeID AS EmployeeID,
+        @HireDate AS HireDate,
+        @TotalServiceDays AS TotalServiceDays,
+        ROUND(@AccruedDays, 1) AS AccruedDays,
+        @UsedDays AS UsedDays,
+        ROUND(@AccruedDays - @UsedDays, 1) AS RemainingBalance;
+END
+GO
+
+-- 105.9. Sub-SP مشترك لحساب مستحقات فترة العمل حتى تاريخ معين من الحضور وضوابط الرواتب (DRY)
+IF OBJECT_ID('[HR].[sp_HR_ComputePeriodPayContext_Sub]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_HR_ComputePeriodPayContext_Sub];
+GO
+CREATE PROCEDURE [HR].[sp_HR_ComputePeriodPayContext_Sub]
+    @EmployeeID             INT,
+    @PeriodStart            DATE,
+    @PeriodEnd              DATE,
+    @StandardMonthlyDays    DECIMAL(5,2)  OUTPUT,
+    @DailyWorkHours         DECIMAL(5,2)  OUTPUT,
+    @OvertimeHourMult       DECIMAL(5,2)  OUTPUT,
+    @OvertimeDayMult        DECIMAL(5,2)  OUTPUT,
+    @AbsenceDayMult         DECIMAL(5,2)  OUTPUT,
+    @CalculationBasis       NVARCHAR(50)  OUTPUT,
+    @BasicSalary            DECIMAL(18,3) OUTPUT,
+    @Allowances             DECIMAL(18,3) OUTPUT,
+    @GrossWorkDays          DECIMAL(5,2)  OUTPUT,
+    @AbsenceDays            DECIMAL(5,2)  OUTPUT,
+    @AbsenceAmount          DECIMAL(18,3) OUTPUT,
+    @OvertimeHours          DECIMAL(5,2)  OUTPUT,
+    @OvertimeAmount         DECIMAL(18,3) OUTPUT,
+    @DelayDeductions        DECIMAL(18,3) OUTPUT,
+    @WorkedBasicAmount      DECIMAL(18,3) OUTPUT,
+    @WorkedAllowancesAmount DECIMAL(18,3) OUTPUT,
+    @DayRate                DECIMAL(18,6) OUTPUT,
+    @HourRate               DECIMAL(18,6) OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @EnableDelay BIT = 1, @DelayGrace INT = 0, @HireDate DATE = NULL;
+    SET @StandardMonthlyDays = 30.0;
+    SET @DailyWorkHours = 8.0;
+    SET @OvertimeHourMult = 1.5;
+    SET @OvertimeDayMult = 1.5;
+    SET @AbsenceDayMult = 1.0;
+    SET @CalculationBasis = N'BasicOnly';
+
+    SELECT TOP 1
+        @StandardMonthlyDays = CAST(ISNULL(StandardMonthlyDays, 30) AS DECIMAL(5,2)),
+        @DailyWorkHours      = ISNULL(DailyWorkHours, 8.0),
+        @OvertimeHourMult    = ISNULL(OvertimeHourMultiplier, 1.5),
+        @OvertimeDayMult     = ISNULL(OvertimeDayMultiplier, 1.5),
+        @CalculationBasis    = ISNULL(CalculationBasis, N'BasicOnly'),
+        @EnableDelay         = ISNULL(EnableDelayDeduction, 1),
+        @DelayGrace          = ISNULL(DelayGracePeriodMinutes, 0),
+        @AbsenceDayMult      = ISNULL(AbsenceDayMultiplier, 1.0)
+    FROM [HR].[PayrollSettings] WHERE SettingID = 1;
+
+    IF @StandardMonthlyDays <= 0 SET @StandardMonthlyDays = 30.0;
+    IF @DailyWorkHours <= 0 SET @DailyWorkHours = 8.0;
+    IF @OvertimeHourMult <= 0 SET @OvertimeHourMult = 1.5;
+    IF @OvertimeDayMult <= 0 SET @OvertimeDayMult = 1.5;
+    IF @AbsenceDayMult <= 0 SET @AbsenceDayMult = 1.0;
+
+    DECLARE @MonthlyWorkHours DECIMAL(7,2) = @StandardMonthlyDays * @DailyWorkHours;
+
+    SELECT
+        @BasicSalary = ISNULL(BasicSalary, 0),
+        @Allowances  = ISNULL(HousingAllowance, 0) + ISNULL(TransportAllowance, 0) + ISNULL(OtherAllowances, 0),
+        @HireDate    = HireDate
+    FROM [HR].[Employees]
+    WHERE EmployeeID = @EmployeeID;
+
+    SET @BasicSalary = ISNULL(@BasicSalary, 0);
+    SET @Allowances  = ISNULL(@Allowances, 0);
+
+    DECLARE @BaseSalary DECIMAL(18,3) = CASE
+        WHEN @CalculationBasis IN (N'GrossTotal', N'BasicAndAllowances') THEN (@BasicSalary + @Allowances)
+        ELSE @BasicSalary
+    END;
+
+    SET @DayRate  = @BaseSalary / @StandardMonthlyDays;
+    SET @HourRate = @BaseSalary / @MonthlyWorkHours;
+
+    DECLARE @EffectiveStart DATE = @PeriodStart;
+    IF @HireDate IS NOT NULL AND @HireDate > @EffectiveStart
+        SET @EffectiveStart = @HireDate;
+
+    IF @PeriodEnd IS NULL OR @EffectiveStart IS NULL OR @PeriodEnd < @EffectiveStart
+    BEGIN
+        SET @GrossWorkDays          = 0;
+        SET @AbsenceDays            = 0;
+        SET @AbsenceAmount          = 0;
+        SET @OvertimeHours          = 0;
+        SET @OvertimeAmount         = 0;
+        SET @DelayDeductions        = 0;
+        SET @WorkedBasicAmount      = 0;
+        SET @WorkedAllowancesAmount = 0;
+        RETURN;
+    END
+
+    DECLARE @CalDays INT = DATEDIFF(DAY, @EffectiveStart, @PeriodEnd) + 1;
+    SET @GrossWorkDays = CASE WHEN @CalDays > @StandardMonthlyDays THEN @StandardMonthlyDays ELSE CAST(@CalDays AS DECIMAL(5,2)) END;
+
+    DECLARE @TotOtDays DECIMAL(5,2) = 0, @TotDelayMin INT = 0, @TotAbsDedDays DECIMAL(5,2) = 0, @CountAbsDays INT = 0;
+    SELECT
+        @OvertimeHours = ISNULL(SUM(OvertimeHours), 0),
+        @TotOtDays     = ISNULL(SUM(OvertimeDays), 0),
+        @TotDelayMin   = ISNULL(SUM(DelayMinutes), 0),
+        @TotAbsDedDays = ISNULL(SUM(AbsenceDeductionDays), 0),
+        @CountAbsDays  = ISNULL(SUM(CASE WHEN Status = N'Absent' THEN 1 ELSE 0 END), 0)
+    FROM [HR].[Attendance]
+    WHERE EmployeeID = @EmployeeID
+      AND AttendanceDate >= @EffectiveStart
+      AND AttendanceDate <= @PeriodEnd;
+
+    SET @AbsenceDays = CASE WHEN @TotAbsDedDays > 0 THEN @TotAbsDedDays ELSE CAST(@CountAbsDays AS DECIMAL(5,2)) END;
+    IF @AbsenceDays > @GrossWorkDays SET @AbsenceDays = @GrossWorkDays;
+
+    SET @WorkedBasicAmount      = ROUND((@BasicSalary / @StandardMonthlyDays) * @GrossWorkDays, 3);
+    SET @WorkedAllowancesAmount = ROUND((@Allowances / @StandardMonthlyDays) * @GrossWorkDays, 3);
+    SET @OvertimeAmount         = ROUND((@OvertimeHours * @HourRate * @OvertimeHourMult) + (@TotOtDays * @DayRate * @OvertimeDayMult), 3);
+    SET @AbsenceAmount          = ROUND(@AbsenceDays * @DayRate * @AbsenceDayMult, 3);
+    SET @DelayDeductions        = CASE
+        WHEN @EnableDelay = 1 AND @TotDelayMin > @DelayGrace
+        THEN ROUND(((CAST(@TotDelayMin - @DelayGrace AS DECIMAL(10,2))) / 60.0) * @HourRate, 3)
+        ELSE 0.0
+    END;
+END
+GO
+
+-- 105.10. حساب سياق تصفية الإجازة المستحقة قبل الحفظ ([HR].[sp_Leave_CalculateSettlementContext])
+IF OBJECT_ID('[HR].[sp_Leave_CalculateSettlementContext]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_Leave_CalculateSettlementContext];
+GO
+CREATE PROCEDURE [HR].[sp_Leave_CalculateSettlementContext]
+    @EmployeeID  INT,
+    @LeaveTypeID INT,
+    @StartDate   DATE,
+    @EndDate     DATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @RequiresSettlement BIT = 0, @IsPaid BIT = 1;
+    SELECT @RequiresSettlement = ISNULL(RequiresSettlement, 0), @IsPaid = ISNULL(IsPaid, 1)
+    FROM [HR].[LeaveTypes]
+    WHERE LeaveTypeID = @LeaveTypeID;
+
+    DECLARE @PeriodStart DATE = DATEFROMPARTS(YEAR(@StartDate), MONTH(@StartDate), 1);
+    DECLARE @PeriodEnd   DATE = DATEADD(DAY, -1, @StartDate);
+
+    DECLARE @StdDays DECIMAL(5,2), @DailyHrs DECIMAL(5,2), @OtHMult DECIMAL(5,2), @OtDMult DECIMAL(5,2), @AbsMult DECIMAL(5,2),
+            @Basis NVARCHAR(50), @Basic DECIMAL(18,3), @Allow DECIMAL(18,3),
+            @GrossWorkDays DECIMAL(5,2), @AbsDays DECIMAL(5,2), @AbsAmt DECIMAL(18,3),
+            @OtHrs DECIMAL(5,2), @OtAmt DECIMAL(18,3), @DelayAmt DECIMAL(18,3),
+            @WorkedBasic DECIMAL(18,3), @WorkedAllow DECIMAL(18,3),
+            @DayRate DECIMAL(18,6), @HourRate DECIMAL(18,6);
+
+    EXEC [HR].[sp_HR_ComputePeriodPayContext_Sub]
+         @EmployeeID             = @EmployeeID,
+         @PeriodStart            = @PeriodStart,
+         @PeriodEnd              = @PeriodEnd,
+         @StandardMonthlyDays    = @StdDays OUTPUT,
+         @DailyWorkHours         = @DailyHrs OUTPUT,
+         @OvertimeHourMult       = @OtHMult OUTPUT,
+         @OvertimeDayMult        = @OtDMult OUTPUT,
+         @AbsenceDayMult         = @AbsMult OUTPUT,
+         @CalculationBasis       = @Basis OUTPUT,
+         @BasicSalary            = @Basic OUTPUT,
+         @Allowances             = @Allow OUTPUT,
+         @GrossWorkDays          = @GrossWorkDays OUTPUT,
+         @AbsenceDays            = @AbsDays OUTPUT,
+         @AbsenceAmount          = @AbsAmt OUTPUT,
+         @OvertimeHours          = @OtHrs OUTPUT,
+         @OvertimeAmount         = @OtAmt OUTPUT,
+         @DelayDeductions        = @DelayAmt OUTPUT,
+         @WorkedBasicAmount      = @WorkedBasic OUTPUT,
+         @WorkedAllowancesAmount = @WorkedAllow OUTPUT,
+         @DayRate                = @DayRate OUTPUT,
+         @HourRate               = @HourRate OUTPUT;
+
+    -- حساب الرصيد السنوي المتاح
+    DECLARE @HireDate DATE;
+    SELECT @HireDate = HireDate FROM [HR].[Employees] WHERE EmployeeID = @EmployeeID;
+    DECLARE @ServiceDays INT = CASE WHEN @HireDate IS NULL THEN 0 ELSE DATEDIFF(DAY, @HireDate, CAST(GETDATE() AS DATE)) END;
+    IF @ServiceDays < 0 SET @ServiceDays = 0;
+    DECLARE @Accrued DECIMAL(8,2) = (@ServiceDays / 365.25) * 30.0;
+    DECLARE @Used INT = ISNULL((
+        SELECT SUM(CAST(ROUND(CASE WHEN ISNULL(l.RequiresSettlement, 0) = 1 AND ISNULL(l.SettlementPaidLeaveDays, 0) > 0 THEN l.SettlementPaidLeaveDays ELSE l.DaysCount END, 0) AS INT))
+        FROM [HR].[EmployeeLeaves] l
+        INNER JOIN [HR].[LeaveTypes] t ON t.LeaveTypeID = l.LeaveTypeID
+        WHERE l.EmployeeID = @EmployeeID
+          AND l.Status IN (N'Approved', N'Completed')
+          AND (ISNULL(l.RequiresSettlement, 0) = 1 OR ISNULL(t.RequiresSettlement, 0) = 1 OR t.TypeName LIKE N'%سنوية%')
+    ), 0);
+
+    DECLARE @RemainingBalance DECIMAL(6,2) = ROUND(@Accrued - @Used, 1);
+    DECLARE @RequestedDays INT = CASE WHEN @EndDate >= @StartDate THEN DATEDIFF(DAY, @StartDate, @EndDate) + 1 ELSE 0 END;
+    DECLARE @PaidLeaveDays DECIMAL(5,2) = 0;
+    IF @RequiresSettlement = 1
+    BEGIN
+        DECLARE @Avail DECIMAL(6,2) = CASE WHEN @RemainingBalance > 0 THEN @RemainingBalance ELSE 0 END;
+        SET @PaidLeaveDays = CASE WHEN CAST(@RequestedDays AS DECIMAL(6,2)) <= @Avail THEN CAST(@RequestedDays AS DECIMAL(5,2)) ELSE CAST(@Avail AS DECIMAL(5,2)) END;
+    END
+
+    DECLARE @LeaveAllowanceAmt DECIMAL(18,3) = ROUND(@DayRate * @PaidLeaveDays, 3);
+    DECLARE @NetAmount DECIMAL(18,3) = ROUND((@WorkedBasic + @WorkedAllow + @OtAmt + @LeaveAllowanceAmt) - (@AbsAmt + @DelayAmt), 3);
+
+    SELECT
+        @RequiresSettlement AS RequiresSettlement,
+        @IsPaid AS IsPaid,
+        CAST(@StdDays AS INT) AS StandardMonthlyDays,
+        @DailyHrs AS DailyWorkHours,
+        @OtHMult AS OvertimeHourMultiplier,
+        @AbsMult AS AbsenceDayMultiplier,
+        @Basis AS CalculationBasis,
+        CAST(ROUND(@DayRate, 3) AS DECIMAL(18,3)) AS DayRate,
+        CAST(ROUND(@HourRate, 3) AS DECIMAL(18,3)) AS HourRate,
+        @Basic AS BasicSalary,
+        @Allow AS Allowances,
+        @GrossWorkDays AS GrossWorkDays,
+        @AbsDays AS AbsenceDays,
+        @AbsAmt AS AbsenceAmount,
+        @OtHrs AS OvertimeHours,
+        @OtAmt AS OvertimeAmount,
+        @DelayAmt AS DelayDeductions,
+        @WorkedBasic AS WorkedBasicAmount,
+        @WorkedAllow AS WorkedAllowancesAmount,
+        @RemainingBalance AS RemainingBalanceDays,
+        @PaidLeaveDays AS PaidLeaveDays,
+        @LeaveAllowanceAmt AS LeaveAllowanceAmount,
+        @NetAmount AS NetSettlementAmount;
+END
+GO
+
+-- 105.11. حساب سياق الشهر الأخير عند تصفية نهاية الخدمة ([HR].[sp_EndOfService_CalculateSettlementContext])
+IF OBJECT_ID('[HR].[sp_EndOfService_CalculateSettlementContext]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_EndOfService_CalculateSettlementContext];
+GO
+CREATE PROCEDURE [HR].[sp_EndOfService_CalculateSettlementContext]
+    @EmployeeID INT,
+    @EndDate    DATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @PeriodStart DATE = DATEFROMPARTS(YEAR(@EndDate), MONTH(@EndDate), 1);
+
+    DECLARE @StdDays DECIMAL(5,2), @DailyHrs DECIMAL(5,2), @OtHMult DECIMAL(5,2), @OtDMult DECIMAL(5,2), @AbsMult DECIMAL(5,2),
+            @Basis NVARCHAR(50), @Basic DECIMAL(18,3), @Allow DECIMAL(18,3),
+            @GrossWorkDays DECIMAL(5,2), @AbsDays DECIMAL(5,2), @AbsAmt DECIMAL(18,3),
+            @OtHrs DECIMAL(5,2), @OtAmt DECIMAL(18,3), @DelayAmt DECIMAL(18,3),
+            @WorkedBasic DECIMAL(18,3), @WorkedAllow DECIMAL(18,3),
+            @DayRate DECIMAL(18,6), @HourRate DECIMAL(18,6);
+
+    EXEC [HR].[sp_HR_ComputePeriodPayContext_Sub]
+         @EmployeeID             = @EmployeeID,
+         @PeriodStart            = @PeriodStart,
+         @PeriodEnd              = @EndDate,
+         @StandardMonthlyDays    = @StdDays OUTPUT,
+         @DailyWorkHours         = @DailyHrs OUTPUT,
+         @OvertimeHourMult       = @OtHMult OUTPUT,
+         @OvertimeDayMult        = @OtDMult OUTPUT,
+         @AbsenceDayMult         = @AbsMult OUTPUT,
+         @CalculationBasis       = @Basis OUTPUT,
+         @BasicSalary            = @Basic OUTPUT,
+         @Allowances             = @Allow OUTPUT,
+         @GrossWorkDays          = @GrossWorkDays OUTPUT,
+         @AbsenceDays            = @AbsDays OUTPUT,
+         @AbsenceAmount          = @AbsAmt OUTPUT,
+         @OvertimeHours          = @OtHrs OUTPUT,
+         @OvertimeAmount         = @OtAmt OUTPUT,
+         @DelayDeductions        = @DelayAmt OUTPUT,
+         @WorkedBasicAmount      = @WorkedBasic OUTPUT,
+         @WorkedAllowancesAmount = @WorkedAllow OUTPUT,
+         @DayRate                = @DayRate OUTPUT,
+         @HourRate               = @HourRate OUTPUT;
+
+    DECLARE @LastMonthNet DECIMAL(18,3) = ROUND((@WorkedBasic + @WorkedAllow + @OtAmt) - (@AbsAmt + @DelayAmt), 3);
+
+    SELECT
+        CAST(@StdDays AS INT) AS StandardMonthlyDays,
+        @DailyHrs AS DailyWorkHours,
+        @OtHMult AS OvertimeHourMultiplier,
+        @AbsMult AS AbsenceDayMultiplier,
+        @Basis AS CalculationBasis,
+        CAST(ROUND(@DayRate, 3) AS DECIMAL(18,3)) AS DayRate,
+        CAST(ROUND(@HourRate, 3) AS DECIMAL(18,3)) AS HourRate,
+        @Basic AS BasicSalary,
+        @Allow AS Allowances,
+        @GrossWorkDays AS GrossWorkDays,
+        @AbsDays AS AbsenceDays,
+        @AbsAmt AS AbsenceAmount,
+        @OtHrs AS OvertimeHours,
+        @OtAmt AS OvertimeAmount,
+        @DelayAmt AS DelayDeductions,
+        @WorkedBasic AS WorkedBasicAmount,
+        @WorkedAllow AS WorkedAllowancesAmount,
+        @LastMonthNet AS LastMonthNetSalary;
+END
+GO
+
+-- 105.12. تحديث إجراءات جلب وحفظ الإجازات لدعم التصفية المالية الكاملة القابلة للتعديل
+IF OBJECT_ID('[HR].[sp_Leave_GetAll]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_Leave_GetAll];
+GO
+CREATE PROCEDURE [HR].[sp_Leave_GetAll]
+    @PageNumber INT = 1,
+    @PageSize   INT = 10,
+    @EmployeeID INT = NULL,
+    @Status     NVARCHAR(50) = NULL,
+    @SearchText NVARCHAR(150) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF ISNULL(@PageNumber, 0) < 1 SET @PageNumber = 1;
+    IF ISNULL(@PageSize, 0) < 1 SET @PageSize = 10;
+
+    DECLARE @Offset INT = (@PageNumber - 1) * @PageSize;
+    DECLARE @CleanStatus NVARCHAR(50) = LTRIM(RTRIM(ISNULL(@Status, N'')));
+    DECLARE @CleanSearch NVARCHAR(150) = LTRIM(RTRIM(ISNULL(@SearchText, N'')));
+
+    SELECT COUNT(1) AS TotalCount
+    FROM [HR].[EmployeeLeaves] l
+    INNER JOIN [HR].[Employees] e ON l.EmployeeID = e.EmployeeID
+    INNER JOIN [HR].[LeaveTypes] t ON l.LeaveTypeID = t.LeaveTypeID
+    WHERE (@EmployeeID IS NULL OR @EmployeeID <= 0 OR l.EmployeeID = @EmployeeID)
+      AND (
+          @CleanStatus IN (N'', N'ALL')
+          OR (@CleanStatus = N'Draft' AND l.Status IN (N'Draft', N'Pending'))
+          OR l.Status = @CleanStatus
+      )
+      AND (
+          @CleanSearch = N''
+          OR e.FullName LIKE N'%' + @CleanSearch + N'%'
+          OR ISNULL(e.EmployeeCode, N'') LIKE N'%' + @CleanSearch + N'%'
+          OR ISNULL(e.Department, N'') LIKE N'%' + @CleanSearch + N'%'
+          OR t.TypeName LIKE N'%' + @CleanSearch + N'%'
+          OR ISNULL(l.UserName, N'') LIKE N'%' + @CleanSearch + N'%'
+          OR ISNULL(l.ApprovedBy, N'') LIKE N'%' + @CleanSearch + N'%'
+          OR CAST(l.LeaveID AS NVARCHAR(20)) LIKE N'%' + @CleanSearch + N'%'
+      );
+
+    SELECT
+        l.LeaveID,
+        l.EmployeeID,
+        l.LeaveTypeID,
+        l.StartDate,
+        l.EndDate,
+        l.DaysCount,
+        l.Reason,
+        CASE WHEN l.Status = N'Pending' THEN N'Draft' ELSE l.Status END AS Status,
+        l.ExpectedReturnDate,
+        l.ActualReturnDate,
+        l.ResumptionDate,
+        l.DelayDays,
+        l.ResumptionNotes,
+        l.ApprovedBy,
+        l.CreatedAt,
+        l.UserID,
+        COALESCE(NULLIF(l.UserName, N''), NULLIF(l.ApprovedBy, N''), N'System') AS UserName,
+        l.DeviceName,
+        l.ApprovedAt,
+        l.UpdatedAt,
+        e.EmployeeCode,
+        e.FullName AS EmployeeName,
+        e.Department,
+        t.TypeName AS LeaveTypeName,
+        CAST(CASE WHEN ISNULL(l.RequiresSettlement, 0) = 1 OR ISNULL(t.RequiresSettlement, 0) = 1 THEN 1 ELSE 0 END AS BIT) AS RequiresSettlement,
+        t.IsPaid,
+        l.SettlementBasicSalary,
+        l.SettlementAllowances,
+        l.SettlementGrossWorkDays,
+        l.SettlementAbsenceDays,
+        l.SettlementAbsenceAmount,
+        l.SettlementOvertimeHours,
+        l.SettlementOvertimeAmount,
+        l.SettlementDelayDeductions,
+        l.SettlementWorkedBasicAmount,
+        l.SettlementWorkedAllowancesAmount,
+        l.SettlementAdvancesDeductions,
+        l.SettlementLeaveBalanceDays,
+        l.SettlementPaidLeaveDays,
+        l.SettlementLeaveAllowanceAmount,
+        l.SettlementNetAmount,
+        l.JournalID
+    FROM [HR].[EmployeeLeaves] l
+    INNER JOIN [HR].[Employees] e ON l.EmployeeID = e.EmployeeID
+    INNER JOIN [HR].[LeaveTypes] t ON l.LeaveTypeID = t.LeaveTypeID
+    WHERE (@EmployeeID IS NULL OR @EmployeeID <= 0 OR l.EmployeeID = @EmployeeID)
+      AND (
+          @CleanStatus IN (N'', N'ALL')
+          OR (@CleanStatus = N'Draft' AND l.Status IN (N'Draft', N'Pending'))
+          OR l.Status = @CleanStatus
+      )
+      AND (
+          @CleanSearch = N''
+          OR e.FullName LIKE N'%' + @CleanSearch + N'%'
+          OR ISNULL(e.EmployeeCode, N'') LIKE N'%' + @CleanSearch + N'%'
+          OR ISNULL(e.Department, N'') LIKE N'%' + @CleanSearch + N'%'
+          OR t.TypeName LIKE N'%' + @CleanSearch + N'%'
+          OR ISNULL(l.UserName, N'') LIKE N'%' + @CleanSearch + N'%'
+          OR ISNULL(l.ApprovedBy, N'') LIKE N'%' + @CleanSearch + N'%'
+          OR CAST(l.LeaveID AS NVARCHAR(20)) LIKE N'%' + @CleanSearch + N'%'
+      )
+    ORDER BY l.LeaveID DESC
+    OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY;
+END
+GO
+
+IF OBJECT_ID('[HR].[sp_Leave_SaveDraft_Sub]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_Leave_SaveDraft_Sub];
+GO
+CREATE PROCEDURE [HR].[sp_Leave_SaveDraft_Sub]
+    @LeaveID                          INT OUTPUT,
+    @EmployeeID                       INT,
+    @LeaveTypeID                      INT,
+    @StartDate                        DATE,
+    @EndDate                          DATE,
+    @DaysCount                        INT,
+    @Reason                           NVARCHAR(MAX) = NULL,
+    @ExpectedReturnDate               DATE,
+    @UserID                           INT = NULL,
+    @UserName                         NVARCHAR(150) = NULL,
+    @DeviceName                       NVARCHAR(120) = NULL,
+    @RequiresSettlement               BIT = NULL,
+    @SettlementBasicSalary            DECIMAL(18,3) = 0,
+    @SettlementAllowances             DECIMAL(18,3) = 0,
+    @SettlementGrossWorkDays          DECIMAL(5,2) = 0,
+    @SettlementAbsenceDays            DECIMAL(5,2) = 0,
+    @SettlementAbsenceAmount          DECIMAL(18,3) = 0,
+    @SettlementOvertimeHours          DECIMAL(5,2) = 0,
+    @SettlementOvertimeAmount         DECIMAL(18,3) = 0,
+    @SettlementDelayDeductions        DECIMAL(18,3) = 0,
+    @SettlementWorkedBasicAmount      DECIMAL(18,3) = 0,
+    @SettlementWorkedAllowancesAmount DECIMAL(18,3) = 0,
+    @SettlementAdvancesDeductions     DECIMAL(18,3) = 0,
+    @SettlementLeaveBalanceDays       DECIMAL(5,2) = 0,
+    @SettlementPaidLeaveDays          DECIMAL(5,2) = 0,
+    @SettlementLeaveAllowanceAmount   DECIMAL(18,3) = 0,
+    @SettlementNetAmount              DECIMAL(18,3) = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    EXEC [HR].[sp_Leave_ValidateDraft_Sub]
+         @LeaveID     = @LeaveID,
+         @EmployeeID  = @EmployeeID,
+         @LeaveTypeID = @LeaveTypeID,
+         @StartDate   = @StartDate,
+         @EndDate     = @EndDate;
+
+    DECLARE @EffectiveDays INT = CASE WHEN ISNULL(@DaysCount, 0) <= 0 THEN DATEDIFF(DAY, @StartDate, @EndDate) + 1 ELSE @DaysCount END;
+    DECLARE @EffectiveExpected DATE = ISNULL(@ExpectedReturnDate, DATEADD(DAY, 1, @EndDate));
+    DECLARE @TypeSettle BIT = ISNULL((SELECT ISNULL(RequiresSettlement, 0) FROM [HR].[LeaveTypes] WHERE LeaveTypeID = @LeaveTypeID), 0);
+    DECLARE @EffectiveSettle BIT = COALESCE(@RequiresSettlement, @TypeSettle);
+
+    IF ISNULL(@LeaveID, 0) > 0 AND EXISTS (SELECT 1 FROM [HR].[EmployeeLeaves] WHERE LeaveID = @LeaveID)
+    BEGIN
+        UPDATE [HR].[EmployeeLeaves]
+        SET EmployeeID                       = @EmployeeID,
+            LeaveTypeID                      = @LeaveTypeID,
+            StartDate                        = @StartDate,
+            EndDate                          = @EndDate,
+            DaysCount                        = @EffectiveDays,
+            Reason                           = @Reason,
+            Status                           = N'Draft',
+            ExpectedReturnDate               = @EffectiveExpected,
+            UserID                           = COALESCE(@UserID, UserID),
+            UserName                         = COALESCE(NULLIF(@UserName, N''), UserName),
+            DeviceName                       = COALESCE(NULLIF(@DeviceName, N''), DeviceName),
+            RequiresSettlement               = @EffectiveSettle,
+            SettlementBasicSalary            = ISNULL(@SettlementBasicSalary, 0),
+            SettlementAllowances             = ISNULL(@SettlementAllowances, 0),
+            SettlementGrossWorkDays          = ISNULL(@SettlementGrossWorkDays, 0),
+            SettlementAbsenceDays            = ISNULL(@SettlementAbsenceDays, 0),
+            SettlementAbsenceAmount          = ISNULL(@SettlementAbsenceAmount, 0),
+            SettlementOvertimeHours          = ISNULL(@SettlementOvertimeHours, 0),
+            SettlementOvertimeAmount         = ISNULL(@SettlementOvertimeAmount, 0),
+            SettlementDelayDeductions        = ISNULL(@SettlementDelayDeductions, 0),
+            SettlementWorkedBasicAmount      = ISNULL(@SettlementWorkedBasicAmount, 0),
+            SettlementWorkedAllowancesAmount = ISNULL(@SettlementWorkedAllowancesAmount, 0),
+            SettlementAdvancesDeductions     = ISNULL(@SettlementAdvancesDeductions, 0),
+            SettlementLeaveBalanceDays       = ISNULL(@SettlementLeaveBalanceDays, 0),
+            SettlementPaidLeaveDays          = ISNULL(@SettlementPaidLeaveDays, 0),
+            SettlementLeaveAllowanceAmount   = ISNULL(@SettlementLeaveAllowanceAmount, 0),
+            SettlementNetAmount              = ISNULL(@SettlementNetAmount, 0),
+            UpdatedAt                        = GETDATE()
+        WHERE LeaveID = @LeaveID;
+    END
+    ELSE
+    BEGIN
+        INSERT INTO [HR].[EmployeeLeaves]
+        (
+            EmployeeID, LeaveTypeID, StartDate, EndDate, DaysCount, Reason,
+            Status, ExpectedReturnDate, ApprovedBy, CreatedAt,
+            UserID, UserName, DeviceName,
+            RequiresSettlement, SettlementBasicSalary, SettlementAllowances,
+            SettlementGrossWorkDays, SettlementAbsenceDays, SettlementAbsenceAmount,
+            SettlementOvertimeHours, SettlementOvertimeAmount, SettlementDelayDeductions,
+            SettlementWorkedBasicAmount, SettlementWorkedAllowancesAmount, SettlementAdvancesDeductions,
+            SettlementLeaveBalanceDays, SettlementPaidLeaveDays, SettlementLeaveAllowanceAmount,
+            SettlementNetAmount
+        )
+        VALUES
+        (
+            @EmployeeID, @LeaveTypeID, @StartDate, @EndDate, @EffectiveDays, @Reason,
+            N'Draft', @EffectiveExpected, NULL, GETDATE(),
+            @UserID, @UserName, @DeviceName,
+            @EffectiveSettle, ISNULL(@SettlementBasicSalary, 0), ISNULL(@SettlementAllowances, 0),
+            ISNULL(@SettlementGrossWorkDays, 0), ISNULL(@SettlementAbsenceDays, 0), ISNULL(@SettlementAbsenceAmount, 0),
+            ISNULL(@SettlementOvertimeHours, 0), ISNULL(@SettlementOvertimeAmount, 0), ISNULL(@SettlementDelayDeductions, 0),
+            ISNULL(@SettlementWorkedBasicAmount, 0), ISNULL(@SettlementWorkedAllowancesAmount, 0), ISNULL(@SettlementAdvancesDeductions, 0),
+            ISNULL(@SettlementLeaveBalanceDays, 0), ISNULL(@SettlementPaidLeaveDays, 0), ISNULL(@SettlementLeaveAllowanceAmount, 0),
+            ISNULL(@SettlementNetAmount, 0)
+        );
+
+        SET @LeaveID = SCOPE_IDENTITY();
+    END
+END
+GO
+
+IF OBJECT_ID('[HR].[sp_Leave_Save]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_Leave_Save];
+GO
+CREATE PROCEDURE [HR].[sp_Leave_Save]
+    @LeaveID                          INT OUTPUT,
+    @EmployeeID                       INT,
+    @LeaveTypeID                      INT,
+    @StartDate                        DATE,
+    @EndDate                          DATE,
+    @DaysCount                        INT,
+    @Reason                           NVARCHAR(MAX) = NULL,
+    @Status                           NVARCHAR(50) = N'Draft',
+    @ExpectedReturnDate               DATE,
+    @ApprovedBy                       NVARCHAR(100) = NULL,
+    @UserID                           INT = NULL,
+    @UserName                         NVARCHAR(150) = NULL,
+    @DeviceName                       NVARCHAR(120) = NULL,
+    @RequiresSettlement               BIT = NULL,
+    @SettlementBasicSalary            DECIMAL(18,3) = 0,
+    @SettlementAllowances             DECIMAL(18,3) = 0,
+    @SettlementGrossWorkDays          DECIMAL(5,2) = 0,
+    @SettlementAbsenceDays            DECIMAL(5,2) = 0,
+    @SettlementAbsenceAmount          DECIMAL(18,3) = 0,
+    @SettlementOvertimeHours          DECIMAL(5,2) = 0,
+    @SettlementOvertimeAmount         DECIMAL(18,3) = 0,
+    @SettlementDelayDeductions        DECIMAL(18,3) = 0,
+    @SettlementWorkedBasicAmount      DECIMAL(18,3) = 0,
+    @SettlementWorkedAllowancesAmount DECIMAL(18,3) = 0,
+    @SettlementAdvancesDeductions     DECIMAL(18,3) = 0,
+    @SettlementLeaveBalanceDays       DECIMAL(5,2) = 0,
+    @SettlementPaidLeaveDays          DECIMAL(5,2) = 0,
+    @SettlementLeaveAllowanceAmount   DECIMAL(18,3) = 0,
+    @SettlementNetAmount              DECIMAL(18,3) = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @OwnTran BIT = 0;
+    DECLARE @EffectiveUser NVARCHAR(150) = COALESCE(NULLIF(LTRIM(RTRIM(ISNULL(@UserName, N''))), N''), NULLIF(LTRIM(RTRIM(ISNULL(@ApprovedBy, N''))), N''));
+
+    BEGIN TRY
+        IF @@TRANCOUNT = 0 BEGIN BEGIN TRANSACTION; SET @OwnTran = 1; END
+        ELSE SAVE TRANSACTION SP_LeaveSave_Savepoint;
+
+        EXEC [HR].[sp_Leave_SaveDraft_Sub]
+             @LeaveID                          = @LeaveID OUTPUT,
+             @EmployeeID                       = @EmployeeID,
+             @LeaveTypeID                      = @LeaveTypeID,
+             @StartDate                        = @StartDate,
+             @EndDate                          = @EndDate,
+             @DaysCount                        = @DaysCount,
+             @Reason                           = @Reason,
+             @ExpectedReturnDate               = @ExpectedReturnDate,
+             @UserID                           = @UserID,
+             @UserName                         = @EffectiveUser,
+             @DeviceName                       = @DeviceName,
+             @RequiresSettlement               = @RequiresSettlement,
+             @SettlementBasicSalary            = @SettlementBasicSalary,
+             @SettlementAllowances             = @SettlementAllowances,
+             @SettlementGrossWorkDays          = @SettlementGrossWorkDays,
+             @SettlementAbsenceDays            = @SettlementAbsenceDays,
+             @SettlementAbsenceAmount          = @SettlementAbsenceAmount,
+             @SettlementOvertimeHours          = @SettlementOvertimeHours,
+             @SettlementOvertimeAmount         = @SettlementOvertimeAmount,
+             @SettlementDelayDeductions        = @SettlementDelayDeductions,
+             @SettlementWorkedBasicAmount      = @SettlementWorkedBasicAmount,
+             @SettlementWorkedAllowancesAmount = @SettlementWorkedAllowancesAmount,
+             @SettlementAdvancesDeductions     = @SettlementAdvancesDeductions,
+             @SettlementLeaveBalanceDays       = @SettlementLeaveBalanceDays,
+             @SettlementPaidLeaveDays          = @SettlementPaidLeaveDays,
+             @SettlementLeaveAllowanceAmount   = @SettlementLeaveAllowanceAmount,
+             @SettlementNetAmount              = @SettlementNetAmount;
+
+        IF @OwnTran = 1 COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @OwnTran = 1 AND @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        ELSE IF @OwnTran = 0 AND XACT_STATE() = 1 ROLLBACK TRANSACTION SP_LeaveSave_Savepoint;
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        RAISERROR(@ErrMsg, 16, 1);
+    END CATCH
+END
+GO
+
+-- 105.13. Sub-SP القيد المحاسبي التلقائي عند اعتماد الإجازة المستحقة (مع اسم وكود الموظف في بيان كل حساب)
+IF OBJECT_ID('[HR].[sp_Leave_OnApprove_PostJournals_Sub]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_Leave_OnApprove_PostJournals_Sub];
+GO
+CREATE PROCEDURE [HR].[sp_Leave_OnApprove_PostJournals_Sub]
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF OBJECT_ID('tempdb..#TrgLeaveStateChanges') IS NULL
+        THROW 50511, N'الجدول المرحلي #TrgLeaveStateChanges غير مهيأ.', 1;
+
+    DECLARE @EnableLeaveAutoJournal BIT = 0,
+            @BasicAccID             INT = NULL,
+            @AllowAccID             INT = NULL,
+            @OvertimeAccID          INT = NULL,
+            @PayableAccID           INT = NULL,
+            @AdvancesAccID          INT = NULL,
+            @LeaveAllowanceAccID    INT = NULL,
+            @LeavePayableAccID      INT = NULL;
+
+    SELECT TOP 1
+        @EnableLeaveAutoJournal = ISNULL(EnableLeaveAutoJournal, 0),
+        @BasicAccID             = NULLIF(BasicSalaryExpenseAccountID, 0),
+        @AllowAccID             = NULLIF(AllowancesExpenseAccountID, 0),
+        @OvertimeAccID          = NULLIF(OvertimeExpenseAccountID, 0),
+        @PayableAccID           = NULLIF(SalariesPayableAccountID, 0),
+        @AdvancesAccID          = NULLIF(EmployeeAdvancesAccountID, 0),
+        @LeaveAllowanceAccID    = NULLIF(LeaveAllowanceAccountID, 0),
+        @LeavePayableAccID      = NULLIF(LeavePayableAccountID, 0)
+    FROM [HR].[PayrollSettings] WHERE SettingID = 1;
+
+    IF @EnableLeaveAutoJournal = 0 RETURN;
+
+    IF NOT EXISTS (
+        SELECT 1
+        FROM #TrgLeaveStateChanges chg
+        INNER JOIN [HR].[EmployeeLeaves] l ON l.LeaveID = chg.LeaveID
+        WHERE chg.NewStatus = N'Approved'
+          AND ISNULL(chg.OldStatus, N'Draft') <> N'Approved'
+          AND ISNULL(l.RequiresSettlement, 0) = 1
+    )
+        RETURN;
+
+    DECLARE @EffectiveAllowAccID INT = ISNULL(@AllowAccID, @BasicAccID);
+    DECLARE @EffectivePayableAccID INT = COALESCE(@LeavePayableAccID, @PayableAccID);
+
+    IF @LeaveAllowanceAccID IS NULL OR @BasicAccID IS NULL OR @OvertimeAccID IS NULL OR @EffectivePayableAccID IS NULL OR @AdvancesAccID IS NULL
+    BEGIN
+        RAISERROR(N'القيد التلقائي للإجازات مفعّل، لكن الحسابات المحاسبية المطلوبة (بدل الإجازات / الرواتب الأساسية / الإضافي / المستحقات / السلف) غير مكتملة في الإعدادات.', 16, 1);
+        RETURN;
+    END
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0 SAVE TRANSACTION Sub_LeavePostJournal_Pt;
+    ELSE BEGIN TRANSACTION;
+
+    BEGIN TRY
+        DECLARE @LeaveID INT;
+        DECLARE curLeave CURSOR LOCAL FAST_FORWARD FOR
+            SELECT chg.LeaveID
+            FROM #TrgLeaveStateChanges chg
+            INNER JOIN [HR].[EmployeeLeaves] l ON l.LeaveID = chg.LeaveID
+            WHERE chg.NewStatus = N'Approved'
+              AND ISNULL(chg.OldStatus, N'Draft') <> N'Approved'
+              AND ISNULL(l.RequiresSettlement, 0) = 1;
+
+        OPEN curLeave;
+        FETCH NEXT FROM curLeave INTO @LeaveID;
+
+        WHILE @@FETCH_STATUS = 0
+        BEGIN
+            DELETE FROM [Accounting].[JournalEntries]
+            WHERE ReferenceType = N'LeaveSettlement' AND ReferenceID = @LeaveID;
+
+            DECLARE @WorkedBasic DECIMAL(18,3), @WorkedAllow DECIMAL(18,3), @OtAmt DECIMAL(18,3),
+                    @AbsAmt DECIMAL(18,3), @DelayAmt DECIMAL(18,3), @AdvAmt DECIMAL(18,3),
+                    @LeaveAmt DECIMAL(18,3), @NetAmt DECIMAL(18,3),
+                    @EmpLabel NVARCHAR(200), @EntryDate DATETIME, @UserID INT;
+
+            SELECT
+                @WorkedBasic = ISNULL(l.SettlementWorkedBasicAmount, 0),
+                @WorkedAllow = ISNULL(l.SettlementWorkedAllowancesAmount, 0),
+                @OtAmt       = ISNULL(l.SettlementOvertimeAmount, 0),
+                @AbsAmt      = ISNULL(l.SettlementAbsenceAmount, 0),
+                @DelayAmt    = ISNULL(l.SettlementDelayDeductions, 0),
+                @AdvAmt      = ISNULL(l.SettlementAdvancesDeductions, 0),
+                @LeaveAmt    = ISNULL(l.SettlementLeaveAllowanceAmount, 0),
+                @NetAmt      = ISNULL(l.SettlementNetAmount, 0),
+                @EmpLabel    = ISNULL(e.FullName, N'موظف') + CASE WHEN ISNULL(e.EmployeeCode, N'') <> N'' THEN N' (' + e.EmployeeCode + N')' ELSE N'' END,
+                @EntryDate   = CAST(l.StartDate AS DATETIME),
+                @UserID      = COALESCE(l.UserID, (SELECT TOP 1 UserID FROM [Security].[Users] WHERE Username = l.ApprovedBy OR FullName = l.ApprovedBy))
+            FROM [HR].[EmployeeLeaves] l
+            INNER JOIN [HR].[Employees] e ON e.EmployeeID = l.EmployeeID
+            WHERE l.LeaveID = @LeaveID;
+
+            DECLARE @TotalDebit  DECIMAL(18,3) = @WorkedBasic + @WorkedAllow + @OtAmt + @LeaveAmt;
+            DECLARE @TotalCredit DECIMAL(18,3) = @NetAmt + (@AbsAmt + @DelayAmt) + @AdvAmt;
+
+            IF ABS(@TotalDebit - @TotalCredit) > 0.005
+            BEGIN
+                DECLARE @BalErrMsg NVARCHAR(500) = N'تعذر ترحيل قيد تصفية الإجازة لعدم توازن المدين (' + CAST(@TotalDebit AS NVARCHAR(30)) + N') مع الدائن (' + CAST(@TotalCredit AS NVARCHAR(30)) + N') للموظف: ' + @EmpLabel + N'.';
+                RAISERROR(@BalErrMsg, 16, 1);
+            END
+
+            IF @TotalDebit > 0
+            BEGIN
+                DECLARE @EntryNo INT = NEXT VALUE FOR [Accounting].[seq_EntryNo];
+                DECLARE @Prefix NVARCHAR(160) = N'تصفية إجازة #' + CAST(@LeaveID AS NVARCHAR(10)) + N' - ' + @EmpLabel;
+
+                IF @WorkedBasic > 0
+                    INSERT INTO [Accounting].[JournalEntries] (EntryNo, EntryDate, ReferenceType, ReferenceID, AccountID, DebitAmount, CreditAmount, Description, UserID)
+                    VALUES (@EntryNo, @EntryDate, N'LeaveSettlement', @LeaveID, @BasicAccID, @WorkedBasic, 0, LEFT(@Prefix + N' - راتب أساسي مستحق', 255), @UserID);
+
+                IF @WorkedAllow > 0
+                    INSERT INTO [Accounting].[JournalEntries] (EntryNo, EntryDate, ReferenceType, ReferenceID, AccountID, DebitAmount, CreditAmount, Description, UserID)
+                    VALUES (@EntryNo, @EntryDate, N'LeaveSettlement', @LeaveID, @EffectiveAllowAccID, @WorkedAllow, 0, LEFT(@Prefix + N' - بدلات مستحقة', 255), @UserID);
+
+                IF @OtAmt > 0
+                    INSERT INTO [Accounting].[JournalEntries] (EntryNo, EntryDate, ReferenceType, ReferenceID, AccountID, DebitAmount, CreditAmount, Description, UserID)
+                    VALUES (@EntryNo, @EntryDate, N'LeaveSettlement', @LeaveID, @OvertimeAccID, @OtAmt, 0, LEFT(@Prefix + N' - راتب إضافي', 255), @UserID);
+
+                IF @LeaveAmt > 0
+                    INSERT INTO [Accounting].[JournalEntries] (EntryNo, EntryDate, ReferenceType, ReferenceID, AccountID, DebitAmount, CreditAmount, Description, UserID)
+                    VALUES (@EntryNo, @EntryDate, N'LeaveSettlement', @LeaveID, @LeaveAllowanceAccID, @LeaveAmt, 0, LEFT(@Prefix + N' - بدل الإجازة المستحقة', 255), @UserID);
+
+                IF @NetAmt > 0
+                    INSERT INTO [Accounting].[JournalEntries] (EntryNo, EntryDate, ReferenceType, ReferenceID, AccountID, DebitAmount, CreditAmount, Description, UserID)
+                    VALUES (@EntryNo, @EntryDate, N'LeaveSettlement', @LeaveID, @EffectivePayableAccID, 0, @NetAmt, LEFT(@Prefix + N' - صافي المستحقات للرواتب المستحقة', 255), @UserID);
+
+                IF (@AbsAmt + @DelayAmt) > 0
+                    INSERT INTO [Accounting].[JournalEntries] (EntryNo, EntryDate, ReferenceType, ReferenceID, AccountID, DebitAmount, CreditAmount, Description, UserID)
+                    VALUES (@EntryNo, @EntryDate, N'LeaveSettlement', @LeaveID, @BasicAccID, 0, (@AbsAmt + @DelayAmt), LEFT(@Prefix + N' - خصم غياب وتأخير', 255), @UserID);
+
+                IF @AdvAmt > 0
+                    INSERT INTO [Accounting].[JournalEntries] (EntryNo, EntryDate, ReferenceType, ReferenceID, AccountID, DebitAmount, CreditAmount, Description, UserID)
+                    VALUES (@EntryNo, @EntryDate, N'LeaveSettlement', @LeaveID, @AdvancesAccID, 0, @AdvAmt, LEFT(N'سلفة موظف: ' + @EmpLabel + N' - تصفية إجازة #' + CAST(@LeaveID AS NVARCHAR(10)), 255), @UserID);
+
+                UPDATE [HR].[EmployeeLeaves] SET JournalID = @EntryNo WHERE LeaveID = @LeaveID;
+            END
+
+            FETCH NEXT FROM curLeave INTO @LeaveID;
+        END
+
+        CLOSE curLeave;
+        DEALLOCATE curLeave;
+
+        IF @TranCounter = 0 COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF CURSOR_STATUS('local', 'curLeave') >= 0 BEGIN CLOSE curLeave; DEALLOCATE curLeave; END
+        IF @TranCounter = 0 BEGIN IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION; END
+        ELSE IF XACT_STATE() <> -1 ROLLBACK TRANSACTION Sub_LeavePostJournal_Pt;
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE(), @ErrSev INT = ERROR_SEVERITY(), @ErrState INT = ERROR_STATE();
+        RAISERROR(@ErrMsg, @ErrSev, @ErrState);
+    END CATCH
+END
+GO
+
+-- تحديث Trigger الإجازات لتفويض القيد التلقائي مع السماح بتحديث JournalID الداخلي فقط
+IF OBJECT_ID('[HR].[trg_EmployeeLeaves_StatusChange]', 'TR') IS NOT NULL
+    DROP TRIGGER [HR].[trg_EmployeeLeaves_StatusChange];
+GO
+CREATE TRIGGER [HR].[trg_EmployeeLeaves_StatusChange]
+ON [HR].[EmployeeLeaves]
+AFTER INSERT, UPDATE, DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF EXISTS (SELECT 1 FROM deleted) AND NOT EXISTS (SELECT 1 FROM inserted)
+    BEGIN
+        IF EXISTS (SELECT 1 FROM deleted WHERE ISNULL(Status, N'Draft') IN (N'Approved', N'Completed'))
+        BEGIN
+            RAISERROR(N'لا يمكن حذف إجازة تم اعتمادها أو تسجيل مباشرتها نهائياً.', 16, 1);
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+            RETURN;
+        END
+        RETURN;
+    END
+
+    IF EXISTS (SELECT 1 FROM deleted) AND EXISTS (SELECT 1 FROM inserted)
+    BEGIN
+        IF EXISTS (SELECT 1 FROM deleted WHERE Status = N'Completed')
+        BEGIN
+            RAISERROR(N'تمت مباشرة العمل وإغلاق هذه الإجازة نهائياً ولا يمكن تعديلها.', 16, 1);
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+            RETURN;
+        END
+
+        IF EXISTS (
+            SELECT 1
+            FROM inserted i
+            INNER JOIN deleted d ON d.LeaveID = i.LeaveID
+            WHERE d.Status = N'Approved'
+              AND NOT (
+                  i.Status = N'Approved'
+                  AND i.EmployeeID = d.EmployeeID
+                  AND i.LeaveTypeID = d.LeaveTypeID
+                  AND i.StartDate = d.StartDate
+                  AND i.EndDate = d.EndDate
+                  AND i.DaysCount = d.DaysCount
+                  AND i.ExpectedReturnDate = d.ExpectedReturnDate
+                  AND i.SettlementNetAmount = d.SettlementNetAmount
+                  AND ISNULL(i.JournalID, 0) <> ISNULL(d.JournalID, 0)
+              )
+              AND (
+                  i.Status <> N'Completed'
+                  OR i.EmployeeID <> d.EmployeeID
+                  OR i.LeaveTypeID <> d.LeaveTypeID
+                  OR i.StartDate <> d.StartDate
+                  OR i.EndDate <> d.EndDate
+                  OR i.DaysCount <> d.DaysCount
+                  OR i.ExpectedReturnDate <> d.ExpectedReturnDate
+                  OR ISNULL(i.Reason, N'') <> ISNULL(d.Reason, N'')
+                  OR i.SettlementNetAmount <> d.SettlementNetAmount
+              )
+        )
+        BEGIN
+            RAISERROR(N'تم اعتماد هذه الإجازة نهائياً ولا يمكن تعديل بياناتها أو التراجع عن الاعتماد (يُسمح فقط بتسجيل مباشرة العمل).', 16, 1);
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+            RETURN;
+        END
+    END
+
+    IF EXISTS (
+        SELECT 1
+        FROM inserted i
+        LEFT JOIN deleted d ON d.LeaveID = i.LeaveID
+        WHERE (i.Status = N'Approved' AND (d.LeaveID IS NULL OR ISNULL(d.Status, N'Draft') <> N'Approved'))
+           OR (i.Status = N'Completed' AND (d.LeaveID IS NULL OR ISNULL(d.Status, N'Draft') <> N'Completed'))
+    )
+    BEGIN
+        IF OBJECT_ID('tempdb..#TrgLeaveStateChanges') IS NOT NULL DROP TABLE #TrgLeaveStateChanges;
+
+        CREATE TABLE #TrgLeaveStateChanges (
+            LeaveID        INT NOT NULL,
+            EmployeeID     INT NOT NULL,
+            OldStatus      NVARCHAR(50) NULL,
+            NewStatus      NVARCHAR(50) NOT NULL,
+            StartDate      DATE NOT NULL,
+            EndDate        DATE NOT NULL,
+            ResumptionDate DATE NULL
+        );
+
+        INSERT INTO #TrgLeaveStateChanges (LeaveID, EmployeeID, OldStatus, NewStatus, StartDate, EndDate, ResumptionDate)
+        SELECT i.LeaveID, i.EmployeeID, d.Status, i.Status, i.StartDate, i.EndDate, i.ResumptionDate
+        FROM inserted i
+        LEFT JOIN deleted d ON d.LeaveID = i.LeaveID
+        WHERE (i.Status = N'Approved' AND (d.LeaveID IS NULL OR ISNULL(d.Status, N'Draft') <> N'Approved'))
+           OR (i.Status = N'Completed' AND (d.LeaveID IS NULL OR ISNULL(d.Status, N'Draft') <> N'Completed'));
+
+        EXEC [HR].[sp_Leave_OnStatusChange_ApplyEmployee_Sub];
+        EXEC [HR].[sp_Leave_OnApprove_PostJournals_Sub];
+
+        IF OBJECT_ID('tempdb..#TrgLeaveStateChanges') IS NOT NULL DROP TABLE #TrgLeaveStateChanges;
+    END
+END
+GO
+
+-- 105.14. تحديث إجراءات نهاية الخدمة لدعم مستحقات الشهر الأخير والقيد المحاسبي التلقائي
+IF OBJECT_ID('[HR].[sp_EndOfService_SaveDraft_Sub]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_EndOfService_SaveDraft_Sub];
+GO
+CREATE PROCEDURE [HR].[sp_EndOfService_SaveDraft_Sub]
+    @SettlementID               INT OUTPUT,
+    @EmployeeID                 INT,
+    @HireDate                   DATE,
+    @EndDate                    DATE,
+    @ServiceYears               INT,
+    @ServiceMonths              INT,
+    @ServiceDays                INT,
+    @DepartureReason            NVARCHAR(50),
+    @LastBasicSalary            DECIMAL(18, 3),
+    @LastAllowances             DECIMAL(18, 3),
+    @IndemnityAmount            DECIMAL(18, 3),
+    @UnpaidLeaveBalanceDays     DECIMAL(5, 2),
+    @UnpaidLeaveCompensation    DECIMAL(18, 3),
+    @OtherEntitlements          DECIMAL(18, 3),
+    @DeductionsLoans            DECIMAL(18, 3),
+    @NetSettlementAmount        DECIMAL(18, 3),
+    @Notes                      NVARCHAR(MAX) = NULL,
+    @UserID                     INT = NULL,
+    @UserName                   NVARCHAR(150) = NULL,
+    @DeviceName                 NVARCHAR(120) = NULL,
+    @LastMonthGrossDays         DECIMAL(5, 2) = 0,
+    @LastMonthAbsenceDays       DECIMAL(5, 2) = 0,
+    @LastMonthAbsenceAmount     DECIMAL(18, 3) = 0,
+    @LastMonthOvertimeHours     DECIMAL(5, 2) = 0,
+    @LastMonthOvertimeAmount    DECIMAL(18, 3) = 0,
+    @LastMonthDelayDeductions   DECIMAL(18, 3) = 0,
+    @LastMonthBasicAmount       DECIMAL(18, 3) = 0,
+    @LastMonthAllowancesAmount  DECIMAL(18, 3) = 0,
+    @LastMonthNetSalary         DECIMAL(18, 3) = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    EXEC [HR].[sp_EndOfService_ValidateDraft_Sub]
+         @SettlementID = @SettlementID,
+         @EmployeeID   = @EmployeeID,
+         @HireDate     = @HireDate,
+         @EndDate      = @EndDate;
+
+    DECLARE @CleanUser NVARCHAR(150) = NULLIF(LTRIM(RTRIM(ISNULL(@UserName, N''))), N'');
+    DECLARE @CleanDevice NVARCHAR(120) = NULLIF(LTRIM(RTRIM(ISNULL(@DeviceName, N''))), N'');
+
+    IF ISNULL(@SettlementID, 0) > 0
+    BEGIN
+        UPDATE [HR].[EndOfServiceSettlements]
+        SET EmployeeID                = @EmployeeID,
+            HireDate                  = @HireDate,
+            EndDate                   = @EndDate,
+            ServiceYears              = @ServiceYears,
+            ServiceMonths             = @ServiceMonths,
+            ServiceDays               = @ServiceDays,
+            DepartureReason           = @DepartureReason,
+            LastBasicSalary           = @LastBasicSalary,
+            LastAllowances            = @LastAllowances,
+            IndemnityAmount           = @IndemnityAmount,
+            UnpaidLeaveBalanceDays    = @UnpaidLeaveBalanceDays,
+            UnpaidLeaveCompensation   = @UnpaidLeaveCompensation,
+            OtherEntitlements         = @OtherEntitlements,
+            DeductionsLoans           = @DeductionsLoans,
+            NetSettlementAmount       = @NetSettlementAmount,
+            Status                    = N'Draft',
+            Notes                     = @Notes,
+            UserID                    = COALESCE(@UserID, UserID),
+            UserName                  = COALESCE(@CleanUser, UserName),
+            DeviceName                = COALESCE(@CleanDevice, DeviceName),
+            LastMonthGrossDays        = ISNULL(@LastMonthGrossDays, 0),
+            LastMonthAbsenceDays      = ISNULL(@LastMonthAbsenceDays, 0),
+            LastMonthAbsenceAmount    = ISNULL(@LastMonthAbsenceAmount, 0),
+            LastMonthOvertimeHours    = ISNULL(@LastMonthOvertimeHours, 0),
+            LastMonthOvertimeAmount   = ISNULL(@LastMonthOvertimeAmount, 0),
+            LastMonthDelayDeductions  = ISNULL(@LastMonthDelayDeductions, 0),
+            LastMonthBasicAmount      = ISNULL(@LastMonthBasicAmount, 0),
+            LastMonthAllowancesAmount = ISNULL(@LastMonthAllowancesAmount, 0),
+            LastMonthNetSalary        = ISNULL(@LastMonthNetSalary, 0),
+            UpdatedAt                 = GETDATE()
+        WHERE SettlementID = @SettlementID;
+    END
+    ELSE
+    BEGIN
+        INSERT INTO [HR].[EndOfServiceSettlements]
+        (
+            EmployeeID, HireDate, EndDate, ServiceYears, ServiceMonths, ServiceDays,
+            DepartureReason, LastBasicSalary, LastAllowances, IndemnityAmount,
+            UnpaidLeaveBalanceDays, UnpaidLeaveCompensation, OtherEntitlements,
+            DeductionsLoans, NetSettlementAmount, Status, Notes, ApprovedBy,
+            UserID, UserName, DeviceName, CreatedAt, UpdatedAt,
+            LastMonthGrossDays, LastMonthAbsenceDays, LastMonthAbsenceAmount,
+            LastMonthOvertimeHours, LastMonthOvertimeAmount, LastMonthDelayDeductions,
+            LastMonthBasicAmount, LastMonthAllowancesAmount, LastMonthNetSalary
+        )
+        VALUES
+        (
+            @EmployeeID, @HireDate, @EndDate, @ServiceYears, @ServiceMonths, @ServiceDays,
+            @DepartureReason, @LastBasicSalary, @LastAllowances, @IndemnityAmount,
+            @UnpaidLeaveBalanceDays, @UnpaidLeaveCompensation, @OtherEntitlements,
+            @DeductionsLoans, @NetSettlementAmount, N'Draft', @Notes, NULL,
+            @UserID, @CleanUser, @CleanDevice, GETDATE(), GETDATE(),
+            ISNULL(@LastMonthGrossDays, 0), ISNULL(@LastMonthAbsenceDays, 0), ISNULL(@LastMonthAbsenceAmount, 0),
+            ISNULL(@LastMonthOvertimeHours, 0), ISNULL(@LastMonthOvertimeAmount, 0), ISNULL(@LastMonthDelayDeductions, 0),
+            ISNULL(@LastMonthBasicAmount, 0), ISNULL(@LastMonthAllowancesAmount, 0), ISNULL(@LastMonthNetSalary, 0)
+        );
+
+        SET @SettlementID = SCOPE_IDENTITY();
+    END
+END
+GO
+
+IF OBJECT_ID('[HR].[sp_EndOfService_Save]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_EndOfService_Save];
+GO
+CREATE PROCEDURE [HR].[sp_EndOfService_Save]
+    @SettlementID               INT OUTPUT,
+    @EmployeeID                 INT,
+    @HireDate                   DATE,
+    @EndDate                    DATE,
+    @ServiceYears               INT,
+    @ServiceMonths              INT,
+    @ServiceDays                INT,
+    @DepartureReason            NVARCHAR(50),
+    @LastBasicSalary            DECIMAL(18, 3),
+    @LastAllowances             DECIMAL(18, 3),
+    @IndemnityAmount            DECIMAL(18, 3),
+    @UnpaidLeaveBalanceDays     DECIMAL(5, 2),
+    @UnpaidLeaveCompensation    DECIMAL(18, 3),
+    @OtherEntitlements          DECIMAL(18, 3),
+    @DeductionsLoans            DECIMAL(18, 3),
+    @NetSettlementAmount        DECIMAL(18, 3),
+    @Status                     NVARCHAR(50) = N'Draft',
+    @Notes                      NVARCHAR(MAX) = NULL,
+    @ApprovedBy                 NVARCHAR(100) = NULL,
+    @UserID                     INT = NULL,
+    @UserName                   NVARCHAR(150) = NULL,
+    @DeviceName                 NVARCHAR(120) = NULL,
+    @LastMonthGrossDays         DECIMAL(5, 2) = 0,
+    @LastMonthAbsenceDays       DECIMAL(5, 2) = 0,
+    @LastMonthAbsenceAmount     DECIMAL(18, 3) = 0,
+    @LastMonthOvertimeHours     DECIMAL(5, 2) = 0,
+    @LastMonthOvertimeAmount    DECIMAL(18, 3) = 0,
+    @LastMonthDelayDeductions   DECIMAL(18, 3) = 0,
+    @LastMonthBasicAmount       DECIMAL(18, 3) = 0,
+    @LastMonthAllowancesAmount  DECIMAL(18, 3) = 0,
+    @LastMonthNetSalary         DECIMAL(18, 3) = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @OwnTran BIT = 0;
+    DECLARE @EffectiveUser NVARCHAR(150) = COALESCE(NULLIF(LTRIM(RTRIM(ISNULL(@UserName, N''))), N''), NULLIF(LTRIM(RTRIM(ISNULL(@ApprovedBy, N''))), N''));
+
+    BEGIN TRY
+        IF @@TRANCOUNT = 0 BEGIN BEGIN TRANSACTION; SET @OwnTran = 1; END
+        ELSE SAVE TRANSACTION SP_EosSave_Savepoint;
+
+        EXEC [HR].[sp_EndOfService_SaveDraft_Sub]
+             @SettlementID              = @SettlementID OUTPUT,
+             @EmployeeID                = @EmployeeID,
+             @HireDate                  = @HireDate,
+             @EndDate                   = @EndDate,
+             @ServiceYears              = @ServiceYears,
+             @ServiceMonths             = @ServiceMonths,
+             @ServiceDays               = @ServiceDays,
+             @DepartureReason           = @DepartureReason,
+             @LastBasicSalary           = @LastBasicSalary,
+             @LastAllowances            = @LastAllowances,
+             @IndemnityAmount           = @IndemnityAmount,
+             @UnpaidLeaveBalanceDays    = @UnpaidLeaveBalanceDays,
+             @UnpaidLeaveCompensation   = @UnpaidLeaveCompensation,
+             @OtherEntitlements         = @OtherEntitlements,
+             @DeductionsLoans           = @DeductionsLoans,
+             @NetSettlementAmount       = @NetSettlementAmount,
+             @Notes                     = @Notes,
+             @UserID                    = @UserID,
+             @UserName                  = @EffectiveUser,
+             @DeviceName                = @DeviceName,
+             @LastMonthGrossDays        = @LastMonthGrossDays,
+             @LastMonthAbsenceDays      = @LastMonthAbsenceDays,
+             @LastMonthAbsenceAmount    = @LastMonthAbsenceAmount,
+             @LastMonthOvertimeHours    = @LastMonthOvertimeHours,
+             @LastMonthOvertimeAmount   = @LastMonthOvertimeAmount,
+             @LastMonthDelayDeductions  = @LastMonthDelayDeductions,
+             @LastMonthBasicAmount      = @LastMonthBasicAmount,
+             @LastMonthAllowancesAmount = @LastMonthAllowancesAmount,
+             @LastMonthNetSalary        = @LastMonthNetSalary;
+
+        IF @OwnTran = 1 COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @OwnTran = 1 AND @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        ELSE IF @OwnTran = 0 AND XACT_STATE() = 1 ROLLBACK TRANSACTION SP_EosSave_Savepoint;
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE();
+        RAISERROR(@ErrMsg, 16, 1);
+    END CATCH
+END
+GO
+
+-- Sub-SP القيد المحاسبي التلقائي لنهاية الخدمة (مع اسم وكود الموظف في بيان كل حساب)
+IF OBJECT_ID('[HR].[sp_EndOfService_OnApprove_PostJournals_Sub]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_EndOfService_OnApprove_PostJournals_Sub];
+GO
+CREATE PROCEDURE [HR].[sp_EndOfService_OnApprove_PostJournals_Sub]
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF OBJECT_ID('tempdb..#TrgEosApproved') IS NULL
+        THROW 50512, N'الجدول المرحلي #TrgEosApproved غير مهيأ.', 1;
+
+    DECLARE @EnableEOSAutoJournal BIT = 0,
+            @BasicAccID           INT = NULL,
+            @AllowAccID           INT = NULL,
+            @OvertimeAccID        INT = NULL,
+            @PayableAccID         INT = NULL,
+            @AdvancesAccID        INT = NULL,
+            @LeaveAllowanceAccID  INT = NULL,
+            @EOSIndemnityAccID    INT = NULL,
+            @EOSPayableAccID      INT = NULL;
+
+    SELECT TOP 1
+        @EnableEOSAutoJournal = ISNULL(EnableEOSAutoJournal, 0),
+        @BasicAccID           = NULLIF(BasicSalaryExpenseAccountID, 0),
+        @AllowAccID           = NULLIF(AllowancesExpenseAccountID, 0),
+        @OvertimeAccID        = NULLIF(OvertimeExpenseAccountID, 0),
+        @PayableAccID         = NULLIF(SalariesPayableAccountID, 0),
+        @AdvancesAccID        = NULLIF(EmployeeAdvancesAccountID, 0),
+        @LeaveAllowanceAccID  = NULLIF(LeaveAllowanceAccountID, 0),
+        @EOSIndemnityAccID    = NULLIF(EOSIndemnityAccountID, 0),
+        @EOSPayableAccID      = NULLIF(EOSPayableAccountID, 0)
+    FROM [HR].[PayrollSettings] WHERE SettingID = 1;
+
+    IF @EnableEOSAutoJournal = 0 RETURN;
+
+    DECLARE @EffectiveAllowAccID INT = ISNULL(@AllowAccID, @BasicAccID);
+    DECLARE @EffectivePayableAccID INT = COALESCE(@EOSPayableAccID, @PayableAccID);
+
+    IF @EOSIndemnityAccID IS NULL OR @LeaveAllowanceAccID IS NULL OR @BasicAccID IS NULL OR @OvertimeAccID IS NULL OR @EffectivePayableAccID IS NULL OR @AdvancesAccID IS NULL
+    BEGIN
+        RAISERROR(N'القيد التلقائي لنهاية الخدمة مفعّل، لكن الحسابات المحاسبية المطلوبة (نهاية الخدمة / بدل الإجازات / الرواتب الأساسية / الإضافي / المستحقات / السلف) غير مكتملة في الإعدادات.', 16, 1);
+        RETURN;
+    END
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0 SAVE TRANSACTION Sub_EosPostJournal_Pt;
+    ELSE BEGIN TRANSACTION;
+
+    BEGIN TRY
+        DECLARE @SettlementID INT;
+        DECLARE curEos CURSOR LOCAL FAST_FORWARD FOR
+            SELECT SettlementID FROM #TrgEosApproved;
+
+        OPEN curEos;
+        FETCH NEXT FROM curEos INTO @SettlementID;
+
+        WHILE @@FETCH_STATUS = 0
+        BEGIN
+            DELETE FROM [Accounting].[JournalEntries]
+            WHERE ReferenceType = N'EndOfService' AND ReferenceID = @SettlementID;
+
+            DECLARE @Indemnity DECIMAL(18,3), @LeaveComp DECIMAL(18,3), @OtherEnt DECIMAL(18,3),
+                    @LastBasic DECIMAL(18,3), @LastAllow DECIMAL(18,3), @LastOt DECIMAL(18,3),
+                    @LastAbs DECIMAL(18,3), @LastDelay DECIMAL(18,3), @Loans DECIMAL(18,3),
+                    @NetAmt DECIMAL(18,3), @EmpLabel NVARCHAR(200), @EntryDate DATETIME, @UserID INT;
+
+            SELECT
+                @Indemnity = ISNULL(s.IndemnityAmount, 0),
+                @LeaveComp = ISNULL(s.UnpaidLeaveCompensation, 0),
+                @OtherEnt  = ISNULL(s.OtherEntitlements, 0),
+                @LastBasic = ISNULL(s.LastMonthBasicAmount, 0),
+                @LastAllow = ISNULL(s.LastMonthAllowancesAmount, 0),
+                @LastOt    = ISNULL(s.LastMonthOvertimeAmount, 0),
+                @LastAbs   = ISNULL(s.LastMonthAbsenceAmount, 0),
+                @LastDelay = ISNULL(s.LastMonthDelayDeductions, 0),
+                @Loans     = ISNULL(s.DeductionsLoans, 0),
+                @NetAmt    = ISNULL(s.NetSettlementAmount, 0),
+                @EmpLabel  = ISNULL(e.FullName, N'موظف') + CASE WHEN ISNULL(e.EmployeeCode, N'') <> N'' THEN N' (' + e.EmployeeCode + N')' ELSE N'' END,
+                @EntryDate = CAST(s.EndDate AS DATETIME),
+                @UserID    = COALESCE(s.UserID, (SELECT TOP 1 UserID FROM [Security].[Users] WHERE Username = s.ApprovedBy OR FullName = s.ApprovedBy))
+            FROM [HR].[EndOfServiceSettlements] s
+            INNER JOIN [HR].[Employees] e ON e.EmployeeID = s.EmployeeID
+            WHERE s.SettlementID = @SettlementID;
+
+            DECLARE @TotalDebit  DECIMAL(18,3) = @LastBasic + @LastAllow + @LastOt + @Indemnity + @LeaveComp + @OtherEnt;
+            DECLARE @TotalCredit DECIMAL(18,3) = @NetAmt + (@LastAbs + @LastDelay) + @Loans;
+
+            IF ABS(@TotalDebit - @TotalCredit) > 0.005
+            BEGIN
+                RAISERROR(N'تعذر ترحيل قيد نهاية الخدمة لعدم توازن المدين مع الدائن. يرجى التحقق من المبالغ والخصومات قبل الاعتماد.', 16, 1);
+            END
+
+            IF @TotalDebit > 0
+            BEGIN
+                DECLARE @EntryNo INT = NEXT VALUE FOR [Accounting].[seq_EntryNo];
+                DECLARE @Prefix NVARCHAR(160) = N'نهاية خدمة #' + CAST(@SettlementID AS NVARCHAR(10)) + N' - ' + @EmpLabel;
+
+                IF @LastBasic > 0
+                    INSERT INTO [Accounting].[JournalEntries] (EntryNo, EntryDate, ReferenceType, ReferenceID, AccountID, DebitAmount, CreditAmount, Description, UserID)
+                    VALUES (@EntryNo, @EntryDate, N'EndOfService', @SettlementID, @BasicAccID, @LastBasic, 0, LEFT(@Prefix + N' - راتب أساسي للشهر الأخير', 255), @UserID);
+
+                IF @LastAllow > 0
+                    INSERT INTO [Accounting].[JournalEntries] (EntryNo, EntryDate, ReferenceType, ReferenceID, AccountID, DebitAmount, CreditAmount, Description, UserID)
+                    VALUES (@EntryNo, @EntryDate, N'EndOfService', @SettlementID, @EffectiveAllowAccID, @LastAllow, 0, LEFT(@Prefix + N' - بدلات الشهر الأخير', 255), @UserID);
+
+                IF @LastOt > 0
+                    INSERT INTO [Accounting].[JournalEntries] (EntryNo, EntryDate, ReferenceType, ReferenceID, AccountID, DebitAmount, CreditAmount, Description, UserID)
+                    VALUES (@EntryNo, @EntryDate, N'EndOfService', @SettlementID, @OvertimeAccID, @LastOt, 0, LEFT(@Prefix + N' - راتب إضافي للشهر الأخير', 255), @UserID);
+
+                IF (@Indemnity + @OtherEnt) > 0
+                    INSERT INTO [Accounting].[JournalEntries] (EntryNo, EntryDate, ReferenceType, ReferenceID, AccountID, DebitAmount, CreditAmount, Description, UserID)
+                    VALUES (@EntryNo, @EntryDate, N'EndOfService', @SettlementID, @EOSIndemnityAccID, (@Indemnity + @OtherEnt), 0, LEFT(@Prefix + N' - مكافأة ومستحقات نهاية الخدمة', 255), @UserID);
+
+                IF @LeaveComp > 0
+                    INSERT INTO [Accounting].[JournalEntries] (EntryNo, EntryDate, ReferenceType, ReferenceID, AccountID, DebitAmount, CreditAmount, Description, UserID)
+                    VALUES (@EntryNo, @EntryDate, N'EndOfService', @SettlementID, @LeaveAllowanceAccID, @LeaveComp, 0, LEFT(@Prefix + N' - تعويض رصيد الإجازات', 255), @UserID);
+
+                IF @NetAmt > 0
+                    INSERT INTO [Accounting].[JournalEntries] (EntryNo, EntryDate, ReferenceType, ReferenceID, AccountID, DebitAmount, CreditAmount, Description, UserID)
+                    VALUES (@EntryNo, @EntryDate, N'EndOfService', @SettlementID, @EffectivePayableAccID, 0, @NetAmt, LEFT(@Prefix + N' - صافي المخالصة للرواتب المستحقة', 255), @UserID);
+
+                IF (@LastAbs + @LastDelay) > 0
+                    INSERT INTO [Accounting].[JournalEntries] (EntryNo, EntryDate, ReferenceType, ReferenceID, AccountID, DebitAmount, CreditAmount, Description, UserID)
+                    VALUES (@EntryNo, @EntryDate, N'EndOfService', @SettlementID, @BasicAccID, 0, (@LastAbs + @LastDelay), LEFT(@Prefix + N' - خصم غياب وتأخير الشهر الأخير', 255), @UserID);
+
+                IF @Loans > 0
+                    INSERT INTO [Accounting].[JournalEntries] (EntryNo, EntryDate, ReferenceType, ReferenceID, AccountID, DebitAmount, CreditAmount, Description, UserID)
+                    VALUES (@EntryNo, @EntryDate, N'EndOfService', @SettlementID, @AdvancesAccID, 0, @Loans, LEFT(N'سلفة/خصم موظف: ' + @EmpLabel + N' - نهاية خدمة #' + CAST(@SettlementID AS NVARCHAR(10)), 255), @UserID);
+
+                UPDATE [HR].[EndOfServiceSettlements] SET JournalID = @EntryNo WHERE SettlementID = @SettlementID;
+            END
+
+            FETCH NEXT FROM curEos INTO @SettlementID;
+        END
+
+        CLOSE curEos;
+        DEALLOCATE curEos;
+
+        IF @TranCounter = 0 COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF CURSOR_STATUS('local', 'curEos') >= 0 BEGIN CLOSE curEos; DEALLOCATE curEos; END
+        IF @TranCounter = 0 BEGIN IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION; END
+        ELSE IF XACT_STATE() <> -1 ROLLBACK TRANSACTION Sub_EosPostJournal_Pt;
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE(), @ErrSev INT = ERROR_SEVERITY(), @ErrState INT = ERROR_STATE();
+        RAISERROR(@ErrMsg, @ErrSev, @ErrState);
+    END CATCH
+END
+GO
+
+-- تحديث Trigger نهاية الخدمة لحماية المعتمد + ترحيل القيد التلقائي مع السماح بتحديث JournalID الداخلي
+IF OBJECT_ID('[HR].[trg_EndOfService_StatusChange]', 'TR') IS NOT NULL
+    DROP TRIGGER [HR].[trg_EndOfService_StatusChange];
+GO
+CREATE TRIGGER [HR].[trg_EndOfService_StatusChange]
+ON [HR].[EndOfServiceSettlements]
+AFTER INSERT, UPDATE, DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF EXISTS (SELECT 1 FROM deleted d WHERE d.Status IN (N'Approved', N'Paid'))
+       AND NOT (
+           EXISTS (SELECT 1 FROM inserted)
+           AND NOT EXISTS (
+               SELECT 1
+               FROM inserted i
+               INNER JOIN deleted d ON d.SettlementID = i.SettlementID
+               WHERE d.Status IN (N'Approved', N'Paid')
+                 AND NOT (
+                     i.Status = d.Status
+                     AND i.EmployeeID = d.EmployeeID
+                     AND i.EndDate = d.EndDate
+                     AND i.NetSettlementAmount = d.NetSettlementAmount
+                     AND ISNULL(i.JournalID, 0) <> ISNULL(d.JournalID, 0)
+                 )
+           )
+       )
+    BEGIN
+        RAISERROR(N'لا يمكن تعديل أو حذف تصفية نهاية خدمة بعد اعتمادها نهائياً.', 16, 1);
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        RETURN;
+    END
+
+    IF EXISTS (
+        SELECT 1
+        FROM inserted i
+        LEFT JOIN deleted d ON d.SettlementID = i.SettlementID
+        WHERE i.Status = N'Approved'
+          AND (d.SettlementID IS NULL OR ISNULL(d.Status, N'Draft') <> N'Approved')
+    )
+    BEGIN
+        IF EXISTS (
+            SELECT 1
+            FROM inserted i
+            INNER JOIN [HR].[EndOfServiceSettlements] s ON s.EmployeeID = i.EmployeeID
+            WHERE i.Status = N'Approved'
+              AND s.Status IN (N'Approved', N'Paid')
+              AND s.SettlementID <> i.SettlementID
+        )
+        BEGIN
+            RAISERROR(N'توجد تصفية نهاية خدمة معتمدة مسبقاً لهذا الموظف ولا يمكن تكرار الاعتماد.', 16, 1);
+            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+            RETURN;
+        END
+
+        CREATE TABLE #TrgEosApproved (
+            SettlementID    INT NOT NULL,
+            EmployeeID      INT NOT NULL,
+            DepartureReason NVARCHAR(50) NOT NULL,
+            EndDate         DATE NOT NULL,
+            ApprovedBy      NVARCHAR(150) NULL
+        );
+
+        INSERT INTO #TrgEosApproved (SettlementID, EmployeeID, DepartureReason, EndDate, ApprovedBy)
+        SELECT i.SettlementID, i.EmployeeID, i.DepartureReason, i.EndDate, i.ApprovedBy
+        FROM inserted i
+        LEFT JOIN deleted d ON d.SettlementID = i.SettlementID
+        WHERE i.Status = N'Approved'
+          AND (d.SettlementID IS NULL OR ISNULL(d.Status, N'Draft') <> N'Approved');
+
+        EXEC [HR].[sp_EndOfService_OnApprove_PostJournals_Sub];
+        EXEC [HR].[sp_EndOfService_OnApprove_ApplyEmployee_Sub];
+
+        IF OBJECT_ID('tempdb..#TrgEosApproved') IS NOT NULL DROP TABLE #TrgEosApproved;
+    END
+END
+GO
+
+-- 105.15. ترقية [HR].[sp_Payroll_GenerateBatch] للتكامل الذري مع الإجازات المستحقة والعرضية ونهاية الخدمة
+IF OBJECT_ID('[HR].[sp_Payroll_GenerateBatch]', 'P') IS NOT NULL
+    DROP PROCEDURE [HR].[sp_Payroll_GenerateBatch];
+GO
+CREATE PROCEDURE [HR].[sp_Payroll_GenerateBatch]
+    @Month      INT,
+    @Year       INT,
+    @User       NVARCHAR(100) = NULL,
+    @EmployeeID INT = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @TranCounter INT = @@TRANCOUNT;
+    IF @TranCounter > 0 SAVE TRANSACTION SP_PayrollGen_Save;
+    ELSE BEGIN TRANSACTION;
+
+    BEGIN TRY
+        DECLARE @BatchID INT;
+
+        DECLARE @StandardMonthlyDays DECIMAL(5,2) = 30.0,
+                @DailyWorkHours DECIMAL(5,2) = 8.0,
+                @OvertimeHourMultiplier DECIMAL(5,2) = 1.5,
+                @OvertimeDayMultiplier DECIMAL(5,2) = 1.5,
+                @CalculationBasis NVARCHAR(50) = N'BasicOnly',
+                @EnableDelayDeduction BIT = 1,
+                @DelayGracePeriodMinutes INT = 0,
+                @AbsenceDayMultiplier DECIMAL(5,2) = 1.0;
+
+        SELECT TOP 1
+            @StandardMonthlyDays     = CAST(ISNULL(StandardMonthlyDays, 30) AS DECIMAL(5,2)),
+            @DailyWorkHours          = ISNULL(DailyWorkHours, 8.0),
+            @OvertimeHourMultiplier  = ISNULL(OvertimeHourMultiplier, 1.5),
+            @OvertimeDayMultiplier   = ISNULL(OvertimeDayMultiplier, 1.5),
+            @CalculationBasis        = ISNULL(CalculationBasis, N'BasicOnly'),
+            @EnableDelayDeduction    = ISNULL(EnableDelayDeduction, 1),
+            @DelayGracePeriodMinutes = ISNULL(DelayGracePeriodMinutes, 0),
+            @AbsenceDayMultiplier    = ISNULL(AbsenceDayMultiplier, 1.0)
+        FROM [HR].[PayrollSettings] WHERE SettingID = 1;
+
+        IF @StandardMonthlyDays <= 0 SET @StandardMonthlyDays = 30.0;
+        IF @DailyWorkHours <= 0 SET @DailyWorkHours = 8.0;
+        IF @AbsenceDayMultiplier <= 0 SET @AbsenceDayMultiplier = 1.0;
+        IF @OvertimeHourMultiplier <= 0 SET @OvertimeHourMultiplier = 1.5;
+        IF @OvertimeDayMultiplier <= 0 SET @OvertimeDayMultiplier = 1.5;
+
+        DECLARE @MonthlyWorkHours DECIMAL(7,2) = @StandardMonthlyDays * @DailyWorkHours;
+        DECLARE @MonthStart DATE = DATEFROMPARTS(@Year, @Month, 1);
+        DECLARE @MonthEnd   DATE = EOMONTH(@MonthStart);
+
+        DECLARE @ExistingStatus NVARCHAR(50);
+        SELECT @BatchID = BatchID, @ExistingStatus = Status
+        FROM [HR].[PayrollBatches]
+        WHERE Month = @Month AND Year = @Year;
+
+        IF @BatchID IS NOT NULL AND @ExistingStatus = N'Approved'
+        BEGIN
+            RAISERROR(N'لا يمكن توليد مسير رواتب جديد لشهر قد تم اعتماد مسير الرواتب له! يجب إلغاء الاعتماد أولاً قبل توليد مسير رواتب جديد لنفس الشهر.', 16, 1);
+        END
+
+        IF @BatchID IS NULL
+        BEGIN
+            INSERT INTO [HR].[PayrollBatches] (Month, Year, BatchDate, Status, Notes)
+            VALUES (@Month, @Year, GETDATE(), N'Draft', N'مسير رواتب شهر ' + CAST(@Month AS NVARCHAR) + N'/' + CAST(@Year AS NVARCHAR));
+            SET @BatchID = SCOPE_IDENTITY();
+        END
+        ELSE
+        BEGIN
+            IF @EmployeeID IS NULL OR @EmployeeID <= 0
+                DELETE FROM [HR].[PayrollDetails] WHERE BatchID = @BatchID;
+            ELSE
+                DELETE FROM [HR].[PayrollDetails] WHERE BatchID = @BatchID AND EmployeeID = @EmployeeID;
+        END
+
+        IF OBJECT_ID('tempdb..#AttSummary') IS NOT NULL DROP TABLE #AttSummary;
+        SELECT
+            EmployeeID,
+            ISNULL(SUM(WorkHours), 0) AS TotWorkHours,
+            ISNULL(SUM(OvertimeHours), 0) AS TotOvertimeHours,
+            ISNULL(SUM(OvertimeDays), 0) AS TotOvertimeDays,
+            ISNULL(SUM(DelayMinutes), 0) AS TotDelayMinutes,
+            ISNULL(SUM(AbsenceDeductionDays), 0) AS TotAbsenceDeductionDays,
+            SUM(CASE WHEN Status = N'Absent' THEN 1 ELSE 0 END) AS CountAbsentDays
+        INTO #AttSummary
+        FROM [HR].[Attendance]
+        WHERE AttendanceDate >= @MonthStart AND AttendanceDate <= @MonthEnd
+          AND (@EmployeeID IS NULL OR @EmployeeID <= 0 OR EmployeeID = @EmployeeID)
+        GROUP BY EmployeeID;
+
+        IF OBJECT_ID('tempdb..#EmpMonthState') IS NOT NULL DROP TABLE #EmpMonthState;
+
+        SELECT
+            e.EmployeeID,
+            TermCalc.TerminationDate,
+            TermCalc.HasApprovedEOS,
+            CASE WHEN TermCalc.TerminationDate >= @MonthStart AND TermCalc.TerminationDate <= @MonthEnd THEN 1 ELSE 0 END AS IsTerminatedInThisMonth,
+            CASE
+                WHEN TermCalc.TerminationDate >= @MonthStart AND TermCalc.TerminationDate <= @MonthEnd THEN
+                    CASE WHEN DAY(TermCalc.TerminationDate) >= @StandardMonthlyDays THEN 0.0 ELSE (@StandardMonthlyDays - DAY(TermCalc.TerminationDate)) END
+                ELSE 0.0
+            END AS UnworkedTerminationDays,
+            CASE
+                WHEN e.HireDate > @MonthStart AND e.HireDate <= @MonthEnd THEN
+                    CASE WHEN DAY(e.HireDate) - 1 >= @StandardMonthlyDays THEN @StandardMonthlyDays ELSE CAST((DAY(e.HireDate) - 1) AS DECIMAL(5,2)) END
+                ELSE 0.0
+            END AS UnworkedHireDays,
+            -- حالة الإجازة المستحقة (السنوية المصفّاة)
+            CASE
+                WHEN EXISTS (
+                    SELECT 1 FROM [HR].[EmployeeLeaves] l
+                    INNER JOIN [HR].[LeaveTypes] t ON t.LeaveTypeID = l.LeaveTypeID
+                    WHERE l.EmployeeID = e.EmployeeID
+                      AND l.Status IN (N'Approved', N'Completed')
+                      AND (ISNULL(l.RequiresSettlement, 0) = 1 OR ISNULL(t.RequiresSettlement, 0) = 1)
+                      AND l.StartDate <= @MonthEnd
+                      AND (l.ResumptionDate IS NULL OR l.ResumptionDate > @MonthEnd)
+                ) THEN N'SettledOnLeave'
+                WHEN EXISTS (
+                    SELECT 1 FROM [HR].[EmployeeLeaves] l
+                    INNER JOIN [HR].[LeaveTypes] t ON t.LeaveTypeID = l.LeaveTypeID
+                    WHERE l.EmployeeID = e.EmployeeID
+                      AND l.Status IN (N'Approved', N'Completed')
+                      AND (ISNULL(l.RequiresSettlement, 0) = 1 OR ISNULL(t.RequiresSettlement, 0) = 1)
+                      AND l.ResumptionDate >= @MonthStart AND l.ResumptionDate <= @MonthEnd
+                ) THEN N'SettledResumed'
+                ELSE N'None'
+            END AS SettledLeaveState,
+            (
+                SELECT MAX(l.ResumptionDate)
+                FROM [HR].[EmployeeLeaves] l
+                INNER JOIN [HR].[LeaveTypes] t ON t.LeaveTypeID = l.LeaveTypeID
+                WHERE l.EmployeeID = e.EmployeeID
+                  AND l.Status IN (N'Approved', N'Completed')
+                  AND (ISNULL(l.RequiresSettlement, 0) = 1 OR ISNULL(t.RequiresSettlement, 0) = 1)
+                  AND l.ResumptionDate >= @MonthStart AND l.ResumptionDate <= @MonthEnd
+            ) AS SettledResumptionDate,
+            -- أيام الإجازة العرضية / الطارئة / بدون راتب (غير مصفّاة وغير مدفوعة IsPaid = 0)
+            ISNULL((
+                SELECT SUM(
+                    CASE
+                        WHEN EffectiveEnd >= EffectiveStart
+                        THEN DATEDIFF(DAY, EffectiveStart, EffectiveEnd) + 1
+                        ELSE 0
+                    END
+                )
+                FROM [HR].[EmployeeLeaves] l
+                INNER JOIN [HR].[LeaveTypes] t ON t.LeaveTypeID = l.LeaveTypeID
+                CROSS APPLY (
+                    SELECT
+                        EffectiveStart = CASE WHEN l.StartDate > @MonthStart THEN l.StartDate ELSE @MonthStart END,
+                        EffectiveEnd   = CASE
+                            WHEN l.ResumptionDate IS NOT NULL AND DATEADD(DAY, -1, l.ResumptionDate) < l.EndDate THEN
+                                CASE WHEN DATEADD(DAY, -1, l.ResumptionDate) < @MonthEnd THEN DATEADD(DAY, -1, l.ResumptionDate) ELSE @MonthEnd END
+                            ELSE
+                                CASE WHEN l.EndDate < @MonthEnd THEN l.EndDate ELSE @MonthEnd END
+                        END
+                ) Span
+                WHERE l.EmployeeID = e.EmployeeID
+                  AND l.Status IN (N'Approved', N'Completed')
+                  AND ISNULL(l.RequiresSettlement, 0) = 0
+                  AND ISNULL(t.RequiresSettlement, 0) = 0
+                  AND ISNULL(t.IsPaid, 1) = 0
+                  AND l.StartDate <= @MonthEnd
+                  AND (l.ResumptionDate IS NULL OR l.ResumptionDate > @MonthStart)
+                  AND l.EndDate >= @MonthStart
+            ), 0) AS CasualUnpaidLeaveDays,
+            (
+                SELECT MAX(t.TypeName)
+                FROM [HR].[EmployeeLeaves] l
+                INNER JOIN [HR].[LeaveTypes] t ON t.LeaveTypeID = l.LeaveTypeID
+                WHERE l.EmployeeID = e.EmployeeID
+                  AND l.Status IN (N'Approved', N'Completed')
+                  AND ISNULL(l.RequiresSettlement, 0) = 0
+                  AND ISNULL(t.RequiresSettlement, 0) = 0
+                  AND l.StartDate <= @MonthEnd
+                  AND (l.EndDate >= @MonthStart OR l.ResumptionDate >= @MonthStart)
+            ) AS CasualLeaveTypeName
+        INTO #EmpMonthState
+        FROM [HR].[Employees] e
+        CROSS APPLY (
+            SELECT
+                TerminationDate = COALESCE(
+                    (SELECT MAX(s.EndDate)
+                     FROM [HR].[EndOfServiceSettlements] s
+                     WHERE s.EmployeeID = e.EmployeeID
+                       AND s.Status IN (N'Approved', N'Paid')),
+                    e.EndDate,
+                    CASE WHEN e.Status IN (N'Terminated', N'Resigned') THEN CAST(ISNULL(e.UpdatedAt, e.CreatedAt) AS DATE) ELSE NULL END
+                ),
+                HasApprovedEOS = CASE
+                    WHEN EXISTS (SELECT 1 FROM [HR].[EndOfServiceSettlements] s WHERE s.EmployeeID = e.EmployeeID AND s.Status IN (N'Approved', N'Paid'))
+                    THEN 1 ELSE 0
+                END
+        ) TermCalc
+        WHERE (@EmployeeID IS NULL OR @EmployeeID <= 0 OR e.EmployeeID = @EmployeeID)
+          AND (e.HireDate IS NULL OR e.HireDate <= @MonthEnd)
+          AND (
+              (TermCalc.TerminationDate IS NULL AND e.Status NOT IN (N'Terminated', N'Resigned'))
+              OR
+              (TermCalc.TerminationDate IS NOT NULL AND TermCalc.TerminationDate >= @MonthStart)
+          );
+
+        INSERT INTO [HR].[PayrollDetails]
+        (
+            BatchID, EmployeeID, BasicSalary, HousingAllowance, TransportAllowance, OtherAllowances,
+            WorkingDays, AbsentDays, OvertimeHours, OvertimeAmount, OvertimeDays,
+            DeductionDays, DeductionAmount, DelayDeductions, AdvancesDeductions, NetSalary,
+            PaymentStatus, Notes
+        )
+        SELECT
+            @BatchID,
+            e.EmployeeID,
+            e.BasicSalary,
+            e.HousingAllowance,
+            e.TransportAllowance,
+            e.OtherAllowances,
+            Calc.EffectiveWorkingDays,
+            Calc.EffectiveAbsentDays,
+            Calc.OvertimeHours,
+            Calc.OvertimeAmount,
+            Calc.OvertimeDays,
+            Calc.DeductionDays,
+            Calc.DeductionAmount,
+            Calc.DelayDeductions,
+            0 AS AdvancesDeductions,
+            Calc.FinalNetSalary,
+            N'Unpaid' AS PaymentStatus,
+            Calc.CalculationNotes
+        FROM [HR].[Employees] e
+        INNER JOIN #EmpMonthState ems ON e.EmployeeID = ems.EmployeeID
+        LEFT JOIN #AttSummary att ON e.EmployeeID = att.EmployeeID
+        CROSS APPLY (
+            SELECT
+                IsZeroSettled = CASE
+                    WHEN (ems.IsTerminatedInThisMonth = 1 AND ems.HasApprovedEOS = 1)
+                      OR ems.SettledLeaveState = N'SettledOnLeave'
+                    THEN 1 ELSE 0
+                END,
+                CalculationBaseSalary = CASE
+                    WHEN @CalculationBasis IN (N'GrossTotal', N'BasicAndAllowances') THEN (e.BasicSalary + e.HousingAllowance + e.TransportAllowance + e.OtherAllowances)
+                    ELSE e.BasicSalary
+                END
+        ) Flags
+        CROSS APPLY (
+            SELECT
+                DayRate  = Flags.CalculationBaseSalary / @StandardMonthlyDays,
+                HourRate = Flags.CalculationBaseSalary / @MonthlyWorkHours,
+                RawDeductionDays = CASE
+                    WHEN Flags.IsZeroSettled = 1 THEN @StandardMonthlyDays
+                    WHEN ems.SettledLeaveState = N'SettledResumed' THEN
+                        (CASE WHEN DAY(ems.SettledResumptionDate) - 1 < 0 THEN 0 WHEN DAY(ems.SettledResumptionDate) - 1 > @StandardMonthlyDays THEN @StandardMonthlyDays ELSE CAST(DAY(ems.SettledResumptionDate) - 1 AS DECIMAL(5,2)) END)
+                        + ems.UnworkedTerminationDays
+                        + CAST(ems.CasualUnpaidLeaveDays AS DECIMAL(5,2))
+                        + (CASE WHEN ISNULL(att.TotAbsenceDeductionDays, 0) > 0 THEN ISNULL(att.TotAbsenceDeductionDays, 0) ELSE CAST(ISNULL(att.CountAbsentDays, 0) AS DECIMAL(5,2)) END)
+                    ELSE
+                        ems.UnworkedTerminationDays
+                        + ems.UnworkedHireDays
+                        + CAST(ems.CasualUnpaidLeaveDays AS DECIMAL(5,2))
+                        + (CASE WHEN ISNULL(att.TotAbsenceDeductionDays, 0) > 0 THEN ISNULL(att.TotAbsenceDeductionDays, 0) ELSE CAST(ISNULL(att.CountAbsentDays, 0) AS DECIMAL(5,2)) END)
+                END
+        ) Rates
+        CROSS APPLY (
+            SELECT
+                TotalDeductionDays = CASE WHEN Rates.RawDeductionDays > @StandardMonthlyDays THEN @StandardMonthlyDays ELSE Rates.RawDeductionDays END
+        ) Clamped
+        CROSS APPLY (
+            SELECT
+                EffectiveWorkingDays = CASE WHEN (@StandardMonthlyDays - Clamped.TotalDeductionDays) < 0 THEN 0 ELSE CAST(ROUND(@StandardMonthlyDays - Clamped.TotalDeductionDays, 0) AS INT) END,
+                EffectiveAbsentDays  = CAST(ROUND(Clamped.TotalDeductionDays, 0) AS INT),
+                DeductionDays        = Clamped.TotalDeductionDays,
+                OvertimeHours        = CASE WHEN Flags.IsZeroSettled = 1 THEN 0 ELSE ISNULL(att.TotOvertimeHours, 0) END,
+                OvertimeDays         = CASE WHEN Flags.IsZeroSettled = 1 THEN 0 ELSE ISNULL(att.TotOvertimeDays, 0) END,
+                OvertimeAmount       = CASE WHEN Flags.IsZeroSettled = 1 THEN 0 ELSE ROUND((ISNULL(att.TotOvertimeHours, 0) * (Rates.HourRate * @OvertimeHourMultiplier)) + (ISNULL(att.TotOvertimeDays, 0) * (Rates.DayRate * @OvertimeDayMultiplier)), 3) END,
+                DeductionAmount      = CASE
+                    WHEN Flags.IsZeroSettled = 1 OR Clamped.TotalDeductionDays >= @StandardMonthlyDays
+                    THEN (e.BasicSalary + e.HousingAllowance + e.TransportAllowance + e.OtherAllowances)
+                    ELSE ROUND(Clamped.TotalDeductionDays * (Rates.DayRate * @AbsenceDayMultiplier), 3)
+                END,
+                DelayDeductions      = CASE
+                    WHEN Flags.IsZeroSettled = 1 THEN 0.0
+                    WHEN @EnableDelayDeduction = 1 AND ISNULL(att.TotDelayMinutes, 0) > @DelayGracePeriodMinutes
+                    THEN ROUND(((ISNULL(att.TotDelayMinutes, 0) - @DelayGracePeriodMinutes) / 60.0) * Rates.HourRate, 3)
+                    ELSE 0.0
+                END,
+                CalculationNotes     = LTRIM(RTRIM(
+                    CASE WHEN ems.IsTerminatedInThisMonth = 1 AND ems.HasApprovedEOS = 1
+                              THEN N'إنهاء خدمة معتمد في ' + CONVERT(VARCHAR(10), ems.TerminationDate, 120) + N' — تمت تصفية مستحقاته بنهاية الخدمة (الراتب بالمسير 0)'
+                         WHEN ems.IsTerminatedInThisMonth = 1
+                              THEN N'إنهاء خدمة في ' + CONVERT(VARCHAR(10), ems.TerminationDate, 120) + N' (مستحق حتى تاريخ انتهاء الخدمة)'
+                         WHEN ems.SettledLeaveState = N'SettledOnLeave'
+                              THEN N'في إجازة مستحقة معتمدة — تمت تصفية مستحقاته (بدون راتب حتى مباشرة العمل)'
+                         WHEN ems.SettledLeaveState = N'SettledResumed'
+                              THEN N'مباشرة عمل معتمدة في ' + CONVERT(VARCHAR(10), ems.SettledResumptionDate, 120) + N' (يُحسب الراتب لما بعد المباشرة فقط)'
+                         WHEN ems.CasualUnpaidLeaveDays > 0
+                              THEN N'إجازة عرضية/بدون راتب (' + ISNULL(ems.CasualLeaveTypeName, N'إجازة') + N': ' + CAST(ems.CasualUnpaidLeaveDays AS NVARCHAR(10)) + N' يوم) — صرف راتب أيام الحضور الفعلي فقط'
+                         WHEN ems.CasualLeaveTypeName IS NOT NULL
+                              THEN N'إجازة مدفوعة الأجر (' + ems.CasualLeaveTypeName + N')'
+                         WHEN e.HireDate > @MonthStart AND e.HireDate <= @MonthEnd
+                              THEN N'تعيين جديد في ' + CONVERT(VARCHAR(10), e.HireDate, 120)
+                         ELSE N''
+                    END
+                ))
+        ) Stage2
+        CROSS APPLY (
+            SELECT
+                EffectiveWorkingDays = Stage2.EffectiveWorkingDays,
+                EffectiveAbsentDays  = Stage2.EffectiveAbsentDays,
+                DeductionDays        = Stage2.DeductionDays,
+                OvertimeHours        = Stage2.OvertimeHours,
+                OvertimeDays         = Stage2.OvertimeDays,
+                OvertimeAmount       = Stage2.OvertimeAmount,
+                DeductionAmount      = Stage2.DeductionAmount,
+                DelayDeductions      = Stage2.DelayDeductions,
+                CalculationNotes     = NULLIF(Stage2.CalculationNotes, N''),
+                FinalNetSalary       = CASE
+                    WHEN ((e.BasicSalary + e.HousingAllowance + e.TransportAllowance + e.OtherAllowances + Stage2.OvertimeAmount) - (Stage2.DeductionAmount + Stage2.DelayDeductions)) < 0
+                    THEN 0
+                    ELSE ROUND(((e.BasicSalary + e.HousingAllowance + e.TransportAllowance + e.OtherAllowances + Stage2.OvertimeAmount) - (Stage2.DeductionAmount + Stage2.DelayDeductions)), 3)
+                END
+        ) Calc;
+
+        EXEC [HR].[sp_PayrollBatch_RecalculateTotals_Sub] @BatchID = @BatchID;
+
+        IF OBJECT_ID('tempdb..#AttSummary') IS NOT NULL DROP TABLE #AttSummary;
+        IF OBJECT_ID('tempdb..#EmpMonthState') IS NOT NULL DROP TABLE #EmpMonthState;
+
+        IF @TranCounter = 0 COMMIT TRANSACTION;
+        SELECT @BatchID AS BatchID;
+    END TRY
+    BEGIN CATCH
+        IF OBJECT_ID('tempdb..#AttSummary') IS NOT NULL DROP TABLE #AttSummary;
+        IF OBJECT_ID('tempdb..#EmpMonthState') IS NOT NULL DROP TABLE #EmpMonthState;
+        IF @TranCounter = 0 BEGIN IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION; END
+        ELSE IF XACT_STATE() <> -1 ROLLBACK TRANSACTION SP_PayrollGen_Save;
+
+        DECLARE @ErrMsg NVARCHAR(4000) = ERROR_MESSAGE(), @ErrSev INT = ERROR_SEVERITY(), @ErrState INT = ERROR_STATE();
+        RAISERROR(@ErrMsg, @ErrSev, @ErrState);
+    END CATCH
+END
+GO

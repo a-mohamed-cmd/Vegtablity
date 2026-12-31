@@ -86,6 +86,16 @@ Namespace Views
             End If
         End Sub
 
+        Private Sub ClearOptionalAccount_Click(sender As Object, e As RoutedEventArgs)
+            Dim vm = TryCast(Me.DataContext, HRSettingsViewModel)
+            Dim btn = TryCast(sender, Button)
+            If vm Is Nothing OrElse btn Is Nothing Then Return
+            Dim slot = TryCast(btn.Tag, String)
+            If Not String.IsNullOrEmpty(slot) Then
+                vm.ClearOptionalAccountSlot(slot)
+            End If
+        End Sub
+
         ' ══════════════════════════════════════════════════════
         '  Side Panel Toggle Animation
         ' ══════════════════════════════════════════════════════

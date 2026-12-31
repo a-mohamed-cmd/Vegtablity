@@ -154,6 +154,49 @@ Namespace Services
             End Using
         End Function
 
+        Public Function SaveLeaveType(lt As LeaveType) As Integer
+            Using conn As IDbConnection = _dbHelper.GetConnection()
+                Dim p As New DynamicParameters()
+                p.Add("@LeaveTypeID", lt.LeaveTypeID, dbType:=DbType.Int32, direction:=ParameterDirection.InputOutput)
+                p.Add("@TypeName", lt.TypeName)
+                p.Add("@AnnualDaysAllowance", lt.AnnualDaysAllowance)
+                p.Add("@IsPaid", lt.IsPaid)
+                p.Add("@RequiresApproval", lt.RequiresApproval)
+                p.Add("@RequiresSettlement", lt.RequiresSettlement)
+
+                conn.Execute(Helpers.StoredProcedures.SP_HR_LEAVETYPE_SAVE, p, commandType:=CommandType.StoredProcedure)
+                Dim savedId = p.Get(Of Integer)("@LeaveTypeID")
+                lt.LeaveTypeID = savedId
+                Return savedId
+            End Using
+        End Function
+
+        Public Sub DeleteLeaveType(leaveTypeId As Integer)
+            Using conn As IDbConnection = _dbHelper.GetConnection()
+                conn.Execute(Helpers.StoredProcedures.SP_HR_LEAVETYPE_DELETE, New With {.LeaveTypeID = leaveTypeId}, commandType:=CommandType.StoredProcedure)
+            End Using
+        End Sub
+
+        Public Function GetLeaveSettlementContext(employeeID As Integer, leaveTypeID As Integer, startDate As DateTime, endDate As DateTime) As LeaveSettlementContext
+            Using conn As IDbConnection = _dbHelper.GetConnection()
+                Dim p As New DynamicParameters()
+                p.Add("@EmployeeID", employeeID)
+                p.Add("@LeaveTypeID", leaveTypeID)
+                p.Add("@StartDate", startDate.Date, DbType.Date)
+                p.Add("@EndDate", endDate.Date, DbType.Date)
+                Return conn.QueryFirstOrDefault(Of LeaveSettlementContext)(Helpers.StoredProcedures.SP_HR_LEAVE_CALCCONTEXT, p, commandType:=CommandType.StoredProcedure)
+            End Using
+        End Function
+
+        Public Function GetEndOfServiceSettlementContext(employeeID As Integer, endDate As DateTime) As EndOfServiceSettlementContext
+            Using conn As IDbConnection = _dbHelper.GetConnection()
+                Dim p As New DynamicParameters()
+                p.Add("@EmployeeID", employeeID)
+                p.Add("@EndDate", endDate.Date, DbType.Date)
+                Return conn.QueryFirstOrDefault(Of EndOfServiceSettlementContext)(Helpers.StoredProcedures.SP_HR_ENDOFSERVICE_CALCCONTEXT, p, commandType:=CommandType.StoredProcedure)
+            End Using
+        End Function
+
         Public Function GetLeavesPaged(pageNumber As Integer, pageSize As Integer, Optional employeeID As Integer? = Nothing, Optional status As String = Nothing, Optional searchText As String = Nothing) As (Data As List(Of EmployeeLeave), TotalCount As Integer)
             Using conn As IDbConnection = _dbHelper.GetConnection()
                 Dim p As New DynamicParameters()
@@ -187,6 +230,22 @@ Namespace Services
                 p.Add("@UserID", leave.UserID)
                 p.Add("@UserName", leave.UserName)
                 p.Add("@DeviceName", leave.DeviceName)
+                p.Add("@RequiresSettlement", leave.RequiresSettlement)
+                p.Add("@SettlementBasicSalary", leave.SettlementBasicSalary)
+                p.Add("@SettlementAllowances", leave.SettlementAllowances)
+                p.Add("@SettlementGrossWorkDays", leave.SettlementGrossWorkDays)
+                p.Add("@SettlementAbsenceDays", leave.SettlementAbsenceDays)
+                p.Add("@SettlementAbsenceAmount", leave.SettlementAbsenceAmount)
+                p.Add("@SettlementOvertimeHours", leave.SettlementOvertimeHours)
+                p.Add("@SettlementOvertimeAmount", leave.SettlementOvertimeAmount)
+                p.Add("@SettlementDelayDeductions", leave.SettlementDelayDeductions)
+                p.Add("@SettlementWorkedBasicAmount", leave.SettlementWorkedBasicAmount)
+                p.Add("@SettlementWorkedAllowancesAmount", leave.SettlementWorkedAllowancesAmount)
+                p.Add("@SettlementAdvancesDeductions", leave.SettlementAdvancesDeductions)
+                p.Add("@SettlementLeaveBalanceDays", leave.SettlementLeaveBalanceDays)
+                p.Add("@SettlementPaidLeaveDays", leave.SettlementPaidLeaveDays)
+                p.Add("@SettlementLeaveAllowanceAmount", leave.SettlementLeaveAllowanceAmount)
+                p.Add("@SettlementNetAmount", leave.SettlementNetAmount)
 
                 conn.Execute(Helpers.StoredProcedures.SP_HR_LEAVE_SAVE, p, commandType:=CommandType.StoredProcedure)
                 Return p.Get(Of Integer)("@LeaveID")
@@ -456,6 +515,15 @@ Namespace Services
                 p.Add("@UserID", userId)
                 p.Add("@UserName", user)
                 p.Add("@DeviceName", deviceName)
+                p.Add("@LastMonthGrossDays", s.LastMonthGrossDays)
+                p.Add("@LastMonthAbsenceDays", s.LastMonthAbsenceDays)
+                p.Add("@LastMonthAbsenceAmount", s.LastMonthAbsenceAmount)
+                p.Add("@LastMonthOvertimeHours", s.LastMonthOvertimeHours)
+                p.Add("@LastMonthOvertimeAmount", s.LastMonthOvertimeAmount)
+                p.Add("@LastMonthDelayDeductions", s.LastMonthDelayDeductions)
+                p.Add("@LastMonthBasicAmount", s.LastMonthBasicAmount)
+                p.Add("@LastMonthAllowancesAmount", s.LastMonthAllowancesAmount)
+                p.Add("@LastMonthNetSalary", s.LastMonthNetSalary)
 
                 conn.Execute(Helpers.StoredProcedures.SP_HR_ENDOFSERVICE_SAVE, p, commandType:=CommandType.StoredProcedure)
                 Dim savedId = p.Get(Of Integer)("@SettlementID")
@@ -521,6 +589,12 @@ Namespace Services
                 p.Add("@OvertimeExpenseAccountID", settings.OvertimeExpenseAccountID)
                 p.Add("@SalariesPayableAccountID", settings.SalariesPayableAccountID)
                 p.Add("@EmployeeAdvancesAccountID", settings.EmployeeAdvancesAccountID)
+                p.Add("@EnableLeaveAutoJournal", settings.EnableLeaveAutoJournal)
+                p.Add("@LeaveAllowanceAccountID", settings.LeaveAllowanceAccountID)
+                p.Add("@LeavePayableAccountID", settings.LeavePayableAccountID)
+                p.Add("@EnableEOSAutoJournal", settings.EnableEOSAutoJournal)
+                p.Add("@EOSIndemnityAccountID", settings.EOSIndemnityAccountID)
+                p.Add("@EOSPayableAccountID", settings.EOSPayableAccountID)
 
                 conn.Execute(Helpers.StoredProcedures.SP_HR_PAYROLLSETTINGS_SAVE, p, commandType:=CommandType.StoredProcedure)
             End Using

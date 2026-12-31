@@ -19,6 +19,23 @@ Namespace ViewModels
         Private ReadOnly _printer As New HRDocumentPrinter()
         Private _isSelectingFromHistory As Boolean = False
 
+        Private _activeSettings As New PayrollSettings()
+        Public Property ActiveSettings As PayrollSettings
+            Get
+                Return _activeSettings
+            End Get
+            Set(value As PayrollSettings)
+                SetProperty(_activeSettings, If(value, New PayrollSettings()))
+            End Set
+        End Property
+
+        Private _canCustomizeLeaveTypes As Boolean = False
+        Public ReadOnly Property CanCustomizeLeaveTypes As Boolean
+            Get
+                Return _canCustomizeLeaveTypes
+            End Get
+        End Property
+
         ' === Pagination Properties ===
         Private _currentPage As Integer = 1
         Public Property CurrentPage As Integer
@@ -287,9 +304,14 @@ Namespace ViewModels
                             NewLeave.Department = value.Department
                         End If
                         LoadLeaveBalance(value.EmployeeID)
+                        If ShowLeaveFormView AndAlso Not _isSelectingFromHistory Then
+                            RecalculateSettlementContext()
+                        End If
                     Else
                         If NewLeave IsNot Nothing AndAlso ShowLeaveFormView Then
                             NewLeave.EmployeeID = 0
+                            NewLeave.SettlementLeaveBalanceDays = 0
+                            ClearSettlementAmounts(NewLeave)
                         End If
                         AccruedDays = 0
                         UsedDays = 0
@@ -309,6 +331,12 @@ Namespace ViewModels
                     If value IsNot Nothing AndAlso NewLeave IsNot Nothing AndAlso ShowLeaveFormView Then
                         NewLeave.LeaveTypeID = value.LeaveTypeID
                         NewLeave.LeaveTypeName = value.TypeName
+                        NewLeave.RequiresSettlement = value.RequiresSettlement
+                        NewLeave.IsPaid = value.IsPaid
+                        NewLeave.ActiveSettings = ActiveSettings
+                        If Not _isSelectingFromHistory Then
+                            RecalculateSettlementContext()
+                        End If
                     End If
                 End If
             End Set
@@ -334,11 +362,26 @@ Namespace ViewModels
                 Return _newLeave
             End Get
             Set(value As EmployeeLeave)
+                Dim prev = _newLeave
                 If SetProperty(_newLeave, value) Then
+                    If prev IsNot Nothing Then
+                        RemoveHandler prev.PropertyChanged, AddressOf OnNewLeavePropertyChanged
+                    End If
+                    If _newLeave IsNot Nothing Then
+                        _newLeave.ActiveSettings = ActiveSettings
+                        AddHandler _newLeave.PropertyChanged, AddressOf OnNewLeavePropertyChanged
+                    End If
                     NotifyStateChanged()
                 End If
             End Set
         End Property
+
+        Private Sub OnNewLeavePropertyChanged(sender As Object, e As System.ComponentModel.PropertyChangedEventArgs)
+            If _isSelectingFromHistory OrElse Not ShowLeaveFormView Then Return
+            If e.PropertyName = NameOf(EmployeeLeave.StartDate) OrElse e.PropertyName = NameOf(EmployeeLeave.EndDate) Then
+                RecalculateSettlementContext()
+            End If
+        End Sub
 
         ' === Resumption Properties ===
         Private _resumptionActualDate As DateTime = DateTime.Today
@@ -416,6 +459,9 @@ Namespace ViewModels
         Public Property PrintCommencementCommand As ICommand
         Public Property RefreshCommand As ICommand
         Public Property ClearSearchCommand As ICommand
+        Public Property ManageLeaveTypesCommand As ICommand
+        Public Property RecalculateSettlementCommand As ICommand
+        Public Property OpenPayrollSettingsCommand As ICommand
 
         ' === Events ===
         Public Event RequestClearDropdown As Action
@@ -451,6 +497,9 @@ Namespace ViewModels
                                                   LoadLeaves()
                                               End Sub)
             ClearSearchCommand = New RelayCommand(Sub() HistorySearchText = String.Empty, Function() HasHistorySearch)
+            ManageLeaveTypesCommand = New RelayCommand(AddressOf OpenLeaveTypesManager, Function() CanCustomizeLeaveTypes)
+            RecalculateSettlementCommand = New RelayCommand(Sub() RecalculateSettlementContext(), Function() IsLeaveFieldsEditable AndAlso NewLeave IsNot Nothing AndAlso NewLeave.RequiresSettlement)
+            OpenPayrollSettingsCommand = New RelayCommand(Sub() Helpers.SetupReadinessHub.RequestNavigation("HRSettings", 0), Function() CanCustomizeLeaveTypes)
 
             LoadPermissions("HRLeaves")
             ResetNewLeave()
@@ -460,6 +509,14 @@ Namespace ViewModels
 
         Public Shadows Sub LoadPermissions(formName As String)
             MyBase.LoadPermissions(formName)
+            If Services.Session.CurrentUser Is Nothing Then
+                _canCustomizeLeaveTypes = True
+            Else
+                Dim permService As New Services.PermissionService()
+                Dim p = permService.GetPermissionsForForm(Services.Session.CurrentUser.RoleID, "HRSettings")
+                _canCustomizeLeaveTypes = (p Is Nothing OrElse p.CanEdit)
+            End If
+            OnPropertyChanged(NameOf(CanCustomizeLeaveTypes))
             NotifyStateChanged()
         End Sub
 
@@ -518,6 +575,13 @@ Namespace ViewModels
         End Sub
 
         Private Sub LoadInitialData()
+            Try
+                ActiveSettings = If(_hrService.GetPayrollSettings(), New PayrollSettings())
+                If NewLeave IsNot Nothing Then NewLeave.ActiveSettings = ActiveSettings
+            Catch
+                ActiveSettings = New PayrollSettings()
+            End Try
+
             LoadEmployeesForDropdown()
             Try
                 Dim types = _hrService.GetLeaveTypes()
@@ -530,7 +594,11 @@ Namespace ViewModels
 
                 If LeaveTypesList.Any() Then
                     If NewLeave IsNot Nothing AndAlso NewLeave.LeaveTypeID <= 0 Then
-                        NewLeave.LeaveTypeID = LeaveTypesList.First().LeaveTypeID
+                        Dim defType = LeaveTypesList.First()
+                        NewLeave.LeaveTypeID = defType.LeaveTypeID
+                        NewLeave.LeaveTypeName = defType.TypeName
+                        NewLeave.RequiresSettlement = defType.RequiresSettlement
+                        NewLeave.IsPaid = defType.IsPaid
                     End If
                     _selectedLeaveType = LeaveTypesList.FirstOrDefault(Function(x) NewLeave IsNot Nothing AndAlso x.LeaveTypeID = NewLeave.LeaveTypeID)
                     OnPropertyChanged(NameOf(SelectedLeaveType))
@@ -538,6 +606,94 @@ Namespace ViewModels
                 RaiseEvent SyncDropdownsRequested(Me, EventArgs.Empty)
             Catch
             End Try
+        End Sub
+
+        Private Sub OpenLeaveTypesManager(parameter As Object)
+            Try
+                Dim prevTypeId = If(SelectedLeaveType IsNot Nothing, SelectedLeaveType.LeaveTypeID, 0)
+                Dim ownerWin = Application.Current.Windows.OfType(Of Window)().FirstOrDefault(Function(w) w.IsActive)
+                Dim win As New Views.HRLeaveTypesWindow()
+                If ownerWin IsNot Nothing Then win.Owner = ownerWin
+                win.ShowDialog()
+                If win.HasChanges Then
+                    Dim types = _hrService.GetLeaveTypes()
+                    LeaveTypesList.Clear()
+                    FilteredLeaveTypes.Clear()
+                    For Each t In types
+                        LeaveTypesList.Add(t)
+                        FilteredLeaveTypes.Add(t)
+                    Next
+                    Dim matched = LeaveTypesList.FirstOrDefault(Function(t) t.LeaveTypeID = prevTypeId)
+                    If matched Is Nothing Then matched = LeaveTypesList.FirstOrDefault()
+                    SelectedLeaveType = matched
+                    RaiseEvent SyncDropdownsRequested(Me, EventArgs.Empty)
+                End If
+            Catch ex As Exception
+                Errors.SnapMessageService.ShowError(ex, "تعذر فتح شاشة تخصيص أنواع الإجازات", NameOf(HRLeavesViewModel))
+            End Try
+        End Sub
+
+        Public Sub RecalculateSettlementContext()
+            If NewLeave Is Nothing OrElse Not ShowLeaveFormView Then Return
+            NewLeave.ActiveSettings = ActiveSettings
+            NewLeave.SettlementLeaveBalanceDays = RemainingBalance
+
+            If NewLeave.EmployeeID <= 0 OrElse NewLeave.LeaveTypeID <= 0 OrElse NewLeave.EndDate < NewLeave.StartDate Then
+                ClearSettlementAmounts(NewLeave)
+                Return
+            End If
+
+            Try
+                Dim ctx = _hrService.GetLeaveSettlementContext(NewLeave.EmployeeID, NewLeave.LeaveTypeID, NewLeave.StartDate, NewLeave.EndDate)
+                If ctx Is Nothing Then Return
+
+                RemainingBalance = ctx.RemainingBalanceDays
+
+                NewLeave.BeginSettlementHydration()
+                NewLeave.RequiresSettlement = ctx.RequiresSettlement
+                NewLeave.IsPaid = ctx.IsPaid
+                NewLeave.SettlementLeaveBalanceDays = ctx.RemainingBalanceDays
+
+                If ctx.RequiresSettlement Then
+                    NewLeave.SettlementBasicSalary = ctx.BasicSalary
+                    NewLeave.SettlementAllowances = ctx.Allowances
+                    NewLeave.SettlementGrossWorkDays = ctx.GrossWorkDays
+                    NewLeave.SettlementAbsenceDays = ctx.AbsenceDays
+                    NewLeave.SettlementAbsenceAmount = ctx.AbsenceAmount
+                    NewLeave.SettlementOvertimeHours = ctx.OvertimeHours
+                    NewLeave.SettlementOvertimeAmount = ctx.OvertimeAmount
+                    NewLeave.SettlementDelayDeductions = ctx.DelayDeductions
+                    NewLeave.SettlementWorkedBasicAmount = ctx.WorkedBasicAmount
+                    NewLeave.SettlementWorkedAllowancesAmount = ctx.WorkedAllowancesAmount
+                    NewLeave.SettlementPaidLeaveDays = ctx.PaidLeaveDays
+                    NewLeave.SettlementLeaveAllowanceAmount = ctx.LeaveAllowanceAmount
+                Else
+                    ClearSettlementAmounts(NewLeave)
+                End If
+                NewLeave.EndSettlementHydration()
+            Catch ex As Exception
+                Errors.SnapMessageService.ShowWarning("تعذر احتساب بيانات تصفية الإجازة: " & ex.Message, Errors.SystemMessages.Common.DefaultWarningTitle, NameOf(HRLeavesViewModel))
+            End Try
+        End Sub
+
+        Private Shared Sub ClearSettlementAmounts(target As EmployeeLeave)
+            If target Is Nothing Then Return
+            target.BeginSettlementHydration()
+            target.SettlementBasicSalary = 0
+            target.SettlementAllowances = 0
+            target.SettlementGrossWorkDays = 0
+            target.SettlementAbsenceDays = 0
+            target.SettlementAbsenceAmount = 0
+            target.SettlementOvertimeHours = 0
+            target.SettlementOvertimeAmount = 0
+            target.SettlementDelayDeductions = 0
+            target.SettlementWorkedBasicAmount = 0
+            target.SettlementWorkedAllowancesAmount = 0
+            target.SettlementAdvancesDeductions = 0
+            target.SettlementPaidLeaveDays = 0
+            target.SettlementLeaveAllowanceAmount = 0
+            target.SettlementNetAmount = 0
+            target.EndSettlementHydration()
         End Sub
 
         Private Sub LoadLeaves()
@@ -580,7 +736,10 @@ Namespace ViewModels
                 .Status = "Draft",
                 .Reason = String.Empty,
                 .LeaveTypeID = If(defaultType IsNot Nothing, defaultType.LeaveTypeID, 0),
-                .LeaveTypeName = If(defaultType IsNot Nothing, defaultType.TypeName, String.Empty)
+                .LeaveTypeName = If(defaultType IsNot Nothing, defaultType.TypeName, String.Empty),
+                .RequiresSettlement = If(defaultType IsNot Nothing, defaultType.RequiresSettlement, False),
+                .IsPaid = If(defaultType IsNot Nothing, defaultType.IsPaid, True),
+                .ActiveSettings = ActiveSettings
             }
             _selectedLeaveType = defaultType
             OnPropertyChanged(NameOf(SelectedLeaveType))
@@ -644,7 +803,8 @@ Namespace ViewModels
                 OnPropertyChanged(NameOf(SelectedLeaveType))
 
                 ' 3. Populate Leave Model (Triggers ShowLeaveFormView vs ShowResumptionView separation)
-                NewLeave = New EmployeeLeave With {
+                Dim model As New EmployeeLeave With {
+                    .ActiveSettings = ActiveSettings,
                     .LeaveID = leave.LeaveID,
                     .EmployeeID = leave.EmployeeID,
                     .EmployeeCode = leave.EmployeeCode,
@@ -668,8 +828,28 @@ Namespace ViewModels
                     .UserName = leave.UserName,
                     .DeviceName = leave.DeviceName,
                     .ApprovedAt = leave.ApprovedAt,
-                    .UpdatedAt = leave.UpdatedAt
+                    .UpdatedAt = leave.UpdatedAt,
+                    .JournalID = leave.JournalID
                 }
+                model.BeginSettlementHydration()
+                model.RequiresSettlement = leave.RequiresSettlement
+                model.IsPaid = leave.IsPaid
+                model.SettlementBasicSalary = leave.SettlementBasicSalary
+                model.SettlementAllowances = leave.SettlementAllowances
+                model.SettlementGrossWorkDays = leave.SettlementGrossWorkDays
+                model.SettlementAbsenceDays = leave.SettlementAbsenceDays
+                model.SettlementAbsenceAmount = leave.SettlementAbsenceAmount
+                model.SettlementOvertimeHours = leave.SettlementOvertimeHours
+                model.SettlementOvertimeAmount = leave.SettlementOvertimeAmount
+                model.SettlementDelayDeductions = leave.SettlementDelayDeductions
+                model.SettlementWorkedBasicAmount = leave.SettlementWorkedBasicAmount
+                model.SettlementWorkedAllowancesAmount = leave.SettlementWorkedAllowancesAmount
+                model.SettlementAdvancesDeductions = leave.SettlementAdvancesDeductions
+                model.SettlementLeaveBalanceDays = leave.SettlementLeaveBalanceDays
+                model.SettlementPaidLeaveDays = leave.SettlementPaidLeaveDays
+                model.SettlementLeaveAllowanceAmount = leave.SettlementLeaveAllowanceAmount
+                model.EndSettlementHydration()
+                NewLeave = model
 
                 ' 4. Populate Resumption Fields (only visible when Approved/Completed)
                 _resumptionActualDate = If(leave.ActualReturnDate.HasValue, leave.ActualReturnDate.Value, If(leave.ResumptionDate.HasValue, leave.ResumptionDate.Value, DateTime.Today))
@@ -775,7 +955,10 @@ Namespace ViewModels
 
             Dim msg = $"هل أنت متأكد من الاعتماد النهائي لطلب الإجازة رقم #{target.LeaveID} للموظف ({target.EmployeeName})؟" & Environment.NewLine &
                       "• مدة الإجازة: " & $"{target.StartDate:yyyy/MM/dd} إلى {target.EndDate:yyyy/MM/dd} ({target.DaysCount} يوم)." & Environment.NewLine &
-                      "• تنبيه: بعد الاعتماد النهائي لن يمكن تعديل بيانات الإجازة أو حذفها، وستُفعّل مباشرة في الحضور والرواتب وتظهر شاشة مباشرة العمل."
+                      If(target.RequiresSettlement,
+                         $"• إجمالي التصفية المالية المستحقة: {target.SettlementNetAmount:N3} (بدل إجازة {target.SettlementPaidLeaveDays:N1} يوم + صافي راتب الفترة {target.SettlementWorkedNetSalary:N3} - السلف {target.SettlementAdvancesDeductions:N3})." & Environment.NewLine,
+                         String.Empty) &
+                      "• تنبيه: بعد الاعتماد النهائي لن يمكن تعديل بيانات الإجازة أو حذفها، وستُفعّل مباشرة في الحضور والرواتب والربط المحاسبي وتظهر شاشة مباشرة العمل."
             If Not Errors.SnapMessageService.Confirm(msg, "تأكيد الاعتماد النهائي للإجازة") Then Return
 
             Try

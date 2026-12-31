@@ -482,13 +482,223 @@
                                 <!-- Double-Entry Template Preview -->
                                 <Border Grid.Row="2" Grid.Column="1" Margin="10,0,0,0" Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="8" Padding="12">
                                     <StackPanel>
-                                        <TextBlock Text="📐 هيكل القيد المحاسبي المُرحّل عند الاعتماد:" FontSize="12" FontWeight="Bold" Foreground="#1E40AF" Margin="0,0,0,4"/>
-                                        <TextBlock Text="• مدين: مصروف الرواتب الأساسية (إجمالي الأساسي) + مصروف البدلات + مصروف الإضافي" FontSize="11" Foreground="#334155" TextWrapping="Wrap" Margin="0,0,0,2"/>
-                                        <TextBlock Text="• دائن: الرواتب المستحقة (صافي المسير) + الرواتب الأساسية (الغياب والتأخير) + سلف الموظفين (سطر باسم كل موظف)" FontSize="11" Foreground="#334155" TextWrapping="Wrap"/>
+                                        <TextBlock Text="📐 هيكل القيد المحاسبي المُرحّل عند اعتماد المسير:" FontSize="12" FontWeight="Bold" Foreground="#1E40AF" Margin="0,0,0,4"/>
+                                        <TextBlock Text="• مدين: مصروف الرواتب الأساسية + البدلات + الإضافي" FontSize="11" Foreground="#334155" TextWrapping="Wrap" Margin="0,0,0,2"/>
+                                        <TextBlock Text="• دائن: الرواتب المستحقة (الصافي) + الرواتب الأساسية (الخصم) + سلف الموظفين (اسم كل موظف)" FontSize="11" Foreground="#334155" TextWrapping="Wrap"/>
                                     </StackPanel>
                                 </Border>
                             </Grid>
+
+                            <Separator Margin="0,18,0,16" Background="#E2E8F0"/>
+
+                            <!-- Leave Settlement Auto-Journal Subsection -->
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Orientation="Horizontal">
+                                    <Border Background="#ECFEFF" CornerRadius="8" Width="34" Height="34" Margin="0,0,10,0">
+                                        <TextBlock Text="🏖️" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="القيد المحاسبي التلقائي لتصفية مستحقات الإجازة" FontSize="14" FontWeight="Bold" Foreground="#0F172A"/>
+                                        <TextBlock Text="يرحّل استحقاق الراتب العامل + بدل الإجازة مع ذكر اسم وكود الموظف في بيان كل حساب" FontSize="11" Foreground="#64748B"/>
+                                    </StackPanel>
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" IsChecked="{Binding PayrollRules.EnableLeaveAutoJournal, UpdateSourceTrigger=PropertyChanged}"
+                                          Content="تفعيل القيد التلقائي عند اعتماد الإجازة المستحقة"
+                                          FontSize="12.5" FontWeight="Bold" Foreground="#0E7490" VerticalAlignment="Center"/>
+                            </Grid>
+
+                            <Grid IsEnabled="{Binding PayrollRules.EnableLeaveAutoJournal}" Margin="0,0,0,16">
+                                <Grid.Style>
+                                    <Style TargetType="Grid">
+                                        <Setter Property="Opacity" Value="0.55"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding PayrollRules.EnableLeaveAutoJournal}" Value="True">
+                                                <Setter Property="Opacity" Value="1.0"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Grid.Style>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,10,10">
+                                    <TextBlock Text="حساب مصروف / مخصص بدل الإجازات (مدين) *" FontWeight="Bold" FontSize="12" Foreground="#334155" Margin="0,0,0,4"/>
+                                    <controls:SearchableDropdown x:Name="LeaveAllowAccountDropdown"
+                                                                 ItemsSource="{Binding FilteredLeaveAllowAccounts}"
+                                                                 SelectedItem="{Binding SelectedLeaveAllowAccount, Mode=TwoWay}"
+                                                                 DisplayMemberPath="DisplayText"
+                                                                 Watermark="ابحث عن حساب بدل الإجازات المستحقة..."
+                                                                 Height="36"
+                                                                 SearchChanged="AccountDropdown_SearchChanged"
+                                                                 Tag="LeaveAllow"/>
+                                </StackPanel>
+
+                                <StackPanel Grid.Row="0" Grid.Column="1" Margin="10,0,0,10">
+                                    <TextBlock Text="الحساب الدائن لتسوية الإجازات (اختياري — الافتراضي حساب الرواتب المستحقة)" FontWeight="Bold" FontSize="12" Foreground="#334155" Margin="0,0,0,4"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <controls:SearchableDropdown x:Name="LeavePayableAccountDropdown" Grid.Column="0"
+                                                                     ItemsSource="{Binding FilteredLeavePayableAccounts}"
+                                                                     SelectedItem="{Binding SelectedLeavePayableAccount, Mode=TwoWay}"
+                                                                     DisplayMemberPath="DisplayText"
+                                                                     Watermark="اختر حساب تسوية الإجازات أو اتركه لحساب الرواتب المستحقة..."
+                                                                     Height="36"
+                                                                     SearchChanged="AccountDropdown_SearchChanged"
+                                                                     Tag="LeavePayable"/>
+                                        <Button Grid.Column="1" Content="✖" Tag="LeavePayable" ToolTip="مسح واستخدام حساب الرواتب المستحقة تلقائياً"
+                                                Click="ClearOptionalAccount_Click"
+                                                Style="{StaticResource ModernButtonStyle}" Background="#F1F5F9" Foreground="#64748B"
+                                                Width="34" Height="36" Margin="6,0,0,0" Cursor="Hand"/>
+                                    </Grid>
+                                </StackPanel>
+
+                                <Border Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Background="#ECFEFF" BorderBrush="#A5F3FC" BorderThickness="1" CornerRadius="8" Padding="10">
+                                    <TextBlock FontSize="11" Foreground="#155E75" TextWrapping="Wrap">
+                                        <Run Text="📐 هيكل القيد: " FontWeight="Bold"/>
+                                        <Run Text="مدين (الرواتب الأساسية المستحقة + البدلات + الإضافي + بدل الإجازة) ⟵ دائن (حساب التسوية بالصافي + الرواتب الأساسية بخصم الغياب والتأخير + سلف الموظف)، مع إدراج اسم الموظف وكوده بكل سطر."/>
+                                    </TextBlock>
+                                </Border>
+                            </Grid>
+
+                            <Separator Margin="0,6,0,16" Background="#E2E8F0"/>
+
+                            <!-- End of Service Auto-Journal Subsection -->
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Orientation="Horizontal">
+                                    <Border Background="#FEF2F2" CornerRadius="8" Width="34" Height="34" Margin="0,0,10,0">
+                                        <TextBlock Text="📜" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="القيد المحاسبي التلقائي لتصفية نهاية الخدمة" FontSize="14" FontWeight="Bold" Foreground="#0F172A"/>
+                                        <TextBlock Text="يرحّل مكافأة نهاية الخدمة + بدل الإجازات غير المستخدمة + راتب آخر شهر حتى تاريخ الإنهاء" FontSize="11" Foreground="#64748B"/>
+                                    </StackPanel>
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" IsChecked="{Binding PayrollRules.EnableEOSAutoJournal, UpdateSourceTrigger=PropertyChanged}"
+                                          Content="تفعيل القيد التلقائي عند اعتماد إنهاء الخدمة"
+                                          FontSize="12.5" FontWeight="Bold" Foreground="#B91C1C" VerticalAlignment="Center"/>
+                            </Grid>
+
+                            <Grid IsEnabled="{Binding PayrollRules.EnableEOSAutoJournal}">
+                                <Grid.Style>
+                                    <Style TargetType="Grid">
+                                        <Setter Property="Opacity" Value="0.55"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding PayrollRules.EnableEOSAutoJournal}" Value="True">
+                                                <Setter Property="Opacity" Value="1.0"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Grid.Style>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,10,10">
+                                    <TextBlock Text="حساب مخصص / مصروف مكافأة نهاية الخدمة (مدين) *" FontWeight="Bold" FontSize="12" Foreground="#334155" Margin="0,0,0,4"/>
+                                    <controls:SearchableDropdown x:Name="EosIndemnityAccountDropdown"
+                                                                 ItemsSource="{Binding FilteredEosIndemnityAccounts}"
+                                                                 SelectedItem="{Binding SelectedEosIndemnityAccount, Mode=TwoWay}"
+                                                                 DisplayMemberPath="DisplayText"
+                                                                 Watermark="ابحث عن حساب مخصص مكافأة نهاية الخدمة..."
+                                                                 Height="36"
+                                                                 SearchChanged="AccountDropdown_SearchChanged"
+                                                                 Tag="EosIndemnity"/>
+                                </StackPanel>
+
+                                <StackPanel Grid.Row="0" Grid.Column="1" Margin="10,0,0,10">
+                                    <TextBlock Text="الحساب الدائن لتسوية نهاية الخدمة (اختياري — الافتراضي حساب الرواتب المستحقة)" FontWeight="Bold" FontSize="12" Foreground="#334155" Margin="0,0,0,4"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <controls:SearchableDropdown x:Name="EosPayableAccountDropdown" Grid.Column="0"
+                                                                     ItemsSource="{Binding FilteredEosPayableAccounts}"
+                                                                     SelectedItem="{Binding SelectedEosPayableAccount, Mode=TwoWay}"
+                                                                     DisplayMemberPath="DisplayText"
+                                                                     Watermark="اختر حساب تسوية نهاية الخدمة أو اتركه لحساب الرواتب المستحقة..."
+                                                                     Height="36"
+                                                                     SearchChanged="AccountDropdown_SearchChanged"
+                                                                     Tag="EosPayable"/>
+                                        <Button Grid.Column="1" Content="✖" Tag="EosPayable" ToolTip="مسح واستخدام حساب الرواتب المستحقة تلقائياً"
+                                                Click="ClearOptionalAccount_Click"
+                                                Style="{StaticResource ModernButtonStyle}" Background="#F1F5F9" Foreground="#64748B"
+                                                Width="34" Height="36" Margin="6,0,0,0" Cursor="Hand"/>
+                                    </Grid>
+                                </StackPanel>
+
+                                <Border Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="1" CornerRadius="8" Padding="10">
+                                    <TextBlock FontSize="11" Foreground="#991B1B" TextWrapping="Wrap">
+                                        <Run Text="📐 هيكل القيد: " FontWeight="Bold"/>
+                                        <Run Text="مدين (مكافأة نهاية الخدمة + بدل الإجازات + راتب وبدلات وإضافي آخر شهر) ⟵ دائن (حساب التسوية بالصافي + الرواتب الأساسية بالغياب والتأخير + السلف والاستقطاعات)، باسم الموظف وكوده في كل سطر."/>
+                                    </TextBlock>
+                                </Border>
+                            </Grid>
                         </StackPanel>
+                    </Border>
+
+                    <!-- Card 6: تخصيص أنواع الإجازات وإرشادات قانون العمل الكويتي -->
+                    <Border Background="White" CornerRadius="12" Padding="20" Margin="0,16,0,0">
+                        <Border.Effect>
+                            <DropShadowEffect Color="#E2E8F0" BlurRadius="8" ShadowDepth="2" Opacity="0.5"/>
+                        </Border.Effect>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="16"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <Border Grid.Column="0" Background="#FFFBEB" BorderBrush="#FDE68A" BorderThickness="1" CornerRadius="10" Padding="14">
+                                <StackPanel>
+                                    <TextBlock Text="🇰🇼 المرجعية القانونية: قانون العمل الكويتي رقم (6) لسنة 2010 في القطاع الأهلي" FontSize="13.5" FontWeight="Bold" Foreground="#92400E" Margin="0,0,0,6"/>
+                                    <TextBlock FontSize="11.5" Foreground="#78350F" TextWrapping="Wrap" Margin="0,0,0,3"
+                                               Text="• تُحتسب تصفية بدل الإجازة ومكافأة نهاية الخدمة على أساس معيار (30 يوماً) وفق قانون العمل الكويتي رقم 6 لسنة 2010: بدل الإجازة = (الراتب ÷ 30) × أيام الرصيد المستحق."/>
+                                    <TextBlock FontSize="11.5" Foreground="#78350F" TextWrapping="Wrap" Margin="0,0,0,3"
+                                               Text="• مكافأة نهاية الخدمة (مادة 51): 15 يوماً عن كل سنة من السنوات الخمس الأولى، وشهر كامل (30 يوماً) عن كل سنة تليها بحد أقصى أجر سنة ونصف (18 شهراً)."/>
+                                    <TextBlock FontSize="11.5" Foreground="#78350F" TextWrapping="Wrap"
+                                               Text="• شرائح الاستقالة (مادة 53): أقل من 3 سنوات (0%)، من 3 إلى أقل من 5 سنوات (50%)، من 5 إلى أقل من 10 سنوات (ثلثان 66.67%)، 10 سنوات فأكثر (100% كاملة)."/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Grid.Column="2" Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="10" Padding="16" MinWidth="290">
+                                <StackPanel VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                        <TextBlock Text="⚙️" FontSize="16" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                        <TextBlock Text="تخصيص أنواع الإجازات (Customize)" FontSize="13.5" FontWeight="Bold" Foreground="#1E293B" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding LeaveTypesList.Count, StringFormat='عدد الأنواع المعرّفة حالياً: {0} نوع'}" FontSize="11.5" Foreground="#475569" Margin="0,0,0,10"/>
+                                    <Button Content="⚙️ إدارة وتعديل أنواع الإجازات"
+                                            Command="{Binding ManageLeaveTypesCommand}"
+                                            IsEnabled="{Binding CanEditSettings}"
+                                            ToolTip="فتح نافذة عائمة لإضافة أو تعديل أنواع الإجازات وتحديد أيها يخضع للتصفية المالية"
+                                            Style="{StaticResource ModernButtonStyle}" Background="#0EA5E9" Foreground="White"
+                                            Height="38" Padding="14,0" FontSize="12.5" FontWeight="Bold" Cursor="Hand"/>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
                     </Border>
                 </StackPanel>
             </ScrollViewer>

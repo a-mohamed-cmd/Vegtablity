@@ -273,32 +273,88 @@ Namespace Helpers
                     curY += 24
                     DrawDataRow(g, "تاريخ بدء الإجازة:", sDate, "تاريخ الانتهاء:", eDate, marginX, rightX, curY, width, rtl)
                     curY += 24
-                    DrawDataRow(g, "الرصيد المتبقي:", _extraNotes & " يوم", "سبب الإجازة:", If(_leave?.Reason, "إجازة سنوية اعتيادية"), marginX, rightX, curY, width, rtl)
-                    curY += 40
+                    DrawDataRow(g, "الرصيد المتاح:", _extraNotes & " يوم", "سبب الإجازة:", If(String.IsNullOrWhiteSpace(_leave?.Reason), "—", _leave.Reason), marginX, rightX, curY, width, rtl)
+                    curY += 30
+
+                    If _leave IsNot Nothing AndAlso _leave.RequiresSettlement Then
+                        DrawSectionHeader(g, "3. كشف تصفية مستحقات الإجازة وراتب الفترة", rightX, curY, width, rtl)
+                        curY += 28
+                        DrawDataRow(g, "الراتب الأساسي:", _leave.SettlementBasicSalary.ToString("N3"), "البدلات الشهرية:", _leave.SettlementAllowances.ToString("N3"), marginX, rightX, curY, width, rtl)
+                        curY += 22
+                        DrawDataRow(g, "أيام العمل الفعلية:", _leave.SettlementGrossWorkDays.ToString("N1") & " يوم", "ساعات الإضافي:", $"{_leave.SettlementOvertimeHours:N2} س ({_leave.SettlementOvertimeAmount:N3})", marginX, rightX, curY, width, rtl)
+                        curY += 22
+                        DrawDataRow(g, "مستحق الأساسي:", _leave.SettlementWorkedBasicAmount.ToString("N3"), "مستحق البدلات:", _leave.SettlementWorkedAllowancesAmount.ToString("N3"), marginX, rightX, curY, width, rtl)
+                        curY += 22
+                        DrawDataRow(g, "خصم الغياب:", $"{_leave.SettlementAbsenceAmount:N3} ({_leave.SettlementAbsenceDays:N1} ي)", "خصم التأخير:", _leave.SettlementDelayDeductions.ToString("N3"), marginX, rightX, curY, width, rtl)
+                        curY += 22
+                        DrawDataRow(g, "أيام الإجازة ببدل:", _leave.SettlementPaidLeaveDays.ToString("N1") & " يوم", "قيمة بدل الإجازة:", _leave.SettlementLeaveAllowanceAmount.ToString("N3"), marginX, rightX, curY, width, rtl)
+                        curY += 22
+                        DrawDataRow(g, "صافي راتب الفترة:", _leave.SettlementWorkedNetSalary.ToString("N3"), "استقطاع السلف:", _leave.SettlementAdvancesDeductions.ToString("N3"), marginX, rightX, curY, width, rtl)
+                        curY += 28
+
+                        Dim netBox As New RectangleF(marginX + 35, curY, width - 70, 32)
+                        g.FillRectangle(New SolidBrush(Color.FromArgb(235, 250, 240)), netBox)
+                        g.DrawRectangle(Pens.MediumSeaGreen, Rectangle.Round(netBox))
+                        g.DrawString($"إجمالي الصافي المستحق لتصفية الإجازة: {_leave.SettlementNetAmount:N3}", _printFontBold, Brushes.DarkGreen, netBox, centerFmt)
+                        curY += 40
+
+                        If _leave.ExceedsLeaveBalance Then
+                            g.DrawString(_leave.LeaveBalanceWarningText, _printFontSmall, Brushes.DarkOrange, New RectangleF(marginX, curY, width, 20), rtl)
+                            curY += 24
+                        End If
+                    Else
+                        curY += 10
+                    End If
 
                 Case "Settlement"
-                    DrawSectionHeader(g, "2. التفصيل المالي ومكافأة نهاية الخدمة", rightX, curY, width, rtl)
+                    DrawSectionHeader(g, "2. مكافأة نهاية الخدمة وتعويض الإجازات (قانون العمل الكويتي /30)", rightX, curY, width, rtl)
                     curY += 28
                     Dim dur = If(_settlement?.DurationDescription, "-")
-                    Dim reason = If(_settlement?.DepartureReason, "إنهاء خدمة")
-                    Dim lastSal = If(_settlement IsNot Nothing, (_settlement.LastBasicSalary + _settlement.LastAllowances).ToString("N3"), "0.000")
+                    Dim reason = If(_settlement?.DepartureReasonArabic, If(_settlement?.DepartureReason, "إنهاء خدمة"))
+                    Dim basicLast = If(_settlement IsNot Nothing, _settlement.LastBasicSalary.ToString("N3"), "0.000")
+                    Dim allowLast = If(_settlement IsNot Nothing, _settlement.LastAllowances.ToString("N3"), "0.000")
                     Dim indemnity = If(_settlement IsNot Nothing, _settlement.IndemnityAmount.ToString("N3"), "0.000")
+                    Dim leaveDays = If(_settlement IsNot Nothing, _settlement.UnpaidLeaveBalanceDays.ToString("N1") & " يوم", "0 يوم")
                     Dim leaveComp = If(_settlement IsNot Nothing, _settlement.UnpaidLeaveCompensation.ToString("N3"), "0.000")
+                    Dim otherEnt = If(_settlement IsNot Nothing, _settlement.OtherEntitlements.ToString("N3"), "0.000")
                     Dim deductions = If(_settlement IsNot Nothing, _settlement.DeductionsLoans.ToString("N3"), "0.000")
                     Dim netPayout = If(_settlement IsNot Nothing, _settlement.NetSettlementAmount.ToString("N3"), "0.000")
 
-                    DrawDataRow(g, "مدة الخدمة:", dur, "سبب ترك العمل:", reason, marginX, rightX, curY, width, rtl)
-                    curY += 24
-                    DrawDataRow(g, "الراتب الشامل الأخير:", lastSal, "مكافأة نهاية الخدمة:", indemnity, marginX, rightX, curY, width, rtl)
-                    curY += 24
-                    DrawDataRow(g, "تعويض رصيد الإجازات:", leaveComp, "الخصومات والسلف:", deductions, marginX, rightX, curY, width, rtl)
+                    DrawDataRow(g, "مدة الخدمة:", dur, "سبب الترك:", reason, marginX, rightX, curY, width, rtl)
+                    curY += 22
+                    DrawDataRow(g, "الراتب الأساسي:", basicLast, "البدلات الثابتة:", allowLast, marginX, rightX, curY, width, rtl)
+                    curY += 22
+                    DrawDataRow(g, "مكافأة الخدمة:", indemnity, "رصيد الإجازات:", leaveDays, marginX, rightX, curY, width, rtl)
+                    curY += 22
+                    DrawDataRow(g, "بدل الإجازات:", leaveComp, "مستحقات أخرى:", otherEnt, marginX, rightX, curY, width, rtl)
+                    curY += 22
+                    DrawDataRow(g, "سلف وخصومات:", deductions, "ملاحظات:", If(String.IsNullOrWhiteSpace(_settlement?.Notes), "—", _settlement.Notes), marginX, rightX, curY, width, rtl)
+                    curY += 30
+
+                    DrawSectionHeader(g, "3. تفاصيل راتب آخر شهر حتى تاريخ نهاية الخدمة", rightX, curY, width, rtl)
+                    curY += 28
+                    Dim lmDays = If(_settlement IsNot Nothing, _settlement.LastMonthGrossDays.ToString("N1") & " يوم", "0 يوم")
+                    Dim lmBasic = If(_settlement IsNot Nothing, _settlement.LastMonthBasicAmount.ToString("N3"), "0.000")
+                    Dim lmAllow = If(_settlement IsNot Nothing, _settlement.LastMonthAllowancesAmount.ToString("N3"), "0.000")
+                    Dim lmOt = If(_settlement IsNot Nothing, $"{_settlement.LastMonthOvertimeAmount:N3} ({_settlement.LastMonthOvertimeHours:N1} س)", "0.000")
+                    Dim lmAbs = If(_settlement IsNot Nothing, $"{_settlement.LastMonthAbsenceAmount:N3} ({_settlement.LastMonthAbsenceDays:N1} ي)", "0.000")
+                    Dim lmDelay = If(_settlement IsNot Nothing, _settlement.LastMonthDelayDeductions.ToString("N3"), "0.000")
+                    Dim lmNet = If(_settlement IsNot Nothing, _settlement.LastMonthNetSalary.ToString("N3"), "0.000")
+
+                    DrawDataRow(g, "أيام آخر شهر:", lmDays, "صافي آخر شهر:", lmNet, marginX, rightX, curY, width, rtl)
+                    curY += 22
+                    DrawDataRow(g, "مستحق الأساسي:", lmBasic, "مستحق البدلات:", lmAllow, marginX, rightX, curY, width, rtl)
+                    curY += 22
+                    DrawDataRow(g, "بدل الإضافي:", lmOt, "خصم الغياب:", lmAbs, marginX, rightX, curY, width, rtl)
+                    curY += 22
+                    DrawDataRow(g, "خصم التأخير:", lmDelay, "القيد المحاسبي:", If(_settlement IsNot Nothing AndAlso _settlement.HasJournalLinked, $"#{_settlement.JournalID}", "—"), marginX, rightX, curY, width, rtl)
                     curY += 28
 
-                    Dim netBox As New RectangleF(marginX + 50, curY, width - 100, 32)
+                    Dim netBox As New RectangleF(marginX + 40, curY, width - 80, 32)
                     g.FillRectangle(New SolidBrush(Color.FromArgb(235, 250, 240)), netBox)
                     g.DrawRectangle(Pens.MediumSeaGreen, Rectangle.Round(netBox))
-                    g.DrawString($"صافي المستحقات النهائي للصرف: {netPayout}", _printFontBold, Brushes.DarkGreen, netBox, centerFmt)
-                    curY += 45
+                    g.DrawString($"صافي المستحقات النهائي للصرف (شامل راتب آخر شهر): {netPayout}", _printFontBold, Brushes.DarkGreen, netBox, centerFmt)
+                    curY += 42
 
                 Case "Payslip"
                     DrawSectionHeader(g, "2. مفردات الراتب والبدلات والاستقطاعات", rightX, curY, width, rtl)

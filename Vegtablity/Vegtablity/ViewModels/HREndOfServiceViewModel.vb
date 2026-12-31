@@ -20,6 +20,41 @@ Namespace ViewModels
         Private ReadOnly _printer As New HRDocumentPrinter()
         Private _isSelectingFromHistory As Boolean = False
 
+        Private _activeSettings As New PayrollSettings()
+        Public Property ActiveSettings As PayrollSettings
+            Get
+                Return _activeSettings
+            End Get
+            Set(value As PayrollSettings)
+                SetProperty(_activeSettings, If(value, New PayrollSettings()))
+            End Set
+        End Property
+
+        Private _isLawGuidanceVisible As Boolean = False
+        Public Property IsLawGuidanceVisible As Boolean
+            Get
+                Return _isLawGuidanceVisible
+            End Get
+            Set(value As Boolean)
+                If SetProperty(_isLawGuidanceVisible, value) Then
+                    OnPropertyChanged(NameOf(LawGuidanceButtonTag))
+                End If
+            End Set
+        End Property
+
+        Public ReadOnly Property LawGuidanceButtonTag As String
+            Get
+                Return If(IsLawGuidanceVisible, "إخفاء البطاقة الإرشادية لقانون العمل الكويتي رقم (6) لسنة 2010", "إظهار البطاقة الإرشادية لقانون العمل الكويتي رقم (6) لسنة 2010 وشرائح الاستقالة")
+            End Get
+        End Property
+
+        Private _canOpenPayrollSettings As Boolean = False
+        Public ReadOnly Property CanOpenPayrollSettings As Boolean
+            Get
+                Return _canOpenPayrollSettings
+            End Get
+        End Property
+
         ' === Pagination Properties (10 per page) ===
         Private _currentPage As Integer = 1
         Public Property CurrentPage As Integer
@@ -274,6 +309,9 @@ Namespace ViewModels
         Public Property NewSettlementCommand As ICommand
         Public Property RefreshCommand As ICommand
         Public Property ClearSearchCommand As ICommand
+        Public Property ToggleLawGuidanceCommand As ICommand
+        Public Property OpenPayrollSettingsCommand As ICommand
+        Public Property RefreshLastMonthContextCommand As ICommand
 
         Public Sub New()
             Settlements = New ObservableCollection(Of EndOfServiceSettlement)()
@@ -308,8 +346,26 @@ Namespace ViewModels
             NewSettlementCommand = New RelayCommand(AddressOf ResetNewSettlement, Function(o) CanNewVisible)
             RefreshCommand = New RelayCommand(Sub(o) LoadSettlements())
             ClearSearchCommand = New RelayCommand(Sub(o) HistorySearchText = String.Empty, Function(o) HasHistorySearch)
+            ToggleLawGuidanceCommand = New RelayCommand(Sub(o) IsLawGuidanceVisible = Not IsLawGuidanceVisible)
+            OpenPayrollSettingsCommand = New RelayCommand(Sub(o) Helpers.SetupReadinessHub.RequestNavigation("HRSettings", 0), Function(o) CanOpenPayrollSettings)
+            RefreshLastMonthContextCommand = New RelayCommand(Sub(o) RefreshLastMonthSalaryContext(), Function(o) CurrentSettlement IsNot Nothing AndAlso CurrentSettlement.IsEditable AndAlso CurrentSettlement.EmployeeID > 0)
 
             LoadPermissions("HREndOfService")
+            If Services.Session.CurrentUser Is Nothing Then
+                _canOpenPayrollSettings = True
+            Else
+                Dim permSvc As New PermissionService()
+                Dim hrPerm = permSvc.GetPermissionsForForm(Services.Session.CurrentUser.RoleID, "HRSettings")
+                _canOpenPayrollSettings = (hrPerm Is Nothing OrElse hrPerm.CanEdit)
+            End If
+            OnPropertyChanged(NameOf(CanOpenPayrollSettings))
+
+            Try
+                ActiveSettings = If(_hrService.GetPayrollSettings(), New PayrollSettings())
+            Catch
+                ActiveSettings = New PayrollSettings()
+            End Try
+
             ResetNewSettlement(Nothing)
             LoadEmployees()
             LoadSettlements()
@@ -332,6 +388,11 @@ Namespace ViewModels
         End Function
 
         Private Sub CurrentSettlement_PropertyChanged(sender As Object, e As PropertyChangedEventArgs)
+            If Not _isSelectingFromHistory AndAlso CurrentSettlement IsNot Nothing AndAlso CurrentSettlement.IsEditable AndAlso CurrentSettlement.EmployeeID > 0 Then
+                If e.PropertyName = NameOf(EndOfServiceSettlement.EndDate) Then
+                    RefreshLastMonthSalaryContext()
+                End If
+            End If
             NotifyActionButtonStates()
         End Sub
 
@@ -414,43 +475,56 @@ Namespace ViewModels
             Catch
             End Try
 
-            Recalculate(Nothing)
+            CurrentSettlement.RecalculateTotalsOnly()
         End Sub
 
         Private Sub LoadSettlementIntoEditor(item As EndOfServiceSettlement)
             If item Is Nothing Then Return
             _isSelectingFromHistory = True
             Try
-                Dim clone As New EndOfServiceSettlement With {
-                    .SettlementID = item.SettlementID,
-                    .EmployeeID = item.EmployeeID,
-                    .EmployeeCode = item.EmployeeCode,
-                    .EmployeeName = item.EmployeeName,
-                    .Department = item.Department,
-                    .HireDate = item.HireDate,
-                    .EndDate = item.EndDate,
-                    .ServiceYears = item.ServiceYears,
-                    .ServiceMonths = item.ServiceMonths,
-                    .ServiceDays = item.ServiceDays,
-                    .DepartureReason = item.DepartureReason,
-                    .LastBasicSalary = item.LastBasicSalary,
-                    .LastAllowances = item.LastAllowances,
-                    .IndemnityAmount = item.IndemnityAmount,
-                    .UnpaidLeaveBalanceDays = item.UnpaidLeaveBalanceDays,
-                    .UnpaidLeaveCompensation = item.UnpaidLeaveCompensation,
-                    .OtherEntitlements = item.OtherEntitlements,
-                    .DeductionsLoans = item.DeductionsLoans,
-                    .NetSettlementAmount = item.NetSettlementAmount,
-                    .Status = item.Status,
-                    .Notes = item.Notes,
-                    .ApprovedBy = item.ApprovedBy,
-                    .UserID = item.UserID,
-                    .UserName = item.UserName,
-                    .DeviceName = item.DeviceName,
-                    .DisplayUserName = item.DisplayUserName,
-                    .ApprovedAt = item.ApprovedAt,
-                    .CreatedAt = item.CreatedAt
-                }
+                Dim clone As New EndOfServiceSettlement()
+                clone.BeginLastMonthHydration()
+                clone.ActiveSettings = ActiveSettings
+                clone.SettlementID = item.SettlementID
+                clone.EmployeeID = item.EmployeeID
+                clone.EmployeeCode = item.EmployeeCode
+                clone.EmployeeName = item.EmployeeName
+                clone.Department = item.Department
+                clone.HireDate = item.HireDate
+                clone.EndDate = item.EndDate
+                clone.ServiceYears = item.ServiceYears
+                clone.ServiceMonths = item.ServiceMonths
+                clone.ServiceDays = item.ServiceDays
+                clone.DepartureReason = item.DepartureReason
+                clone.LastBasicSalary = item.LastBasicSalary
+                clone.LastAllowances = item.LastAllowances
+                clone.IndemnityAmount = item.IndemnityAmount
+                clone.UnpaidLeaveBalanceDays = item.UnpaidLeaveBalanceDays
+                clone.UnpaidLeaveCompensation = item.UnpaidLeaveCompensation
+                clone.OtherEntitlements = item.OtherEntitlements
+                clone.DeductionsLoans = item.DeductionsLoans
+                clone.LastMonthGrossDays = item.LastMonthGrossDays
+                clone.LastMonthAbsenceDays = item.LastMonthAbsenceDays
+                clone.LastMonthAbsenceAmount = item.LastMonthAbsenceAmount
+                clone.LastMonthOvertimeHours = item.LastMonthOvertimeHours
+                clone.LastMonthOvertimeAmount = item.LastMonthOvertimeAmount
+                clone.LastMonthDelayDeductions = item.LastMonthDelayDeductions
+                clone.LastMonthBasicAmount = item.LastMonthBasicAmount
+                clone.LastMonthAllowancesAmount = item.LastMonthAllowancesAmount
+                clone.LastMonthNetSalary = item.LastMonthNetSalary
+                clone.NetSettlementAmount = item.NetSettlementAmount
+                clone.JournalID = item.JournalID
+                clone.Status = item.Status
+                clone.Notes = item.Notes
+                clone.ApprovedBy = item.ApprovedBy
+                clone.UserID = item.UserID
+                clone.UserName = item.UserName
+                clone.DeviceName = item.DeviceName
+                clone.DisplayUserName = item.DisplayUserName
+                clone.ApprovedAt = item.ApprovedAt
+                clone.CreatedAt = item.CreatedAt
+                clone.EndLastMonthHydration()
+
                 CurrentSettlement = clone
                 _selectedEmployee = EmployeesList.FirstOrDefault(Function(e) e.EmployeeID = item.EmployeeID)
                 OnPropertyChanged(NameOf(SelectedEmployee))
@@ -470,6 +544,7 @@ Namespace ViewModels
             OnPropertyChanged(NameOf(SelectedDepartureReason))
 
             CurrentSettlement = New EndOfServiceSettlement With {
+                .ActiveSettings = ActiveSettings,
                 .EndDate = DateTime.Today,
                 .DepartureReason = If(firstReason IsNot Nothing, firstReason.Key, "Termination"),
                 .Status = "Draft"
@@ -484,10 +559,33 @@ Namespace ViewModels
             NotifyActionButtonStates()
         End Sub
 
+        Public Sub RefreshLastMonthSalaryContext()
+            If CurrentSettlement Is Nothing OrElse Not CurrentSettlement.IsEditable OrElse CurrentSettlement.EmployeeID <= 0 Then Return
+            Try
+                CurrentSettlement.ActiveSettings = ActiveSettings
+                Dim ctx = _hrService.GetEndOfServiceSettlementContext(CurrentSettlement.EmployeeID, CurrentSettlement.EndDate)
+                If ctx Is Nothing Then Return
+                CurrentSettlement.BeginLastMonthHydration()
+                CurrentSettlement.LastMonthGrossDays = ctx.GrossWorkDays
+                CurrentSettlement.LastMonthAbsenceDays = ctx.AbsenceDays
+                CurrentSettlement.LastMonthAbsenceAmount = ctx.AbsenceAmount
+                CurrentSettlement.LastMonthOvertimeHours = ctx.OvertimeHours
+                CurrentSettlement.LastMonthOvertimeAmount = ctx.OvertimeAmount
+                CurrentSettlement.LastMonthDelayDeductions = ctx.DelayDeductions
+                CurrentSettlement.LastMonthBasicAmount = ctx.WorkedBasicAmount
+                CurrentSettlement.LastMonthAllowancesAmount = ctx.WorkedAllowancesAmount
+                CurrentSettlement.LastMonthNetSalary = ctx.LastMonthNetSalary
+                CurrentSettlement.EndLastMonthHydration()
+            Catch
+            End Try
+        End Sub
+
         Public Sub Recalculate(parameter As Object)
             If CurrentSettlement Is Nothing Then Return
             If CurrentSettlement.IsEditable Then
+                CurrentSettlement.ActiveSettings = ActiveSettings
                 CurrentSettlement.Calculate()
+                RefreshLastMonthSalaryContext()
             End If
             OnPropertyChanged(NameOf(CurrentSettlement))
             NotifyActionButtonStates()
@@ -522,7 +620,7 @@ Namespace ViewModels
                 Return
             End If
 
-            Recalculate(Nothing)
+            CurrentSettlement.RecalculateTotalsOnly()
 
             Try
                 Dim actor = ResolveActorAndDevice()
@@ -551,7 +649,8 @@ Namespace ViewModels
             If target Is Nothing OrElse target.SettlementID <= 0 OrElse target.IsApproved OrElse Not CanEditPerm Then Return
 
             Dim confirmMsg = $"تحذير: الاعتماد النهائي لتصفية نهاية الخدمة (#{target.SettlementID}) للموظف ""{target.EmployeeName}"" لا يمكن التراجع عنه بعد تنفيذه!" & vbCrLf &
-                             "سيتم تحويل حالة الموظف إلى منتهية خدمته / مستقيل، واعتماد هذا التاريخ في حساب مسير الرواتب." & vbCrLf & vbCrLf &
+                             $"• الصافي المستحق للصرف: {target.NetSettlementAmount:N3} (يشمل راتب آخر شهر: {target.LastMonthNetSalary:N3})" & vbCrLf &
+                             "• سيتم تحويل حالة الموظف إلى منتهية خدمته / مستقيل، واعتماد هذا التاريخ في حساب مسير الرواتب والقيد المحاسبي التلقائي." & vbCrLf & vbCrLf &
                              "هل تريد المتابعة واعتماد التصفية نهائياً؟"
 
             If Not Errors.SnapMessageService.Confirm(

@@ -28,6 +28,10 @@ Namespace ViewModels
         Public Property FilteredOvertimeExpAccounts As New ObservableCollection(Of Account)()
         Public Property FilteredPayableAccounts As New ObservableCollection(Of Account)()
         Public Property FilteredAdvancesAccounts As New ObservableCollection(Of Account)()
+        Public Property FilteredLeaveAllowAccounts As New ObservableCollection(Of Account)()
+        Public Property FilteredLeavePayableAccounts As New ObservableCollection(Of Account)()
+        Public Property FilteredEosIndemnityAccounts As New ObservableCollection(Of Account)()
+        Public Property FilteredEosPayableAccounts As New ObservableCollection(Of Account)()
 
         ' === Tab Navigation (0 = Payroll Rules, 1 = Custom Fields) ===
         Private _selectedTabIndex As Integer = 0
@@ -153,6 +157,54 @@ Namespace ViewModels
             End Set
         End Property
 
+        Private _selectedLeaveAllowAccount As Account
+        Public Property SelectedLeaveAllowAccount As Account
+            Get
+                Return _selectedLeaveAllowAccount
+            End Get
+            Set(value As Account)
+                If SetProperty(_selectedLeaveAllowAccount, value) AndAlso PayrollRules IsNot Nothing Then
+                    PayrollRules.LeaveAllowanceAccountID = If(value IsNot Nothing, CType(value.AccountID, Integer?), Nothing)
+                End If
+            End Set
+        End Property
+
+        Private _selectedLeavePayableAccount As Account
+        Public Property SelectedLeavePayableAccount As Account
+            Get
+                Return _selectedLeavePayableAccount
+            End Get
+            Set(value As Account)
+                If SetProperty(_selectedLeavePayableAccount, value) AndAlso PayrollRules IsNot Nothing Then
+                    PayrollRules.LeavePayableAccountID = If(value IsNot Nothing, CType(value.AccountID, Integer?), Nothing)
+                End If
+            End Set
+        End Property
+
+        Private _selectedEosIndemnityAccount As Account
+        Public Property SelectedEosIndemnityAccount As Account
+            Get
+                Return _selectedEosIndemnityAccount
+            End Get
+            Set(value As Account)
+                If SetProperty(_selectedEosIndemnityAccount, value) AndAlso PayrollRules IsNot Nothing Then
+                    PayrollRules.EOSIndemnityAccountID = If(value IsNot Nothing, CType(value.AccountID, Integer?), Nothing)
+                End If
+            End Set
+        End Property
+
+        Private _selectedEosPayableAccount As Account
+        Public Property SelectedEosPayableAccount As Account
+            Get
+                Return _selectedEosPayableAccount
+            End Get
+            Set(value As Account)
+                If SetProperty(_selectedEosPayableAccount, value) AndAlso PayrollRules IsNot Nothing Then
+                    PayrollRules.EOSPayableAccountID = If(value IsNot Nothing, CType(value.AccountID, Integer?), Nothing)
+                End If
+            End Set
+        End Property
+
         Private _selectedField As CustomFieldDefinition
         Public Property SelectedField As CustomFieldDefinition
             Get
@@ -195,6 +247,7 @@ Namespace ViewModels
         Public Property ResetPayrollSettingsCommand As ICommand
         Public Property RefreshPayrollReadinessCommand As ICommand
         Public Property NavigateToMissingPayrollCommand As ICommand
+        Public Property ManageLeaveTypesCommand As ICommand
 
         Public Sub New()
             CustomFields = New ObservableCollection(Of CustomFieldDefinition)()
@@ -222,6 +275,7 @@ Namespace ViewModels
                                                                        SelectedTabIndex = item.TargetTabIndex
                                                                    End If
                                                                End Sub)
+            ManageLeaveTypesCommand = New RelayCommand(AddressOf OpenLeaveTypesManager)
 
             LoadPermissions("HRSettings")
             NewCustomField(Nothing)
@@ -272,6 +326,10 @@ Namespace ViewModels
             FilterAccountSlot("OvertimeExp", String.Empty)
             FilterAccountSlot("Payable", String.Empty)
             FilterAccountSlot("Advances", String.Empty)
+            FilterAccountSlot("LeaveAllow", String.Empty)
+            FilterAccountSlot("LeavePayable", String.Empty)
+            FilterAccountSlot("EosIndemnity", String.Empty)
+            FilterAccountSlot("EosPayable", String.Empty)
         End Sub
 
         Private Function GetAccountCollectionForSlot(slot As String) As ObservableCollection(Of Account)
@@ -281,6 +339,10 @@ Namespace ViewModels
                 Case "OvertimeExp" : Return FilteredOvertimeExpAccounts
                 Case "Payable" : Return FilteredPayableAccounts
                 Case "Advances" : Return FilteredAdvancesAccounts
+                Case "LeaveAllow" : Return FilteredLeaveAllowAccounts
+                Case "LeavePayable" : Return FilteredLeavePayableAccounts
+                Case "EosIndemnity" : Return FilteredEosIndemnityAccounts
+                Case "EosPayable" : Return FilteredEosPayableAccounts
                 Case Else : Return Nothing
             End Select
         End Function
@@ -316,6 +378,18 @@ Namespace ViewModels
 
             _selectedAdvancesAccount = FindAccountById(r.EmployeeAdvancesAccountID)
             OnPropertyChanged(NameOf(SelectedAdvancesAccount))
+
+            _selectedLeaveAllowAccount = FindAccountById(r.LeaveAllowanceAccountID)
+            OnPropertyChanged(NameOf(SelectedLeaveAllowAccount))
+
+            _selectedLeavePayableAccount = FindAccountById(r.LeavePayableAccountID)
+            OnPropertyChanged(NameOf(SelectedLeavePayableAccount))
+
+            _selectedEosIndemnityAccount = FindAccountById(r.EOSIndemnityAccountID)
+            OnPropertyChanged(NameOf(SelectedEosIndemnityAccount))
+
+            _selectedEosPayableAccount = FindAccountById(r.EOSPayableAccountID)
+            OnPropertyChanged(NameOf(SelectedEosPayableAccount))
         End Sub
 
         Private Function FindAccountById(accountId As Integer?) As Account
@@ -325,6 +399,28 @@ Namespace ViewModels
 
         Public Sub ClearAllowancesExpenseAccount()
             SelectedAllowExpAccount = Nothing
+        End Sub
+
+        Public Sub ClearOptionalAccountSlot(slot As String)
+            Select Case slot
+                Case "AllowExp" : SelectedAllowExpAccount = Nothing
+                Case "LeavePayable" : SelectedLeavePayableAccount = Nothing
+                Case "EosPayable" : SelectedEosPayableAccount = Nothing
+            End Select
+        End Sub
+
+        Private Sub OpenLeaveTypesManager(parameter As Object)
+            Try
+                Dim ownerWin = Application.Current.Windows.OfType(Of Window)().FirstOrDefault(Function(w) w.IsActive)
+                Dim win As New Views.HRLeaveTypesWindow()
+                If ownerWin IsNot Nothing Then win.Owner = ownerWin
+                win.ShowDialog()
+                If win.HasChanges Then
+                    LoadData()
+                End If
+            Catch ex As Exception
+                Errors.SnapMessageService.ShowError(ex, "تعذر فتح شاشة تخصيص أنواع الإجازات", "HRSettingsViewModel")
+            End Try
         End Sub
 
         Private Sub OnPayrollRulesPropertyChanged(sender As Object, e As PropertyChangedEventArgs)
@@ -419,6 +515,34 @@ Namespace ViewModels
                 })
             End If
 
+            If rules.EnableLeaveAutoJournal Then
+                Dim leaveAccountsReady As Boolean =
+                    rules.LeaveAllowanceAccountID.GetValueOrDefault() > 0 AndAlso
+                    (rules.LeavePayableAccountID.GetValueOrDefault() > 0 OrElse rules.SalariesPayableAccountID.GetValueOrDefault() > 0)
+                checks.Add(New SetupReadinessItem With {
+                    .Key = "LeaveAutoJournalReady",
+                    .Title = "حسابات القيد المحاسبي التلقائي لتصفية الإجازات",
+                    .Hint = "قيد الإجازات مفعّل — اختر حساب مصروف/مخصص بدل الإجازة وحساب التسوية الدائن.",
+                    .Weight = 10,
+                    .IsCompleted = leaveAccountsReady,
+                    .TargetTabIndex = 0
+                })
+            End If
+
+            If rules.EnableEOSAutoJournal Then
+                Dim eosAccountsReady As Boolean =
+                    rules.EOSIndemnityAccountID.GetValueOrDefault() > 0 AndAlso
+                    (rules.EOSPayableAccountID.GetValueOrDefault() > 0 OrElse rules.SalariesPayableAccountID.GetValueOrDefault() > 0)
+                checks.Add(New SetupReadinessItem With {
+                    .Key = "EosAutoJournalReady",
+                    .Title = "حسابات القيد المحاسبي التلقائي لنهاية الخدمة",
+                    .Hint = "قيد نهاية الخدمة مفعّل — اختر حساب مخصص مكافأة نهاية الخدمة وحساب التسوية الدائن.",
+                    .Weight = 10,
+                    .IsCompleted = eosAccountsReady,
+                    .TargetTabIndex = 0
+                })
+            End If
+
             PayrollReadinessReport = SetupReadinessEvaluator.Evaluate(
                 checks,
                 "ضوابط ومعايير احتساب الرواتب مكتملة وجاهزة للعمل",
@@ -447,6 +571,32 @@ Namespace ViewModels
                     Errors.SnapMessageService.ShowWarning(
                         Errors.SystemMessages.HR.PayrollAutoJournalMissingAccounts,
                         "بيانات الحسابات المحاسبية ناقصة",
+                        "HRSettingsViewModel")
+                    Return
+                End If
+            End If
+
+            If PayrollRules.EnableLeaveAutoJournal Then
+                Dim missingLeaveAccounts =
+                    PayrollRules.LeaveAllowanceAccountID.GetValueOrDefault() <= 0 OrElse
+                    (PayrollRules.LeavePayableAccountID.GetValueOrDefault() <= 0 AndAlso PayrollRules.SalariesPayableAccountID.GetValueOrDefault() <= 0)
+                If missingLeaveAccounts Then
+                    Errors.SnapMessageService.ShowWarning(
+                        Errors.SystemMessages.HR.LeaveAutoJournalMissingAccounts,
+                        "بيانات حسابات قيد الإجازات ناقصة",
+                        "HRSettingsViewModel")
+                    Return
+                End If
+            End If
+
+            If PayrollRules.EnableEOSAutoJournal Then
+                Dim missingEosAccounts =
+                    PayrollRules.EOSIndemnityAccountID.GetValueOrDefault() <= 0 OrElse
+                    (PayrollRules.EOSPayableAccountID.GetValueOrDefault() <= 0 AndAlso PayrollRules.SalariesPayableAccountID.GetValueOrDefault() <= 0)
+                If missingEosAccounts Then
+                    Errors.SnapMessageService.ShowWarning(
+                        Errors.SystemMessages.HR.EosAutoJournalMissingAccounts,
+                        "بيانات حسابات قيد نهاية الخدمة ناقصة",
                         "HRSettingsViewModel")
                     Return
                 End If

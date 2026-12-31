@@ -1,0 +1,139 @@
+<Window x:Class="Views.HRLeaveTypesWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:Vegtablity.Controls"
+        xmlns:helpers="clr-namespace:Vegtablity.Helpers"
+        Title="تخصيص أنواع الإجازات وسياسات الاحتساب"
+        Width="860" Height="560"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="CanResizeWithGrip"
+        FlowDirection="RightToLeft"
+        FontFamily="pack://application:,,,/Resources/Fonts/#Cairo, Cairo"
+        Background="#F1F5F9">
+
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <Border Grid.Row="0" Background="White" CornerRadius="10" Padding="14,10" Margin="0,0,0,10" BorderBrush="#E2E8F0" BorderThickness="1">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="🏖️" FontSize="22" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <StackPanel>
+                        <TextBlock Text="تخصيص أنواع الإجازات وسياسات التصفية والخصم" FontSize="15.5" FontWeight="Bold" Foreground="#0F172A"/>
+                        <TextBlock Text="تحكم كامل في أنواع الإجازات (مستحقة بتصفية منفصلة / عرضية / بدون راتب) دون التدخل في قاعدة البيانات" FontSize="11" Foreground="#64748B"/>
+                    </StackPanel>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="➕ جديد" Click="BtnNew_Click" Tag="إضافة نوع إجازة جديد" ToolTip="إضافة نوع إجازة جديد"
+                            Style="{StaticResource ModernButtonStyle}" Background="#2563EB" Foreground="White"
+                            Height="34" Padding="12,0" FontSize="12" FontWeight="Bold" Margin="0,0,6,0" Cursor="Hand"/>
+                    <Button Content="✖ إغلاق" Click="BtnClose_Click" Tag="إغلاق النافذة" ToolTip="إغلاق النافذة وتحديث القوائم"
+                            Style="{StaticResource ModernButtonStyle}" Background="#64748B" Foreground="White"
+                            Height="34" Padding="12,0" FontSize="12" FontWeight="Bold" Cursor="Hand"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Editor + List -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="340"/>
+                <ColumnDefinition Width="12"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Left Editor -->
+            <Border Grid.Column="0" Background="White" CornerRadius="10" Padding="14" BorderBrush="#E2E8F0" BorderThickness="1">
+                <StackPanel>
+                    <TextBlock x:Name="TxtEditorHeader" Text="✏️ بيانات نوع الإجازة" FontSize="14" FontWeight="Bold" Foreground="#0F172A" Margin="0,0,0,12"/>
+
+                    <TextBlock Text="مسمى نوع الإجازة *" FontWeight="Bold" FontSize="12" Foreground="#334155" Margin="0,0,0,4"/>
+                    <TextBox x:Name="TxtTypeName" Height="36" FontSize="12.5" Padding="8,0" VerticalContentAlignment="Center"
+                             Style="{DynamicResource ModernTextBoxStyle}" helpers:WatermarkHelper.Watermark="مثال: إجازة سنوية اعتيادية..." Margin="0,0,0,10"/>
+
+                    <TextBlock Text="الرصيد السنوي الافتراضي (أيام):" FontWeight="Bold" FontSize="12" Foreground="#334155" Margin="0,0,0,4"/>
+                    <controls:NumericMathBox x:Name="NumAllowance" Height="36" DecimalPlaces="0" AllowNegative="False" MinValue="0"
+                                             BoxFontSize="13" BoxFontWeight="Bold" Margin="0,0,0,12"/>
+
+                    <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,12">
+                        <StackPanel>
+                            <CheckBox x:Name="ChkRequiresSettlement" Content="إجازة مستحقة (تُصفّى ببدل منفصل قبل السفر)"
+                                      Checked="ChkRequiresSettlement_Changed" Unchecked="ChkRequiresSettlement_Changed"
+                                      FontSize="12" FontWeight="Bold" Foreground="#0F766E" Margin="0,0,0,8"/>
+                            <TextBlock Text="عند تفعيلها: يظهر كارت تصفية الراتب وبدل الإجازة في شاشة الإجازات، ويظهر الموظف بالمسير بقيمة 0 مع ملاحظة (في إجازة) حتى يباشر العمل."
+                                       FontSize="10.5" Foreground="#64748B" TextWrapping="Wrap" Margin="0,0,0,10"/>
+
+                            <CheckBox x:Name="ChkIsPaid" Content="مدفوعة الأجر في مسير الرواتب (غير مخصومة)"
+                                      FontSize="12" FontWeight="Bold" Foreground="#1E293B" Margin="0,0,0,6"/>
+                            <TextBlock Text="للإجازات العرضية غير المصفّاة: عند إلغائها تُعامل كإجازة بدون راتب/طارئة وتُخصم أيامها بالمسير ليُصرف أجر أيام الحضور فقط."
+                                       FontSize="10.5" Foreground="#64748B" TextWrapping="Wrap" Margin="0,0,0,8"/>
+
+                            <CheckBox x:Name="ChkRequiresApproval" Content="تتطلب موافقة واعتماد إداري"
+                                      FontSize="12" FontWeight="SemiBold" Foreground="#334155" IsChecked="True"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="8"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Button Grid.Column="0" Content="💾 حفظ نوع الإجازة" Click="BtnSave_Click"
+                                Style="{StaticResource ModernButtonStyle}" Background="#10B981" Foreground="White"
+                                Height="38" FontSize="12.5" FontWeight="Bold" Cursor="Hand"/>
+                        <Button x:Name="BtnDelete" Grid.Column="2" Content="🗑️ حذف" Click="BtnDelete_Click"
+                                Style="{StaticResource ModernButtonStyle}" Background="#EF4444" Foreground="White"
+                                Height="38" Padding="12,0" FontSize="12" FontWeight="Bold" Visibility="Collapsed" Cursor="Hand"/>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- Right Types List -->
+            <Border Grid.Column="2" Background="White" CornerRadius="10" Padding="12" BorderBrush="#E2E8F0" BorderThickness="1">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock Grid.Row="0" Text="📋 أنواع الإجازات المعرّفة في النظام (انقر للتعديل)" FontSize="13.5" FontWeight="Bold" Foreground="#1E293B" Margin="0,0,0,8"/>
+
+                    <ListBox x:Name="LstLeaveTypes" Grid.Row="1" BorderThickness="0" Background="Transparent"
+                             HorizontalContentAlignment="Stretch" SelectionChanged="LstLeaveTypes_SelectionChanged">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Border Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,6">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="{Binding TypeName}" FontSize="13" FontWeight="Bold" Foreground="#0F172A"/>
+                                            <TextBlock FontSize="11" Foreground="#475569" Margin="0,2,0,0">
+                                                <Run Text="{Binding SettlementModeDisplay, Mode=OneWay}"/>
+                                                <Run Text="  •  "/>
+                                                <Run Text="{Binding PaidStatusDisplay, Mode=OneWay}"/>
+                                            </TextBlock>
+                                        </StackPanel>
+                                        <Border Grid.Column="1" Background="#EEF2FF" BorderBrush="#C7D2FE" BorderThickness="1" CornerRadius="6" Padding="8,4" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding AnnualDaysAllowance, StringFormat='{}{0} يوم/سنة'}" FontSize="11.5" FontWeight="Bold" Foreground="#4338CA"/>
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>

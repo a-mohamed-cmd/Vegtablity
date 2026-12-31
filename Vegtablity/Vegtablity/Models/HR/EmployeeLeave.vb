@@ -271,6 +271,311 @@ Namespace Models.HR
             End Set
         End Property
 
+        ' === Leave Settlement Financial Fields (Editable & Persisted) ===
+        Private _isHydratingSettlement As Boolean = False
+        Public Property ActiveSettings As PayrollSettings
+
+        Public Sub BeginSettlementHydration()
+            _isHydratingSettlement = True
+        End Sub
+
+        Public Sub EndSettlementHydration()
+            _isHydratingSettlement = False
+            RecalculateSettlementNetOnly()
+        End Sub
+
+        Private _requiresSettlement As Boolean = False
+        Public Property RequiresSettlement As Boolean
+            Get
+                Return _requiresSettlement
+            End Get
+            Set(value As Boolean)
+                If SetProperty(_requiresSettlement, value) Then
+                    OnPropertyChanged(NameOf(HasJournalLinked))
+                    OnPropertyChanged(NameOf(ExceedsLeaveBalance))
+                    OnPropertyChanged(NameOf(LeaveBalanceWarningText))
+                End If
+            End Set
+        End Property
+
+        Private _isPaid As Boolean = True
+        Public Property IsPaid As Boolean
+            Get
+                Return _isPaid
+            End Get
+            Set(value As Boolean)
+                SetProperty(_isPaid, value)
+            End Set
+        End Property
+
+        Private _settlementBasicSalary As Decimal = 0
+        Public Property SettlementBasicSalary As Decimal
+            Get
+                Return _settlementBasicSalary
+            End Get
+            Set(value As Decimal)
+                If SetProperty(_settlementBasicSalary, value) Then
+                    If Not _isHydratingSettlement Then RecalculateSettlementDerived(recomputeWorkPay:=True, recomputeOt:=True, recomputeAbs:=True, recomputeLeave:=True)
+                End If
+            End Set
+        End Property
+
+        Private _settlementAllowances As Decimal = 0
+        Public Property SettlementAllowances As Decimal
+            Get
+                Return _settlementAllowances
+            End Get
+            Set(value As Decimal)
+                If SetProperty(_settlementAllowances, value) Then
+                    If Not _isHydratingSettlement Then RecalculateSettlementDerived(recomputeWorkPay:=True, recomputeOt:=True, recomputeAbs:=True, recomputeLeave:=True)
+                End If
+            End Set
+        End Property
+
+        Private _settlementGrossWorkDays As Decimal = 0
+        Public Property SettlementGrossWorkDays As Decimal
+            Get
+                Return _settlementGrossWorkDays
+            End Get
+            Set(value As Decimal)
+                If SetProperty(_settlementGrossWorkDays, Math.Max(0D, value)) Then
+                    OnPropertyChanged(NameOf(SettlementEffectiveWorkDays))
+                    If Not _isHydratingSettlement Then RecalculateSettlementDerived(recomputeWorkPay:=True, recomputeOt:=False, recomputeAbs:=False, recomputeLeave:=False)
+                End If
+            End Set
+        End Property
+
+        Private _settlementAbsenceDays As Decimal = 0
+        Public Property SettlementAbsenceDays As Decimal
+            Get
+                Return _settlementAbsenceDays
+            End Get
+            Set(value As Decimal)
+                If SetProperty(_settlementAbsenceDays, Math.Max(0D, value)) Then
+                    OnPropertyChanged(NameOf(SettlementEffectiveWorkDays))
+                    If Not _isHydratingSettlement Then RecalculateSettlementDerived(recomputeWorkPay:=False, recomputeOt:=False, recomputeAbs:=True, recomputeLeave:=False)
+                End If
+            End Set
+        End Property
+
+        Public ReadOnly Property SettlementEffectiveWorkDays As Decimal
+            Get
+                Return Math.Max(0D, _settlementGrossWorkDays - _settlementAbsenceDays)
+            End Get
+        End Property
+
+        Private _settlementAbsenceAmount As Decimal = 0
+        Public Property SettlementAbsenceAmount As Decimal
+            Get
+                Return _settlementAbsenceAmount
+            End Get
+            Set(value As Decimal)
+                If SetProperty(_settlementAbsenceAmount, Math.Max(0D, value)) Then
+                    RecalculateSettlementNetOnly()
+                End If
+            End Set
+        End Property
+
+        Private _settlementOvertimeHours As Decimal = 0
+        Public Property SettlementOvertimeHours As Decimal
+            Get
+                Return _settlementOvertimeHours
+            End Get
+            Set(value As Decimal)
+                If SetProperty(_settlementOvertimeHours, Math.Max(0D, value)) Then
+                    If Not _isHydratingSettlement Then RecalculateSettlementDerived(recomputeWorkPay:=False, recomputeOt:=True, recomputeAbs:=False, recomputeLeave:=False)
+                End If
+            End Set
+        End Property
+
+        Private _settlementOvertimeAmount As Decimal = 0
+        Public Property SettlementOvertimeAmount As Decimal
+            Get
+                Return _settlementOvertimeAmount
+            End Get
+            Set(value As Decimal)
+                If SetProperty(_settlementOvertimeAmount, Math.Max(0D, value)) Then
+                    RecalculateSettlementNetOnly()
+                End If
+            End Set
+        End Property
+
+        Private _settlementDelayDeductions As Decimal = 0
+        Public Property SettlementDelayDeductions As Decimal
+            Get
+                Return _settlementDelayDeductions
+            End Get
+            Set(value As Decimal)
+                If SetProperty(_settlementDelayDeductions, Math.Max(0D, value)) Then
+                    RecalculateSettlementNetOnly()
+                End If
+            End Set
+        End Property
+
+        Private _settlementWorkedBasicAmount As Decimal = 0
+        Public Property SettlementWorkedBasicAmount As Decimal
+            Get
+                Return _settlementWorkedBasicAmount
+            End Get
+            Set(value As Decimal)
+                If SetProperty(_settlementWorkedBasicAmount, Math.Max(0D, value)) Then
+                    RecalculateSettlementNetOnly()
+                End If
+            End Set
+        End Property
+
+        Private _settlementWorkedAllowancesAmount As Decimal = 0
+        Public Property SettlementWorkedAllowancesAmount As Decimal
+            Get
+                Return _settlementWorkedAllowancesAmount
+            End Get
+            Set(value As Decimal)
+                If SetProperty(_settlementWorkedAllowancesAmount, Math.Max(0D, value)) Then
+                    RecalculateSettlementNetOnly()
+                End If
+            End Set
+        End Property
+
+        Private _settlementAdvancesDeductions As Decimal = 0
+        Public Property SettlementAdvancesDeductions As Decimal
+            Get
+                Return _settlementAdvancesDeductions
+            End Get
+            Set(value As Decimal)
+                If SetProperty(_settlementAdvancesDeductions, Math.Max(0D, value)) Then
+                    RecalculateSettlementNetOnly()
+                End If
+            End Set
+        End Property
+
+        Private _settlementLeaveBalanceDays As Decimal = 0
+        Public Property SettlementLeaveBalanceDays As Decimal
+            Get
+                Return _settlementLeaveBalanceDays
+            End Get
+            Set(value As Decimal)
+                If SetProperty(_settlementLeaveBalanceDays, value) Then
+                    OnPropertyChanged(NameOf(ExceedsLeaveBalance))
+                    OnPropertyChanged(NameOf(LeaveBalanceWarningText))
+                End If
+            End Set
+        End Property
+
+        Private _settlementPaidLeaveDays As Decimal = 0
+        Public Property SettlementPaidLeaveDays As Decimal
+            Get
+                Return _settlementPaidLeaveDays
+            End Get
+            Set(value As Decimal)
+                If SetProperty(_settlementPaidLeaveDays, Math.Max(0D, value)) Then
+                    If Not _isHydratingSettlement Then RecalculateSettlementDerived(recomputeWorkPay:=False, recomputeOt:=False, recomputeAbs:=False, recomputeLeave:=True)
+                End If
+            End Set
+        End Property
+
+        Private _settlementLeaveAllowanceAmount As Decimal = 0
+        Public Property SettlementLeaveAllowanceAmount As Decimal
+            Get
+                Return _settlementLeaveAllowanceAmount
+            End Get
+            Set(value As Decimal)
+                If SetProperty(_settlementLeaveAllowanceAmount, Math.Max(0D, value)) Then
+                    RecalculateSettlementNetOnly()
+                End If
+            End Set
+        End Property
+
+        Private _settlementNetAmount As Decimal = 0
+        Public Property SettlementNetAmount As Decimal
+            Get
+                Return _settlementNetAmount
+            End Get
+            Set(value As Decimal)
+                SetProperty(_settlementNetAmount, value)
+            End Set
+        End Property
+
+        Private _journalID As Integer?
+        Public Property JournalID As Integer?
+            Get
+                Return _journalID
+            End Get
+            Set(value As Integer?)
+                If SetProperty(_journalID, value) Then
+                    OnPropertyChanged(NameOf(HasJournalLinked))
+                End If
+            End Set
+        End Property
+
+        Public ReadOnly Property HasJournalLinked As Boolean
+            Get
+                Return _journalID.HasValue AndAlso _journalID.Value > 0
+            End Get
+        End Property
+
+        Public ReadOnly Property SettlementWorkedNetSalary As Decimal
+            Get
+                Return Math.Round((_settlementWorkedBasicAmount + _settlementWorkedAllowancesAmount + _settlementOvertimeAmount) - (_settlementAbsenceAmount + _settlementDelayDeductions), 3)
+            End Get
+        End Property
+
+        Public ReadOnly Property ExceedsLeaveBalance As Boolean
+            Get
+                Return _requiresSettlement AndAlso DaysCount > Math.Max(0D, _settlementLeaveBalanceDays)
+            End Get
+        End Property
+
+        Public ReadOnly Property LeaveBalanceWarningText As String
+            Get
+                If Not ExceedsLeaveBalance Then Return String.Empty
+                Dim avail = Math.Max(0D, _settlementLeaveBalanceDays)
+                Dim unpaid = Math.Max(0D, CDec(DaysCount) - avail)
+                Return $"⚠️ الأيام المطلوبة ({DaysCount} يوم) تتجاوز الرصيد المتاح ({avail:N1} يوم) — يُصرف البدل عن {avail:N1} يوم فقط والباقي ({unpaid:N1} يوم) بدون بدل."
+            End Get
+        End Property
+
+        Public Sub RecalculateSettlementNetOnly()
+            _settlementNetAmount = Math.Round((_settlementWorkedBasicAmount + _settlementWorkedAllowancesAmount + _settlementOvertimeAmount + _settlementLeaveAllowanceAmount) - (_settlementAbsenceAmount + _settlementDelayDeductions + _settlementAdvancesDeductions), 3)
+            OnPropertyChanged(NameOf(SettlementWorkedNetSalary))
+            OnPropertyChanged(NameOf(SettlementNetAmount))
+            OnPropertyChanged(NameOf(ExceedsLeaveBalance))
+            OnPropertyChanged(NameOf(LeaveBalanceWarningText))
+        End Sub
+
+        Public Sub RecalculateSettlementDerived(recomputeWorkPay As Boolean, recomputeOt As Boolean, recomputeAbs As Boolean, recomputeLeave As Boolean)
+            Dim s = ActiveSettings
+            Dim stdDays As Decimal = If(s IsNot Nothing AndAlso s.StandardMonthlyDays > 0, CDec(s.StandardMonthlyDays), 30.0D)
+            Dim dailyHrs As Decimal = If(s IsNot Nothing AndAlso s.DailyWorkHours > 0, s.DailyWorkHours, 8.0D)
+            Dim otMult As Decimal = If(s IsNot Nothing AndAlso s.OvertimeHourMultiplier > 0, s.OvertimeHourMultiplier, 1.5D)
+            Dim absMult As Decimal = If(s IsNot Nothing AndAlso s.AbsenceDayMultiplier > 0, s.AbsenceDayMultiplier, 1.0D)
+            Dim isGross As Boolean = s IsNot Nothing AndAlso (String.Equals(s.CalculationBasis, "GrossTotal", StringComparison.OrdinalIgnoreCase) OrElse String.Equals(s.CalculationBasis, "BasicAndAllowances", StringComparison.OrdinalIgnoreCase))
+
+            Dim rateBase As Decimal = If(isGross, _settlementBasicSalary + _settlementAllowances, _settlementBasicSalary)
+            Dim dayRate As Decimal = rateBase / stdDays
+            Dim hourRate As Decimal = rateBase / (stdDays * dailyHrs)
+
+            If recomputeWorkPay Then
+                _settlementWorkedBasicAmount = Math.Round((_settlementBasicSalary / stdDays) * _settlementGrossWorkDays, 3)
+                _settlementWorkedAllowancesAmount = Math.Round((_settlementAllowances / stdDays) * _settlementGrossWorkDays, 3)
+                OnPropertyChanged(NameOf(SettlementWorkedBasicAmount))
+                OnPropertyChanged(NameOf(SettlementWorkedAllowancesAmount))
+            End If
+            If recomputeOt Then
+                _settlementOvertimeAmount = Math.Round(_settlementOvertimeHours * hourRate * otMult, 3)
+                OnPropertyChanged(NameOf(SettlementOvertimeAmount))
+            End If
+            If recomputeAbs Then
+                _settlementAbsenceAmount = Math.Round(_settlementAbsenceDays * dayRate * absMult, 3)
+                OnPropertyChanged(NameOf(SettlementAbsenceAmount))
+            End If
+            If recomputeLeave Then
+                _settlementLeaveAllowanceAmount = If(_requiresSettlement, Math.Round(dayRate * _settlementPaidLeaveDays, 3), 0D)
+                OnPropertyChanged(NameOf(SettlementLeaveAllowanceAmount))
+            End If
+
+            RecalculateSettlementNetOnly()
+        End Sub
+
         Private _canApprovePermission As Boolean = True
         Public Property CanApprovePermission As Boolean
             Get
@@ -396,6 +701,8 @@ Namespace Models.HR
             OnPropertyChanged(NameOf(CanCardPrintCommencementVisible))
             OnPropertyChanged(NameOf(CardReturnInfoText))
             OnPropertyChanged(NameOf(CardPeriodText))
+            OnPropertyChanged(NameOf(ExceedsLeaveBalance))
+            OnPropertyChanged(NameOf(LeaveBalanceWarningText))
         End Sub
     End Class
 End Namespace

@@ -22,6 +22,7 @@
     <Grid Background="#F1F5F9" Margin="14">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
@@ -84,13 +85,58 @@
                             Command="{Binding PrintSettlementCommand}"
                             Visibility="{Binding CanPrintVisible, Converter={StaticResource BoolToVis}}"
                             Style="{StaticResource ModernButtonStyle}" Background="#8E44AD" Foreground="White"
+                            Width="38" Height="36" Padding="0" FontSize="15" Margin="0,0,6,0" Cursor="Hand"/>
+                    <Button Content="ℹ️" Tag="{Binding LawGuidanceButtonTag}"
+                            ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                            Command="{Binding ToggleLawGuidanceCommand}"
+                            Style="{StaticResource ModernButtonStyle}" Background="#FEF3C7" Foreground="#B45309"
+                            Width="38" Height="36" Padding="0" FontSize="15" Margin="0,0,6,0" Cursor="Hand"/>
+                    <Button Content="⚙️" Tag="الانتقال إلى إعدادات الرواتب وقانون العمل والقيد الآلي"
+                            ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                            Command="{Binding OpenPayrollSettingsCommand}"
+                            Visibility="{Binding CanOpenPayrollSettings, Converter={StaticResource BoolToVis}}"
+                            Style="{StaticResource ModernButtonStyle}" Background="#E0F2FE" Foreground="#0369A1"
                             Width="38" Height="36" Padding="0" FontSize="15" Cursor="Hand"/>
                 </StackPanel>
             </Grid>
         </Border>
 
+        <!-- Collapsible Kuwait Labor Law No. 6/2010 Guidance Card (Hidden by default, toggled via Header ℹ️ Button) -->
+        <Border Grid.Row="1" Background="#FFFBEB" BorderBrush="#F59E0B" BorderThickness="1.2" CornerRadius="10" Padding="14,10" Margin="0,0,0,10"
+                Visibility="{Binding IsLawGuidanceVisible, Converter={StaticResource BoolToVis}}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="16"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0">
+                    <TextBlock Text="🇰🇼 ضوابط مكافأة نهاية الخدمة — قانون العمل الكويتي رقم (6) لسنة 2010 (المواد 51 - 53)"
+                               FontSize="13" FontWeight="Bold" Foreground="#92400E" Margin="0,0,0,4"/>
+                    <TextBlock FontSize="11.5" Foreground="#78350F" TextWrapping="Wrap" Margin="0,0,0,2"
+                               Text="• القاعدة (/30): يُحتسب أجر اليوم لتصفية نهاية الخدمة وبدل الإجازات غير المستخدمة على أساس (الراتب الإجمالي ÷ 30 يوماً)."/>
+                    <TextBlock FontSize="11.5" Foreground="#78350F" TextWrapping="Wrap"
+                               Text="• المادة (51): 15 يوماً (نصف شهر) عن كل سنة من السنوات الخمس الأولى، وشهر كامل (30 يوماً) عن كل سنة تليها."/>
+                </StackPanel>
+                <StackPanel Grid.Column="2">
+                    <TextBlock Text="📋 الفروق بين أسباب انتهاء الخدمة وشرائح الاستقالة (مادة 53):"
+                               FontSize="12.5" FontWeight="Bold" Foreground="#92400E" Margin="0,0,0,4"/>
+                    <TextBlock FontSize="11.5" Foreground="#78350F" TextWrapping="Wrap" Margin="0,0,0,2"
+                               Text="• إنهاء الخدمة / انتهاء العقد / التقاعد: يستحق الموظف (100%) من المكافأة كاملة بغض النظر عن سنوات الخدمة."/>
+                    <TextBlock FontSize="11.5" Foreground="#78350F" TextWrapping="Wrap"
+                               Text="• الاستقالة: أقل من 3 سنوات (0%) • من 3 إلى أقل من 5 سنوات (50% النصف) • من 5 إلى أقل من 10 سنوات (ثلثان 66.67%) • 10 سنوات فأكثر (100% كاملة)."/>
+                </StackPanel>
+                <Button Grid.Column="3" Content="✕" Tag="إغلاق البطاقة الإرشادية"
+                        ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                        Command="{Binding ToggleLawGuidanceCommand}"
+                        Style="{StaticResource ModernButtonStyle}" Background="#FEF3C7" Foreground="#92400E"
+                        Width="28" Height="28" Padding="0" VerticalAlignment="Top" Cursor="Hand"/>
+            </Grid>
+        </Border>
+
         <!-- Main Split Workspace: Calculator (Left) & Standard History Cards (Right) -->
-        <Grid Grid.Row="1">
+        <Grid Grid.Row="2">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="*"/>
@@ -207,6 +253,123 @@
                                 </StackPanel>
                             </Grid>
 
+                            <!-- Manual Override Row: Indemnity & Leave Compensation (All Numeric Boxes Editable) -->
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="8"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="مكافأة نهاية الخدمة (قابل للتعديل):" FontWeight="Bold" FontSize="11.5" Foreground="#334155" Margin="0,0,0,3"/>
+                                    <controls:NumericMathBox Value="{Binding IndemnityAmount, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                             Height="34" DecimalPlaces="3" AllowNegative="False" MinValue="0"
+                                                             BoxFontSize="12.5" TextForeground="#0F766E" BoxFontWeight="Bold"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="تعويض رصيد الإجازات (قابل للتعديل):" FontWeight="Bold" FontSize="11.5" Foreground="#334155" Margin="0,0,0,3"/>
+                                    <controls:NumericMathBox Value="{Binding UnpaidLeaveCompensation, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                             Height="34" DecimalPlaces="3" AllowNegative="False" MinValue="0"
+                                                             BoxFontSize="12.5" TextForeground="#D97706" BoxFontWeight="Bold"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- Editable Last Month Salary Breakdown Card -->
+                            <Border Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="10" Padding="10" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="📅 مستحقات راتب آخر شهر (حتى تاريخ الإنهاء)" FontSize="12" FontWeight="Bold" Foreground="#1E293B"/>
+                                            <TextBlock Text="قابل للتعديل — ويُسقط الموظف من مسير الشهور التالية تلقائياً" FontSize="10" Foreground="#64748B"/>
+                                        </StackPanel>
+                                        <Button Grid.Column="1" Content="🔄" Tag="إعادة جلب بيانات آخر شهر من الحضور"
+                                                ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}"
+                                                Command="{Binding DataContext.RefreshLastMonthContextCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                Style="{StaticResource ModernButtonStyle}" Background="#E2E8F0" Foreground="#334155"
+                                                Width="28" Height="28" Padding="0" FontSize="12" Cursor="Hand"/>
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="6"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="6"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="أيام العمل" FontSize="10" FontWeight="SemiBold" Foreground="#475569"/>
+                                            <controls:NumericMathBox Value="{Binding LastMonthGrossDays, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                     Height="30" DecimalPlaces="1" AllowNegative="False" MinValue="0" BoxFontSize="12" BoxFontWeight="Bold"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="أيام الغياب" FontSize="10" FontWeight="SemiBold" Foreground="#475569"/>
+                                            <controls:NumericMathBox Value="{Binding LastMonthAbsenceDays, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                     Height="30" DecimalPlaces="1" AllowNegative="False" MinValue="0" BoxFontSize="12" TextForeground="#DC2626" BoxFontWeight="Bold"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="4">
+                                            <TextBlock Text="ساعات إضافي" FontSize="10" FontWeight="SemiBold" Foreground="#475569"/>
+                                            <controls:NumericMathBox Value="{Binding LastMonthOvertimeHours, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                     Height="30" DecimalPlaces="2" AllowNegative="False" MinValue="0" BoxFontSize="12" TextForeground="#0369A1" BoxFontWeight="Bold"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="6"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="6"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="مستحق الأساسي" FontSize="10" FontWeight="SemiBold" Foreground="#475569"/>
+                                            <controls:NumericMathBox Value="{Binding LastMonthBasicAmount, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                     Height="30" DecimalPlaces="3" AllowNegative="False" MinValue="0" BoxFontSize="11.5" BoxFontWeight="Bold"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="مستحق البدلات" FontSize="10" FontWeight="SemiBold" Foreground="#475569"/>
+                                            <controls:NumericMathBox Value="{Binding LastMonthAllowancesAmount, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                     Height="30" DecimalPlaces="3" AllowNegative="False" MinValue="0" BoxFontSize="11.5" BoxFontWeight="Bold"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="4">
+                                            <TextBlock Text="بدل الإضافي" FontSize="10" FontWeight="SemiBold" Foreground="#475569"/>
+                                            <controls:NumericMathBox Value="{Binding LastMonthOvertimeAmount, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                     Height="30" DecimalPlaces="3" AllowNegative="False" MinValue="0" BoxFontSize="11.5" TextForeground="#0369A1" BoxFontWeight="Bold"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="6"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="6"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="خصم الغياب" FontSize="10" FontWeight="SemiBold" Foreground="#475569"/>
+                                            <controls:NumericMathBox Value="{Binding LastMonthAbsenceAmount, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                     Height="30" DecimalPlaces="3" AllowNegative="False" MinValue="0" BoxFontSize="11.5" TextForeground="#DC2626" BoxFontWeight="Bold"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="خصم التأخير" FontSize="10" FontWeight="SemiBold" Foreground="#475569"/>
+                                            <controls:NumericMathBox Value="{Binding LastMonthDelayDeductions, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                     Height="30" DecimalPlaces="3" AllowNegative="False" MinValue="0" BoxFontSize="11.5" TextForeground="#DC2626" BoxFontWeight="Bold"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="4">
+                                            <TextBlock Text="صافي آخر شهر" FontSize="10" FontWeight="Bold" Foreground="#0F766E"/>
+                                            <controls:NumericMathBox Value="{Binding LastMonthNetSalary, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                     Height="30" DecimalPlaces="3" AllowNegative="True" BoxFontSize="11.5" TextForeground="#0F766E" BoxFontWeight="Black"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
                             <!-- Notes -->
                             <TextBlock Text="ملاحظات المخالصة:" FontWeight="Bold" FontSize="12" Foreground="#334155" Margin="0,0,0,3"/>
                             <TextBox Text="{Binding Notes, UpdateSourceTrigger=PropertyChanged}"
@@ -241,6 +404,14 @@
                                         <TextBlock Text="تعويض الإجازات:" FontSize="12" Foreground="#94A3B8"/>
                                         <TextBlock Grid.Column="1" Text="{Binding UnpaidLeaveCompensation, StringFormat={}{0:N3}}" FontSize="13" FontWeight="Bold" Foreground="#FDE68A"/>
                                     </Grid>
+                                    <Grid Margin="0,0,0,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="صافي راتب آخر شهر:" FontSize="12" Foreground="#94A3B8"/>
+                                        <TextBlock Grid.Column="1" Text="{Binding LastMonthNetSalary, StringFormat={}{0:N3}}" FontSize="13" FontWeight="Bold" Foreground="#93C5FD"/>
+                                    </Grid>
                                     <Separator Background="#334155" Margin="0,4,0,8"/>
                                     <Grid>
                                         <Grid.ColumnDefinitions>
@@ -250,6 +421,9 @@
                                         <TextBlock Text="الصافي المستحق للصرف:" FontSize="13" FontWeight="Bold" Foreground="#6EE7B7" VerticalAlignment="Center"/>
                                         <TextBlock Grid.Column="1" Text="{Binding NetSettlementAmount, StringFormat={}{0:N3}}" FontSize="19" FontWeight="Black" Foreground="#4ADE80"/>
                                     </Grid>
+                                    <TextBlock Visibility="{Binding HasJournalLinked, Converter={StaticResource BoolToVis}}"
+                                               Text="{Binding JournalID, StringFormat='📒 مُرحّل آلياً بقيد محاسبي رقم #{0}'}"
+                                               FontSize="11" FontWeight="Bold" Foreground="#38BDF8" Margin="0,6,0,0"/>
                                 </StackPanel>
                             </Border>
                         </StackPanel>

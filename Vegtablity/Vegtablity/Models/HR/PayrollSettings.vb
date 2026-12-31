@@ -26,6 +26,12 @@ Namespace Models.HR
         Private _overtimeExpenseAccountID As Integer? = Nothing
         Private _salariesPayableAccountID As Integer? = Nothing
         Private _employeeAdvancesAccountID As Integer? = Nothing
+        Private _enableLeaveAutoJournal As Boolean = False
+        Private _leaveAllowanceAccountID As Integer? = Nothing
+        Private _leavePayableAccountID As Integer? = Nothing
+        Private _enableEOSAutoJournal As Boolean = False
+        Private _eosIndemnityAccountID As Integer? = Nothing
+        Private _eosPayableAccountID As Integer? = Nothing
         Private _notes As String = ""
         Private _updatedAt As DateTime = DateTime.Now
         Private _updatedBy As String = "System"
@@ -270,6 +276,80 @@ Namespace Models.HR
             End Set
         End Property
 
+        Public Property EnableLeaveAutoJournal As Boolean
+            Get
+                Return _enableLeaveAutoJournal
+            End Get
+            Set(value As Boolean)
+                If _enableLeaveAutoJournal <> value Then
+                    _enableLeaveAutoJournal = value
+                    OnPropertyChanged(NameOf(EnableLeaveAutoJournal))
+                    OnPropertyChanged(NameOf(SummaryText))
+                End If
+            End Set
+        End Property
+
+        Public Property LeaveAllowanceAccountID As Integer?
+            Get
+                Return _leaveAllowanceAccountID
+            End Get
+            Set(value As Integer?)
+                If Not Nullable.Equals(_leaveAllowanceAccountID, value) Then
+                    _leaveAllowanceAccountID = value
+                    OnPropertyChanged(NameOf(LeaveAllowanceAccountID))
+                End If
+            End Set
+        End Property
+
+        Public Property LeavePayableAccountID As Integer?
+            Get
+                Return _leavePayableAccountID
+            End Get
+            Set(value As Integer?)
+                If Not Nullable.Equals(_leavePayableAccountID, value) Then
+                    _leavePayableAccountID = value
+                    OnPropertyChanged(NameOf(LeavePayableAccountID))
+                End If
+            End Set
+        End Property
+
+        Public Property EnableEOSAutoJournal As Boolean
+            Get
+                Return _enableEOSAutoJournal
+            End Get
+            Set(value As Boolean)
+                If _enableEOSAutoJournal <> value Then
+                    _enableEOSAutoJournal = value
+                    OnPropertyChanged(NameOf(EnableEOSAutoJournal))
+                    OnPropertyChanged(NameOf(SummaryText))
+                End If
+            End Set
+        End Property
+
+        Public Property EOSIndemnityAccountID As Integer?
+            Get
+                Return _eosIndemnityAccountID
+            End Get
+            Set(value As Integer?)
+                If Not Nullable.Equals(_eosIndemnityAccountID, value) Then
+                    _eosIndemnityAccountID = value
+                    OnPropertyChanged(NameOf(EOSIndemnityAccountID))
+                End If
+            End Set
+        End Property
+
+        Public Property EOSPayableAccountID As Integer?
+            Get
+                Return _eosPayableAccountID
+            End Get
+            Set(value As Integer?)
+                If Not Nullable.Equals(_eosPayableAccountID, value) Then
+                    _eosPayableAccountID = value
+                    OnPropertyChanged(NameOf(EOSPayableAccountID))
+                End If
+            End Set
+        End Property
+
         Public Property UpdatedAt As DateTime
             Get
                 Return _updatedAt
@@ -320,6 +400,12 @@ Namespace Models.HR
                 .OvertimeExpenseAccountID = Me.OvertimeExpenseAccountID,
                 .SalariesPayableAccountID = Me.SalariesPayableAccountID,
                 .EmployeeAdvancesAccountID = Me.EmployeeAdvancesAccountID,
+                .EnableLeaveAutoJournal = Me.EnableLeaveAutoJournal,
+                .LeaveAllowanceAccountID = Me.LeaveAllowanceAccountID,
+                .LeavePayableAccountID = Me.LeavePayableAccountID,
+                .EnableEOSAutoJournal = Me.EnableEOSAutoJournal,
+                .EOSIndemnityAccountID = Me.EOSIndemnityAccountID,
+                .EOSPayableAccountID = Me.EOSPayableAccountID,
                 .Notes = Me.Notes,
                 .UpdatedAt = Me.UpdatedAt,
                 .UpdatedBy = Me.UpdatedBy

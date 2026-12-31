@@ -330,6 +330,9 @@ Namespace Helpers
         Public Const SP_HR_ALERTS_GETACTIVE As String = "[HR].[sp_Alerts_GetActive]"
 
         Public Const SP_HR_LEAVETYPE_GETALL As String = "[HR].[sp_LeaveType_GetAll]"
+        Public Const SP_HR_LEAVETYPE_SAVE As String = "[HR].[sp_LeaveType_Save]"
+        Public Const SP_HR_LEAVETYPE_DELETE As String = "[HR].[sp_LeaveType_Delete]"
+        Public Const SP_HR_LEAVE_CALCCONTEXT As String = "[HR].[sp_Leave_CalculateSettlementContext]"
         Public Const SP_HR_LEAVE_GETALL As String = "[HR].[sp_Leave_GetAll]"
         Public Const SP_HR_LEAVE_SAVE As String = "[HR].[sp_Leave_Save]"
         Public Const SP_HR_LEAVE_APPROVE As String = "[HR].[sp_Leave_Approve]"
@@ -353,6 +356,7 @@ Namespace Helpers
         Public Const SP_HR_PAYROLLSETTINGS_SAVE As String = "[HR].[sp_PayrollSettings_Save]"
 
         Public Const SP_HR_ENDOFSERVICE_GETALL As String = "[HR].[sp_EndOfService_GetAll]"
+        Public Const SP_HR_ENDOFSERVICE_CALCCONTEXT As String = "[HR].[sp_EndOfService_CalculateSettlementContext]"
         Public Const SP_HR_ENDOFSERVICE_SAVE As String = "[HR].[sp_EndOfService_Save]"
         Public Const SP_HR_ENDOFSERVICE_APPROVE As String = "[HR].[sp_EndOfService_Approve]"
         Public Const SP_HR_ENDOFSERVICE_DELETE As String = "[HR].[sp_EndOfService_Delete]"

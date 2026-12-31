@@ -621,6 +621,9 @@
     <Compile Include="Views\HREmployeesPage.xaml.vb">
       <DependentUpon>HREmployeesPage.xaml</DependentUpon>
     </Compile>
+    <Compile Include="Views\HRLeaveTypesWindow.xaml.vb">
+      <DependentUpon>HRLeaveTypesWindow.xaml</DependentUpon>
+    </Compile>
     <Compile Include="Views\HRLeavesPage.xaml.vb">
       <DependentUpon>HRLeavesPage.xaml</DependentUpon>
     </Compile>
@@ -896,6 +899,10 @@
       <Generator>MSBuild:Compile</Generator>
     </Page>
     <Page Include="Views\HREmployeesPage.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="Views\HRLeaveTypesWindow.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>
