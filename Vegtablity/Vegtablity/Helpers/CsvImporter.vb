@@ -159,18 +159,26 @@ Namespace Helpers
             Return False
         End Function
 
-        Friend Shared Function ParseQuantity(rawQty As String) As Decimal
-            Dim normalized = NormalizeDigits(rawQty).Replace(" ", String.Empty)
-            If String.IsNullOrEmpty(normalized) Then Return 0D
+        Friend Shared Function TryParseQuantity(rawQty As String, ByRef parsedQty As Decimal) As Boolean
+            parsedQty = 0D
+            If String.IsNullOrWhiteSpace(rawQty) Then Return False
 
+            Dim normalized = NormalizeDigits(rawQty).Replace(" ", String.Empty)
+            If String.IsNullOrEmpty(normalized) Then Return False
+
+            If Decimal.TryParse(normalized, NumberStyles.Any, CultureInfo.InvariantCulture, parsedQty) Then
+                Return True
+            End If
+            If Decimal.TryParse(normalized.Replace(","c, "."c), NumberStyles.Any, CultureInfo.InvariantCulture, parsedQty) Then
+                Return True
+            End If
+            parsedQty = 0D
+            Return False
+        End Function
+
+        Friend Shared Function ParseQuantity(rawQty As String) As Decimal
             Dim qty As Decimal = 0D
-            If Decimal.TryParse(normalized, NumberStyles.Any, CultureInfo.InvariantCulture, qty) Then
-                Return qty
-            End If
-            If Decimal.TryParse(normalized.Replace(","c, "."c), NumberStyles.Any, CultureInfo.InvariantCulture, qty) Then
-                Return qty
-            End If
-            Return 0D
+            Return If(TryParseQuantity(rawQty, qty), qty, 0D)
         End Function
 
         Private Shared Function NormalizeDigits(raw As String) As String

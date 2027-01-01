@@ -354,6 +354,12 @@ Namespace ViewModels
             End Get
         End Property
 
+        Public ReadOnly Property CanShowRefreshAllStockButton As Boolean
+            Get
+                Return CanImport() AndAlso HasValidDetails
+            End Get
+        End Property
+
         Public ReadOnly Property CanShowAddNewButton As Boolean
             Get
                 Return CanAddNew()
@@ -404,6 +410,7 @@ Namespace ViewModels
             OnPropertyChanged(NameOf(CanChangeWarehouse))
             OnPropertyChanged(NameOf(IsWarehouseLockedHintVisible))
             OnPropertyChanged(NameOf(CanShowClearDetailsButton))
+            OnPropertyChanged(NameOf(CanShowRefreshAllStockButton))
             OnPropertyChanged(NameOf(CanShowAddNewButton))
             OnPropertyChanged(NameOf(CanShowSaveButton))
             OnPropertyChanged(NameOf(CanShowApproveButton))
@@ -416,6 +423,7 @@ Namespace ViewModels
 
         Private _lockedWarehouseId As Integer = 0
         Private _isRevertingWarehouse As Boolean = False
+        Private _isBulkUpdating As Boolean = False
 
         Public Sub HandleWarehouseSelection(selectedWarehouse As Warehouse)
             If CurrentStockTake Is Nothing OrElse Not IsStockTakeEditable Then Return
@@ -431,15 +439,14 @@ Namespace ViewModels
 
             ' 2) ورقة جديدة وتحتوي بالفعل على أصناف: يمنع الخلط بين مخزنين إلا بتفريغ الأصناف السابقة
             If HasValidDetails Then
-                Dim confirm = MessageBox.Show(
+                Dim confirmed = Errors.SnapMessageService.Confirm(
                     "تغيير المستودع سيؤدي إلى تفريغ كافة الأصناف الحالية المحمّلة للمستودع السابق حتى تبقى ورقة الجرد مخصصة لمستودع واحد فقط." & Environment.NewLine & Environment.NewLine & "هل تريد تفريغ الأصناف الحالية والانتقال للمستودع الجديد؟",
                     "تأكيد تغيير مستودع الجرد",
-                    MessageBoxButton.YesNo,
-                    MessageBoxImage.Warning,
-                    MessageBoxResult.No,
-                    MessageBoxOptions.RtlReading Or MessageBoxOptions.RightAlign)
+                    Errors.SnapConfirmIntent.WarningAction,
+                    "نعم، تفريغ والانتقال",
+                    "إلغاء")
 
-                If confirm <> MessageBoxResult.Yes Then
+                If Not confirmed Then
                     RaiseEvent StockTakeLoaded()
                     Return
                 End If
@@ -461,7 +468,7 @@ Namespace ViewModels
             Else
                 CurrentStockTake.Details.Clear()
             End If
-            CurrentStockTake.TotalDifferenceValue = 0D
+            CurrentStockTake.RecalculateTotals()
             DetailSearchText = String.Empty
             RefreshDetailsViewSource()
             SyncUsedProductsDimState()
@@ -643,6 +650,7 @@ Namespace ViewModels
         Public Property ApproveCommand As ICommand
         Public Property RefreshCommand As ICommand
         Public Property FetchSystemQuantityCommand As ICommand
+        Public Property RefreshAllSystemStockCommand As ICommand
         Public Property DownloadTemplateCommand As ICommand
         Public Property ImportExcelCommand As ICommand
         Public Property ExportCsvCommand As ICommand
@@ -667,6 +675,7 @@ Namespace ViewModels
             ApproveCommand = New RelayCommand(AddressOf Approve, AddressOf CanApprove)
             RefreshCommand = New RelayCommand(AddressOf LoadHistory)
             FetchSystemQuantityCommand = New RelayCommand(AddressOf FetchSystemQuantity)
+            RefreshAllSystemStockCommand = New RelayCommand(AddressOf ExecuteRefreshAllSystemStock, Function() CanShowRefreshAllStockButton)
             DownloadTemplateCommand = New RelayCommand(AddressOf DownloadTemplate, AddressOf CanImport)
             ImportExcelCommand = New RelayCommand(AddressOf ImportFromExcel, AddressOf CanImport)
             ExportCsvCommand = New RelayCommand(AddressOf ExportStockTakeToCsv, AddressOf CanPrintStockTake)
@@ -850,6 +859,11 @@ Namespace ViewModels
             Try
                 Dim details = _stockTakeService.GetStockTakeDetails(header.StockTakeID)
                 header.Details = New ObservableCollection(Of StockTakeDetails)(If(details, New List(Of StockTakeDetails)()))
+                Dim savedDiff = header.TotalDifferenceValue
+                header.RecalculateTotals()
+                If header.Status = "Approved" AndAlso header.Details.Count = 0 Then
+                    header.TotalDifferenceValue = savedDiff
+                End If
                 If header.Status <> "Approved" Then
                     For Each d In header.Details
                         AttachDetailHandler(d)
@@ -963,7 +977,9 @@ Namespace ViewModels
                 SyncUsedProductsDimState()
                 NotifyDetailsCountStats()
             ElseIf e.PropertyName = NameOf(StockTakeDetails.IsCounted) Then
-                NotifyDetailsCountStats()
+                If Not _isBulkUpdating Then
+                    NotifyDetailsCountStats()
+                End If
             ElseIf e.PropertyName = NameOf(StockTakeDetails.ProductCode) Then
                 ' User typed code manually
                 If Not String.IsNullOrEmpty(detail.ProductCode) Then
@@ -978,11 +994,58 @@ Namespace ViewModels
 
             ' If differences are changed, recalculate total
             If e.PropertyName = NameOf(StockTakeDetails.DifferenceValue) Then
-                If CurrentStockTake IsNot Nothing AndAlso CurrentStockTake.Details IsNot Nothing Then
-                    CurrentStockTake.TotalDifferenceValue = CurrentStockTake.Details.Sum(Function(d) d.DifferenceValue)
-                SyncUsedProductsDimState()
-                NotifyDetailsCountStats()
+                If Not _isBulkUpdating AndAlso CurrentStockTake IsNot Nothing AndAlso CurrentStockTake.Details IsNot Nothing Then
+                    CurrentStockTake.RecalculateTotals()
+                    SyncUsedProductsDimState()
+                    NotifyDetailsCountStats()
                 End If
+            End If
+        End Sub
+
+        Private Sub ExecuteRefreshAllSystemStock(parameter As Object)
+            Try
+                RefreshAllSystemStockInternal(showNotification:=True)
+            Catch ex As Exception
+                Helpers.SnackbarService.ShowError(ex, "تعذر تحديث الأرصدة الدفترية لجميع الأصناف")
+            End Try
+        End Sub
+
+        Private Sub RefreshAllSystemStockInternal(showNotification As Boolean)
+            If CurrentStockTake Is Nothing OrElse CurrentStockTake.Details Is Nothing Then Return
+            If CurrentStockTake.WarehouseID <= 0 OrElse Not IsStockTakeEditable Then Return
+
+            Dim validDetails = CurrentStockTake.Details.Where(Function(d) d IsNot Nothing AndAlso d.ProductID > 0).ToList()
+            If validDetails.Count = 0 Then Return
+
+            Dim balances = _stockTakeService.GetCurrentProductBalances(
+                CurrentStockTake.WarehouseID,
+                validDetails.Select(Function(d) d.ProductID))
+
+            _isBulkUpdating = True
+            Try
+                For Each detail In validDetails
+                    Dim bal As StockTakeCurrentBalance = Nothing
+                    If balances.TryGetValue(detail.ProductID, bal) AndAlso bal IsNot Nothing Then
+                        detail.SystemQuantity = bal.SystemQuantity
+                        If bal.CostPrice > 0D Then
+                            detail.CostPrice = bal.CostPrice
+                        ElseIf detail.CostPrice <= 0D AndAlso AvailableProducts IsNot Nothing Then
+                            Dim prod = AvailableProducts.FirstOrDefault(Function(p) p.ProductID = detail.ProductID)
+                            If prod IsNot Nothing AndAlso prod.PurchasePrice > 0D Then
+                                detail.CostPrice = prod.PurchasePrice
+                            End If
+                        End If
+                    End If
+                Next
+            Finally
+                _isBulkUpdating = False
+            End Try
+
+            CurrentStockTake.RecalculateTotals()
+            NotifyDetailsCountStats()
+
+            If showNotification Then
+                RaiseEvent RequestSnackbar($"🔄 تم تحديث الرصيد والتكلفة الدفترية لـ {validDetails.Count} صنف وإعادة احتساب الفروقات المالية.")
             End If
         End Sub
 
@@ -1066,7 +1129,7 @@ Namespace ViewModels
                     End If
                 Next
 
-                CurrentStockTake.TotalDifferenceValue = CurrentStockTake.Details.Sum(Function(d) d.DifferenceValue)
+                CurrentStockTake.RecalculateTotals()
                 DetailSearchText = String.Empty
                 RefreshDetailsViewSource()
                 SyncUsedProductsDimState()
@@ -1105,7 +1168,10 @@ Namespace ViewModels
                     Return
                 End If
 
-                ' 2. فحص الأصناف غير المجرودة (سد ثغرة التصفير غير المقصود عند التحميل الجماعي)
+                ' 2. تحديث كامل الأرصدة والتكاليف الدفترية للأصناف قبل الحفظ لضمان دقة الفرق المالي للمخزن
+                RefreshAllSystemStockInternal(showNotification:=False)
+
+                ' 3. فحص الأصناف غير المجرودة (سد ثغرة التصفير غير المقصود عند التحميل الجماعي)
                 Dim uncounted = CurrentStockTake.Details.Where(Function(d) Not d.IsCounted).ToList()
                 If uncounted.Count > 0 Then
                     Dim countedList = CurrentStockTake.Details.Where(Function(d) d.IsCounted).ToList()
@@ -1126,15 +1192,21 @@ Namespace ViewModels
                     msg.AppendLine($"• أصناف رصيدها الدفتري يساوي 0 بالفعل: {uncountedZeroCount} صنف")
                     msg.AppendLine()
                     msg.AppendLine("اختر الإجراء المطلوب:")
-                    msg.AppendLine("• نعم (Yes): حفظ الكل وتصفير الباقي")
-                    msg.AppendLine($"• لا (No): حفظ المجرودة فقط ({countedList.Count} صنف)")
-                    msg.AppendLine("• إلغاء (Cancel): العودة لاستكمال الجرد")
+                    msg.AppendLine("• حفظ الكل: تصفير الأصناف غير المجرودة عند الاعتماد")
+                    msg.AppendLine($"• المجرودة فقط: حفظ ({countedList.Count}) صنف مجرود واستبعاد الباقي")
+                    msg.AppendLine("• إلغاء: العودة لاستكمال الجرد")
 
-                    Dim res = MessageBox.Show(msg.ToString(), "تنبيه: أصناف لم تُجرد بعد", MessageBoxButton.YesNoCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel, MessageBoxOptions.RtlReading Or MessageBoxOptions.RightAlign)
-                    If res = MessageBoxResult.Cancel Then
+                    Dim choice = Errors.SnapMessageService.AskChoice(
+                        msg.ToString(),
+                        "تنبيه: أصناف لم تُجرد بعد",
+                        Errors.SnapConfirmIntent.WarningAction,
+                        "حفظ الكل وتصفير الباقي",
+                        $"حفظ المجرودة فقط ({countedList.Count})",
+                        "إلغاء")
+                    If Not choice.HasValue Then
                         RaiseEvent RequestFocusFirstUncounted()
                         Return
-                    ElseIf res = MessageBoxResult.No Then
+                    ElseIf Not choice.Value Then
                         If countedList.Count = 0 Then
                             Errors.SnapMessageService.ShowWarning("لا توجد أصناف مجرودة لحفظها.", "تنبيه")
                             RaiseEvent RequestFocusFirstUncounted()
@@ -1155,7 +1227,7 @@ Namespace ViewModels
                 If String.IsNullOrWhiteSpace(CurrentStockTake.DeviceName) Then
                     CurrentStockTake.DeviceName = SafeMachineName()
                 End If
-                CurrentStockTake.TotalDifferenceValue = CurrentStockTake.Details.Sum(Function(d) d.DifferenceValue)
+                CurrentStockTake.RecalculateTotals()
                 SyncUsedProductsDimState()
                 NotifyDetailsCountStats()
                 Dim newId = _stockTakeService.SaveStockTake(CurrentStockTake, CurrentStockTake.Details.ToList())
@@ -1222,9 +1294,44 @@ Namespace ViewModels
 
         Private Sub DownloadTemplate()
             Try
+                If CurrentStockTake Is Nothing OrElse Not IsStockTakeEditable Then Return
+                If CurrentStockTake.WarehouseID <= 0 Then
+                    Errors.SnapMessageService.ShowWarning("يرجى اختيار المستودع أولاً.", "تنبيه")
+                    Return
+                End If
+
+                ' تحديث أصناف المستودع المختار بنفس إجراء زر "تحميل جميع الأصناف" مع احترام خيار تضمين الرصيد صفر
+                LoadProductsForCurrentWarehouse()
+                Dim productsToExport = If(AvailableProducts, New ObservableCollection(Of Product)()).
+                    Where(Function(p) p IsNot Nothing AndAlso p.ProductID > 0).
+                    ToList()
+
+                If productsToExport.Count = 0 Then
+                    Errors.SnapMessageService.ShowWarning("لا توجد أصناف متاحة لهذا المستودع وفق خيار الرصيد المحدد.", "قائمة الأصناف")
+                    Return
+                End If
+
+                Dim whName As String = SelectedWarehouseSummary
+                Dim showChoice = Errors.SnapMessageService.AskChoice(
+                    $"سيتم تصدير {productsToExport.Count} صنف من مستودع «{whName}» إلى ملف Excel." & Environment.NewLine &
+                    "هل ترغب في إظهار عمود «الكمية الدفترية» في الملف للمساعدة أثناء الجرد أم إخفائه (جرد أعمى)؟" & Environment.NewLine &
+                    "(في جميع الأحوال لن يُستورد من الملف سوى عمود «الكمية الفعلية»، أما الدفتري والتكلفة فيُجلبان دائماً من قاعدة البيانات.)",
+                    "خيار إظهار الكمية الدفترية",
+                    Errors.SnapConfirmIntent.Question,
+                    "📊 إظهار الكمية الدفترية",
+                    "🙈 بدون الكمية الدفترية",
+                    "إلغاء")
+                If Not showChoice.HasValue Then Return
+                Dim showBookQuantity As Boolean = showChoice.Value
+
+                Dim safeWhName As String = SanitizeFileNamePart(whName)
+                Dim defaultName As String = If(String.IsNullOrWhiteSpace(safeWhName),
+                    $"قالب_جرد_{DateTime.Now:yyyyMMdd}.xlsx",
+                    $"قالب_جرد_{safeWhName}_{DateTime.Now:yyyyMMdd}.xlsx")
+
                 Dim dlg As New Microsoft.Win32.SaveFileDialog() With {
                     .Title           = "حفظ قالب استيراد الجرد",
-                    .FileName        = "قالب_استيراد_الجرد.xlsx",
+                    .FileName        = defaultName,
                     .Filter          = "Excel Files (*.xlsx)|*.xlsx",
                     .DefaultExt      = "xlsx",
                     .OverwritePrompt = True
@@ -1238,55 +1345,126 @@ Namespace ViewModels
                         Dim wbPart = doc.AddWorkbookPart()
                         wbPart.Workbook = New DocumentFormat.OpenXml.Spreadsheet.Workbook()
 
-                        Dim wsPart = wbPart.AddNewPart(Of DocumentFormat.OpenXml.Packaging.WorksheetPart)()
-                        Dim sheetData As New DocumentFormat.OpenXml.Spreadsheet.SheetData()
-                        wsPart.Worksheet = New DocumentFormat.OpenXml.Spreadsheet.Worksheet(sheetData)
-
                         Dim sheets As New DocumentFormat.OpenXml.Spreadsheet.Sheets()
                         wbPart.Workbook.AppendChild(sheets)
-                        Dim sh As New DocumentFormat.OpenXml.Spreadsheet.Sheet() With {
-                            .Id      = wbPart.GetIdOfPart(wsPart),
-                            .SheetId = 1,
-                            .Name    = "الجرد"
-                        }
-                        sheets.AppendChild(sh)
 
-                        ' Header
-                        Dim headerRow As New DocumentFormat.OpenXml.Spreadsheet.Row() With {.RowIndex = 1}
-                        Dim hdrLabels = {"كود الصنف / الباركود (*)", "الكمية الفعلية (*)", "اسم الصنف (للمرجع)"}
-                        Dim hdrCols   = {"A", "B", "C"}
+                        ' ── الورقة 1: الجرد ──
+                        Dim wsPart = wbPart.AddNewPart(Of DocumentFormat.OpenXml.Packaging.WorksheetPart)()
+                        Dim sheetViews As New DocumentFormat.OpenXml.Spreadsheet.SheetViews(
+                            New DocumentFormat.OpenXml.Spreadsheet.SheetView() With {
+                                .WorkbookViewId = 0UI,
+                                .RightToLeft = True
+                            })
+
+                        Dim columns As New DocumentFormat.OpenXml.Spreadsheet.Columns()
+                        Dim hdrLabels As String()
+                        Dim colWidths As Double()
+                        If showBookQuantity Then
+                            hdrLabels = {"كود الصنف / الباركود (*)", "اسم الصنف", "الكمية الدفترية", "التكلفة", "الكمية الفعلية (*)"}
+                            colWidths = {24.0, 38.0, 18.0, 16.0, 20.0}
+                        Else
+                            hdrLabels = {"كود الصنف / الباركود (*)", "اسم الصنف", "التكلفة", "الكمية الفعلية (*)"}
+                            colWidths = {24.0, 42.0, 16.0, 20.0}
+                        End If
+
+                        For cIdx = 0 To colWidths.Length - 1
+                            columns.AppendChild(New DocumentFormat.OpenXml.Spreadsheet.Column() With {
+                                .Min = CUInt(cIdx + 1),
+                                .Max = CUInt(cIdx + 1),
+                                .Width = colWidths(cIdx),
+                                .CustomWidth = True
+                            })
+                        Next
+
+                        Dim sheetData As New DocumentFormat.OpenXml.Spreadsheet.SheetData()
+                        Dim headerRow As New DocumentFormat.OpenXml.Spreadsheet.Row() With {.RowIndex = 1UI}
                         For i = 0 To hdrLabels.Length - 1
-                            headerRow.AppendChild(MakeTextCell(hdrCols(i) & "1", hdrLabels(i)))
+                            headerRow.AppendChild(MakeTextCell(ColumnIndexToLetter(i) & "1", hdrLabels(i)))
                         Next
                         sheetData.AppendChild(headerRow)
 
-                        ' Rows 2-33: Empty data rows
-                        For r = 2 To 33
-                            Dim dr As New DocumentFormat.OpenXml.Spreadsheet.Row() With {
-                                .RowIndex = CUInt(r)
-                            }
-                            dr.AppendChild(MakeTextCell("A" & r, ""))
-                            dr.AppendChild(MakeNumberCell("B" & r, ""))
+                        Dim rowIndex As UInteger = 2UI
+                        For Each prod In productsToExport
+                            Dim codeText As String = If(Not String.IsNullOrWhiteSpace(prod.Barcode),
+                                                        prod.Barcode.Trim(),
+                                                        prod.ProductID.ToString(CultureInfo.InvariantCulture))
+                            Dim prodNameText As String = If(prod.ProductName, String.Empty)
+                            Dim costText As String = prod.PurchasePrice.ToString("0.000", CultureInfo.InvariantCulture)
+
+                            Dim dr As New DocumentFormat.OpenXml.Spreadsheet.Row() With {.RowIndex = rowIndex}
+                            dr.AppendChild(MakeTextCell("A" & rowIndex, codeText))
+                            dr.AppendChild(MakeTextCell("B" & rowIndex, prodNameText))
+                            If showBookQuantity Then
+                                Dim sysQtyText As String = prod.StockQuantity.ToString("0.###", CultureInfo.InvariantCulture)
+                                dr.AppendChild(MakeNumberCell("C" & rowIndex, sysQtyText))
+                                dr.AppendChild(MakeNumberCell("D" & rowIndex, costText))
+                                dr.AppendChild(MakeBlankCell("E" & rowIndex))
+                            Else
+                                dr.AppendChild(MakeNumberCell("C" & rowIndex, costText))
+                                dr.AppendChild(MakeBlankCell("D" & rowIndex))
+                            End If
                             sheetData.AppendChild(dr)
+                            rowIndex += 1UI
                         Next
 
-                        ' Instructions
-                        Dim instrHdr As New DocumentFormat.OpenXml.Spreadsheet.Row() With {.RowIndex = 35}
-                        instrHdr.AppendChild(MakeTextCell("A35", "تعليمات الاستيراد:"))
-                        sheetData.AppendChild(instrHdr)
+                        ' الترتيب القياسي الإلزامي لعناصر Worksheet وفق ECMA-376: SheetViews ثم Columns ثم SheetData
+                        wsPart.Worksheet = New DocumentFormat.OpenXml.Spreadsheet.Worksheet(sheetViews, columns, sheetData)
+                        sheets.AppendChild(New DocumentFormat.OpenXml.Spreadsheet.Sheet() With {
+                            .Id      = wbPart.GetIdOfPart(wsPart),
+                            .SheetId = 1UI,
+                            .Name    = "الجرد"
+                        })
+
+                        ' ── الورقة 2: التعليمات ──
+                        Dim instrPart = wbPart.AddNewPart(Of DocumentFormat.OpenXml.Packaging.WorksheetPart)()
+                        Dim instrViews As New DocumentFormat.OpenXml.Spreadsheet.SheetViews(
+                            New DocumentFormat.OpenXml.Spreadsheet.SheetView() With {
+                                .WorkbookViewId = 0UI,
+                                .RightToLeft = True
+                            })
+                        Dim instrCols As New DocumentFormat.OpenXml.Spreadsheet.Columns(
+                            New DocumentFormat.OpenXml.Spreadsheet.Column() With {
+                                .Min = 1UI,
+                                .Max = 1UI,
+                                .Width = 92.0,
+                                .CustomWidth = True
+                            })
+                        Dim instrData As New DocumentFormat.OpenXml.Spreadsheet.SheetData()
+                        Dim modeText As String = If(showBookQuantity,
+                            "تم تضمين عمود «الكمية الدفترية» (5 أعمدة).",
+                            "تم إخفاء عمود «الكمية الدفترية» (4 أعمدة — جرد أعمى).")
+                        Dim stockFilterText As String = If(IncludeZeroStock,
+                            "شامل الأصناف ذات الرصيد صفر.",
+                            "الأصناف ذات الرصيد المتاح فقط (بدون الرصيد صفر).")
 
                         Dim notes() As String = {
-                            "1. العمود A (إلزامي): كود الصنف أو الباركود.",
-                            "2. العمود B (إلزامي): الكمية الفعلية الموجودة في المستودع.",
-                            "3. العمود C (اختياري): اسم الصنف للمرجع فقط."
+                            "تعليمات استخدام واستيراد ملف الجرد",
+                            $"المستودع: {whName}",
+                            $"تاريخ ووقت التصدير: {DateTime.Now:yyyy-MM-dd HH:mm}",
+                            $"عدد الأصناف المُصدّرة: {productsToExport.Count} ({stockFilterText})",
+                            $"وضع القالب: {modeText}",
+                            "",
+                            "1. عمود «الكمية الفعلية (*)» هو الخانة الوحيدة المخصصة لإدخال الجارد للكميات الفعلية من أرض الواقع.",
+                            "2. إذا تُركت خلية «الكمية الفعلية (*)» فارغة، يُعتبر الصنف «غير مجرود» ولن يتغير أو يُصفَّر عند الاستيراد.",
+                            "3. إذا كُتب الرقم 0 صراحةً داخل خلية «الكمية الفعلية (*)»، يُعتبر الصنف مجروداً بكمية فعلية تساوي 0.",
+                            "4. جميع الأعمدة الأخرى (اسم الصنف، الكمية الدفترية، التكلفة) هي للعرض والمساعدة المرجعية فقط أثناء الجرد.",
+                            "5. عند إعادة استيراد الملف، يتجاهل النظام الكمية الدفترية والتكلفة داخل Excel ويُحدّثهما مباشرةً من قاعدة البيانات.",
+                            "6. يمكنك إضافة أعمدة إضافية للمساعدة الشخصية دون التأثير على الاستيراد، بشرط إبقاء عنوانَي عمود الكود وعمود الكمية الفعلية واضحَين.",
+                            "7. لا تحذف أو تغيّر قيم عمود «كود الصنف / الباركود (*)» لأنه المرجع الأساسي لمطابقة الأصناف.",
+                            "8. يمكن استيراد الجرد على أكثر من دفعة (ملف جزئي) دون مسح الأصناف التي سبق جردها."
                         }
                         For n = 0 To notes.Length - 1
-                            Dim nr As New DocumentFormat.OpenXml.Spreadsheet.Row() With {
-                                .RowIndex = CUInt(36 + n)
-                            }
-                            nr.AppendChild(MakeTextCell("A" & (36 + n), notes(n)))
-                            sheetData.AppendChild(nr)
+                            Dim nr As New DocumentFormat.OpenXml.Spreadsheet.Row() With {.RowIndex = CUInt(n + 1)}
+                            nr.AppendChild(MakeTextCell("A" & (n + 1), notes(n)))
+                            instrData.AppendChild(nr)
                         Next
+
+                        instrPart.Worksheet = New DocumentFormat.OpenXml.Spreadsheet.Worksheet(instrViews, instrCols, instrData)
+                        sheets.AppendChild(New DocumentFormat.OpenXml.Spreadsheet.Sheet() With {
+                            .Id      = wbPart.GetIdOfPart(instrPart),
+                            .SheetId = 2UI,
+                            .Name    = "التعليمات"
+                        })
 
                         wbPart.Workbook.Save()
                     End Using
@@ -1295,7 +1473,7 @@ Namespace ViewModels
                 End Using
 
                 Process.Start(New System.Diagnostics.ProcessStartInfo(dlg.FileName) With {.UseShellExecute = True})
-                RaiseEvent RequestSnackbar(Errors.SystemMessages.StockTake.TemplateCreatedSuccess)
+                RaiseEvent RequestSnackbar($"✅ تم تصدير قالب الجرد ({productsToExport.Count} صنف) — افتحه وأدخل الكميات الفعلية ثم أعد الاستيراد.")
 
             Catch ex As Exception
                 Helpers.SnackbarService.ShowError(ex, Errors.SystemMessages.StockTake.TemplateError)
@@ -1365,6 +1543,12 @@ Namespace ViewModels
 
         Private Sub ImportFromExcel()
             Try
+                If CurrentStockTake Is Nothing OrElse Not IsStockTakeEditable Then Return
+                If CurrentStockTake.WarehouseID <= 0 Then
+                    Errors.SnapMessageService.ShowWarning("يرجى اختيار المستودع أولاً قبل استيراد ملف الجرد.", "تنبيه")
+                    Return
+                End If
+
                 Dim dlg As New Microsoft.Win32.OpenFileDialog() With {
                     .Title  = "استيراد الجرد من Excel",
                     .Filter = "Excel Files (*.xlsx)|*.xlsx",
@@ -1377,8 +1561,17 @@ Namespace ViewModels
                 Using doc As DocumentFormat.OpenXml.Packaging.SpreadsheetDocument =
                           DocumentFormat.OpenXml.Packaging.SpreadsheetDocument.Open(dlg.FileName, False)
 
-                    Dim wbPart  = doc.WorkbookPart
-                    Dim sheet   = wbPart.Workbook.Sheets.Elements(Of DocumentFormat.OpenXml.Spreadsheet.Sheet)().FirstOrDefault()
+                    Dim wbPart = doc.WorkbookPart
+                    Dim allSheets = wbPart.Workbook.Sheets.Elements(Of DocumentFormat.OpenXml.Spreadsheet.Sheet)().ToList()
+                    Dim sheet = allSheets.FirstOrDefault(Function(s) s.Name IsNot Nothing AndAlso s.Name.Value.Trim().Equals("الجرد", StringComparison.OrdinalIgnoreCase))
+                    If sheet Is Nothing Then
+                        sheet = allSheets.FirstOrDefault(Function(s) s.Name Is Nothing OrElse
+                            (Not s.Name.Value.Trim().Equals("التعليمات", StringComparison.OrdinalIgnoreCase) AndAlso
+                             Not s.Name.Value.Trim().Equals("Instructions", StringComparison.OrdinalIgnoreCase)))
+                    End If
+                    If sheet Is Nothing Then
+                        sheet = allSheets.FirstOrDefault()
+                    End If
                     If sheet Is Nothing Then
                         RaiseEvent RequestSnackbar(Errors.SystemMessages.StockTake.EmptyImportFile)
                         Return
@@ -1393,28 +1586,50 @@ Namespace ViewModels
                         Return
                     End If
 
+                    Dim codeColRef As String = "A"
+                    Dim qtyColRef As String = "B"
                     Dim dataStartIndex As Integer = 1
-                    For idx = 0 To Math.Min(9, allRows.Count - 1)
-                        Dim scanCells = allRows(idx).Elements(Of DocumentFormat.OpenXml.Spreadsheet.Cell)().ToList()
-                        Dim scanVal = GetCellStringValue(scanCells, "A", sst).Trim()
-                        If scanVal.Contains("كود") OrElse scanVal.ToLower().Contains("code") OrElse scanVal.ToLower().Contains("barcode") Then
-                            dataStartIndex = idx + 1
-                            Exit For
-                        End If
-                    Next
+                    DetectStockTakeImportColumns(allRows, sst, codeColRef, qtyColRef, dataStartIndex)
 
                     For rowIdx = dataStartIndex To allRows.Count - 1
                         Dim cells = allRows(rowIdx).Elements(Of DocumentFormat.OpenXml.Spreadsheet.Cell)().ToList()
                         If cells.Count = 0 Then Continue For
 
-                        Dim codeVal = Helpers.ExcelImporter.NormalizeBarcode(GetCellStringValue(cells, "A", sst))
-                        Dim qtyStr  = GetCellStringValue(cells, "B", sst).Trim()
+                        Dim rawCodeVal = GetCellStringValue(cells, codeColRef, sst)
+                        If IsLegacyInstructionRow(rawCodeVal) Then Continue For
+
+                        Dim codeVal = Helpers.ExcelImporter.NormalizeBarcode(rawCodeVal)
                         If String.IsNullOrEmpty(codeVal) Then Continue For
 
-                        parsedEntries.Add(New Helpers.ImportedRow() With {
-                            .Barcode = codeVal,
-                            .Quantity = Helpers.CsvImporter.ParseQuantity(qtyStr)
-                        })
+                        Dim qtyStr = GetCellStringValue(cells, qtyColRef, sst).Trim()
+                        If String.IsNullOrWhiteSpace(qtyStr) Then
+                            parsedEntries.Add(New Helpers.ImportedRow() With {
+                                .Barcode = codeVal,
+                                .Quantity = 0D,
+                                .HasQuantity = False,
+                                .IsInvalidQty = False,
+                                .RawQuantityText = String.Empty
+                            })
+                        Else
+                            Dim parsedQty As Decimal = 0D
+                            If Helpers.CsvImporter.TryParseQuantity(qtyStr, parsedQty) AndAlso parsedQty >= 0D Then
+                                parsedEntries.Add(New Helpers.ImportedRow() With {
+                                    .Barcode = codeVal,
+                                    .Quantity = parsedQty,
+                                    .HasQuantity = True,
+                                    .IsInvalidQty = False,
+                                    .RawQuantityText = qtyStr
+                                })
+                            Else
+                                parsedEntries.Add(New Helpers.ImportedRow() With {
+                                    .Barcode = codeVal,
+                                    .Quantity = 0D,
+                                    .HasQuantity = False,
+                                    .IsInvalidQty = True,
+                                    .RawQuantityText = qtyStr
+                                })
+                            End If
+                        End If
                     Next
                 End Using
 
@@ -1432,6 +1647,29 @@ Namespace ViewModels
                 Return
             End If
 
+            Dim hasAnyEnteredQty = entries.Any(Function(e) e IsNot Nothing AndAlso (e.HasQuantity OrElse e.IsInvalidQty))
+            If Not hasAnyEnteredQty Then
+                Errors.SnapMessageService.ShowWarning(
+                    "لم يتم العثور على أي كميات فعلية معبّأة في عمود «الكمية الفعلية» داخل الملف." & Environment.NewLine &
+                    "يرجى تعبئة الكميات المجرودة (بما في ذلك كتابة 0 للأصناف الصفرية) ثم إعادة الاستيراد.",
+                    "ملف بدون كميات مجرودة")
+                Return
+            End If
+
+            ' تحديث قائمة أصناف المستودع للعرض + جلب القائمة الكاملة (بما فيها رصيد صفر) لمطابقة كافة أصناف الملف
+            LoadProductsForCurrentWarehouse()
+            Dim catalogForMatch As List(Of Product)
+            Try
+                Dim fullList = _productService.GetProductsForRecipeIngredients(
+                    CurrentStockTake.WarehouseID,
+                    includeManufactured:=False,
+                    onlyPositiveStock:=False,
+                    forStockTake:=True)
+                catalogForMatch = If(fullList, New List(Of Product)())
+            Catch
+                catalogForMatch = If(AvailableProducts, New ObservableCollection(Of Product)()).ToList()
+            End Try
+
             If CurrentStockTake.Details Is Nothing Then
                 CurrentStockTake.Details = New ObservableCollection(Of StockTakeDetails)()
             End If
@@ -1448,88 +1686,314 @@ Namespace ViewModels
                 End If
             Next
 
-            Dim matchedCount As Integer = 0
+            Dim countedImported As Integer = 0
+            Dim uncountedAdded As Integer = 0
             Dim unmatchedList As New System.Text.StringBuilder()
+            Dim invalidQtyList As New System.Text.StringBuilder()
 
-            For Each entry In entries
-                Dim codeVal = If(entry.Barcode, String.Empty).Trim()
-                If String.IsNullOrEmpty(codeVal) Then Continue For
-                Dim qty = entry.Quantity
+            _isBulkUpdating = True
+            Try
+                For Each entry In entries
+                    If entry Is Nothing Then Continue For
+                    Dim codeVal = If(entry.Barcode, String.Empty).Trim()
+                    If String.IsNullOrEmpty(codeVal) Then Continue For
 
-                Dim prod = AvailableProducts.FirstOrDefault(
-                    Function(p) (Not String.IsNullOrEmpty(p.Barcode) AndAlso String.Equals(p.Barcode.Trim(), codeVal, StringComparison.OrdinalIgnoreCase)) OrElse
-                                p.ProductID.ToString() = codeVal OrElse
-                                (Not String.IsNullOrEmpty(p.ProductName) AndAlso
-                                 String.Equals(p.ProductName.Trim(), codeVal, StringComparison.OrdinalIgnoreCase)))
+                    Dim prod = catalogForMatch.FirstOrDefault(
+                        Function(p) (Not String.IsNullOrEmpty(p.Barcode) AndAlso String.Equals(p.Barcode.Trim(), codeVal, StringComparison.OrdinalIgnoreCase)) OrElse
+                                    p.ProductID.ToString(CultureInfo.InvariantCulture) = codeVal OrElse
+                                    (Not String.IsNullOrEmpty(p.ProductName) AndAlso
+                                     String.Equals(p.ProductName.Trim(), codeVal, StringComparison.OrdinalIgnoreCase)))
 
-                If prod IsNot Nothing Then
-                    If existingByProductId.ContainsKey(prod.ProductID) Then
-                        Dim existingDetail = existingByProductId(prod.ProductID)
-                        existingDetail.ActualQuantity = qty
-                        existingDetail.IsCounted = True
-                    Else
-                        Dim newDetail As New StockTakeDetails() With {
-                            .ProductID = prod.ProductID,
-                            .ProductCode = If(Not String.IsNullOrEmpty(prod.Barcode), prod.Barcode, prod.ProductID.ToString()),
-                            .ProductName = prod.ProductName,
-                            .ActualQuantity = qty,
-                            .IsCounted = True
-                        }
-                        Try
-                            Dim costRes = _inventoryService.GetProductCostByPolicy(prod.ProductID, CurrentStockTake.WarehouseID, "StockTake")
-                            Dim policyCost = If(costRes IsNot Nothing, costRes.ResolvedCost, 0D)
-                            newDetail.CostPrice = If(policyCost > 0, policyCost, prod.PurchasePrice)
-                        Catch
-                            newDetail.CostPrice = prod.PurchasePrice
-                        End Try
-                        Try
-                            newDetail.SystemQuantity = _inventoryService.GetStockByProduct(prod.ProductID, CurrentStockTake.WarehouseID)
-                        Catch
-                            newDetail.SystemQuantity = 0
-                        End Try
-
-                        AttachDetailHandler(newDetail)
-                        CurrentStockTake.Details.Add(newDetail)
-                        existingByProductId(prod.ProductID) = newDetail
+                    If prod Is Nothing Then
+                        unmatchedList.AppendLine($"  • {codeVal}")
+                        Continue For
                     End If
-                    matchedCount += 1
-                Else
-                    unmatchedList.AppendLine($"  • {codeVal}")
-                End If
-            Next
 
-            CurrentStockTake.TotalDifferenceValue = CurrentStockTake.Details.Sum(Function(d) d.DifferenceValue)
+                    If entry.IsInvalidQty Then
+                        invalidQtyList.AppendLine($"  • {prod.ProductName} ({codeVal}): القيمة ""{entry.RawQuantityText}"" غير رقمية أو سالبة")
+                        If Not existingByProductId.ContainsKey(prod.ProductID) Then
+                            Dim pendingDet As New StockTakeDetails() With {
+                                .ProductID = prod.ProductID,
+                                .ProductCode = If(Not String.IsNullOrEmpty(prod.Barcode), prod.Barcode, prod.ProductID.ToString(CultureInfo.InvariantCulture)),
+                                .ProductName = prod.ProductName,
+                                .SystemQuantity = prod.StockQuantity,
+                                .CostPrice = prod.PurchasePrice,
+                                .ActualQuantity = 0D,
+                                .IsCounted = False
+                            }
+                            AttachDetailHandler(pendingDet)
+                            CurrentStockTake.Details.Add(pendingDet)
+                            existingByProductId(prod.ProductID) = pendingDet
+                            uncountedAdded += 1
+                        End If
+                        Continue For
+                    End If
+
+                    If entry.HasQuantity Then
+                        If existingByProductId.ContainsKey(prod.ProductID) Then
+                            Dim existingDetail = existingByProductId(prod.ProductID)
+                            existingDetail.ActualQuantity = entry.Quantity
+                            existingDetail.IsCounted = True
+                        Else
+                            Dim newDetail As New StockTakeDetails() With {
+                                .ProductID = prod.ProductID,
+                                .ProductCode = If(Not String.IsNullOrEmpty(prod.Barcode), prod.Barcode, prod.ProductID.ToString(CultureInfo.InvariantCulture)),
+                                .ProductName = prod.ProductName,
+                                .SystemQuantity = prod.StockQuantity,
+                                .CostPrice = prod.PurchasePrice,
+                                .ActualQuantity = entry.Quantity,
+                                .IsCounted = True
+                            }
+                            AttachDetailHandler(newDetail)
+                            CurrentStockTake.Details.Add(newDetail)
+                            existingByProductId(prod.ProductID) = newDetail
+                        End If
+                        countedImported += 1
+                    Else
+                        ' الخلية فارغة: يُعامل الصنف كغير مجرود (ولا نمس أي صنف مجرود مسبقاً عند الاستيراد الجزئي)
+                        If Not existingByProductId.ContainsKey(prod.ProductID) Then
+                            Dim uncountedDet As New StockTakeDetails() With {
+                                .ProductID = prod.ProductID,
+                                .ProductCode = If(Not String.IsNullOrEmpty(prod.Barcode), prod.Barcode, prod.ProductID.ToString(CultureInfo.InvariantCulture)),
+                                .ProductName = prod.ProductName,
+                                .SystemQuantity = prod.StockQuantity,
+                                .CostPrice = prod.PurchasePrice,
+                                .ActualQuantity = 0D,
+                                .IsCounted = False
+                            }
+                            AttachDetailHandler(uncountedDet)
+                            CurrentStockTake.Details.Add(uncountedDet)
+                            existingByProductId(prod.ProductID) = uncountedDet
+                            uncountedAdded += 1
+                        End If
+                    End If
+                Next
+            Finally
+                _isBulkUpdating = False
+            End Try
+
+            If HasValidDetails Then
+                _lockedWarehouseId = CurrentStockTake.WarehouseID
+            End If
+
+            ' جلب الكمية الدفترية والتكلفة الحالية لجميع الأصناف من قاعدة البيانات دفعة واحدة (بدلاً من بيانات Excel)
+            RefreshAllSystemStockInternal(showNotification:=False)
             DetailSearchText = String.Empty
             RefreshDetailsViewSource()
             SyncUsedProductsDimState()
             NotifyDetailsCountStats()
 
-            If unmatchedList.Length > 0 Then
-                Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.StockTake.ImportPartialSummary(matchedCount), Errors.SystemMessages.StockTake.ImportResultTitle, Errors.SystemMessages.StockTake.ImportPartialDetails(unmatchedList.ToString()))
+            If unmatchedList.Length > 0 OrElse invalidQtyList.Length > 0 Then
+                Dim detailsSb As New System.Text.StringBuilder()
+                If invalidQtyList.Length > 0 Then
+                    detailsSb.AppendLine("قيم كميات غير صالحة (تُركت كغير مجرودة):")
+                    detailsSb.Append(invalidQtyList.ToString())
+                End If
+                If unmatchedList.Length > 0 Then
+                    If detailsSb.Length > 0 Then detailsSb.AppendLine()
+                    detailsSb.Append(Errors.SystemMessages.StockTake.ImportPartialDetails(unmatchedList.ToString()))
+                End If
+                Dim summaryMsg As String = If(uncountedAdded > 0,
+                    $"تم استيراد {countedImported} صنف مجرود وإدراج {uncountedAdded} صنف غير مجرود (الخلايا الفارغة) مع تحديث الدفتري والتكلفة من قاعدة البيانات، مع وجود ملاحظات.",
+                    $"تم استيراد {countedImported} صنف مجرود مع تحديث الدفتري والتكلفة من قاعدة البيانات، مع وجود ملاحظات.")
+                Errors.SnapMessageService.ShowWarning(summaryMsg, Errors.SystemMessages.StockTake.ImportResultTitle, detailsSb.ToString())
             Else
-                RaiseEvent RequestSnackbar($"✅ تم استيراد {matchedCount} صنف بنجاح.")
+                Dim snackMsg As String = If(uncountedAdded > 0,
+                    $"✅ تم استيراد {countedImported} صنف مجرود وإبقاء {uncountedAdded} صنف غير مجرود (خلية فارغة)، وتحديث الرصيد والتكلفة من قاعدة البيانات.",
+                    $"✅ تم استيراد {countedImported} صنف مجرود بنجاح وتحديث الرصيد والتكلفة من قاعدة البيانات.")
+                RaiseEvent RequestSnackbar(snackMsg)
             End If
         End Sub
 
         ' ── OpenXml Helpers ──────────────────
-        Private Function GetCellStringValue(cells As List(Of DocumentFormat.OpenXml.Spreadsheet.Cell), colRef As String, sst As DocumentFormat.OpenXml.Packaging.SharedStringTablePart) As String
-            Dim cell = cells.FirstOrDefault(Function(c) c.CellReference IsNot Nothing AndAlso c.CellReference.Value.StartsWith(colRef))
-            If cell Is Nothing OrElse cell.CellValue Is Nothing Then Return ""
+        Private Shared Function SanitizeFileNamePart(rawName As String) As String
+            If String.IsNullOrWhiteSpace(rawName) Then Return String.Empty
+            Dim invalidChars = System.IO.Path.GetInvalidFileNameChars()
+            Dim sb As New System.Text.StringBuilder(rawName.Length)
+            For Each ch In rawName.Trim()
+                If invalidChars.Contains(ch) Then
+                    sb.Append("_"c)
+                ElseIf Char.IsWhiteSpace(ch) Then
+                    sb.Append("_"c)
+                Else
+                    sb.Append(ch)
+                End If
+            Next
+            Return sb.ToString().Trim("_"c)
+        End Function
+
+        Private Shared Function ColumnIndexToLetter(zeroBasedIndex As Integer) As String
+            Dim dividend As Integer = zeroBasedIndex + 1
+            Dim colName As String = String.Empty
+            While dividend > 0
+                Dim modulo As Integer = (dividend - 1) Mod 26
+                colName = Convert.ToChar(65 + modulo) & colName
+                dividend = (dividend - modulo) \ 26
+            End While
+            Return colName
+        End Function
+
+        Private Shared Function ExtractColumnLetters(cellReference As String) As String
+            If String.IsNullOrEmpty(cellReference) Then Return String.Empty
+            Dim sb As New System.Text.StringBuilder(cellReference.Length)
+            For Each ch In cellReference
+                If Char.IsLetter(ch) Then
+                    sb.Append(Char.ToUpperInvariant(ch))
+                Else
+                    Exit For
+                End If
+            Next
+            Return sb.ToString()
+        End Function
+
+        Private Shared Function NormalizeHeaderForMatch(raw As String) As String
+            If String.IsNullOrWhiteSpace(raw) Then Return String.Empty
+            Dim sb As New System.Text.StringBuilder(raw.Length)
+            For Each ch In raw.Trim().ToLowerInvariant()
+                Select Case ch
+                    Case "أ"c, "إ"c, "آ"c : sb.Append("ا"c)
+                    Case "ة"c : sb.Append("ه"c)
+                    Case "ى"c : sb.Append("ي"c)
+                    Case "ـ"c : Continue For
+                    Case Else : sb.Append(ch)
+                End Select
+            Next
+            Return sb.ToString()
+        End Function
+
+        Private Shared Function IsLegacyInstructionRow(rawCodeValue As String) As Boolean
+            Dim norm = NormalizeHeaderForMatch(rawCodeValue)
+            If String.IsNullOrEmpty(norm) Then Return False
+            Return norm.StartsWith("تعليمات الاستيراد") OrElse
+                   norm.StartsWith("1. العمود") OrElse
+                   norm.StartsWith("2. العمود") OrElse
+                   norm.StartsWith("3. العمود") OrElse
+                   norm.StartsWith("العمود a") OrElse
+                   norm.StartsWith("العمود b") OrElse
+                   norm.StartsWith("العمود c")
+        End Function
+
+        Private Sub DetectStockTakeImportColumns(allRows As List(Of DocumentFormat.OpenXml.Spreadsheet.Row),
+                                                 sst As DocumentFormat.OpenXml.Packaging.SharedStringTablePart,
+                                                 ByRef codeColRef As String,
+                                                 ByRef qtyColRef As String,
+                                                 ByRef dataStartIndex As Integer)
+            codeColRef = "A"
+            qtyColRef = "B"
+            dataStartIndex = 1
+
+            Dim excludedQtyTokens = {
+                "دفتري", "دفتر", "نظام", "مسجل", "book", "system",
+                "تكلفه", "سعر", "قيمه", "اجمالي", "مبلغ", "cost", "price", "value", "total",
+                "فرق", "فارق", "عجز", "زياده", "diff", "variance",
+                "اسم", "وصف", "بيان", "ملاحظ", "كود", "باركود", "رمز", "رقم الصنف", "name", "desc", "note", "code", "barcode", "sku"
+            }
+
+            Dim maxScan = Math.Min(9, allRows.Count - 1)
+            For idx = 0 To maxScan
+                Dim scanCells = allRows(idx).Elements(Of DocumentFormat.OpenXml.Spreadsheet.Cell)().ToList()
+                Dim detectedCodeCol As String = Nothing
+                Dim detectedActualQtyCol As String = Nothing
+                Dim detectedGenericQtyCol As String = Nothing
+
+                For cellIdx = 0 To scanCells.Count - 1
+                    Dim cell = scanCells(cellIdx)
+                    Dim colLetter As String = ExtractColumnLetters(If(cell.CellReference IsNot Nothing, cell.CellReference.Value, String.Empty))
+                    If String.IsNullOrEmpty(colLetter) Then
+                        colLetter = ColumnIndexToLetter(cellIdx)
+                    End If
+
+                    Dim normHdr = NormalizeHeaderForMatch(ReadSingleCellText(cell, sst))
+                    If String.IsNullOrEmpty(normHdr) Then Continue For
+
+                    If String.IsNullOrEmpty(detectedCodeCol) Then
+                        If normHdr.Contains("باركود") OrElse normHdr.Contains("كود") OrElse
+                           normHdr.Contains("رمز الصنف") OrElse normHdr.Contains("رقم الصنف") OrElse
+                           normHdr.Contains("barcode") OrElse normHdr.Contains("product code") OrElse
+                           normHdr.Contains("item code") OrElse normHdr.Contains("code") OrElse
+                           normHdr.Contains("sku") OrElse normHdr = "id" OrElse normHdr = "productid" Then
+                            detectedCodeCol = colLetter
+                            Continue For
+                        End If
+                    End If
+
+                    Dim isExcluded As Boolean = excludedQtyTokens.Any(Function(tok) normHdr.Contains(tok))
+                    If isExcluded Then Continue For
+
+                    If String.IsNullOrEmpty(detectedActualQtyCol) AndAlso
+                       (normHdr.Contains("فعلي") OrElse normHdr.Contains("حالي") OrElse
+                        normHdr.Contains("مجرود") OrElse normHdr.Contains("العد") OrElse
+                        normHdr.Contains("actual") OrElse normHdr.Contains("counted") OrElse
+                        normHdr.Contains("physical") OrElse normHdr.Contains("current")) Then
+                        detectedActualQtyCol = colLetter
+                    ElseIf String.IsNullOrEmpty(detectedGenericQtyCol) AndAlso
+                           (normHdr.Contains("كميه") OrElse normHdr.Contains("جرد") OrElse
+                            normHdr.Contains("رصيد") OrElse normHdr.Contains("qty") OrElse
+                            normHdr.Contains("quantity") OrElse normHdr.Contains("count")) Then
+                        detectedGenericQtyCol = colLetter
+                    End If
+                Next
+
+                Dim chosenQtyCol As String = If(Not String.IsNullOrEmpty(detectedActualQtyCol), detectedActualQtyCol, detectedGenericQtyCol)
+                If Not String.IsNullOrEmpty(detectedCodeCol) AndAlso Not String.IsNullOrEmpty(chosenQtyCol) Then
+                    codeColRef = detectedCodeCol
+                    qtyColRef = chosenQtyCol
+                    dataStartIndex = idx + 1
+                    Return
+                ElseIf Not String.IsNullOrEmpty(detectedCodeCol) Then
+                    codeColRef = detectedCodeCol
+                    dataStartIndex = idx + 1
+                    Return
+                End If
+            Next
+        End Sub
+
+        Private Function ReadSingleCellText(cell As DocumentFormat.OpenXml.Spreadsheet.Cell,
+                                            sst As DocumentFormat.OpenXml.Packaging.SharedStringTablePart) As String
+            If cell Is Nothing Then Return String.Empty
+
+            If cell.DataType IsNot Nothing AndAlso cell.DataType.Value = DocumentFormat.OpenXml.Spreadsheet.CellValues.InlineString Then
+                Return If(cell.InlineString IsNot Nothing, cell.InlineString.InnerText, If(cell.InnerText, String.Empty))
+            End If
+
+            If cell.CellValue Is Nothing Then Return If(cell.InnerText, String.Empty)
 
             Dim val = cell.CellValue.Text
-            If cell.DataType IsNot Nothing AndAlso cell.DataType.Value = DocumentFormat.OpenXml.Spreadsheet.CellValues.SharedString Then
-                If sst IsNot Nothing Then
-                    Return sst.SharedStringTable.ElementAt(Integer.Parse(val)).InnerText
+            If cell.DataType IsNot Nothing AndAlso cell.DataType.Value = DocumentFormat.OpenXml.Spreadsheet.CellValues.SharedString AndAlso sst IsNot Nothing Then
+                Dim sstIdx As Integer
+                If Integer.TryParse(val, sstIdx) Then
+                    Dim item = sst.SharedStringTable.Elements(Of DocumentFormat.OpenXml.Spreadsheet.SharedStringItem)().ElementAtOrDefault(sstIdx)
+                    Return If(item IsNot Nothing, item.InnerText, String.Empty)
                 End If
             End If
-            Return val
+            Return If(val, String.Empty)
+        End Function
+
+        Private Function GetCellStringValue(cells As List(Of DocumentFormat.OpenXml.Spreadsheet.Cell), colRef As String, sst As DocumentFormat.OpenXml.Packaging.SharedStringTablePart) As String
+            If cells Is Nothing OrElse cells.Count = 0 OrElse String.IsNullOrEmpty(colRef) Then Return String.Empty
+            Dim targetCol = colRef.Trim().ToUpperInvariant()
+
+            For cellIdx = 0 To cells.Count - 1
+                Dim c = cells(cellIdx)
+                Dim refLetters = ExtractColumnLetters(If(c.CellReference IsNot Nothing, c.CellReference.Value, String.Empty))
+                If String.IsNullOrEmpty(refLetters) Then
+                    refLetters = ColumnIndexToLetter(cellIdx)
+                End If
+                If String.Equals(refLetters, targetCol, StringComparison.OrdinalIgnoreCase) Then
+                    Return ReadSingleCellText(c, sst)
+                End If
+            Next
+            Return String.Empty
         End Function
 
         Private Function MakeTextCell(cellRef As String, text As String) As DocumentFormat.OpenXml.Spreadsheet.Cell
+            Dim txtNode As New DocumentFormat.OpenXml.Spreadsheet.Text(If(text, String.Empty)) With {
+                .Space = DocumentFormat.OpenXml.SpaceProcessingModeValues.Preserve
+            }
             Return New DocumentFormat.OpenXml.Spreadsheet.Cell() With {
                 .CellReference = cellRef,
-                .DataType      = DocumentFormat.OpenXml.Spreadsheet.CellValues.String,
-                .CellValue     = New DocumentFormat.OpenXml.Spreadsheet.CellValue(text)
+                .DataType      = DocumentFormat.OpenXml.Spreadsheet.CellValues.InlineString,
+                .InlineString  = New DocumentFormat.OpenXml.Spreadsheet.InlineString(txtNode)
             }
         End Function
 
@@ -1538,6 +2002,12 @@ Namespace ViewModels
                 .CellReference = cellRef,
                 .DataType      = DocumentFormat.OpenXml.Spreadsheet.CellValues.Number,
                 .CellValue     = New DocumentFormat.OpenXml.Spreadsheet.CellValue(text)
+            }
+        End Function
+
+        Private Function MakeBlankCell(cellRef As String) As DocumentFormat.OpenXml.Spreadsheet.Cell
+            Return New DocumentFormat.OpenXml.Spreadsheet.Cell() With {
+                .CellReference = cellRef
             }
         End Function
 

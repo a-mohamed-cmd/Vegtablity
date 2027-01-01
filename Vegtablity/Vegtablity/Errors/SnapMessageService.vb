@@ -60,6 +60,52 @@ Namespace Errors
             End Try
         End Function
 
+        ''' <summary>
+        ''' عرض رسالة اختيار ثلاثية (خيار أول = True، خيار ثانٍ = False، إلغاء = Nothing)
+        ''' </summary>
+        Public Shared Function AskChoice(message As String,
+                                         Optional titleAr As String = "اختيار الإجراء",
+                                         Optional intent As SnapConfirmIntent = SnapConfirmIntent.Question,
+                                         Optional primaryChoiceText As String = "نعم",
+                                         Optional secondaryChoiceText As String = "لا",
+                                         Optional cancelText As String = "إلغاء") As Boolean?
+            If String.IsNullOrWhiteSpace(message) Then Return Nothing
+
+            Dim app = Application.Current
+            If app IsNot Nothing AndAlso app.Dispatcher IsNot Nothing AndAlso Not app.Dispatcher.CheckAccess() Then
+                Return app.Dispatcher.Invoke(Function() AskChoiceInternal(message, titleAr, intent, primaryChoiceText, secondaryChoiceText, cancelText))
+            End If
+
+            Return AskChoiceInternal(message, titleAr, intent, primaryChoiceText, secondaryChoiceText, cancelText)
+        End Function
+
+        Private Shared Function AskChoiceInternal(message As String,
+                                                  titleAr As String,
+                                                  intent As SnapConfirmIntent,
+                                                  primaryChoiceText As String,
+                                                  secondaryChoiceText As String,
+                                                  cancelText As String) As Boolean?
+            NotifyModalDim(True)
+            Try
+                Dim dlg As New SnapConfirmDialog(message, titleAr, intent, primaryChoiceText, cancelText, secondaryChoiceText)
+                Dim app = Application.Current
+                If app IsNot Nothing Then
+                    Dim activeWin = app.Windows.OfType(Of Window)().FirstOrDefault(Function(w) w.IsActive AndAlso w.IsVisible AndAlso w IsNot dlg)
+                    Dim owner = If(activeWin, app.MainWindow)
+                    If owner IsNot Nothing AndAlso owner.IsVisible AndAlso owner IsNot dlg Then
+                        dlg.Owner = owner
+                    End If
+                End If
+                Dim res = dlg.ShowDialog()
+                If res.HasValue AndAlso res.Value Then
+                    Return dlg.ChoiceResult
+                End If
+                Return Nothing
+            Finally
+                NotifyModalDim(False)
+            End Try
+        End Function
+
         Public Shared ReadOnly Property HasActiveHost As Boolean
             Get
                 Return SnapRequestedEvent IsNot Nothing AndAlso SnapRequestedEvent.GetInvocationList().Length > 0

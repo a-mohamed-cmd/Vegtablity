@@ -305,6 +305,7 @@ Namespace Helpers
         Public Const SP_STOCKTAKE_GETDETAILS As String = "[Inventory].[sp_StockTake_GetDetails]"
         Public Const SP_STOCKTAKE_SAVE_XML As String = "[Inventory].[sp_StockTake_Save_XML]"
         Public Const SP_STOCKTAKE_APPROVE As String = "[Inventory].[sp_StockTake_Approve]"
+        Public Const SP_STOCKTAKE_GETCURRENTBALANCES As String = "[Inventory].[sp_StockTake_GetCurrentBalances]"
 
         ' =============================================
         ' Sales Schema - Sales Discounts & Product Bundles

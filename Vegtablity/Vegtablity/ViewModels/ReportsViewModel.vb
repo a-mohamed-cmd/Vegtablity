@@ -34,9 +34,9 @@ Namespace ViewModels
         Private ReadOnly _rawRecipeConsumptionReport As New RawRecipeConsumptionReport()
 
         Public Sub New()
-            ' Default Dates to current month
+            ' Default Dates to current month (date-only, without time component)
             SelectedStartDate = New DateTime(DateTime.Now.Year, DateTime.Now.Month, 1)
-            SelectedEndDate = DateTime.Now
+            SelectedEndDate = DateTime.Now.Date
 
             ' Initialize Collections
             ProductProfits = New ObservableCollection(Of ReportProductProfit)()
@@ -412,8 +412,9 @@ Namespace ViewModels
                 Return _selectedStartDate
             End Get
             Set(value As DateTime)
-                If SetProperty(_selectedStartDate, value) Then
-                    _selectedStartDateText = value.ToString("dd/MM/yyyy")
+                Dim dateOnly = value.Date
+                If SetProperty(_selectedStartDate, dateOnly) Then
+                    _selectedStartDateText = dateOnly.ToString("dd/MM/yyyy")
                     OnPropertyChanged(NameOf(SelectedStartDateText))
                 End If
             End Set
@@ -435,14 +436,15 @@ Namespace ViewModels
                 Return _selectedEndDate
             End Get
             Set(value As DateTime)
-                If SetProperty(_selectedEndDate, value) Then
-                    _selectedEndDateText = value.ToString("dd/MM/yyyy")
+                Dim dateOnly = value.Date
+                If SetProperty(_selectedEndDate, dateOnly) Then
+                    _selectedEndDateText = dateOnly.ToString("dd/MM/yyyy")
                     OnPropertyChanged(NameOf(SelectedEndDateText))
                 End If
             End Set
         End Property
 
-        Private _selectedEndDateText As String = DateTime.Now.ToString("dd/MM/yyyy")
+        Private _selectedEndDateText As String = DateTime.Now.Date.ToString("dd/MM/yyyy")
         Public Property SelectedEndDateText As String
             Get
                 Return _selectedEndDateText
@@ -462,8 +464,12 @@ Namespace ViewModels
                 If SetProperty(_selectedReportTab, value) Then
                     _reportQuickSearch = ""
                     OnPropertyChanged(NameOf(ReportQuickSearch))
-                    If (prevTab = 15 OrElse value = 15 OrElse prevTab = 16 OrElse value = 16 OrElse prevTab = 17 OrElse value = 17 OrElse prevTab = 18 OrElse value = 18 OrElse prevTab = 19 OrElse value = 19 OrElse prevTab = 20 OrElse value = 20) Then
-                        SelectedPartnerID = 0
+                    If (prevTab = 4 OrElse value = 4 OrElse prevTab = 10 OrElse value = 10 OrElse prevTab = 11 OrElse value = 11 OrElse prevTab = 12 OrElse value = 12 OrElse prevTab = 15 OrElse value = 15 OrElse prevTab = 16 OrElse value = 16 OrElse prevTab = 17 OrElse value = 17 OrElse prevTab = 18 OrElse value = 18 OrElse prevTab = 19 OrElse value = 19 OrElse prevTab = 20 OrElse value = 20) Then
+                        Dim prevIsSupplier = (prevTab = 15 OrElse prevTab = 19 OrElse prevTab = 20)
+                        Dim nextIsSupplier = (value = 15 OrElse value = 19 OrElse value = 20)
+                        If prevIsSupplier <> nextIsSupplier OrElse prevTab = 15 OrElse value = 15 OrElse prevTab = 16 OrElse value = 16 OrElse prevTab = 17 OrElse value = 17 OrElse prevTab = 18 OrElse value = 18 OrElse prevTab = 19 OrElse value = 19 OrElse prevTab = 20 OrElse value = 20 Then
+                            SelectedPartnerID = 0
+                        End If
                         ApplyPartnerFilter("")
                     End If
                     If (prevTab = 7 OrElse value = 7 OrElse prevTab = 19 OrElse value = 19 OrElse prevTab = 20 OrElse value = 20 OrElse prevTab = 22 OrElse value = 22 OrElse prevTab = 23 OrElse value = 23) Then
@@ -683,28 +689,42 @@ Namespace ViewModels
         ' SearchableDropdown Filter Helpers (In-Memory)
         ' =======================================================
         Public Sub ApplyPartnerFilter(Optional searchText As String = "")
+            Dim isSupplierTab = (SelectedReportTab = 15 OrElse SelectedReportTab = 19 OrElse SelectedReportTab = 20)
+            Dim isCustomerTab = (SelectedReportTab = 4 OrElse SelectedReportTab = 16 OrElse SelectedReportTab = 17 OrElse SelectedReportTab = 18)
+
             Dim baseList As IEnumerable(Of Partner) = _allPartners
-            If SelectedReportTab = 15 OrElse SelectedReportTab = 19 OrElse SelectedReportTab = 20 Then
+            If isSupplierTab Then
                 baseList = _allPartners.Where(Function(p) p.PartnerID = 0 OrElse
                                                           String.Equals(p.PartnerType, "Supplier", StringComparison.OrdinalIgnoreCase) OrElse
                                                           String.Equals(p.PartnerType, "Both", StringComparison.OrdinalIgnoreCase) OrElse
                                                           (p.PartnerType IsNot Nothing AndAlso p.PartnerType.Contains("مورد")))
-            ElseIf SelectedReportTab = 16 OrElse SelectedReportTab = 17 OrElse SelectedReportTab = 18 Then
+            ElseIf isCustomerTab Then
                 baseList = _allPartners.Where(Function(p) p.PartnerID = 0 OrElse
                                                           String.Equals(p.PartnerType, "Customer", StringComparison.OrdinalIgnoreCase) OrElse
                                                           String.Equals(p.PartnerType, "Both", StringComparison.OrdinalIgnoreCase) OrElse
                                                           (p.PartnerType IsNot Nothing AndAlso (p.PartnerType.Contains("عميل") OrElse p.PartnerType.Contains("زبون"))))
             End If
 
-            If String.IsNullOrWhiteSpace(searchText) Then
-                Partners = New ObservableCollection(Of Partner)(baseList.ToList())
-            Else
-                Dim lower = searchText.Trim().ToLower()
-                Dim filtered = baseList.Where(Function(p) (p.PartnerName IsNot Nothing AndAlso p.PartnerName.ToLower().Contains(lower)) OrElse
-                                                          (p.Phone IsNot Nothing AndAlso p.Phone.ToLower().Contains(lower)) OrElse
-                                                          (p.AccountCode IsNot Nothing AndAlso p.AccountCode.ToLower().Contains(lower))).ToList()
-                Partners = New ObservableCollection(Of Partner)(filtered)
-            End If
+            Dim allLabel As String = If(isSupplierTab, "الكل (جميع الموردين)", If(isCustomerTab, "الكل (جميع العملاء)", "الكل (جميع العملاء والموردين)"))
+            Dim resultItems As New List(Of Partner)()
+            For Each p In baseList
+                If p.PartnerID = 0 Then
+                    If String.IsNullOrWhiteSpace(searchText) Then
+                        resultItems.Add(New Partner() With {.PartnerID = 0, .PartnerName = allLabel})
+                    End If
+                ElseIf String.IsNullOrWhiteSpace(searchText) Then
+                    resultItems.Add(p)
+                Else
+                    Dim lower = searchText.Trim().ToLower()
+                    If (p.PartnerName IsNot Nothing AndAlso p.PartnerName.ToLower().Contains(lower)) OrElse
+                       (p.Phone IsNot Nothing AndAlso p.Phone.ToLower().Contains(lower)) OrElse
+                       (p.AccountCode IsNot Nothing AndAlso p.AccountCode.ToLower().Contains(lower)) Then
+                        resultItems.Add(p)
+                    End If
+                End If
+            Next
+
+            Partners = New ObservableCollection(Of Partner)(resultItems)
             OnPropertyChanged(NameOf(Partners))
         End Sub
 
@@ -1417,6 +1437,9 @@ Namespace ViewModels
                         CurrentReportTitle = "📊 ملخص ربحية العملاء الشامل"
                         CurrentReportSubtitle = $"مقارنة إجمالي المبيعات وتكلفة البضاعة وصافي الربح لكل عميل"
                         Dim data = _reportService.GetCustomerSalesSummary(SelectedStartDate, SelectedEndDate)
+                        If SelectedPartnerID > 0 Then
+                            data = data.Where(Function(x) x.PartnerID = SelectedPartnerID).ToList()
+                        End If
                         TotalNetProfit = 0
                         For Each item In data
                             _allReportData.Add(item)
@@ -1425,18 +1448,12 @@ Namespace ViewModels
 
                     Case 11 ' فواتير العميل
                         CurrentReportTitle = "📑 تفاصيل أرباح فواتير العميل"
-                        CurrentReportSubtitle = $"كشف تفصيلي بفواتير العميل المحدد وتكلفتها وربحيتها"
-                        If SelectedPartnerID = 0 Then
-                            Dim firstCustomer = _allPartners.FirstOrDefault(Function(p) p.PartnerID > 0)
-                            If firstCustomer IsNot Nothing Then
-                                SelectedPartnerID = firstCustomer.PartnerID
-                            Else
-                                BuildHeadersAndRowsForActiveReport()
-                                ApplyInReportQuickSearchAndPaginate()
-                                RaiseEvent ReportLoaded(Me, EventArgs.Empty)
-                                Return
-                            End If
+                        Dim custInvLabel As String = "جميع العملاء"
+                        If SelectedPartnerID > 0 Then
+                            Dim selectedCust = _allPartners.FirstOrDefault(Function(p) p.PartnerID = SelectedPartnerID)
+                            If selectedCust IsNot Nothing Then custInvLabel = selectedCust.PartnerName
                         End If
+                        CurrentReportSubtitle = $"كشف تفصيلي بفواتير المبيعات وتكلفتها وربحيتها ({custInvLabel})"
                         Dim data = _reportService.GetCustomerInvoicesDetail(SelectedPartnerID, SelectedStartDate, SelectedEndDate)
                         TotalNetProfit = 0
                         For Each item In data
@@ -2108,26 +2125,29 @@ Namespace ViewModels
                     Next
 
                 Case 11 ' تفاصيل أرباح فواتير العميل
-                    AddHeader("رقم الفاتورة", 1.0)
-                    AddHeader("التاريخ", 1.3)
-                    AddHeader("رقم المرجع", 1.1)
-                    AddHeader("الإجمالي", 1.2)
-                    AddHeader("الخصم", 1.0)
-                    AddHeader("الصافي", 1.2, True, "#2563EB")
-                    AddHeader("تكلفة البضاعة", 1.2)
-                    AddHeader("صافي الربح", 1.3, True, "#10B981")
+                    AddHeader("رقم الفاتورة", 0.9)
+                    AddHeader("التاريخ", 1.25)
+                    AddHeader("اسم العميل", 1.6)
+                    AddHeader("رقم المرجع", 1.0)
+                    AddHeader("الإجمالي", 1.1)
+                    AddHeader("الخصم", 0.9)
+                    AddHeader("الصافي", 1.15, True, "#2563EB")
+                    AddHeader("تكلفة البضاعة", 1.15)
+                    AddHeader("صافي الربح", 1.25, True, "#10B981")
 
                     Dim idx As Integer = 1
                     For Each item In _allReportData.OfType(Of ReportCustomerInvoiceDetail)()
-                        Dim row As New ReportRowItem() With {.RowNumber = idx, .IsEvenRow = (idx Mod 2 = 0), .RawItem = item, .SearchableText = $"{item.InvID} {item.ReferenceNo} {item.InvDate:yyyy/MM/dd}"}
-                        row.Cells.Add(CreateBadgeCell($"#{item.InvID}", 1.0, "#1E40AF", "#DBEAFE", "#BFDBFE"))
-                        row.Cells.Add(CreateCell(item.InvDate.ToString("yyyy/MM/dd HH:mm"), 1.3, "#475569"))
-                        row.Cells.Add(CreateCell(If(String.IsNullOrEmpty(item.ReferenceNo), "-", item.ReferenceNo), 1.1, "#64748B"))
-                        row.Cells.Add(CreateCell(item.TotalAmount.ToString("N2"), 1.2, "#334155"))
-                        row.Cells.Add(CreateCell(item.Discount.ToString("N2"), 1.0, "#E11D48"))
-                        row.Cells.Add(CreateCell(item.NetAmount.ToString("N2"), 1.2, "#2563EB", True))
-                        row.Cells.Add(CreateCell(item.TotalCOGS.ToString("N2"), 1.2, "#64748B"))
-                        row.Cells.Add(CreateProfitBadgeCell(item.Profit, 1.3))
+                        Dim custDisplay As String = If(String.IsNullOrWhiteSpace(item.PartnerName), "عميل نقدي", item.PartnerName)
+                        Dim row As New ReportRowItem() With {.RowNumber = idx, .IsEvenRow = (idx Mod 2 = 0), .RawItem = item, .SearchableText = $"{item.InvID} {custDisplay} {item.ReferenceNo} {item.InvDate:yyyy/MM/dd}"}
+                        row.Cells.Add(CreateBadgeCell($"#{item.InvID}", 0.9, "#1E40AF", "#DBEAFE", "#BFDBFE"))
+                        row.Cells.Add(CreateCell(item.InvDate.ToString("yyyy/MM/dd HH:mm"), 1.25, "#475569"))
+                        row.Cells.Add(CreateCell(custDisplay, 1.6, "#0F172A", True))
+                        row.Cells.Add(CreateCell(If(String.IsNullOrEmpty(item.ReferenceNo), "-", item.ReferenceNo), 1.0, "#64748B"))
+                        row.Cells.Add(CreateCell(item.TotalAmount.ToString("N2"), 1.1, "#334155"))
+                        row.Cells.Add(CreateCell(item.Discount.ToString("N2"), 0.9, "#E11D48"))
+                        row.Cells.Add(CreateCell(item.NetAmount.ToString("N2"), 1.15, "#2563EB", True))
+                        row.Cells.Add(CreateCell(item.TotalCOGS.ToString("N2"), 1.15, "#64748B"))
+                        row.Cells.Add(CreateProfitBadgeCell(item.Profit, 1.25))
                         _allConvertedRows.Add(row)
                         idx += 1
                     Next

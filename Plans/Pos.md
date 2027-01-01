@@ -74,7 +74,7 @@
     *   [JournalEntryPage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/JournalEntryPage.xaml) - كارت البحث والتصفية المتقدم المتحرك (Animation) للبحث برقم القيد والحالة ونطاق التاريخ.
     *   [ProfitLossPage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/ProfitLossPage.xaml) - تقرير الأرباح والخسائر والمقارنة الشهرية الأفقية ورسوم LiveCharts والنسبة من المبيعات.
     *   [RecipePage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/RecipePage.xaml) - إدارة الوصفات مع كارت الفلترة المنزلق وترقيم الصفحات 10/صفحة واللوحة الجانبية القابلة للطي.
-    *   [WastagePage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/WastagePage.xaml) & [StockTakePage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/StockTakePage.xaml) - كروت الفلترة وترقيم صفحات سجلات الهالك والجرد الآلي بمعدل 10 سجلات/صفحة وزر طباعة سند الجرد الرسمي PDF.
+    *   [WastagePage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/WastagePage.xaml) & [StockTakePage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/StockTakePage.xaml) - كروت الفلترة وترقيم صفحات سجلات الهالك والجرد الآلي بمعدل 10 سجلات/صفحة، وتصدير قالب Excel بكامل أصناف المستودع (مع خيار إظهار/إخفاء الكمية الدفترية وورقة تعليمات مستقلة) والاستيراد الديناميكي للكمية الفعلية فقط، وزر طباعة سند الجرد الرسمي PDF.
     *   [ShiftsPage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/ShiftsPage.xaml) - ضبط وتوحيد رؤوس أقسام التدفق النقدي الفعلي بالدرج وتثبيت حساب الصندوق الرئيسي على 1101.
     *   [CompanySettingsPage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/CompanySettingsPage.xaml) - قصر الشاشة على البيانات التجارية الأساسية، وإزالة كروت التفضيلات ليتم التحكم بها من تطبيق الإدارة وقواعد البيانات.
     *   [UpdateAvailableDialog.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/UpdateAvailableDialog.xaml) - نافذة حوار التحديث التلقائي لسطح المكتب مع شريط تقدم التنزيل الفوري.
@@ -137,7 +137,7 @@
     *   [SalesInvoiceViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/SalesInvoiceViewModel.vb) & [PurchaseInvoiceViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/PurchaseInvoiceViewModel.vb) - التحقق قبل الحفظ `ValidateInvoiceItemsBeforeSave`، والإضافة المباشرة السريعة للسطور `ObservableCollection` وتصدير PDF.
     *   [QuoteViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/QuoteViewModel.vb) & [PurchaseQuoteViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/PurchaseQuoteViewModel.vb) - إدارة عروض الأسعار والربط المباشر مع سطور `QuoteItemRowControl`.
     *   [RecipeViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/RecipeViewModel.vb) & [ProductService.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Services/ProductService.vb) & [RecipeService.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Services/RecipeService.vb) - ربط المستودع وجلب تكلفة المواد الخام وترقيم الصفحات وتصدير PDF/CSV.
-    *   [WastageViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/WastageViewModel.vb) & [StockTakeViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/StockTakeViewModel.vb) - إدارة الجرد والهالك وترقيم الصفحات وطباعة السندات الرسمية.
+    *   [WastageViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/WastageViewModel.vb) & [StockTakeViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/StockTakeViewModel.vb) - إدارة الجرد والهالك وترقيم الصفحات، وتصدير قالب Excel بكامل أصناف المستودع والاستيراد الديناميكي للكمية الفعلية مع تحديث الدفتري والتكلفة من قاعدة البيانات، وطباعة السندات الرسمية.
     *   [ShiftsViewModel.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/ViewModels/ShiftsViewModel.vb) - تحسين التعرف على حساب الكاش `1101` ومسميات الصندوق وحصر الكاش الفعلي.
     *   [ReportExporter.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Helpers/ReportExporter.vb) - تصدير الفواتير، الوصفات، تقرير الأرباح والخسائر، وسندات الجرد إلى PDF و Excel باحترافية.
     *   [InvoicePrinter.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Helpers/InvoicePrinter.vb) - محرك طباعة فواتير المبيعات المكتبي (التصميم التلقائي والتفصيلي)، مع تخصيص نقطة بداية مستقلة للورقة الثانية `ITEM_START_CM_PAGE2 = 5.2F` (على بعد 2.0 سم من `Account No:`) لتقليص المسافة الفارغة بعد نهاية الورقة الأولى دون المساس إطلاقاً بتخطيط وأبعاد الورقة الأولى.
@@ -304,6 +304,9 @@
 | **99** | [إظهار وحدة القياس بجانب كل صنف أو منتج في جميع تقارير الأصناف والمنتجات](#91-إظهار-وحدة-القياس-بجانب-كل-صنف-أو-منتج-في-جميع-تقارير-الأصناف-والمنتجات) | `ReportFormatHelper.WithUnit` + إجراءات المخزون/المبيعات/الهالك/التحويلات/الوصفات |
 | **100** | [تحديثات `LicenseManagerApp` (`EnableReportSignatures`)، فلاتر المخازن والوحدات في `VegtablityManagerApp`، وترقية واجهة وفلاتر مركز الصيانة WPF](#92-تحديثات-licensemanagerapp-وتقارير-vegtablitymanagerapp-وترقية-مركز-صيانة-الأصناف-والوصفات-wpf) | `sp_CompanySettings_Save_Ctrl` + `ProductProfitsTab` + `WastageAnalysisTab` + `InventoryMaintenancePage` |
 | **101** | [توحيد تسعير التكلفة المعتمدة في مركز الصيانة مع سياسة تسعير الوصفات بإعدادات المخازن](#93-توحيد-تسعير-التكلفة-المعتمدة-في-مركز-الصيانة-مع-سياسة-تسعير-الوصفات-بإعدادات-المخازن) | `fn_ResolveRecipeIngredientCost` + `IX_ProductStock_Product_Updated_Costs` + إجراءات الصيانة |
+| **107** | [تحليل كشف الحساب في WPF وإضافة ميزة الضغط لفتح القيد اليدوي](#107-تحليل-كشف-الحساب-في-wpf-وإضافة-ميزة-الضغط-لفتح-القيد-اليدوي-accountstatementpage--journalentrypage) | `sp_Report_AccountStatement` + `sp_JournalEntry_GetByID` + التنقل التفاعلي والعودة |
+| **108** | [تحديث الأرصدة الدفترية الشامل وإدراج الرصيد الفعلي للمخزن في ورقة الجرد](#108-تحديث-الأرصدة-الدفترية-الشامل-وإدراج-الرصيد-الفعلي-للمخزن-في-ورقة-الجرد-stocktakepage) | `sp_StockTake_GetCurrentBalances` (`JSON`) + التحديث قبل الحفظ + الرصيد الفعلي للمخزن |
+| **109** | [إصلاح تعدد الصفحات واكتمال الجداول والتمييز اللوني في تصدير PDF للأرباح والخسائر والمقارنة الشهرية](#109-إصلاح-تعدد-الصفحات-واكتمال-الجداول-والتمييز-اللوني-في-تصدير-pdf-للأرباح-والخسائر-والمقارنة-الشهرية-reportexporter) | Pagination + تكرار الترويسة + تمييز إجمالي الإيرادات والمصروفات وصافي النتيجة + التوقيعات |
 
 ---
 
@@ -3355,15 +3358,6 @@
 الكود الذي يتم تنفيذه فعلياً على الطابعة هو فرع **`Else`** داخل حدث الرسم `OnPrintPage`:
 1. **`DrawHeader`**: يرسم ترويسة الفاتورة (اسم العميل، نوع الفاتورة `cash`/`credit`، رقم الفاتورة، التاريخ، رقم الحساب، والملاحظات).
 2. **`DrawItemRow` (داخل حلقة `While`)**: يرسم أسطر الأصناف سطراً بسطر (التسلسل، الاسم الإنجليزي، الاسم العربي، الوحدة، الكمية، السعر، الإجمالي) بارتفاع 5 مم لكل صف (`ROW_H_MM = 5.0F`).
-3. **إجمالي الفاتورة والتفقيط (`FOOTER_TOTAL_CM = 22.5F` للورقة الأولى، و`FOOTER_TOTAL_CM_PAGE2 = 20.7F` للورقة الأخيرة)**: يُطبع في نهاية الصفحة الأخيرة فقط عند انتهاء جميع الأصناف (`If Not hasMore Then`)، مع الحفاظ على موضع الورقة الأولى كما هو في حالة الطباعة على ورقة واحدة (`22.5 سم`)، ورفعه للأعلى في الورقة الأخيرة (`20.7 سم`) بنفس مقدار رفع بداية جدول الأصناف (`5.2 + 15.5 = 20.7 سم`).
-4. **تذييل الصفحة (`gt(24.7F)`)**: يطبع رقم الفاتورة وترقيم الصفحات (`صفحة X من Y`).
-
----
-
-### ب- تحليل المشكلة (لماذا الورقة الأولى مظبوطة والورقة الثانية متباعدة؟):
-* **الورقة الأولى:** تبدأ الأصناف عند `ITEM_START_CM = 7.0F` (7.0 سم) وتنتهي عند `ITEM_END_CM = 22.0F` (22.0 سم)، والورقة ارتفاعها 28.0 سم، فيتبقى في ذيل الورقة الأولى فراغ قدره **6.5 سم**.
-     ```vb
-     Private Const ITEM_START_CM As Single = 7.0F          ' بداية جدول الأصناف (الورقة الأولى - مظبوطة تماماً)
      Private Const ITEM_START_CM_PAGE2 As Single = 5.2F    ' بداية جدول الأصناف (الورقة الثانية: 3.2 سم لـ Account No + 2.0 سم مسافة = 5.2 سم)
      ```
    * تقليص نقطة بداية أول سطر في الورقة الثانية من **7.0 سم** إلى **5.2 سم** (بفارق **2.0 سم** بعد `Account No:` الواقع عند `3.2 سم`، وهو نفس الفارق البالغ 2.0 سم في الورقة الأولى بين `Account No:` عند 5.0 سم وأول صنف عند 7.0 سم).
@@ -3710,6 +3704,96 @@
 - إضافة التنقل التفاعلي المباشر إلى كشف الحساب عبر [SetupReadinessHelper.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Helpers/SetupReadinessHelper.vb)، [DashboardViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/DashboardViewModel.vb)، [AccountStatementViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/AccountStatementViewModel.vb)، و[AccountStatementPage.xaml.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/AccountStatementPage.xaml.vb).
 - إعادة تصميم [BalanceSheetViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/BalanceSheetViewModel.vb)، [BalanceSheetPage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/BalanceSheetPage.xaml)، و[BalanceSheetPage.xaml.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/BalanceSheetPage.xaml.vb): إصلاح جمع الالتزامات وحقوق الملكية بالجمع الجبري السليم بدون `Math.Abs`، شارة حالة التوازن وربح/خسارة الفترة، كروت المؤشرات المالية (`KPI`)، العرض الافتراضي **بنمط العمودين المتقابلين (`T-Account`)** مع زر التبديل `⇄` للعرض العمودي، التحكم بالأعمدة عبر `ReportColumnSelectorControl`، `DateBoxControl` وفترات التاريخ السريعة، `SearchableDropdown` للمستويات `0–3`، البحث اللحظي و`حذف الأصفار` وإظهار/إخفاء ربح/خسارة الفترة، والبطاقة الإرشادية `ℹ️`، وتفريع `🔎` / النقر المزدوج.
 - ترقية [ReportExporter.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Helpers/ReportExporter.vb) (`ExportBalanceSheetToPdf` و`ExportFinancialToCsv`) لدعم تعدد الصفحات التلقائي، الأعمدة المختارة مع إظهار رقم واسم الحساب، تمييز صافي الربح/الخسارة، صندوق ملخص التوازن، والتوقيعات الديناميكية.
+
+---
+
+## 107. تحليل كشف الحساب في WPF وإضافة ميزة الضغط لفتح القيد اليدوي (`AccountStatementPage` -> `JournalEntryPage`)
+### أ- قاعدة البيانات والثوابت ([SQLVegtablity.sql](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/SQL/SQLVegtablity.sql)):
+- إضافة `[Accounting].[sp_JournalEntry_GetByID]` (`SECTION 107`) لجلب رأس القيد اليدوي عبر `@JID` عند الفتح المباشر من كشف الحساب حتى لو كان القيد خارج الصفحة الأولى.
+- تسجيل الثابت `SP_JOURNALENTRY_GETBYID` في [StoredProcedures.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Helpers/StoredProcedures.vb).
+
+### ب- النماذج والخدمات والواجهات (WPF):
+- إضافة `EntryID` و`ReferenceID` و`IsManualJournal` إلى `AccountStatementItem` في [ReportModels.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Models/ReportModels.vb).
+- تحويل `AccountingService.GetAccountStatement` في [AccountingService.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Services/AccountingService.vb) لاستدعاء `[Accounting].[sp_Report_AccountStatement]` عبر `CommandType.StoredProcedure` وإلغاء الـ Inline SQL، وإضافة `GetJournalHeaderByID` مع مسار احتياطي آمن.
+- تحديث [AccountStatementViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/AccountStatementViewModel.vb) و[AccountStatementPage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/AccountStatementPage.xaml) / `.xaml.vb` بإضافة عمود `📝 فتح القيد` والنقر المزدوج للانتقال مع التحقق من صلاحية `JournalEntries` والتحديث التلقائي عند العودة.
+- تحديث [JournalEntryViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/JournalEntryViewModel.vb) (`OpenJournalById`) و[JournalEntryPage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/JournalEntryPage.xaml) / `.xaml.vb` (زر `← رجوع` الشرطي).
+
+---
+
+## 108. تحديث الأرصدة الدفترية الشامل وإدراج الرصيد الفعلي للمخزن في ورقة الجرد (`StockTakePage`)
+### أ- قاعدة البيانات والثوابت ([SQLVegtablity.sql](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/SQL/SQLVegtablity.sql)):
+- إضافة `[Inventory].[sp_StockTake_GetCurrentBalances]` (`SECTION 108`) باستخدام `OPENJSON(@ProductIdsJson)` و`[Settings].[sp_InventoryCostingSettings_Get]` (`@StockTakeCostMode`) لجلب الكمية الدفترية والتكلفة الحالية لجميع أصناف الورقة في طلب واحد.
+- تحديث `[Inventory].[sp_StockTake_GetAll]` لإرجاع `TotalSystemValue` و`TotalActualValue` ضمن سجل أوراق الجرد، وتسجيل `SP_STOCKTAKE_GETCURRENTBALANCES` في [StoredProcedures.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Helpers/StoredProcedures.vb).
+
+### ب- النماذج والخدمات والواجهات والتصدير (WPF):
+- تحديث [StockTakeModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Models/StockTakeModel.vb) (`TotalSystemValue`, `TotalActualValue`, `RecalculateTotals`, `SystemValue`, `ActualValue`, واستدعاء `UpdateDifference()` عند تحديث `SystemQuantity`) و[StockTakeService.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Services/StockTakeService.vb) (`GetCurrentProductBalances` عبر JSON مع fallback).
+- تحديث [StockTakeViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/StockTakeViewModel.vb)، [StockTakePage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/StockTakePage.xaml) / `.xaml.vb`: إضافة زر الأيقونة `🔄` لتحديث جميع الأرصدة والتكاليف الدفترية دفعة واحدة، والتحديث التلقائي للأرصدة الدفترية عند الحفظ (`Save`)، وعرض **الرصيد الدفتري للمخزن** و**الرصيد الفعلي للمخزن** بجانب **إجمالي الفروقات المالية** في الفوتر وبطاقات السجل وفي تقارير PDF/CSV عبر [ReportExporter.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Helpers/ReportExporter.vb).
+
+---
+
+## 109. إصلاح تعدد الصفحات واكتمال الجداول والتمييز اللوني في تصدير PDF للأرباح والخسائر والمقارنة الشهرية (`ReportExporter`)
+- تحديث `ExportProfitLossToPdf`، `DrawFinancialSectionWithPercentage`، `ExportMonthlyComparativeToPdf`، و`DrawMonthlySummaryRow` في [ReportExporter.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Helpers/ReportExporter.vb):
+  - إضافة دالة المساعد المشتركة `AddNewReportPdfPage` لتقسيم الجداول الطويلة تلقائياً على عدة صفحات دون قص البيانات أسفل الصفحة الأولى، مع تكرار ترويسة الشركة وأعمدة الجدول وعنوان القسم `(تابع)` أعلى كل صفحة جديدة وترقيم صفحة الرسوم البيانية تلقائياً بـ `doc.PageCount`.
+  - معالجة التفاف النصوص الطويلة لأسماء الحسابات (`WrapTextLinesForPdf`) وضبط عرض أعمدة الأشهر ديناميكياً في المقارنة الشهرية الأفقية لمنع تجاوز عرض الورقة حتى عند 12 شهراً.
+  - إضافة التمييز البصري واللوني الصريح بين **إجمالي الإيرادات** (أخضر `#DCFCE7` / `#15803D`)، و**إجمالي المصروفات** (أحمر `#FEE2E2` / `#B91C1C`)، و**صافي الأرباح / الخسائر الختامي** (أخضر زمردي للأرباح `#BBF7D0` / `#065F46` أو قرمزي للخسائر `#FECDD3` / `#9F1239`)، مع إدراج التوقيعات الديناميكية `DrawReportSignaturesPdf` واعتماد `SnapMessageService.ShowError` عند الأخطاء.
+
+---
+
+## 110. تطوير قالب Excel للجرد (كامل أصناف المستودع + خيار إظهار الكمية الدفترية) والاستيراد الديناميكي الذكي (`StockTakeViewModel`)
+### أ- خدمة الرسائل الثلاثية (`SnapMessageService` / `SnapConfirmDialog`):
+- توسيع [SnapConfirmDialog.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Errors/SnapConfirmDialog.xaml) و[SnapConfirmDialog.xaml.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Errors/SnapConfirmDialog.xaml.vb) و[SnapMessageService.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Errors/SnapMessageService.vb) بإضافة `AskChoice` (3 خيارات: أساسي / ثانوي / إلغاء) مع الحفاظ الكامل على التوافق الرجعي مع نداءات `Confirm` القائمة، واستبدال نافذتي `MessageBox.Show` المتبقيتين داخل `HandleWarehouseSelection` و`Save` في [StockTakeViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/StockTakeViewModel.vb).
+
+### ب- أدوات تحليل الكميات والبيانات الوصفية (`ExcelImporter` & `CsvImporter`):
+- إضافة `HasQuantity` و`IsInvalidQty` و`RawQuantityText` إلى `ImportedRow` في [ExcelImporter.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Helpers/ExcelImporter.vb).
+- إضافة `TryParseQuantity` في [CsvImporter.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Helpers/CsvImporter.vb) للتمييز الصريح بين الخلية الفارغة، الرقم `0`، والأرقام الصالحة أو القيم غير الرقمية.
+
+### ج- تنزيل قالب Excel والاستيراد الديناميكي (`StockTakeViewModel.vb`):
+- **`DownloadTemplate()`:**
+  - يتحقق من اختيار المستودع ويحمّل كامل أصناف المستودع عبر `LoadProductsForCurrentWarehouse()` (محترماً خيار `IncludeZeroStock` / `تضمين الرصيد صفر`).
+  - يخيّر المستخدم عبر `SnapMessageService.AskChoice` بين **إظهار الكمية الدفترية (5 أعمدة: كود، اسم، دفتري، تكلفة، فعلي)** أو **إخفائها للجرد الأعمى (4 أعمدة بدون عمود الدفتري)**، أو الإلغاء.
+  - ينشئ ملف `.xlsx` متوافقاً مع ECMA-376 (`SheetViews` RTL ثم `Columns` ثم `SheetData`) بورقتين منفصلتين:
+    1. **`الجرد`**: تحتوي على كافة أصناف المستودع مع خلايا نصية `InlineString` للأكواد/الأسماء لحماية الأصفار البادئة، وخلايا `الكمية الفعلية (*)` فارغة تماماً (`MakeBlankCell`).
+    2. **`التعليمات`**: ورقة مستقلة توضح قواعد تعبئة `الكمية الفعلية (*)` وأن باقي الأعمدة للعرض فقط.
+- **`ImportFromExcel()` & `ApplyImportedStockTakeEntries()`:**
+  - يختار ورقة `الجرد` أولاً مع دعم التوافق الرجعي مع القوالب القديمة وتجاهل صفوف التعليمات النصية القديمة.
+  - يكتشف عمود **الكود/الباركود** وعمود **الكمية الفعلية** ديناميكياً من ترويسة الجدول مع استبعاد أعمدة الدفتري والتكلفة والفرق والأسماء وأي أعمدة إضافية أضافها المستخدم، وإصلاح مطابقة الحرف الكامل للعمود في `GetCellStringValue`.
+  - يعامل الخلية الفارغة كصنف **غير مجرود (`IsCounted = False`)** دون تصفير أو مسح أي صنف مجرود مسبقاً، ويعتمد الرقم `0` الصريح كمجرود بكمية `0`، ويحذّر من أي قيم غير رقمية أو سالبة أو ملف خالٍ من أي كميات مدخلة.
+  - يطابق الأصناف مقابل كامل أصناف المستودع (بما فيها الرصيد صفر)، ويتجاهل الكمية الدفترية والتكلفة من Excel، ثم يُحدّثهما لحظياً لجميع السطور في طلب واحد من قاعدة البيانات عبر `RefreshAllSystemStockInternal(showNotification:=False)` (`[Inventory].[sp_StockTake_GetCurrentBalances]`).
+
+---
+
+## 111. توحيد الفلترة بالتاريخ فقط بدون وقت (SARGable Index Seek) لجميع إجراءات التقارير وإصلاح ملخص ربحية العملاء وعروض الأسعار
+### أ- قاعدة البيانات والفهرسة (`SECTION 109` في [SQLVegtablity.sql](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/SQL/SQLVegtablity.sql)):
+- إضافة الفهرسين المغطيين المحميين بـ `IF NOT EXISTS`:
+  - `IX_WastageHeader_WastageDate` على `[Inventory].[WastageHeader]`.
+  - `IX_Shifts_StartTime` على `[Sales].[Shifts]`.
+- إعادة إنشاء **44 إجراءً مخزناً** (كافة إجراءات التقارير ولوحة المؤشرات + `[Sales].[sp_SalesQuote_GetActivePartners]` + `[Purchases].[sp_PurchaseQuote_GetActivePartners]` + `[Inventory].[sp_Maintenance_GetNegativeStockWithRecipes]`) بأسلوب النطاق نصف المفتوح `DATE` السريع:
+  - توحيد معاملات التواريخ إلى `DATE`، واستبدال `BETWEEN` على `DATETIME` و`CAST(Col AS DATE)`/`CONVERT(DATE, Col)` داخل `WHERE`/`ON` بمقارنة `Col >= @StartDateOnly AND (@EndDateOnly = '9999-12-31' OR Col < @EndDateNext)` لضمان تجريد الوقت بالكامل واستخدام **`Index Seek`**.
+- **إصلاح `[Sales].[sp_Report_CustomerSalesSummary]` (`ملخص ربحية العملاء`):**
+  - إزالة شرطَي `OR j.TotalPaid > 0 OR j.OutstandingDebt <> 0` وإضافة CTE **`SalesInvoicesInPeriod`** لحصر التقرير على **العملاء فقط (`PartnerType IN ('Customer', 'Both')` أو ما يعادلها بالعربية)** الذين لديهم **فواتير مبيعات مرحلة فعلياً خلال الفترة المستهدفة** (استبعاد الموردين وفواتير المشتريات وأصحاب المديونيات القديمة أو السدادات فقط تماماً)، مع ربط تكلفة المبيعات والبديل الاحتياطي بـ `SalesInvoicesInPeriod` لمنع تسرب أي مشتريات أو تكرار، وتقييد قراءة القيود بـ `je.EntryDate < @EndDateNext`.
+  - **إعادة بناء الاستعلام ليعتمد مباشرةً على فواتير المبيعات المرحلة (`SalesInvoicesInPeriod` من `[Sales].[InvoiceHeader]` مع `LEFT JOIN [Sales].[Partners]`) بدلاً من `INNER JOIN [Accounting].[JournalEntries]`:** لضمان ظهور **جميع مبيعات العملاء خلال الفترة سواءً كانت مسددة بالكامل، جزئية، آجلة (مديونية)، أو عميل نقدي مباشر (`PartnerID IS NULL`)** بشكل متطابق مع `sp_Report_CustomerInvoicesDetail` و`sp_Report_SalesSummaryByPeriod`، مع حساب `TotalCOGS` لكل فاتورة (قيد اليومية أولاً ثم تفاصيل الفاتورة بديلاً تلقائياً) وحساب `TotalPaid` و`OutstandingDebt` من القيود المرتبطة مع fallback إلى بيانات الفاتورة للحسابات النقدية.
+  - **توحيد إجراءات ربحية العملاء الثلاثة (`sp_Report_CustomerSalesSummary`، `sp_Report_CustomerInvoicesDetail`، `sp_Report_CustomerProductSales`) لإظهار جميع فواتير المبيعات المرحّلة سواءً لها تكلفة أم لا (تُعرض بـ `0` عند غياب التكلفة) دون إضافة زر تنقل في الواجهة:** ترتيب `sp_Report_CustomerSalesSummary` بالأولوية لـ `TotalSales DESC, TotalProfit DESC`، ومواءمة `sp_Report_CustomerInvoicesDetail` مع نفس مصدر التكلفة (`JournalInvoiceCOGS` ثم `DetailInvoiceCOGS`)، وتحويل `sp_Report_CustomerProductSales` إلى `LEFT JOIN [Sales].[Partners]` مع `ISNULL` على الكمية والسعر والتكلفة.
+  - **إزالة قيد `PartnerType` من إجراءات مبيعات/ربحية العملاء الأربعة (`sp_Report_CustomerSalesSummary`، `sp_Report_CustomerInvoicesDetail`، `sp_Report_CustomerProductSales`، `sp_Report_TopCustomers`) وقائمة الشركاء في تبويبات `10, 11, 12` بـ [ReportsViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/ReportsViewModel.vb):** الاعتماد حصراً على وجود **فواتير مبيعات** (استبعاد فواتير المشتريات فقط) بحيث يظهر أي شريك أياً كان نوعه (عميل، مورد، `سند مباشر` / `Other`، أو عميل نقدي `PartnerID IS NULL`).
+- **إصلاح `[Reports].[sp_Report_TopCustomers]` (`تقرير مبيعات العملاء - أقوى الشركاء`):**
+  - إضافة **`ISNULL(i.VoucherPaidAmount, 0)`** إلى `ISNULL(i.PaidAmount, 0)` لعرض إجمالي المسدد الفعلي شاملاً سندات القبض المخصصة على الفواتير (سواءً داخل الفترة أو خارجها) بدلاً من ظهور `0` للمسدد والمديونية معاً.
+  - استبعاد فواتير المشتريات فقط مع الإبقاء على كافة فواتير المبيعات (مرحّلة `IsPosted = 1` أو غير مرحّلة `IsPosted = 0`) وإظهار أي شريك لديه فواتير مبيعات (بما في ذلك `سند مباشر` والعميل النقدي)، حيث تُحذف الفواتير الملغاة فيزيائياً وتُنقل إلى `[Sales].[CancelledInvoicesArchive]`.
+- **إصلاح `[Reports].[sp_Report_SalesSummaryByPeriod]` (`تقرير المبيعات اليومية / الشهرية`):**
+  - إضافة شرط استبعاد فواتير المشتريات (`InvType` ليس `Purchase` / `Purchases` / `مشتريات` ولا يحتوي `Purchase`) في مسارَي `Daily` و`Monthly`، وتطبيع `@PeriodType`، وتغليف `SUM` بـ `ISNULL(..., 0)`، واستبدال `FORMAT(InvDate, 'yyyy-MM')` بـ `CONVERT(VARCHAR(7), InvDate, 120)` الأسرع.
+- **تطوير `[Sales].[sp_Report_CustomerInvoicesDetail]` وقائمة العملاء (`Tab 11` / تبويبات العملاء `4, 10, 11, 12`):**
+  - دعم اختيار «الكل» فعلياً (`@PartnerID INT = 0`) وإرجاع `PartnerID` و`PartnerName` مع استبعاد الموردين وفواتير المشتريات، وإضافة عمود «اسم العميل» في [ReportModels.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Models/ReportModels.vb) و[ReportsViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/ReportsViewModel.vb)، وقصر قائمة اختيار الشريك على العملاء فقط (`الكل (جميع العملاء)`) في جميع تبويبات العملاء مع دعم تصفية `Case 10` بالعميل المحدد.
+- **إصلاح بقية مواضع الوقت المؤكدة:**
+  - `[Sales].[sp_Report_CustomerInvoicesDetail]` و`[Sales].[sp_Report_CustomerProductSales]` (مع الحفاظ على `UnitName`).
+  - `[Reports].[sp_Report_AgingDebt]` (إضافة `i.IsPosted = 1` وتقييد `i.InvDate < @TargetDateNext` وحساب `DATEDIFF` على `DATE`).
+  - `[Reports].[sp_Report_SlowMovingStock]` و`[Reports].[sp_Report_QuotationsStatus]` (مقارنة مع `@Today DATE`).
+  - `[Sales].[sp_SalesQuote_GetActivePartners]` و`[Purchases].[sp_PurchaseQuote_GetActivePartners]` (تمديد صلاحية اليوم الحالي حتى نهايته بمقارنة `@Today DATE`).
+  - `[Inventory].[sp_Maintenance_GetNegativeStockWithRecipes]` (مقارنة آخر 30 يوماً مع `@From30Days DATE`).
+
+### ب- طبقة WPF (تجريد الوقت `.Date` قبل الاستدعاء):
+- تحديث [ReportsViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/ReportsViewModel.vb) (تهيئة وضبط `SelectedStartDate` و`SelectedEndDate` عبر `.Date`).
+- تحديث [ReportService.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Services/ReportService.vb) و[AccountingService.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Services/AccountingService.vb) لتمرير `.Date` في جميع استدعاءات إجراءات التقارير والربح والخسارة والمركز المالي وإقفال السنة.
+
+### ج- فحص الترابط المشترك (`VegtablityApi` / `VegtablityManagerApp`):
+- ملف [report_service.py](file:///d:/VB.NET/backup/Vegtablity_V2/VegtablityApi/app/services/report_service.py) يمرّر بالفعل التواريخ بصيغة `YYYY-MM-DD` وبنفس أسماء المعاملات، لذا يعمل تلقائياً وبأرقام متطابقة مع WPF دون حاجة لتعديل Python أو Flutter.
 
 
 

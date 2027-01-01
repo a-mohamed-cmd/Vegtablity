@@ -109,6 +109,16 @@
                         </Button.Resources>
                     </Button>
 
+                    <Button x:Name="BtnSecondary" Content="الخيار الثاني" Click="BtnSecondary_Click" Visibility="Collapsed"
+                            Background="#0F766E" Foreground="White" BorderThickness="0"
+                            FontWeight="Bold" FontSize="13" Padding="16,8" Cursor="Hand" Margin="0,0,10,0">
+                        <Button.Resources>
+                            <Style TargetType="Border">
+                                <Setter Property="CornerRadius" Value="9"/>
+                            </Style>
+                        </Button.Resources>
+                    </Button>
+
                     <Button x:Name="BtnCancel" Content="✕ إلغاء" Click="BtnCancel_Click" IsCancel="True"
                             Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1"
                             Foreground="#334155" FontWeight="Bold" FontSize="13" Padding="16,8" Cursor="Hand">

@@ -156,6 +156,52 @@ Namespace Models
             End Set
         End Property
 
+        Private _totalSystemValue As Decimal
+        Public Property TotalSystemValue As Decimal
+            Get
+                Return _totalSystemValue
+            End Get
+            Set(value As Decimal)
+                _totalSystemValue = value
+                OnPropertyChanged()
+            End Set
+        End Property
+
+        Private _totalActualValue As Decimal
+        Public Property TotalActualValue As Decimal
+            Get
+                Return _totalActualValue
+            End Get
+            Set(value As Decimal)
+                _totalActualValue = value
+                OnPropertyChanged()
+            End Set
+        End Property
+
+        Public Sub RecalculateTotals()
+            If Details Is Nothing Then
+                TotalSystemValue = 0D
+                TotalActualValue = 0D
+                TotalDifferenceValue = 0D
+                Return
+            End If
+
+            Dim sumSystem As Decimal = 0D
+            Dim sumActual As Decimal = 0D
+            Dim sumDiff As Decimal = 0D
+            For Each d In Details
+                If d IsNot Nothing AndAlso d.ProductID > 0 Then
+                    sumSystem += d.SystemValue
+                    sumActual += d.ActualValue
+                    sumDiff += d.DifferenceValue
+                End If
+            Next
+
+            TotalSystemValue = sumSystem
+            TotalActualValue = sumActual
+            TotalDifferenceValue = sumDiff
+        End Sub
+
         Private _notes As String
         Public Property Notes As String
             Get
@@ -283,6 +329,7 @@ Namespace Models
             Set(value As Decimal)
                 _systemQuantity = value
                 OnPropertyChanged()
+                UpdateDifference()
             End Set
         End Property
 
@@ -346,14 +393,34 @@ Namespace Models
             End Set
         End Property
 
+        Public ReadOnly Property SystemValue As Decimal
+            Get
+                Return SystemQuantity * CostPrice
+            End Get
+        End Property
+
+        Public ReadOnly Property ActualValue As Decimal
+            Get
+                Return ActualQuantity * CostPrice
+            End Get
+        End Property
+
         Private Sub UpdateDifference()
             DifferenceQuantity = ActualQuantity - SystemQuantity
             DifferenceValue = DifferenceQuantity * CostPrice
+            OnPropertyChanged(NameOf(SystemValue))
+            OnPropertyChanged(NameOf(ActualValue))
         End Sub
 
         Public Event PropertyChanged As PropertyChangedEventHandler Implements INotifyPropertyChanged.PropertyChanged
         Protected Sub OnPropertyChanged(<CallerMemberName> Optional propertyName As String = Nothing)
             RaiseEvent PropertyChanged(Me, New PropertyChangedEventArgs(propertyName))
         End Sub
+    End Class
+
+    Public Class StockTakeCurrentBalance
+        Public Property ProductID As Integer
+        Public Property SystemQuantity As Decimal
+        Public Property CostPrice As Decimal
     End Class
 End Namespace

@@ -655,6 +655,8 @@ Namespace Models
     Public Class ReportCustomerInvoiceDetail
         Public Property InvID As Integer
         Public Property InvDate As DateTime
+        Public Property PartnerID As Integer
+        Public Property PartnerName As String = "عميل نقدي"
         Public Property ReferenceNo As String
         Public Property TotalAmount As Decimal
         Public Property Discount As Decimal

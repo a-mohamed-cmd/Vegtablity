@@ -8,10 +8,13 @@ Imports Microsoft.Win32
 Namespace Helpers
 
     Public Class ImportedRow
-        Public Property Barcode     As String
-        Public Property ProductName As String
-        Public Property Quantity    As Decimal
-        Public Property UnitPrice   As Decimal
+        Public Property Barcode         As String
+        Public Property ProductName     As String
+        Public Property Quantity        As Decimal
+        Public Property UnitPrice       As Decimal
+        Public Property HasQuantity     As Boolean = True
+        Public Property IsInvalidQty    As Boolean = False
+        Public Property RawQuantityText As String = String.Empty
     End Class
 
     ''' <summary>

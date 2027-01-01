@@ -244,15 +244,17 @@ Namespace Services
         End Function
 
         Public Function GetProfitLoss(startDate As Date, endDate As Date, Optional reportLevel As Integer = 0) As FinancialReport
+            Dim fromDate = startDate.Date
+            Dim toDate = endDate.Date
             Dim report As New FinancialReport() With {
                 .Title = "قائمة الأرباح والخسائر",
-                .StartDate = startDate,
-                .EndDate = endDate
+                .StartDate = fromDate,
+                .EndDate = toDate
             }
             Using conn As IDbConnection = _dbHelper.GetConnection()
                 Dim results = conn.Query(Of FinancialReportItem)(
                     Helpers.StoredProcedures.SP_REPORT_PROFITLOSS,
-                    New With {.StartDate = startDate, .EndDate = endDate, .ReportLevel = reportLevel},
+                    New With {.StartDate = fromDate, .EndDate = toDate, .ReportLevel = reportLevel},
                     commandType:=CommandType.StoredProcedure)
                 report.Items = results.ToList()
 
@@ -272,23 +274,25 @@ Namespace Services
         End Function
 
         Public Function GetMonthlyComparativeProfitLoss(startDate As Date, endDate As Date, Optional reportLevel As Integer = 0) As MonthlyComparativeReport
+            Dim fromDate = startDate.Date
+            Dim toDate = endDate.Date
             Dim report As New MonthlyComparativeReport() With {
-                .StartDate = startDate,
-                .EndDate = endDate
+                .StartDate = fromDate,
+                .EndDate = toDate
             }
 
             ' 1. Generate Months List between StartDate and EndDate
             Dim monthsList As New List(Of MonthlyPeriodHeader)()
             Dim arabicMonths = {"يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"}
 
-            Dim curDate = New DateTime(startDate.Year, startDate.Month, 1)
-            Dim endMonthDate = New DateTime(endDate.Year, endDate.Month, 1)
+            Dim curDate = New DateTime(fromDate.Year, fromDate.Month, 1)
+            Dim endMonthDate = New DateTime(toDate.Year, toDate.Month, 1)
 
             While curDate <= endMonthDate
-                Dim mStart = If(curDate < startDate, startDate, curDate)
+                Dim mStart = If(curDate < fromDate, fromDate, curDate)
                 Dim nextMonth = curDate.AddMonths(1)
                 Dim lastDayOfMonth = nextMonth.AddDays(-1)
-                Dim mEnd = If(lastDayOfMonth > endDate, endDate, lastDayOfMonth)
+                Dim mEnd = If(lastDayOfMonth > toDate, toDate, lastDayOfMonth)
 
                 Dim mKey = curDate.ToString("yyyy-MM")
                 Dim mName = arabicMonths(curDate.Month - 1) & " " & curDate.Year.ToString()
@@ -388,16 +392,17 @@ Namespace Services
                                         Optional reportLevel As Integer = 0,
                                         Optional hideZeroBalances As Boolean = False,
                                         Optional includeCurrentPeriodPL As Boolean = True) As FinancialReport
+            Dim targetDate = asOfDate.Date
             Dim report As New FinancialReport() With {
                 .Title = "قائمة المركز المالي",
-                .EndDate = asOfDate
+                .EndDate = targetDate
             }
             Using conn As IDbConnection = _dbHelper.GetConnection()
                 Try
                     Dim results = conn.Query(Of FinancialReportItem)(
                         Helpers.StoredProcedures.SP_REPORT_BALANCESHEET,
                         New With {
-                            .AsOfDate = asOfDate,
+                            .AsOfDate = targetDate,
                             .ReportLevel = reportLevel,
                             .HideZeroBalances = hideZeroBalances,
                             .IncludeCurrentPeriodPL = includeCurrentPeriodPL
@@ -407,7 +412,7 @@ Namespace Services
                 Catch sqlEx As System.Data.SqlClient.SqlException When sqlEx.Number = 8144 OrElse sqlEx.Number = 201
                     Dim results = conn.Query(Of FinancialReportItem)(
                         Helpers.StoredProcedures.SP_REPORT_BALANCESHEET,
-                        New With {.AsOfDate = asOfDate, .ReportLevel = reportLevel},
+                        New With {.AsOfDate = targetDate, .ReportLevel = reportLevel},
                         commandType:=CommandType.StoredProcedure)
                     report.Items = results.ToList()
                 End Try
@@ -434,7 +439,7 @@ Namespace Services
                 Dim result = conn.QueryFirstOrDefault(
                     Helpers.StoredProcedures.SP_ACCOUNTING_YEARENDCLOSE,
                     New With {
-                        .ClosingDate = closingDate,
+                        .ClosingDate = closingDate.Date,
                         .RetainedEarningsAccountID = retainedEarningsAccountID,
                         .UserID = userID
                     },

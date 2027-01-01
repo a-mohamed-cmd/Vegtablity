@@ -13,11 +13,14 @@ Namespace Errors
     End Enum
 
     Public Class SnapConfirmDialog
+        Public Property ChoiceResult As Boolean? = Nothing
+
         Public Sub New(message As String,
                        titleAr As String,
                        intent As SnapConfirmIntent,
                        confirmText As String,
-                       cancelText As String)
+                       cancelText As String,
+                       Optional secondaryText As String = Nothing)
             InitializeComponent()
 
             TitleTextBlock.Text = If(String.IsNullOrWhiteSpace(titleAr), "تأكيد الإجراء", titleAr.Trim())
@@ -37,6 +40,12 @@ Namespace Errors
             End If
 
             BtnConfirm.Content = If(String.IsNullOrWhiteSpace(confirmText), "✓ نعم، تأكيد", confirmText.Trim())
+            If Not String.IsNullOrWhiteSpace(secondaryText) Then
+                BtnSecondary.Content = secondaryText.Trim()
+                BtnSecondary.Visibility = Visibility.Visible
+            Else
+                BtnSecondary.Visibility = Visibility.Collapsed
+            End If
             BtnCancel.Content = If(String.IsNullOrWhiteSpace(cancelText), "✕ إلغاء", cancelText.Trim())
 
             ApplyIntentStyle(intent)
@@ -95,11 +104,19 @@ Namespace Errors
         End Sub
 
         Private Sub BtnConfirm_Click(sender As Object, e As RoutedEventArgs)
+            Me.ChoiceResult = True
+            Me.DialogResult = True
+            Me.Close()
+        End Sub
+
+        Private Sub BtnSecondary_Click(sender As Object, e As RoutedEventArgs)
+            Me.ChoiceResult = False
             Me.DialogResult = True
             Me.Close()
         End Sub
 
         Private Sub BtnCancel_Click(sender As Object, e As RoutedEventArgs)
+            Me.ChoiceResult = Nothing
             Me.DialogResult = False
             Me.Close()
         End Sub

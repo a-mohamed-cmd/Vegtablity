@@ -95,5 +95,65 @@ Namespace Services
                 Throw New Exception("حدث خطأ أثناء اعتماد الجرد: " & ex.Message)
             End Try
         End Sub
+
+        Public Function GetCurrentProductBalances(warehouseID As Integer, productIds As IEnumerable(Of Integer)) As Dictionary(Of Integer, StockTakeCurrentBalance)
+            Dim result As New Dictionary(Of Integer, StockTakeCurrentBalance)()
+            If warehouseID <= 0 OrElse productIds Is Nothing Then Return result
+
+            Dim distinctIds = productIds.Where(Function(id) id > 0).Distinct().ToList()
+            If distinctIds.Count = 0 Then Return result
+
+            Try
+                Dim ser As New System.Web.Script.Serialization.JavaScriptSerializer()
+                Dim payload = distinctIds.Select(Function(pid) New With {.ProductID = pid}).ToList()
+                Dim jsonPayload = ser.Serialize(payload)
+
+                Using conn As IDbConnection = _dbHelper.GetConnection()
+                    Dim p As New DynamicParameters()
+                    p.Add("@WarehouseID", warehouseID)
+                    p.Add("@ProductIdsJson", jsonPayload, dbType:=DbType.String)
+
+                    Dim rows = conn.Query(Of StockTakeCurrentBalance)(
+                        Helpers.StoredProcedures.SP_STOCKTAKE_GETCURRENTBALANCES,
+                        p,
+                        commandType:=CommandType.StoredProcedure)
+
+                    For Each row In rows
+                        If row IsNot Nothing AndAlso row.ProductID > 0 AndAlso Not result.ContainsKey(row.ProductID) Then
+                            result(row.ProductID) = row
+                        End If
+                    Next
+                    Return result
+                End Using
+            Catch ex As System.Data.SqlClient.SqlException
+                ' Fallback if sp_StockTake_GetCurrentBalances has not been deployed yet
+                Dim invService As New InventoryService()
+                For Each pid In distinctIds
+                    Dim sysQty As Decimal = 0D
+                    Dim costVal As Decimal = 0D
+                    Try
+                        sysQty = invService.GetStockByProduct(pid, warehouseID)
+                    Catch
+                        sysQty = 0D
+                    End Try
+                    Try
+                        Dim costRes = invService.GetProductCostByPolicy(pid, warehouseID, "StockTake")
+                        If costRes IsNot Nothing AndAlso costRes.ResolvedCost > 0D Then
+                            costVal = costRes.ResolvedCost
+                        Else
+                            costVal = invService.GetAvgCostByProduct(pid, warehouseID)
+                        End If
+                    Catch
+                        costVal = 0D
+                    End Try
+                    result(pid) = New StockTakeCurrentBalance() With {
+                        .ProductID = pid,
+                        .SystemQuantity = sysQty,
+                        .CostPrice = costVal
+                    }
+                Next
+                Return result
+            End Try
+        End Function
     End Class
 End Namespace

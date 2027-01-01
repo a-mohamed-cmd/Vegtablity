@@ -53368,3 +53368,3121 @@ BEGIN
     WHERE JH.JID = @JID;
 END
 GO
+
+
+-- ============================================================================
+-- SECTION 108: تحديث الأرصدة الدفترية للجرد دفعة واحدة (JSON) وإرجاع الرصيد الفعلي للمخزن
+-- ============================================================================
+IF OBJECT_ID('[Inventory].[sp_StockTake_GetCurrentBalances]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_StockTake_GetCurrentBalances];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_StockTake_GetCurrentBalances]
+    @WarehouseID    INT,
+    @ProductIdsJson NVARCHAR(MAX)
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF @WarehouseID IS NULL OR @WarehouseID <= 0
+        THROW 50360, N'يرجى تحديد المستودع قبل تحديث الأرصدة الدفترية.', 1;
+
+    IF ISNULL(@ProductIdsJson, N'') = N'' OR ISJSON(@ProductIdsJson) <> 1
+        RETURN;
+
+    DECLARE @StockTakeMode NVARCHAR(40) = N'AvgCostPrice';
+    EXEC [Settings].[sp_InventoryCostingSettings_Get]
+        @ReturnResultSet   = 0,
+        @StockTakeCostMode = @StockTakeMode OUTPUT;
+
+    ;WITH ReqProducts AS (
+        SELECT DISTINCT j.ProductID
+        FROM OPENJSON(@ProductIdsJson)
+        WITH (
+            ProductID INT '$.ProductID'
+        ) j
+        WHERE j.ProductID > 0
+    )
+    SELECT
+        rp.ProductID,
+        CAST(ISNULL(PS.CurrentQty, 0) AS DECIMAL(18, 3)) AS SystemQuantity,
+        CAST(
+            CASE
+                WHEN @StockTakeMode = N'LastPurchasePrice' AND ISNULL(P.ProductType, 1) IN (0, 1) THEN
+                    COALESCE(
+                        NULLIF(PS.LastPurchasePrice, 0),
+                        NULLIF(LatestLast.LastCost, 0),
+                        NULLIF(LatestPurchaseInv.InvPrice, 0),
+                        NULLIF(PS.AvgCostPrice, 0),
+                        NULLIF(LatestAvg.AvgCost, 0),
+                        NULLIF(P.PurchasePrice, 0),
+                        0
+                    )
+                ELSE
+                    COALESCE(
+                        NULLIF(PS.AvgCostPrice, 0),
+                        CASE WHEN ISNULL(P.ProductType, 1) IN (2, 3) THEN NULLIF(RecipeWhAvg.AvgCost, 0) ELSE NULL END,
+                        NULLIF(LatestAvg.AvgCost, 0),
+                        NULLIF(PS.LastPurchasePrice, 0),
+                        NULLIF(LatestLast.LastCost, 0),
+                        NULLIF(LatestPurchaseInv.InvPrice, 0),
+                        CASE WHEN ISNULL(P.ProductType, 1) IN (2, 3) THEN NULLIF(RecInfo.TotalCost, 0) ELSE NULL END,
+                        NULLIF(P.PurchasePrice, 0),
+                        0
+                    )
+            END AS DECIMAL(18, 3)
+        ) AS CostPrice
+    FROM ReqProducts rp
+    INNER JOIN [Inventory].[Products] P ON P.ProductID = rp.ProductID
+    LEFT JOIN [Inventory].[ProductStock] PS ON PS.ProductID = rp.ProductID AND PS.WarehouseID = @WarehouseID
+    OUTER APPLY (
+        SELECT TOP 1 NULLIF(PS_L.LastPurchasePrice, 0) AS LastCost
+        FROM [Inventory].[ProductStock] PS_L
+        WHERE PS_L.ProductID = rp.ProductID AND ISNULL(PS_L.LastPurchasePrice, 0) > 0
+        ORDER BY PS_L.StockID DESC
+    ) LatestLast
+    OUTER APPLY (
+        SELECT TOP 1 NULLIF(PS_A.AvgCostPrice, 0) AS AvgCost
+        FROM [Inventory].[ProductStock] PS_A
+        WHERE PS_A.ProductID = rp.ProductID AND ISNULL(PS_A.AvgCostPrice, 0) > 0
+        ORDER BY PS_A.StockID DESC
+    ) LatestAvg
+    OUTER APPLY (
+        SELECT TOP 1 NULLIF(D.UnitPrice, 0) AS InvPrice
+        FROM [Sales].[InvoiceDetails] D
+        INNER JOIN [Sales].[InvoiceHeader] H ON H.InvID = D.InvID
+        WHERE ISNULL(P.ProductType, 1) IN (0, 1)
+          AND D.ProductID = rp.ProductID
+          AND H.InvType = N'Purchase'
+          AND H.IsPosted = 1
+          AND ISNULL(D.UnitPrice, 0) > 0
+        ORDER BY H.InvDate DESC, H.InvID DESC, D.DetID DESC
+    ) LatestPurchaseInv
+    OUTER APPLY (
+        SELECT TOP 1 R.TotalCost, R.WarehouseID
+        FROM [Inventory].[Recipes] R
+        WHERE ISNULL(P.ProductType, 1) IN (2, 3)
+          AND R.ProductID = rp.ProductID
+    ) RecInfo
+    OUTER APPLY (
+        SELECT TOP 1 NULLIF(PS_R.AvgCostPrice, 0) AS AvgCost
+        FROM [Inventory].[ProductStock] PS_R
+        WHERE RecInfo.WarehouseID IS NOT NULL
+          AND PS_R.ProductID = rp.ProductID
+          AND PS_R.WarehouseID = RecInfo.WarehouseID
+          AND ISNULL(PS_R.AvgCostPrice, 0) > 0
+    ) RecipeWhAvg;
+END
+GO
+
+IF OBJECT_ID('[Inventory].[sp_StockTake_GetAll]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_StockTake_GetAll];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_StockTake_GetAll]
+    @PageNumber INT = 1,
+    @PageSize   INT = 10
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @Offset INT = (@PageNumber - 1) * @PageSize;
+
+    SELECT COUNT(*) AS TotalCount
+    FROM [Inventory].[StockTakeHeader];
+
+    SELECT
+        h.StockTakeID,
+        h.StockTakeDate,
+        h.UserID,
+        h.WarehouseID,
+        h.Status,
+        h.TotalDifferenceValue,
+        ISNULL((SELECT SUM(d.SystemQuantity * d.CostPrice) FROM [Inventory].[StockTakeDetails] d WHERE d.StockTakeID = h.StockTakeID), 0) AS TotalSystemValue,
+        ISNULL((SELECT SUM(d.ActualQuantity * d.CostPrice) FROM [Inventory].[StockTakeDetails] d WHERE d.StockTakeID = h.StockTakeID), 0) AS TotalActualValue,
+        h.Notes,
+        h.CreatedAt,
+        h.ApprovedBy,
+        h.ApprovedAt,
+        COALESCE(
+            NULLIF(LTRIM(RTRIM(h.UserName)), N''),
+            NULLIF(LTRIM(RTRIM(u.FullName)), N''),
+            u.Username
+        ) AS UserName,
+        h.DeviceName,
+        w.WarehouseName
+    FROM [Inventory].[StockTakeHeader] h
+    LEFT JOIN [Security].[Users] u ON h.UserID = u.UserID
+    LEFT JOIN [Settings].[Warehouses] w ON h.WarehouseID = w.WarehouseID
+    ORDER BY h.StockTakeDate DESC, h.StockTakeID DESC
+    OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY;
+END
+GO
+
+
+-- ============================================================================
+-- SECTION 108: تحديث الأرصدة الدفترية للجرد دفعة واحدة وإرجاع الرصيد الفعلي للمخزن
+-- ============================================================================
+IF OBJECT_ID('[Inventory].[sp_StockTake_GetCurrentBalances]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_StockTake_GetCurrentBalances];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_StockTake_GetCurrentBalances]
+    @WarehouseID   INT,
+    @ProductIdsXml XML
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF @WarehouseID IS NULL OR @WarehouseID <= 0
+        THROW 50360, N'يرجى تحديد المستودع قبل تحديث الأرصدة الدفترية.', 1;
+
+    DECLARE @StockTakeMode NVARCHAR(40) = N'AvgCostPrice';
+    EXEC [Settings].[sp_InventoryCostingSettings_Get]
+        @ReturnResultSet   = 0,
+        @StockTakeCostMode = @StockTakeMode OUTPUT;
+
+    ;WITH ReqProducts AS (
+        SELECT DISTINCT x.item.value('@ProductID', 'INT') AS ProductID
+        FROM @ProductIdsXml.nodes('/Products/Item') AS x(item)
+        WHERE x.item.value('@ProductID', 'INT') > 0
+    )
+    SELECT
+        rp.ProductID,
+        CAST(ISNULL(PS.CurrentQty, 0) AS DECIMAL(18, 3)) AS SystemQuantity,
+        CAST(
+            CASE
+                WHEN @StockTakeMode = N'LastPurchasePrice' AND ISNULL(P.ProductType, 1) IN (0, 1) THEN
+                    COALESCE(
+                        NULLIF(PS.LastPurchasePrice, 0),
+                        NULLIF(LatestLast.LastCost, 0),
+                        NULLIF(LatestPurchaseInv.InvPrice, 0),
+                        NULLIF(PS.AvgCostPrice, 0),
+                        NULLIF(LatestAvg.AvgCost, 0),
+                        NULLIF(P.PurchasePrice, 0),
+                        0
+                    )
+                ELSE
+                    COALESCE(
+                        NULLIF(PS.AvgCostPrice, 0),
+                        CASE WHEN ISNULL(P.ProductType, 1) IN (2, 3) THEN NULLIF(RecipeWhAvg.AvgCost, 0) ELSE NULL END,
+                        NULLIF(LatestAvg.AvgCost, 0),
+                        NULLIF(PS.LastPurchasePrice, 0),
+                        NULLIF(LatestLast.LastCost, 0),
+                        NULLIF(LatestPurchaseInv.InvPrice, 0),
+                        CASE WHEN ISNULL(P.ProductType, 1) IN (2, 3) THEN NULLIF(RecInfo.TotalCost, 0) ELSE NULL END,
+                        NULLIF(P.PurchasePrice, 0),
+                        0
+                    )
+            END AS DECIMAL(18, 3)
+        ) AS CostPrice
+    FROM ReqProducts rp
+    INNER JOIN [Inventory].[Products] P ON P.ProductID = rp.ProductID
+    LEFT JOIN [Inventory].[ProductStock] PS ON PS.ProductID = rp.ProductID AND PS.WarehouseID = @WarehouseID
+    OUTER APPLY (
+        SELECT TOP 1 NULLIF(PS_L.LastPurchasePrice, 0) AS LastCost
+        FROM [Inventory].[ProductStock] PS_L
+        WHERE PS_L.ProductID = rp.ProductID AND ISNULL(PS_L.LastPurchasePrice, 0) > 0
+        ORDER BY PS_L.StockID DESC
+    ) LatestLast
+    OUTER APPLY (
+        SELECT TOP 1 NULLIF(PS_A.AvgCostPrice, 0) AS AvgCost
+        FROM [Inventory].[ProductStock] PS_A
+        WHERE PS_A.ProductID = rp.ProductID AND ISNULL(PS_A.AvgCostPrice, 0) > 0
+        ORDER BY PS_A.StockID DESC
+    ) LatestAvg
+    OUTER APPLY (
+        SELECT TOP 1 NULLIF(D.UnitPrice, 0) AS InvPrice
+        FROM [Sales].[InvoiceDetails] D
+        INNER JOIN [Sales].[InvoiceHeader] H ON H.InvID = D.InvID
+        WHERE ISNULL(P.ProductType, 1) IN (0, 1)
+          AND D.ProductID = rp.ProductID
+          AND H.InvType = N'Purchase'
+          AND H.IsPosted = 1
+          AND ISNULL(D.UnitPrice, 0) > 0
+        ORDER BY H.InvDate DESC, H.InvID DESC, D.DetID DESC
+    ) LatestPurchaseInv
+    OUTER APPLY (
+        SELECT TOP 1 R.TotalCost, R.WarehouseID
+        FROM [Inventory].[Recipes] R
+        WHERE ISNULL(P.ProductType, 1) IN (2, 3)
+          AND R.ProductID = rp.ProductID
+    ) RecInfo
+    OUTER APPLY (
+        SELECT TOP 1 NULLIF(PS_R.AvgCostPrice, 0) AS AvgCost
+        FROM [Inventory].[ProductStock] PS_R
+        WHERE RecInfo.WarehouseID IS NOT NULL
+          AND PS_R.ProductID = rp.ProductID
+          AND PS_R.WarehouseID = RecInfo.WarehouseID
+          AND ISNULL(PS_R.AvgCostPrice, 0) > 0
+    ) RecipeWhAvg;
+END
+GO
+
+IF OBJECT_ID('[Inventory].[sp_StockTake_GetAll]', 'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_StockTake_GetAll];
+GO
+
+CREATE PROCEDURE [Inventory].[sp_StockTake_GetAll]
+    @PageNumber INT = 1,
+    @PageSize   INT = 10
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @Offset INT = (@PageNumber - 1) * @PageSize;
+
+    SELECT COUNT(*) AS TotalCount
+    FROM [Inventory].[StockTakeHeader];
+
+    SELECT
+        h.StockTakeID,
+        h.StockTakeDate,
+        h.UserID,
+        h.WarehouseID,
+        h.Status,
+        h.TotalDifferenceValue,
+        ISNULL((SELECT SUM(d.SystemQuantity * d.CostPrice) FROM [Inventory].[StockTakeDetails] d WHERE d.StockTakeID = h.StockTakeID), 0) AS TotalSystemValue,
+        ISNULL((SELECT SUM(d.ActualQuantity * d.CostPrice) FROM [Inventory].[StockTakeDetails] d WHERE d.StockTakeID = h.StockTakeID), 0) AS TotalActualValue,
+        h.Notes,
+        h.CreatedAt,
+        h.ApprovedBy,
+        h.ApprovedAt,
+        COALESCE(
+            NULLIF(LTRIM(RTRIM(h.UserName)), N''),
+            NULLIF(LTRIM(RTRIM(u.FullName)), N''),
+            u.Username
+        ) AS UserName,
+        h.DeviceName,
+        w.WarehouseName
+    FROM [Inventory].[StockTakeHeader] h
+    LEFT JOIN [Security].[Users] u ON h.UserID = u.UserID
+    LEFT JOIN [Settings].[Warehouses] w ON h.WarehouseID = w.WarehouseID
+    ORDER BY h.StockTakeDate DESC, h.StockTakeID DESC
+    OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY;
+END
+GO
+
+
+-- ============================================================================
+-- SECTION 109: توحيد الفلترة بالتاريخ فقط بدون وقت (SARGable Index Seek)
+--              لجميع إجراءات التقارير وإصلاح ملخص ربحية العملاء وعروض الأسعار
+-- ============================================================================
+
+-- ── فهارس التغطية المفقودة لدعم Index Seek على التواريخ ──
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_WastageHeader_WastageDate' AND object_id = OBJECT_ID('[Inventory].[WastageHeader]'))
+BEGIN
+    CREATE NONCLUSTERED INDEX [IX_WastageHeader_WastageDate]
+    ON [Inventory].[WastageHeader] ([WastageDate])
+    INCLUDE ([WarehouseID], [IsPosted], [Notes]);
+END
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Shifts_StartTime' AND object_id = OBJECT_ID('[Sales].[Shifts]'))
+BEGIN
+    CREATE NONCLUSTERED INDEX [IX_Shifts_StartTime]
+    ON [Sales].[Shifts] ([StartTime])
+    INCLUDE ([UserID], [EndTime], [Status], [StartingCash], [EndingCash]);
+END
+GO
+
+IF OBJECT_ID(N'[Sales].[sp_Report_CustomerSalesSummary]', N'P') IS NOT NULL
+    DROP PROCEDURE [Sales].[sp_Report_CustomerSalesSummary];
+GO
+CREATE PROCEDURE [Sales].[sp_Report_CustomerSalesSummary]
+    @StartDate DATE,
+    @EndDate   DATE,
+    @TopN      INT = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @StartDateOnly DATE = @StartDate;
+    DECLARE @EndDateOnly   DATE = @EndDate;
+    DECLARE @EndDateNext   DATE = CASE WHEN @EndDateOnly < '9999-12-31' THEN DATEADD(DAY, 1, @EndDateOnly) ELSE @EndDateOnly END;
+
+    -- 1. جميع فواتير المبيعات المرحلة خلال الفترة (المسددة بالكامل، الجزئية، الآجلة، والعميل النقدي المباشر)
+    --    لأي شريك (عميل، مورد، سند مباشر، أو عميل نقدي) مع استبعاد فواتير المشتريات فقط
+    ;WITH SalesInvoicesInPeriod AS (
+        SELECT
+            h.InvID,
+            ISNULL(h.PartnerID, 0) AS PartnerID,
+            ISNULL(NULLIF(LTRIM(RTRIM(p.PartnerName)), N''), N'عميل نقدي') AS PartnerName,
+            ISNULL(p.Phone, N'') AS Phone,
+            p.AccountID,
+            ISNULL(h.NetAmount, 0) AS NetAmount,
+            ISNULL(h.PaidAmount, 0) AS PaidAmount,
+            ISNULL(h.Remainder, 0) AS Remainder
+        FROM [Sales].[InvoiceHeader] h
+        LEFT JOIN [Sales].[Partners] p ON h.PartnerID = p.PartnerID
+        WHERE h.IsPosted = 1
+          AND ISNULL(LTRIM(RTRIM(h.InvType)), N'Sales') NOT IN (N'Purchase', N'Purchases', N'مشتريات')
+          AND ISNULL(h.InvType, N'Sales') NOT LIKE N'%Purchase%'
+          AND h.InvDate >= @StartDateOnly
+          AND (@EndDateOnly = '9999-12-31' OR h.InvDate < @EndDateNext)
+    ),
+    -- 2. تكلفة البضاعة المباعة لكل فاتورة من قيود اليومية (أولوية أولى إن وُجد قيد COGS)
+    JournalInvoiceCOGS AS (
+        SELECT
+            je.ReferenceID AS InvID,
+            SUM(je.DebitAmount - je.CreditAmount) AS COGSCost
+        FROM [Accounting].[JournalEntries] je
+        INNER JOIN SalesInvoicesInPeriod si ON si.InvID = je.ReferenceID
+        INNER JOIN [Accounting].[ChartOfAccounts] a ON je.AccountID = a.AccountID
+        WHERE je.ReferenceType = 'Invoice'
+          AND (a.AccountType = 'COGS' OR a.AccountCode LIKE '51%')
+        GROUP BY je.ReferenceID
+    ),
+    -- 3. تكلفة البضاعة المباعة لكل فاتورة من تفاصيل الفاتورة (بديل تلقائي عند عدم وجود قيد COGS)
+    DetailInvoiceCOGS AS (
+        SELECT
+            d.InvID,
+            SUM(ISNULL(d.Quantity, 0) * ISNULL(d.CostPrice, 0)) AS DetailCost
+        FROM [Sales].[InvoiceDetails] d
+        INNER JOIN SalesInvoicesInPeriod si ON si.InvID = d.InvID
+        GROUP BY d.InvID
+    ),
+    -- 4. تجميع مبيعات وتكلفة كل عميل من واقع جميع فواتير المبيعات المرحلة خلال الفترة (مسددة أو غير مسددة)
+    CustomerSalesAgg AS (
+        SELECT
+            si.PartnerID,
+            si.PartnerName,
+            si.Phone,
+            si.AccountID,
+            COUNT(DISTINCT si.InvID) AS InvoiceCount,
+            ISNULL(SUM(si.NetAmount), 0) AS TotalSales,
+            ISNULL(SUM(
+                CASE
+                    WHEN ISNULL(jc.COGSCost, 0) > 0 THEN jc.COGSCost
+                    ELSE ISNULL(dc.DetailCost, 0)
+                END
+            ), 0) AS TotalCOGS,
+            ISNULL(SUM(si.PaidAmount), 0) AS InvoicePaidAmount,
+            ISNULL(SUM(si.Remainder), 0) AS InvoiceRemainder
+        FROM SalesInvoicesInPeriod si
+        LEFT JOIN JournalInvoiceCOGS jc ON jc.InvID = si.InvID
+        LEFT JOIN DetailInvoiceCOGS dc ON dc.InvID = si.InvID
+        GROUP BY si.PartnerID, si.PartnerName, si.Phone, si.AccountID
+    ),
+    -- 5. إجمالي السداد خلال الفترة والمديونية التراكمية من قيود اليومية للحسابات المرتبطة
+    AccountJournalMetrics AS (
+        SELECT
+            je.AccountID,
+            ISNULL(SUM(CASE
+                WHEN je.EntryDate >= @StartDateOnly AND (@EndDateOnly = '9999-12-31' OR je.EntryDate < @EndDateNext)
+                     AND je.ReferenceType <> 'Invoice'
+                     AND je.CreditAmount > 0
+                THEN je.CreditAmount
+                ELSE 0
+            END), 0) AS JournalPaidInPeriod,
+            ISNULL(SUM(je.DebitAmount - je.CreditAmount), 0) AS JournalOutstandingDebt
+        FROM [Accounting].[JournalEntries] je
+        INNER JOIN (
+            SELECT DISTINCT AccountID
+            FROM CustomerSalesAgg
+            WHERE AccountID IS NOT NULL
+        ) accts ON accts.AccountID = je.AccountID
+        WHERE (@EndDateOnly = '9999-12-31' OR je.EntryDate < @EndDateNext)
+        GROUP BY je.AccountID
+    )
+    SELECT TOP (ISNULL(NULLIF(@TopN, 0), 2147483647))
+        c.PartnerID,
+        c.PartnerName,
+        c.Phone,
+        c.AccountID,
+        c.InvoiceCount,
+        c.TotalSales,
+        c.TotalCOGS,
+        c.TotalCOGS AS TotalCost,
+        (c.TotalSales - c.TotalCOGS) AS TotalProfit,
+        (c.TotalSales - c.TotalCOGS) AS NetProfit,
+        CASE
+            WHEN c.TotalSales > 0
+            THEN ((c.TotalSales - c.TotalCOGS) / c.TotalSales) * 100
+            ELSE 0
+        END AS ProfitMarginPercent,
+        CASE
+            WHEN c.AccountID IS NOT NULL AND aj.AccountID IS NOT NULL
+            THEN CASE WHEN aj.JournalPaidInPeriod > 0 THEN aj.JournalPaidInPeriod ELSE c.InvoicePaidAmount END
+            ELSE c.InvoicePaidAmount
+        END AS TotalPaid,
+        CASE
+            WHEN c.AccountID IS NOT NULL AND aj.AccountID IS NOT NULL
+            THEN aj.JournalOutstandingDebt
+            ELSE c.InvoiceRemainder
+        END AS OutstandingDebt
+    FROM CustomerSalesAgg c
+    LEFT JOIN AccountJournalMetrics aj ON aj.AccountID = c.AccountID
+    ORDER BY c.TotalSales DESC, TotalProfit DESC;
+END
+GO
+
+IF OBJECT_ID(N'[Reports].[sp_Report_CustomerProfitability]', N'P') IS NOT NULL
+    DROP PROCEDURE [Reports].[sp_Report_CustomerProfitability];
+GO
+CREATE PROCEDURE [Reports].[sp_Report_CustomerProfitability]
+    @StartDate DATE,
+    @EndDate DATE,
+    @TopN INT = 50
+AS
+BEGIN
+    SET NOCOUNT ON;
+    EXEC [Sales].[sp_Report_CustomerSalesSummary] @StartDate = @StartDate, @EndDate = @EndDate, @TopN = @TopN;
+END
+GO
+
+IF OBJECT_ID(N'[Sales].[sp_Report_CustomerInvoicesDetail]', N'P') IS NOT NULL
+    DROP PROCEDURE [Sales].[sp_Report_CustomerInvoicesDetail];
+GO
+CREATE PROCEDURE [Sales].[sp_Report_CustomerInvoicesDetail]
+    @PartnerID INT = 0,
+    @StartDate DATE,
+    @EndDate   DATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @StartDateOnly DATE = @StartDate;
+    DECLARE @EndDateOnly   DATE = @EndDate;
+    DECLARE @EndDateNext   DATE = CASE WHEN @EndDateOnly < '9999-12-31' THEN DATEADD(DAY, 1, @EndDateOnly) ELSE @EndDateOnly END;
+
+    -- جميع فواتير المبيعات المرحلة للعملاء خلال الفترة سواءً لها تكلفة أم لا (تظهر بـ 0 عند عدم وجود تكلفة)
+    ;WITH SalesInvoicesInPeriod AS (
+        SELECT
+            h.InvID,
+            h.InvDate,
+            ISNULL(h.PartnerID, 0) AS PartnerID,
+            ISNULL(NULLIF(LTRIM(RTRIM(p.PartnerName)), N''), N'عميل نقدي') AS PartnerName,
+            h.ReferenceNo,
+            ISNULL(h.TotalAmount, 0) AS TotalAmount,
+            ISNULL(h.Discount, 0) AS Discount,
+            ISNULL(h.NetAmount, 0) AS NetAmount
+        FROM [Sales].[InvoiceHeader] h
+        LEFT JOIN [Sales].[Partners] p ON h.PartnerID = p.PartnerID
+        WHERE h.IsPosted = 1
+          AND ISNULL(LTRIM(RTRIM(h.InvType)), N'Sales') NOT IN (N'Purchase', N'Purchases', N'مشتريات')
+          AND ISNULL(h.InvType, N'Sales') NOT LIKE N'%Purchase%'
+          AND (ISNULL(@PartnerID, 0) <= 0 OR h.PartnerID = @PartnerID)
+          AND h.InvDate >= @StartDateOnly
+          AND (@EndDateOnly = '9999-12-31' OR h.InvDate < @EndDateNext)
+    ),
+    JournalInvoiceCOGS AS (
+        SELECT
+            je.ReferenceID AS InvID,
+            SUM(je.DebitAmount - je.CreditAmount) AS COGSCost
+        FROM [Accounting].[JournalEntries] je
+        INNER JOIN SalesInvoicesInPeriod si ON si.InvID = je.ReferenceID
+        INNER JOIN [Accounting].[ChartOfAccounts] a ON je.AccountID = a.AccountID
+        WHERE je.ReferenceType = 'Invoice'
+          AND (a.AccountType = 'COGS' OR a.AccountCode LIKE '51%')
+        GROUP BY je.ReferenceID
+    ),
+    DetailInvoiceCOGS AS (
+        SELECT
+            d.InvID,
+            SUM(ISNULL(d.Quantity, 0) * ISNULL(d.CostPrice, 0)) AS DetailCost
+        FROM [Sales].[InvoiceDetails] d
+        INNER JOIN SalesInvoicesInPeriod si ON si.InvID = d.InvID
+        GROUP BY d.InvID
+    )
+    SELECT
+        si.InvID,
+        si.InvDate,
+        si.PartnerID,
+        si.PartnerName,
+        si.ReferenceNo,
+        si.TotalAmount,
+        si.Discount,
+        si.NetAmount,
+        CASE
+            WHEN ISNULL(jc.COGSCost, 0) > 0 THEN jc.COGSCost
+            ELSE ISNULL(dc.DetailCost, 0)
+        END AS TotalCOGS,
+        si.NetAmount - (
+            CASE
+                WHEN ISNULL(jc.COGSCost, 0) > 0 THEN jc.COGSCost
+                ELSE ISNULL(dc.DetailCost, 0)
+            END
+        ) AS Profit
+    FROM SalesInvoicesInPeriod si
+    LEFT JOIN JournalInvoiceCOGS jc ON jc.InvID = si.InvID
+    LEFT JOIN DetailInvoiceCOGS dc ON dc.InvID = si.InvID
+    ORDER BY si.InvDate DESC, si.InvID DESC;
+END
+GO
+IF OBJECT_ID(N'[Sales].[sp_Report_CustomerProductSales]', N'P') IS NOT NULL
+    DROP PROCEDURE [Sales].[sp_Report_CustomerProductSales];
+GO
+CREATE PROCEDURE [Sales].[sp_Report_CustomerProductSales]
+    @PartnerID INT = 0, -- اختياري (إذا كان 0 يعرض للكل)
+    @StartDate DATE,
+    @EndDate   DATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @StartDateOnly DATE = @StartDate;
+    DECLARE @EndDateOnly   DATE = @EndDate;
+    DECLARE @EndDateNext   DATE = CASE WHEN @EndDateOnly < '9999-12-31' THEN DATEADD(DAY, 1, @EndDateOnly) ELSE @EndDateOnly END;
+
+    SELECT
+        ISNULL(NULLIF(LTRIM(RTRIM(p.PartnerName)), N''), N'عميل نقدي') AS PartnerName,
+        prod.ProductName,
+        ISNULL(u.UnitName, N'حبة') AS UnitName,
+        SUM(ISNULL(d.Quantity, 0)) AS TotalQty,
+        SUM(ISNULL(d.TotalPrice, 0)) AS TotalSalesValue,
+        SUM(ISNULL(d.Quantity, 0) * ISNULL(d.CostPrice, 0)) AS TotalCostValue,
+        SUM(ISNULL(d.TotalPrice, 0)) - SUM(ISNULL(d.Quantity, 0) * ISNULL(d.CostPrice, 0)) AS NetProfit
+    FROM [Sales].[InvoiceDetails] d
+    INNER JOIN [Sales].[InvoiceHeader] h ON d.InvID = h.InvID
+    LEFT JOIN [Sales].[Partners] p ON h.PartnerID = p.PartnerID
+    INNER JOIN [Inventory].[Products] prod ON d.ProductID = prod.ProductID
+    LEFT JOIN [Settings].[Units] u ON prod.UnitID = u.UnitID
+    WHERE h.IsPosted = 1
+      AND ISNULL(LTRIM(RTRIM(h.InvType)), N'Sales') NOT IN (N'Purchase', N'Purchases', N'مشتريات')
+      AND ISNULL(h.InvType, N'Sales') NOT LIKE N'%Purchase%'
+      AND (ISNULL(@PartnerID, 0) <= 0 OR h.PartnerID = @PartnerID)
+      AND h.InvDate >= @StartDateOnly
+      AND (@EndDateOnly = '9999-12-31' OR h.InvDate < @EndDateNext)
+    GROUP BY ISNULL(NULLIF(LTRIM(RTRIM(p.PartnerName)), N''), N'عميل نقدي'), prod.ProductName, u.UnitName
+    ORDER BY PartnerName, TotalSalesValue DESC;
+END
+GO
+
+IF OBJECT_ID(N'[Accounting].[sp_Report_AccountStatement]', N'P') IS NOT NULL
+    DROP PROCEDURE [Accounting].[sp_Report_AccountStatement];
+GO
+CREATE PROCEDURE [Accounting].[sp_Report_AccountStatement]
+    @AccountID INT,
+    @StartDate DATE,
+    @EndDate DATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @StartDateOnly DATE = @StartDate;
+    DECLARE @EndDateOnly   DATE = @EndDate;
+    DECLARE @EndDateNext   DATE = CASE WHEN @EndDateOnly < '9999-12-31' THEN DATEADD(DAY, 1, @EndDateOnly) ELSE @EndDateOnly END;
+
+    -- 1. حساب الرصيد الافتتاحي بـ 3 أرقام عشرية بدون تقريب
+    DECLARE @OpeningBalance DECIMAL(18, 3) = 0;
+
+    SELECT @OpeningBalance = CAST(ROUND(ISNULL(SUM(CAST(DebitAmount AS DECIMAL(18, 3)) - CAST(CreditAmount AS DECIMAL(18, 3))), 0), 3, 1) AS DECIMAL(18, 3))
+    FROM [Accounting].[JournalEntries]
+    WHERE AccountID = @AccountID
+      AND EntryDate < @StartDateOnly;
+
+    -- النتيجة 1: الرصيد الافتتاحي
+    SELECT @OpeningBalance AS OpeningBalance;
+
+    -- النتيجة 2: الحركات والرصيد التراكمي بـ 3 أرقام عشرية بدون تقريب
+    SELECT 
+        JE.EntryID,
+        JE.EntryNo,
+        JE.EntryDate,
+        JE.ReferenceType,
+        JE.ReferenceID,
+        JE.Description,
+        CAST(ROUND(JE.DebitAmount, 3, 1) AS DECIMAL(18, 3)) AS DebitAmount,
+        CAST(ROUND(JE.CreditAmount, 3, 1) AS DECIMAL(18, 3)) AS CreditAmount,
+        CAST(ROUND(@OpeningBalance + SUM(CAST(JE.DebitAmount AS DECIMAL(18, 3)) - CAST(JE.CreditAmount AS DECIMAL(18, 3))) OVER (ORDER BY JE.EntryDate, JE.EntryID ROWS UNBOUNDED PRECEDING), 3, 1) AS DECIMAL(18, 3)) AS Balance
+    FROM [Accounting].[JournalEntries] JE
+    WHERE JE.AccountID = @AccountID
+      AND JE.EntryDate >= @StartDateOnly AND (@EndDateOnly = '9999-12-31' OR JE.EntryDate < @EndDateNext)
+    ORDER BY JE.EntryDate, JE.EntryID;
+END
+GO
+
+IF OBJECT_ID(N'[Accounting].[sp_Report_TrialBalance]', N'P') IS NOT NULL
+    DROP PROCEDURE [Accounting].[sp_Report_TrialBalance];
+GO
+CREATE PROCEDURE [Accounting].[sp_Report_TrialBalance]
+    @StartDate DATE,
+    @EndDate DATE,
+    @ReportLevel INT = 0 -- 0: Transactional, 1: Main, 2: Sub, 3: Group
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    -- توحيد البحث بالتاريخ فقط (DATE) بدون وقت لضمان شمول كامل حركات اليوم الأخير
+    DECLARE @StartDateOnly DATE = @StartDate;
+    DECLARE @EndDateOnly   DATE = @EndDate;
+    DECLARE @EndDateNext   DATE = CASE WHEN @EndDateOnly < '9999-12-31' THEN DATEADD(DAY, 1, @EndDateOnly) ELSE @EndDateOnly END;
+
+    -- 1. Calculate Transactional Totals
+    WITH RawTotals AS (
+        SELECT 
+            AccountID,
+            SUM(CASE WHEN EntryDate < @StartDateOnly THEN (DebitAmount - CreditAmount) ELSE 0 END) as OpeningBalance,
+            SUM(CASE WHEN EntryDate >= @StartDateOnly AND (@EndDateOnly = '9999-12-31' OR EntryDate < @EndDateNext) THEN DebitAmount ELSE 0 END) as PeriodDebit,
+            SUM(CASE WHEN EntryDate >= @StartDateOnly AND (@EndDateOnly = '9999-12-31' OR EntryDate < @EndDateNext) THEN CreditAmount ELSE 0 END) as PeriodCredit
+        FROM [Accounting].[JournalEntries]
+        WHERE (@EndDateOnly = '9999-12-31' OR EntryDate < @EndDateNext)
+        GROUP BY AccountID
+    ),
+    -- 2. Build Account Hierarchy with recursive leaf counts/sums
+    Hierarchy AS (
+        SELECT 
+            AccountID, 
+            ParentAccountID, 
+            AccountCode, 
+            AccountName, 
+            AccountLevel, 
+            IsTransactional,
+            AccountID as RootParentID -- Tracking the ancestor at the requested level
+        FROM [Accounting].[ChartOfAccounts]
+        WHERE (AccountLevel = @ReportLevel )
+           
+
+        UNION ALL
+
+        SELECT 
+            c.AccountID, 
+            c.ParentAccountID, 
+            c.AccountCode, 
+            c.AccountName, 
+            c.AccountLevel, 
+            c.IsTransactional,
+            h.RootParentID
+        FROM [Accounting].[ChartOfAccounts] c
+        JOIN Hierarchy h ON c.ParentAccountID = h.AccountID
+    )
+    -- 3. Final Aggregation based on the RootParentID (the requested level)
+    SELECT 
+        h.RootParentID as AccountID,
+        p.AccountCode,
+        p.AccountName,
+        p.AccountType,
+        SUM(ISNULL(r.OpeningBalance, 0)) as OpeningBalance,
+        SUM(ISNULL(r.PeriodDebit, 0)) as PeriodDebit,
+        SUM(ISNULL(r.PeriodCredit, 0)) as PeriodCredit,
+        -- Ending = Opening + (MoveDr - MoveCr)
+        (SUM(ISNULL(r.OpeningBalance, 0)) + SUM(ISNULL(r.PeriodDebit, 0)) - SUM(ISNULL(r.PeriodCredit, 0))) as EndingBalance,
+        
+        -- Keep Dr/Cr for internal use if needed
+        CASE WHEN (SUM(ISNULL(r.OpeningBalance, 0)) + SUM(ISNULL(r.PeriodDebit, 0)) - SUM(ISNULL(r.PeriodCredit, 0))) >= 0 
+             THEN (SUM(ISNULL(r.OpeningBalance, 0)) + SUM(ISNULL(r.PeriodDebit, 0)) - SUM(ISNULL(r.PeriodCredit, 0))) 
+             ELSE 0 END as EndingDebit,
+        CASE WHEN (SUM(ISNULL(r.OpeningBalance, 0)) + SUM(ISNULL(r.PeriodDebit, 0)) - SUM(ISNULL(r.PeriodCredit, 0))) < 0 
+             THEN ABS(SUM(ISNULL(r.OpeningBalance, 0)) + SUM(ISNULL(r.PeriodDebit, 0)) - SUM(ISNULL(r.PeriodCredit, 0))) 
+             ELSE 0 END as EndingCredit
+
+    FROM Hierarchy h
+    LEFT JOIN RawTotals r ON h.AccountID = r.AccountID
+    JOIN [Accounting].[ChartOfAccounts] p ON h.RootParentID = p.AccountID
+    WHERE h.IsTransactional = 1   -- Only sum up transactional data
+    GROUP BY h.RootParentID, p.AccountCode, p.AccountName, p.AccountType
+    ORDER BY p.AccountCode;
+END
+GO
+
+IF OBJECT_ID(N'[Accounting].[sp_Report_ProfitLoss]', N'P') IS NOT NULL
+    DROP PROCEDURE [Accounting].[sp_Report_ProfitLoss];
+GO
+CREATE PROCEDURE [Accounting].[sp_Report_ProfitLoss]
+    @StartDate DATE,
+    @EndDate DATE,
+    @ReportLevel INT = 0 -- 0: Main Categoric, 1: Sub, 2: Group
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @StartDateOnly DATE = @StartDate;
+    DECLARE @EndDateOnly   DATE = @EndDate;
+    DECLARE @EndDateNext   DATE = CASE WHEN @EndDateOnly < '9999-12-31' THEN DATEADD(DAY, 1, @EndDateOnly) ELSE @EndDateOnly END;
+
+    -- 1. حساب إجمالي الحركات من قيود اليومية لجميع حسابات الإيرادات والمصروفات
+    -- متطابق كلياً مع إجراء الويب (CAST AS DATE لشمول كامل اليوم الأخير حتى 23:59:59)
+    WITH RawTotals AS (
+        SELECT 
+            A.AccountID,
+            SUM(
+                CASE 
+                    -- الإيرادات: الدائن - المدين (مطابق لإجراء الويب)
+                    WHEN (A.AccountType IN ('Revenue', N'إيرادات', N'الايرادات') OR A.AccountCode LIKE '4%') 
+                        THEN (ISNULL(JE.CreditAmount, 0) - ISNULL(JE.DebitAmount, 0))
+                    -- المصروفات وتكلفة المبيعات: المدين - الدائن
+                    WHEN (A.AccountType IN ('Expenses', 'COGS', N'مصروفات', N'المصروفات', N'تكلفة المبيعات') OR A.AccountCode LIKE '5%' OR A.AccountCode LIKE '6%') 
+                        THEN (ISNULL(JE.DebitAmount, 0) - ISNULL(JE.CreditAmount, 0))
+                    ELSE (ISNULL(JE.DebitAmount, 0) - ISNULL(JE.CreditAmount, 0))
+                END
+            ) as PeriodBalance
+        FROM [Accounting].[JournalEntries] JE
+        INNER JOIN [Accounting].[ChartOfAccounts] A ON JE.AccountID = A.AccountID
+        WHERE (
+            A.AccountType IN ('Revenue', 'Expenses', 'COGS', N'إيرادات', N'الايرادات', N'مصروفات', N'المصروفات', N'تكلفة المبيعات')
+            OR A.AccountCode LIKE '4%' 
+            OR A.AccountCode LIKE '5%' 
+            OR A.AccountCode LIKE '6%'
+        )
+          -- حل مشكلة نقص اليوم: تحويل التاريخ لـ DATE لضمان شمول كامل حركات اليوم الأخير
+          AND JE.EntryDate >= @StartDateOnly AND (@EndDateOnly = '9999-12-31' OR JE.EntryDate < @EndDateNext)
+        GROUP BY A.AccountID
+    ),
+    -- 2. بناء تسلسل شجرة الحسابات (Hierarchy)
+    Hierarchy AS (
+        SELECT 
+            AccountID, 
+            ParentAccountID, 
+            AccountCode, 
+            AccountName, 
+            AccountLevel, 
+            IsTransactional,
+            AccountID as RootParentID
+        FROM [Accounting].[ChartOfAccounts]
+        WHERE (AccountLevel = @ReportLevel OR (@ReportLevel = 0 AND ParentAccountID IS NULL))
+          AND (
+            AccountType IN ('Revenue', 'Expenses', 'COGS', N'إيرادات', N'الايرادات', N'مصروفات', N'المصروفات') 
+            OR AccountCode LIKE '4%' 
+            OR AccountCode LIKE '5%' 
+            OR AccountCode LIKE '6%'
+          )
+
+        UNION ALL
+
+        SELECT 
+            c.AccountID, 
+            c.ParentAccountID, 
+            c.AccountCode, 
+            c.AccountName, 
+            c.AccountLevel, 
+            c.IsTransactional,
+            h.RootParentID
+        FROM [Accounting].[ChartOfAccounts] c
+        JOIN Hierarchy h ON c.ParentAccountID = h.AccountID
+    ),
+    -- 3. تجميع البيانات وضمان عدم سقوط أي قيد يومية مسجل
+    AggregatedData AS (
+        SELECT 
+            h.RootParentID as AccountID,
+            p.AccountCode,
+            p.AccountName,
+            CASE 
+                WHEN p.AccountType IN ('Revenue', N'إيرادات', N'الايرادات') OR p.AccountCode LIKE '4%' THEN 'Revenue'
+                ELSE 'Expenses'
+            END AS AccountType,
+            SUM(ISNULL(r.PeriodBalance, 0)) as Balance
+        FROM Hierarchy h
+        LEFT JOIN RawTotals r ON h.AccountID = r.AccountID
+        JOIN [Accounting].[ChartOfAccounts] p ON h.RootParentID = p.AccountID
+        WHERE (h.IsTransactional = 1 OR NOT EXISTS (SELECT 1 FROM [Accounting].[ChartOfAccounts] child WHERE child.ParentAccountID = h.AccountID) OR r.PeriodBalance IS NOT NULL)
+        GROUP BY h.RootParentID, p.AccountCode, p.AccountName,
+                 CASE WHEN p.AccountType IN ('Revenue', N'إيرادات', N'الايرادات') OR p.AccountCode LIKE '4%' THEN 'Revenue' ELSE 'Expenses' END
+
+        UNION ALL
+
+        -- ضمان الأمان المحاسبي التام: الحسابات التي عليها قيود يومية وسقط تسلسلها في الشجرة
+        SELECT 
+            a.AccountID,
+            a.AccountCode,
+            a.AccountName,
+            CASE 
+                WHEN a.AccountType IN ('Revenue', N'إيرادات', N'الايرادات') OR a.AccountCode LIKE '4%' THEN 'Revenue'
+                ELSE 'Expenses'
+            END AS AccountType,
+            r.PeriodBalance as Balance
+        FROM RawTotals r
+        JOIN [Accounting].[ChartOfAccounts] a ON r.AccountID = a.AccountID
+        WHERE r.AccountID NOT IN (SELECT AccountID FROM Hierarchy)
+    )
+    SELECT 
+        AccountID,
+        AccountCode,
+        AccountName,
+        AccountType,
+        SUM(Balance) as Balance
+    FROM AggregatedData
+    GROUP BY AccountID, AccountCode, AccountName, AccountType
+    ORDER BY AccountCode;
+END
+GO
+
+IF OBJECT_ID(N'[Accounting].[sp_Report_BalanceSheet]', N'P') IS NOT NULL
+    DROP PROCEDURE [Accounting].[sp_Report_BalanceSheet];
+GO
+CREATE PROCEDURE [Accounting].[sp_Report_BalanceSheet]
+    @AsOfDate               DATE,
+    @ReportLevel            INT = 0, -- 0: Main, 1: Sub, 2: Group, 3: Detailed Transactional
+    @HideZeroBalances       BIT = 0,
+    @IncludeCurrentPeriodPL BIT = 1
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @AsOfDateOnly DATE = @AsOfDate;
+    DECLARE @AsOfDateNext DATE = CASE WHEN @AsOfDateOnly < '9999-12-31' THEN DATEADD(DAY, 1, @AsOfDateOnly) ELSE @AsOfDateOnly END;
+
+    IF OBJECT_ID('tempdb..#BalanceSheetRows') IS NOT NULL
+        DROP TABLE #BalanceSheetRows;
+
+    CREATE TABLE #BalanceSheetRows (
+        AccountID         INT            NOT NULL,
+        AccountCode       NVARCHAR(50)   NULL,
+        AccountName       NVARCHAR(200)  NOT NULL,
+        AccountType       NVARCHAR(50)   NOT NULL,
+        Balance           DECIMAL(18, 3) NOT NULL,
+        IsTransactional   BIT            NOT NULL,
+        IsCurrentPeriodPL BIT            NOT NULL
+    );
+
+    -- 1. تجميع أرصدة الحسابات الفعلية حتى تاريخ التقرير (شامل كامل اليوم)
+    IF @ReportLevel >= 3
+    BEGIN
+        INSERT INTO #BalanceSheetRows (AccountID, AccountCode, AccountName, AccountType, Balance, IsTransactional, IsCurrentPeriodPL)
+        SELECT
+            A.AccountID,
+            A.AccountCode,
+            A.AccountName,
+            Norm.NormType AS AccountType,
+            ISNULL(SUM(
+                CASE
+                    WHEN Norm.NormType = 'Assets' THEN ISNULL(JE.DebitAmount, 0) - ISNULL(JE.CreditAmount, 0)
+                    ELSE ISNULL(JE.CreditAmount, 0) - ISNULL(JE.DebitAmount, 0)
+                END
+            ), 0) AS Balance,
+            CAST(ISNULL(A.IsTransactional, 1) AS BIT) AS IsTransactional,
+            CAST(0 AS BIT) AS IsCurrentPeriodPL
+        FROM [Accounting].[ChartOfAccounts] A
+        CROSS APPLY (
+            SELECT CASE
+                WHEN A.AccountType IN ('Assets', N'أصول', N'الأصول', N'الموجودات') OR A.AccountCode LIKE '1%' THEN 'Assets'
+                WHEN A.AccountType IN ('Liabilities', N'التزامات', N'الالتزامات', N'الخصوم', N'المطلوبات') OR A.AccountCode LIKE '2%' THEN 'Liabilities'
+                WHEN A.AccountType IN ('Equity', N'حقوق الملكية', N'رأس المال') OR A.AccountCode LIKE '3%' THEN 'Equity'
+                ELSE NULL
+            END AS NormType
+        ) Norm
+        LEFT JOIN [Accounting].[JournalEntries] JE
+            ON JE.AccountID = A.AccountID
+           AND (@AsOfDateOnly = '9999-12-31' OR JE.EntryDate < @AsOfDateNext)
+        WHERE Norm.NormType IS NOT NULL
+          AND (
+                ISNULL(A.IsTransactional, 0) = 1
+                OR NOT EXISTS (SELECT 1 FROM [Accounting].[ChartOfAccounts] ch WHERE ch.ParentAccountID = A.AccountID)
+                OR JE.AccountID IS NOT NULL
+          )
+        GROUP BY A.AccountID, A.AccountCode, A.AccountName, Norm.NormType, A.IsTransactional;
+    END
+    ELSE
+    BEGIN
+        ;WITH RawTotals AS (
+            SELECT
+                A.AccountID,
+                Norm.NormType,
+                SUM(
+                    CASE
+                        WHEN Norm.NormType = 'Assets' THEN ISNULL(JE.DebitAmount, 0) - ISNULL(JE.CreditAmount, 0)
+                        ELSE ISNULL(JE.CreditAmount, 0) - ISNULL(JE.DebitAmount, 0)
+                    END
+                ) AS CurrentBalance
+            FROM [Accounting].[JournalEntries] JE
+            INNER JOIN [Accounting].[ChartOfAccounts] A ON JE.AccountID = A.AccountID
+            CROSS APPLY (
+                SELECT CASE
+                    WHEN A.AccountType IN ('Assets', N'أصول', N'الأصول', N'الموجودات') OR A.AccountCode LIKE '1%' THEN 'Assets'
+                    WHEN A.AccountType IN ('Liabilities', N'التزامات', N'الالتزامات', N'الخصوم', N'المطلوبات') OR A.AccountCode LIKE '2%' THEN 'Liabilities'
+                    WHEN A.AccountType IN ('Equity', N'حقوق الملكية', N'رأس المال') OR A.AccountCode LIKE '3%' THEN 'Equity'
+                    ELSE NULL
+                END AS NormType
+            ) Norm
+            WHERE Norm.NormType IS NOT NULL
+              AND (@AsOfDateOnly = '9999-12-31' OR JE.EntryDate < @AsOfDateNext)
+            GROUP BY A.AccountID, Norm.NormType
+        ),
+        Hierarchy AS (
+            SELECT
+                A.AccountID,
+                A.ParentAccountID,
+                A.AccountCode,
+                A.AccountName,
+                A.AccountLevel,
+                A.IsTransactional,
+                Norm.NormType,
+                A.AccountID AS RootParentID
+            FROM [Accounting].[ChartOfAccounts] A
+            CROSS APPLY (
+                SELECT CASE
+                    WHEN A.AccountType IN ('Assets', N'أصول', N'الأصول', N'الموجودات') OR A.AccountCode LIKE '1%' THEN 'Assets'
+                    WHEN A.AccountType IN ('Liabilities', N'التزامات', N'الالتزامات', N'الخصوم', N'المطلوبات') OR A.AccountCode LIKE '2%' THEN 'Liabilities'
+                    WHEN A.AccountType IN ('Equity', N'حقوق الملكية', N'رأس المال') OR A.AccountCode LIKE '3%' THEN 'Equity'
+                    ELSE NULL
+                END AS NormType
+            ) Norm
+            WHERE Norm.NormType IS NOT NULL
+              AND (
+                    A.AccountLevel = @ReportLevel
+                    OR (@ReportLevel = 0 AND A.ParentAccountID IS NULL)
+                    OR (A.AccountLevel < @ReportLevel AND ISNULL(A.IsTransactional, 0) = 1)
+              )
+
+            UNION ALL
+
+            SELECT
+                c.AccountID,
+                c.ParentAccountID,
+                c.AccountCode,
+                c.AccountName,
+                c.AccountLevel,
+                c.IsTransactional,
+                h.NormType,
+                h.RootParentID
+            FROM [Accounting].[ChartOfAccounts] c
+            INNER JOIN Hierarchy h ON c.ParentAccountID = h.AccountID
+        ),
+        AggregatedData AS (
+            SELECT
+                h.RootParentID AS AccountID,
+                p.AccountCode,
+                p.AccountName,
+                h.NormType AS AccountType,
+                SUM(ISNULL(r.CurrentBalance, 0)) AS Balance,
+                CAST(ISNULL(p.IsTransactional, 0) AS BIT) AS IsTransactional
+            FROM Hierarchy h
+            LEFT JOIN RawTotals r ON h.AccountID = r.AccountID
+            INNER JOIN [Accounting].[ChartOfAccounts] p ON h.RootParentID = p.AccountID
+            WHERE ISNULL(h.IsTransactional, 0) = 1
+               OR NOT EXISTS (SELECT 1 FROM [Accounting].[ChartOfAccounts] ch WHERE ch.ParentAccountID = h.AccountID)
+               OR r.CurrentBalance IS NOT NULL
+            GROUP BY h.RootParentID, p.AccountCode, p.AccountName, h.NormType, p.IsTransactional
+
+            UNION ALL
+
+            -- ضمان الأمان المحاسبي: أي حساب عليه قيود وسقط تسلسله الهرمي
+            SELECT
+                a.AccountID,
+                a.AccountCode,
+                a.AccountName,
+                r.NormType AS AccountType,
+                r.CurrentBalance AS Balance,
+                CAST(ISNULL(a.IsTransactional, 1) AS BIT) AS IsTransactional
+            FROM RawTotals r
+            INNER JOIN [Accounting].[ChartOfAccounts] a ON r.AccountID = a.AccountID
+            WHERE r.AccountID NOT IN (SELECT AccountID FROM Hierarchy)
+        )
+        INSERT INTO #BalanceSheetRows (AccountID, AccountCode, AccountName, AccountType, Balance, IsTransactional, IsCurrentPeriodPL)
+        SELECT
+            AccountID,
+            AccountCode,
+            AccountName,
+            AccountType,
+            SUM(Balance) AS Balance,
+            CAST(MAX(CAST(IsTransactional AS INT)) AS BIT) AS IsTransactional,
+            CAST(0 AS BIT) AS IsCurrentPeriodPL
+        FROM AggregatedData
+        GROUP BY AccountID, AccountCode, AccountName, AccountType;
+    END
+
+    -- 2. احتساب صافي الربح / (الخسارة) للفترة المفتوحة (غير المقفلة) وإدراجه تحت حقوق الملكية
+    IF @IncludeCurrentPeriodPL = 1
+    BEGIN
+        DECLARE @TotalRevenues DECIMAL(18, 3) = 0;
+        DECLARE @TotalExpenses DECIMAL(18, 3) = 0;
+
+        SELECT
+            @TotalRevenues = ISNULL(SUM(
+                CASE
+                    WHEN A.AccountType IN ('Revenue', N'إيرادات', N'الايرادات') OR A.AccountCode LIKE '4%'
+                    THEN ISNULL(JE.CreditAmount, 0) - ISNULL(JE.DebitAmount, 0)
+                    ELSE 0
+                END
+            ), 0),
+            @TotalExpenses = ISNULL(SUM(
+                CASE
+                    WHEN A.AccountType IN ('Expenses', 'COGS', N'مصروفات', N'المصروفات', N'تكلفة المبيعات')
+                      OR A.AccountCode LIKE '5%' OR A.AccountCode LIKE '6%'
+                    THEN ISNULL(JE.DebitAmount, 0) - ISNULL(JE.CreditAmount, 0)
+                    ELSE 0
+                END
+            ), 0)
+        FROM [Accounting].[JournalEntries] JE
+        INNER JOIN [Accounting].[ChartOfAccounts] A ON JE.AccountID = A.AccountID
+        WHERE (@AsOfDateOnly = '9999-12-31' OR JE.EntryDate < @AsOfDateNext)
+          AND (
+                A.AccountType IN ('Revenue', 'Expenses', 'COGS', N'إيرادات', N'الايرادات', N'مصروفات', N'المصروفات', N'تكلفة المبيعات')
+                OR A.AccountCode LIKE '4%'
+                OR A.AccountCode LIKE '5%'
+                OR A.AccountCode LIKE '6%'
+          );
+
+        DECLARE @NetPeriodIncome DECIMAL(18, 3) = ROUND(@TotalRevenues - @TotalExpenses, 3);
+
+        IF @NetPeriodIncome <> 0 OR @HideZeroBalances = 0
+        BEGIN
+            INSERT INTO #BalanceSheetRows (AccountID, AccountCode, AccountName, AccountType, Balance, IsTransactional, IsCurrentPeriodPL)
+            VALUES (
+                0,
+                '3999',
+                CASE
+                    WHEN @NetPeriodIncome >= 0 THEN N'صافي ربح الفترة المفتوحة (غير مقفل)'
+                    ELSE N'صافي خسارة الفترة المفتوحة (غير مقفل)'
+                END,
+                'Equity',
+                @NetPeriodIncome,
+                0,
+                1
+            );
+        END
+    END
+
+    -- 3. إرجاع النتائج المصفاة ومرتبة حسب التصنيف والكود
+    SELECT
+        AccountID,
+        AccountCode,
+        AccountName,
+        AccountType,
+        Balance,
+        IsTransactional,
+        IsCurrentPeriodPL
+    FROM #BalanceSheetRows
+    WHERE (@HideZeroBalances = 0 OR Balance <> 0)
+    ORDER BY
+        CASE AccountType
+            WHEN 'Assets' THEN 1
+            WHEN 'Liabilities' THEN 2
+            WHEN 'Equity' THEN 3
+            ELSE 4
+        END,
+        IsCurrentPeriodPL,
+        AccountCode;
+
+    DROP TABLE #BalanceSheetRows;
+END
+GO
+
+IF OBJECT_ID(N'[Reports].[sp_Dashboard_GetSummary]', N'P') IS NOT NULL
+    DROP PROCEDURE [Reports].[sp_Dashboard_GetSummary];
+GO
+CREATE PROCEDURE [Reports].[sp_Dashboard_GetSummary]
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @TodaySales DECIMAL(18, 3) = 0;
+    DECLARE @TodayPurchases DECIMAL(18, 3) = 0;
+    DECLARE @TotalProducts INT = 0;
+    DECLARE @TotalCustomers INT = 0;
+    DECLARE @Today DATE = CAST(GETDATE() AS DATE);
+    DECLARE @Tomorrow DATE = DATEADD(DAY, 1, @Today);
+
+    -- 1. Today's Sales
+    SELECT @TodaySales = ISNULL(SUM(NetAmount), 0)
+    FROM [Sales].[InvoiceHeader]
+    WHERE InvType = 'Sales' 
+      AND IsPosted = 1 
+      AND InvDate >= @Today AND InvDate < @Tomorrow;
+
+    -- 2. Today's Purchases
+    SELECT @TodayPurchases = ISNULL(SUM(NetAmount), 0)
+    FROM [Sales].[InvoiceHeader]
+    WHERE InvType = 'Purchase' 
+      AND IsPosted = 1 
+      AND InvDate >= @Today AND InvDate < @Tomorrow;
+
+    -- 3. Total Products 
+    SELECT @TotalProducts = COUNT(*)
+    FROM [Inventory].[Products]
+    WHERE IsActive = 1;
+
+    -- 4. Total Customers
+    SELECT @TotalCustomers = COUNT(*)
+    FROM Sales.[Partners]
+    WHERE PartnerType IN ('Customer', 'Both') AND IsActive = 1;
+
+    -- Output
+    SELECT 
+        @TodaySales AS TodaySales,
+        @TodayPurchases AS TodayPurchases,
+        @TotalProducts AS TotalProducts,
+        @TotalCustomers AS TotalCustomers;
+END
+GO
+
+IF OBJECT_ID(N'[Reports].[sp_Dashboard_GetSalesChart]', N'P') IS NOT NULL
+    DROP PROCEDURE [Reports].[sp_Dashboard_GetSalesChart];
+GO
+CREATE PROCEDURE [Reports].[sp_Dashboard_GetSalesChart]
+    @Days INT = 7
+AS
+BEGIN
+    SET NOCOUNT ON;
+    
+    DECLARE @StartDate DATE = CAST(DATEADD(DAY, -(@Days - 1), GETDATE()) AS DATE);
+
+    -- CTE to generate the last N dates
+    WITH DateRange AS (
+        SELECT @StartDate AS DateValue
+        UNION ALL
+        SELECT DATEADD(DAY, 1, DateValue)
+        FROM DateRange
+        WHERE DATEADD(DAY, 1, DateValue) <= CAST(GETDATE() AS DATE)
+    )
+    SELECT 
+        d.DateValue,
+        ISNULL(SUM(h.NetAmount), 0) AS TotalSales
+    FROM DateRange d
+    LEFT JOIN [Sales].[InvoiceHeader] h 
+        ON h.InvDate >= d.DateValue AND h.InvDate < DATEADD(DAY, 1, d.DateValue) 
+        AND h.InvType = 'Sales' 
+        AND h.IsPosted = 1
+    GROUP BY d.DateValue
+    ORDER BY d.DateValue;
+END
+GO
+
+IF OBJECT_ID(N'[Reports].[sp_Report_DashboardSalesSummary]', N'P') IS NOT NULL
+    DROP PROCEDURE [Reports].[sp_Report_DashboardSalesSummary];
+GO
+CREATE PROCEDURE [Reports].[sp_Report_DashboardSalesSummary]
+    @StartDate DATE,
+    @EndDate DATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @StartDateOnly DATE = @StartDate;
+    DECLARE @EndDateOnly   DATE = @EndDate;
+    DECLARE @EndDateNext   DATE = CASE WHEN @EndDateOnly < '9999-12-31' THEN DATEADD(DAY, 1, @EndDateOnly) ELSE @EndDateOnly END;
+
+    DECLARE @TotalInvoices INT = 0;
+    DECLARE @TotalSales DECIMAL(18, 3) = 0;
+    DECLARE @TotalPaid DECIMAL(18, 3) = 0;
+    DECLARE @TotalCredit DECIMAL(18, 3) = 0;
+    DECLARE @TotalDiscounts DECIMAL(18, 3) = 0;
+    DECLARE @TotalCost DECIMAL(18, 3) = 0;
+    DECLARE @TotalExpenses DECIMAL(18, 3) = 0;
+    DECLARE @GrossProfit DECIMAL(18, 3) = 0;
+    DECLARE @NetProfit DECIMAL(18, 3) = 0;
+
+    -- 1. إحصائيات الفواتير والمدفوعات والمتبقي والخصومات من رأس الفاتورة
+    SELECT 
+        @TotalInvoices = COUNT(InvID),
+        @TotalPaid = ISNULL(SUM(PaidAmount), 0),
+        @TotalCredit = ISNULL(SUM(Remainder), 0),
+        @TotalDiscounts = ISNULL(SUM(Discount), 0)
+    FROM [Sales].[InvoiceHeader]
+    WHERE InvDate >= @StartDateOnly AND (@EndDateOnly = '9999-12-31' OR InvDate < @EndDateNext)
+      AND (InvType = 'Sales' OR InvType = 'Sale' OR InvType IS NULL OR InvType = '' OR InvType = N'مبيعات' OR InvType NOT LIKE '%Purchase%');
+
+    -- 2. حساب إجمالي المبيعات من واقع قيود اليومية JournalEntries (حسابات الإيرادات: الدائن - المدين)
+    IF OBJECT_ID('[Accounting].[JournalEntries]', 'U') IS NOT NULL AND OBJECT_ID('[Accounting].[ChartOfAccounts]', 'U') IS NOT NULL
+    BEGIN
+        SELECT @TotalSales = ISNULL(SUM(je.CreditAmount - je.DebitAmount), 0)
+        FROM [Accounting].[JournalEntries] je
+        INNER JOIN [Accounting].[ChartOfAccounts] a ON je.AccountID = a.AccountID
+        WHERE (a.AccountType = 'Revenue' OR a.AccountCode LIKE '4%')
+          AND je.EntryDate >= @StartDateOnly AND (@EndDateOnly = '9999-12-31' OR je.EntryDate < @EndDateNext);
+    END
+
+    -- اعتماد احتياطي في حال عدم وجود قيود مسجلة للفترة (الناتج 0) لضمان عدم توقف أي عمليات سابقة للنظام
+    IF @TotalSales = 0
+    BEGIN
+        SELECT @TotalSales = ISNULL(SUM(NetAmount), 0)
+        FROM [Sales].[InvoiceHeader]
+        WHERE InvDate >= @StartDateOnly AND (@EndDateOnly = '9999-12-31' OR InvDate < @EndDateNext)
+          AND (InvType = 'Sales' OR InvType = 'Sale' OR InvType IS NULL OR InvType = '' OR InvType = N'مبيعات' OR InvType NOT LIKE '%Purchase%');
+    END
+
+    -- 3. إجمالي تكلفة البضاعة المباعة (COGS)
+    SELECT 
+        @TotalCost = ISNULL(SUM(ISNULL(d.Quantity, 1) * ISNULL(d.CostPrice, ISNULL(p.PurchasePrice, 0))), 0)
+    FROM [Sales].[InvoiceDetails] d
+    INNER JOIN [Sales].[InvoiceHeader] i ON d.InvID = i.InvID
+    LEFT JOIN [Inventory].[Products] p ON d.ProductID = p.ProductID
+    WHERE i.InvDate >= @StartDateOnly AND (@EndDateOnly = '9999-12-31' OR i.InvDate < @EndDateNext)
+      AND (i.InvType = 'Sales' OR i.InvType = 'Sale' OR i.InvType IS NULL OR i.InvType = '' OR i.InvType = N'مبيعات' OR i.InvType NOT LIKE '%Purchase%');
+
+    SET @GrossProfit = @TotalSales - @TotalCost;
+
+    -- 3. المصروفات التشغيلية من جدول JournalEntries
+    IF OBJECT_ID('[Accounting].[JournalEntries]', 'U') IS NOT NULL AND OBJECT_ID('[Accounting].[ChartOfAccounts]', 'U') IS NOT NULL
+    BEGIN
+        SELECT @TotalExpenses = ISNULL(SUM(je.DebitAmount - je.CreditAmount), 0)
+        FROM [Accounting].[JournalEntries] je
+        INNER JOIN [Accounting].[ChartOfAccounts] a ON je.AccountID = a.AccountID
+        WHERE a.AccountType = 'Expenses'
+          AND je.EntryDate >= @StartDateOnly AND (@EndDateOnly = '9999-12-31' OR je.EntryDate < @EndDateNext);
+    END
+
+    -- 4. صافي الأرباح بعد خصم المصروفات
+    SET @NetProfit = @GrossProfit - @TotalExpenses;
+
+    SELECT 
+        @TotalInvoices AS TotalInvoices,
+        @TotalSales AS TotalSales,
+        @TotalPaid AS TotalPaid,
+        @TotalCredit AS TotalCredit,
+        @TotalDiscounts AS TotalDiscounts,
+        @TotalCost AS TotalCost,
+        @GrossProfit AS GrossProfit,
+        @TotalExpenses AS TotalExpenses,
+        @NetProfit AS NetProfit,
+        CASE WHEN @TotalSales > 0 THEN (@NetProfit / @TotalSales) * 100 ELSE 0 END AS NetProfitMarginPercent;
+END
+GO
+
+IF OBJECT_ID(N'[Reports].[sp_Report_InvoiceProfits]', N'P') IS NOT NULL
+    DROP PROCEDURE [Reports].[sp_Report_InvoiceProfits];
+GO
+CREATE PROCEDURE [Reports].[sp_Report_InvoiceProfits]
+    @StartDate   DATE,
+    @EndDate     DATE,
+    @WarehouseID INT = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @StartDateOnly DATE = @StartDate;
+    DECLARE @EndDateOnly   DATE = @EndDate;
+    DECLARE @EndDateNext   DATE = CASE WHEN @EndDateOnly < '9999-12-31' THEN DATEADD(DAY, 1, @EndDateOnly) ELSE @EndDateOnly END;
+
+    SELECT
+        i.InvID,
+        i.InvDate,
+        ISNULL(p.PartnerName, N'عميل نقدي') AS CustomerName,
+        ISNULL(u.FullName, N'الكاشير') AS CashierName,
+        ISNULL(i.WarehouseID, 0) AS WarehouseID,
+        ISNULL(NULLIF(LTRIM(RTRIM(w.WarehouseName)), N''), N'غير محدد') AS WarehouseName,
+        i.TotalAmount AS GrossTotal,
+        ISNULL(i.Discount, 0) AS Discount,
+        i.NetAmount,
+        ISNULL((SELECT SUM(ISNULL(d.Quantity, 1) * ISNULL(d.CostPrice, ISNULL(pr.PurchasePrice, 0)))
+                FROM [Sales].[InvoiceDetails] d
+                INNER JOIN [Inventory].[Products] pr ON d.ProductID = pr.ProductID
+                WHERE d.InvID = i.InvID), 0) AS TotalCost,
+        i.NetAmount - ISNULL((SELECT SUM(ISNULL(d.Quantity, 1) * ISNULL(d.CostPrice, ISNULL(pr.PurchasePrice, 0)))
+                              FROM [Sales].[InvoiceDetails] d
+                              INNER JOIN [Inventory].[Products] pr ON d.ProductID = pr.ProductID
+                              WHERE d.InvID = i.InvID), 0) AS NetProfit,
+        ISNULL(i.PaidAmount, 0) AS PaidAmount,
+        ISNULL(i.Remainder, 0) AS Remainder
+    FROM [Sales].[InvoiceHeader] i
+    LEFT JOIN [Sales].[Partners] p ON i.PartnerID = p.PartnerID
+    LEFT JOIN [Security].[Users] u ON i.UserID = u.UserID
+    LEFT JOIN [Settings].[Warehouses] w ON i.WarehouseID = w.WarehouseID
+    WHERE i.InvDate >= @StartDateOnly AND (@EndDateOnly = '9999-12-31' OR i.InvDate < @EndDateNext)
+      AND (ISNULL(@WarehouseID, 0) <= 0 OR i.WarehouseID = @WarehouseID)
+      AND (i.InvType = 'Sales' OR i.InvType = 'Sale' OR i.InvType IS NULL OR i.InvType = '' OR i.InvType = N'مبيعات' OR i.InvType NOT LIKE '%Purchase%')
+    ORDER BY i.InvDate DESC, i.InvID DESC;
+END
+GO
+
+IF OBJECT_ID(N'[Reports].[sp_Report_SalesSummaryByPeriod]', N'P') IS NOT NULL
+    DROP PROCEDURE [Reports].[sp_Report_SalesSummaryByPeriod];
+GO
+CREATE PROCEDURE [Reports].[sp_Report_SalesSummaryByPeriod]
+    @StartDate DATE,
+    @EndDate DATE,
+    @PeriodType NVARCHAR(10) = 'Daily' -- 'Daily' or 'Monthly'
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @StartDateOnly DATE = @StartDate;
+    DECLARE @EndDateOnly   DATE = @EndDate;
+    DECLARE @EndDateNext   DATE = CASE WHEN @EndDateOnly < '9999-12-31' THEN DATEADD(DAY, 1, @EndDateOnly) ELSE @EndDateOnly END;
+    DECLARE @Mode NVARCHAR(10) = CASE
+        WHEN LOWER(LTRIM(RTRIM(ISNULL(@PeriodType, N'Daily')))) = N'monthly' THEN N'Monthly'
+        ELSE N'Daily'
+    END;
+
+    IF @Mode = N'Daily'
+    BEGIN
+        SELECT
+            CAST(InvDate AS DATE) AS PeriodString,
+            COUNT(InvID) AS InvoiceCount,
+            ISNULL(SUM(TotalAmount), 0) AS TotalGrossAmount,
+            ISNULL(SUM(Discount), 0) AS TotalDiscount,
+            ISNULL(SUM(NetAmount), 0) AS TotalNetAmount,
+            ISNULL(SUM(PaidAmount), 0) AS TotalPaid,
+            ISNULL(SUM(Remainder), 0) AS TotalCredit
+        FROM [Sales].[InvoiceHeader]
+        WHERE InvDate >= @StartDateOnly AND (@EndDateOnly = '9999-12-31' OR InvDate < @EndDateNext)
+          AND IsPosted = 1
+          AND ISNULL(LTRIM(RTRIM(InvType)), N'Sales') NOT IN (N'Purchase', N'Purchases', N'مشتريات')
+          AND ISNULL(InvType, N'Sales') NOT LIKE N'%Purchase%'
+        GROUP BY CAST(InvDate AS DATE)
+        ORDER BY CAST(InvDate AS DATE) DESC;
+    END
+    ELSE
+    BEGIN
+        SELECT
+            CONVERT(VARCHAR(7), InvDate, 120) AS PeriodString,
+            COUNT(InvID) AS InvoiceCount,
+            ISNULL(SUM(TotalAmount), 0) AS TotalGrossAmount,
+            ISNULL(SUM(Discount), 0) AS TotalDiscount,
+            ISNULL(SUM(NetAmount), 0) AS TotalNetAmount,
+            ISNULL(SUM(PaidAmount), 0) AS TotalPaid,
+            ISNULL(SUM(Remainder), 0) AS TotalCredit
+        FROM [Sales].[InvoiceHeader]
+        WHERE InvDate >= @StartDateOnly AND (@EndDateOnly = '9999-12-31' OR InvDate < @EndDateNext)
+          AND IsPosted = 1
+          AND ISNULL(LTRIM(RTRIM(InvType)), N'Sales') NOT IN (N'Purchase', N'Purchases', N'مشتريات')
+          AND ISNULL(InvType, N'Sales') NOT LIKE N'%Purchase%'
+        GROUP BY CONVERT(VARCHAR(7), InvDate, 120)
+        ORDER BY CONVERT(VARCHAR(7), InvDate, 120) DESC;
+    END
+END
+GO
+IF OBJECT_ID(N'[Reports].[sp_Report_SalesTrends]', N'P') IS NOT NULL
+    DROP PROCEDURE [Reports].[sp_Report_SalesTrends];
+GO
+CREATE PROCEDURE [Reports].[sp_Report_SalesTrends]
+    @StartDate DATE,
+    @EndDate DATE,
+    @PeriodType NVARCHAR(20) = 'Daily'
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @StartDateOnly DATE = @StartDate;
+    DECLARE @EndDateOnly   DATE = @EndDate;
+    DECLARE @EndDateNext   DATE = CASE WHEN @EndDateOnly < '9999-12-31' THEN DATEADD(DAY, 1, @EndDateOnly) ELSE @EndDateOnly END;
+
+    -- إذا كانت الفترة شهرية أو كان الفارق الزمني أكثر من 60 يوماً (مثل فلتر هذا العام)
+    IF @PeriodType = 'Monthly' OR @PeriodType = 'Yearly' OR DATEDIFF(DAY, @StartDate, @EndDate) > 60
+    BEGIN
+        ;WITH SalesData AS (
+            SELECT 
+                CONVERT(VARCHAR(7), CAST(i.InvDate AS DATE), 120) AS PeriodString,
+                i.InvID,
+                i.TotalAmount,
+                i.Discount,
+                i.NetAmount,
+                i.PaidAmount,
+                i.Remainder
+            FROM [Sales].[InvoiceHeader] i
+            WHERE i.InvDate >= @StartDateOnly AND (@EndDateOnly = '9999-12-31' OR i.InvDate < @EndDateNext)
+              AND (i.InvType = 'Sales' OR i.InvType = 'Sale' OR i.InvType IS NULL OR i.InvType = '' OR i.InvType = N'مبيعات' OR i.InvType NOT LIKE '%Purchase%')
+        ),
+        CostData AS (
+            SELECT 
+                CONVERT(VARCHAR(7), CAST(i.InvDate AS DATE), 120) AS PeriodString,
+                ISNULL(SUM(ISNULL(d.Quantity, 1) * ISNULL(d.CostPrice, ISNULL(p.PurchasePrice, 0))), 0) AS TotalCost
+            FROM [Sales].[InvoiceDetails] d
+            INNER JOIN [Sales].[InvoiceHeader] i ON d.InvID = i.InvID
+            LEFT JOIN [Inventory].[Products] p ON d.ProductID = p.ProductID
+            WHERE i.InvDate >= @StartDateOnly AND (@EndDateOnly = '9999-12-31' OR i.InvDate < @EndDateNext)
+              AND (i.InvType = 'Sales' OR i.InvType = 'Sale' OR i.InvType IS NULL OR i.InvType = '' OR i.InvType = N'مبيعات' OR i.InvType NOT LIKE '%Purchase%')
+            GROUP BY CONVERT(VARCHAR(7), CAST(i.InvDate AS DATE), 120)
+        )
+        SELECT 
+            s.PeriodString,
+            COUNT(s.InvID) AS InvoiceCount,
+            ISNULL(SUM(s.TotalAmount), 0) AS TotalGrossAmount,
+            ISNULL(SUM(s.Discount), 0) AS TotalDiscounts,
+            ISNULL(SUM(s.NetAmount), 0) AS TotalNetAmount,
+            ISNULL(SUM(s.PaidAmount), 0) AS TotalPaid,
+            ISNULL(SUM(s.Remainder), 0) AS TotalCredit,
+            ISNULL(c.TotalCost, 0) AS TotalCost,
+            ISNULL(SUM(s.NetAmount), 0) - ISNULL(c.TotalCost, 0) AS TotalProfit
+        FROM SalesData s
+        LEFT JOIN CostData c ON s.PeriodString = c.PeriodString
+        GROUP BY s.PeriodString, c.TotalCost
+        ORDER BY s.PeriodString ASC;
+    END
+    ELSE
+    BEGIN
+        ;WITH SalesData AS (
+            SELECT 
+                CONVERT(VARCHAR(10), CAST(i.InvDate AS DATE), 120) AS PeriodString,
+                i.InvID,
+                i.TotalAmount,
+                i.Discount,
+                i.NetAmount,
+                i.PaidAmount,
+                i.Remainder
+            FROM [Sales].[InvoiceHeader] i
+            WHERE i.InvDate >= @StartDateOnly AND (@EndDateOnly = '9999-12-31' OR i.InvDate < @EndDateNext)
+              AND (i.InvType = 'Sales' OR i.InvType = 'Sale' OR i.InvType IS NULL OR i.InvType = '' OR i.InvType = N'مبيعات' OR i.InvType NOT LIKE '%Purchase%')
+        ),
+        CostData AS (
+            SELECT 
+                CONVERT(VARCHAR(10), CAST(i.InvDate AS DATE), 120) AS PeriodString,
+                ISNULL(SUM(ISNULL(d.Quantity, 1) * ISNULL(d.CostPrice, ISNULL(p.PurchasePrice, 0))), 0) AS TotalCost
+            FROM [Sales].[InvoiceDetails] d
+            INNER JOIN [Sales].[InvoiceHeader] i ON d.InvID = i.InvID
+            LEFT JOIN [Inventory].[Products] p ON d.ProductID = p.ProductID
+            WHERE i.InvDate >= @StartDateOnly AND (@EndDateOnly = '9999-12-31' OR i.InvDate < @EndDateNext)
+              AND (i.InvType = 'Sales' OR i.InvType = 'Sale' OR i.InvType IS NULL OR i.InvType = '' OR i.InvType = N'مبيعات' OR i.InvType NOT LIKE '%Purchase%')
+            GROUP BY CONVERT(VARCHAR(10), CAST(i.InvDate AS DATE), 120)
+        )
+        SELECT 
+            s.PeriodString,
+            COUNT(s.InvID) AS InvoiceCount,
+            ISNULL(SUM(s.TotalAmount), 0) AS TotalGrossAmount,
+            ISNULL(SUM(s.Discount), 0) AS TotalDiscounts,
+            ISNULL(SUM(s.NetAmount), 0) AS TotalNetAmount,
+            ISNULL(SUM(s.PaidAmount), 0) AS TotalPaid,
+            ISNULL(SUM(s.Remainder), 0) AS TotalCredit,
+            ISNULL(c.TotalCost, 0) AS TotalCost,
+            ISNULL(SUM(s.NetAmount), 0) - ISNULL(c.TotalCost, 0) AS TotalProfit
+        FROM SalesData s
+        LEFT JOIN CostData c ON s.PeriodString = c.PeriodString
+        GROUP BY s.PeriodString, c.TotalCost
+        ORDER BY s.PeriodString ASC;
+    END
+END
+GO
+
+IF OBJECT_ID(N'[Reports].[sp_Report_TopCustomers]', N'P') IS NOT NULL
+    DROP PROCEDURE [Reports].[sp_Report_TopCustomers];
+GO
+CREATE PROCEDURE [Reports].[sp_Report_TopCustomers]
+    @StartDate DATE,
+    @EndDate DATE,
+    @TopN INT = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @StartDateOnly DATE = @StartDate;
+    DECLARE @EndDateOnly   DATE = @EndDate;
+    DECLARE @EndDateNext   DATE = CASE WHEN @EndDateOnly < '9999-12-31' THEN DATEADD(DAY, 1, @EndDateOnly) ELSE @EndDateOnly END;
+
+    -- الفواتير المحذوفة/الملغاة تُنقل فيزيائياً خارج [Sales].[InvoiceHeader] إلى [Sales].[CancelledInvoicesArchive]
+    -- يعرض التقرير جميع فواتير المبيعات (سواءً مرحّلة IsPosted=1 أو غير مرحّلة IsPosted=0) لأي شريك مع استبعاد المشتريات فقط
+    -- ويشمل جميع الشركاء (عميل، مورد، سند مباشر، أو عميل نقدي PartnerID IS NULL)
+    -- ويحسب المسدد الفعلي شاملاً السداد الفوري وسندات القبض المخصصة (PaidAmount + VoucherPaidAmount)
+    SELECT TOP (CASE WHEN @TopN IS NOT NULL AND @TopN > 0 THEN @TopN ELSE 2147483647 END)
+        ISNULL(i.PartnerID, 0) AS PartnerID,
+        ISNULL(NULLIF(LTRIM(RTRIM(p.PartnerName)), N''), N'عميل نقدي') AS PartnerName,
+        ISNULL(p.Phone, N'') AS Phone,
+        COUNT(i.InvID) AS TotalInvoices,
+        ISNULL(SUM(ISNULL(i.NetAmount, 0)), 0) AS TotalPurchases,
+        ISNULL(SUM(ISNULL(i.PaidAmount, 0) + ISNULL(i.VoucherPaidAmount, 0)), 0) AS TotalPaid,
+        ISNULL(SUM(ISNULL(i.Remainder, 0)), 0) AS TotalCreditBalance
+    FROM [Sales].[InvoiceHeader] i
+    LEFT JOIN [Sales].[Partners] p ON i.PartnerID = p.PartnerID
+    WHERE i.InvDate >= @StartDateOnly
+      AND (@EndDateOnly = '9999-12-31' OR i.InvDate < @EndDateNext)
+      AND ISNULL(LTRIM(RTRIM(i.InvType)), N'Sales') NOT IN (N'Purchase', N'Purchases', N'مشتريات')
+      AND ISNULL(i.InvType, N'Sales') NOT LIKE N'%Purchase%'
+    GROUP BY ISNULL(i.PartnerID, 0), ISNULL(NULLIF(LTRIM(RTRIM(p.PartnerName)), N''), N'عميل نقدي'), ISNULL(p.Phone, N'')
+    ORDER BY TotalPurchases DESC;
+END
+GO
+
+IF OBJECT_ID(N'[Reports].[sp_Report_AgingDebt]', N'P') IS NOT NULL
+    DROP PROCEDURE [Reports].[sp_Report_AgingDebt];
+GO
+CREATE PROCEDURE [Reports].[sp_Report_AgingDebt]
+    @AsOfDate DATE = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @TargetDate     DATE = ISNULL(@AsOfDate, CAST(GETDATE() AS DATE));
+    DECLARE @TargetDateNext DATE = CASE WHEN @TargetDate < '9999-12-31' THEN DATEADD(DAY, 1, @TargetDate) ELSE @TargetDate END;
+    
+    SELECT 
+        i.InvID,
+        i.InvDate,
+        ISNULL(p.PartnerName, N'عميل نقدي') AS CustomerName,
+        ISNULL(p.Phone, '') AS Phone,
+        i.NetAmount,
+        i.PaidAmount,
+        i.Remainder AS UnpaidBalance,
+        DATEDIFF(DAY, CAST(i.InvDate AS DATE), @TargetDate) AS DaysOverdue,
+        CASE 
+            WHEN DATEDIFF(DAY, CAST(i.InvDate AS DATE), @TargetDate) <= 30 THEN '1_0_to_30_Days'
+            WHEN DATEDIFF(DAY, CAST(i.InvDate AS DATE), @TargetDate) <= 60 THEN '2_31_to_60_Days'
+            WHEN DATEDIFF(DAY, CAST(i.InvDate AS DATE), @TargetDate) <= 90 THEN '3_61_to_90_Days'
+            ELSE '4_Over_90_Days'
+        END AS AgingBucket
+    FROM [Sales].[InvoiceHeader] i
+    LEFT JOIN [Sales].[Partners] p ON i.PartnerID = p.PartnerID
+    WHERE i.Remainder > 0
+      AND i.IsPosted = 1
+      AND (@TargetDate = '9999-12-31' OR i.InvDate < @TargetDateNext)
+      AND (i.InvType = 'Sales' OR i.InvType = 'Sale' OR i.InvType IS NULL OR i.InvType = '' OR i.InvType = N'مبيعات' OR i.InvType NOT LIKE '%Purchase%')
+    ORDER BY DaysOverdue DESC, i.Remainder DESC;
+END
+GO
+
+IF OBJECT_ID(N'[Reports].[sp_Report_UnpaidInvoicesAging]', N'P') IS NOT NULL
+    DROP PROCEDURE [Reports].[sp_Report_UnpaidInvoicesAging];
+GO
+CREATE PROCEDURE [Reports].[sp_Report_UnpaidInvoicesAging]
+    @AsOfDate DATE = NULL,
+    @PartnerID INT = NULL,
+    @StartDate DATE = NULL,
+    @EndDate DATE = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @TargetDate     DATE = ISNULL(@AsOfDate, ISNULL(@EndDate, CAST(GETDATE() AS DATE)));
+    DECLARE @TargetDateNext DATE = CASE WHEN @TargetDate < '9999-12-31' THEN DATEADD(DAY, 1, @TargetDate) ELSE @TargetDate END;
+    DECLARE @EndDateNext    DATE = CASE WHEN @EndDate IS NOT NULL AND @EndDate < '9999-12-31' THEN DATEADD(DAY, 1, @EndDate) ELSE @EndDate END;
+
+    SELECT 
+        i.InvID,
+        i.InvDate,
+        ISNULL(p.PartnerName, N'عميل نقدي') AS CustomerName,
+        ISNULL(p.Phone, N'-') AS Phone,
+        i.NetAmount AS InvoiceTotal,
+        i.PaidAmount,
+        i.Remainder AS UnpaidBalance,
+        DATEDIFF(DAY, CAST(i.InvDate AS DATE), @TargetDate) AS DaysOverdue,
+        CASE 
+            WHEN DATEDIFF(DAY, CAST(i.InvDate AS DATE), @TargetDate) <= 30 THEN '1_0_to_30_Days'
+            WHEN DATEDIFF(DAY, CAST(i.InvDate AS DATE), @TargetDate) <= 60 THEN '2_31_to_60_Days'
+            WHEN DATEDIFF(DAY, CAST(i.InvDate AS DATE), @TargetDate) <= 90 THEN '3_61_to_90_Days'
+            ELSE '4_Over_90_Days'
+        END AS AgingBucket,
+        ISNULL(i.Notes, N'') AS Notes
+    FROM [Sales].[InvoiceHeader] i
+    INNER JOIN [Sales].[Partners] p ON i.PartnerID = p.PartnerID
+    WHERE i.Remainder > 0 
+      AND i.IsPosted = 1
+      AND (
+            (@StartDate IS NOT NULL AND @EndDate IS NOT NULL AND i.InvDate >= @StartDate AND (@EndDate = '9999-12-31' OR i.InvDate < @EndDateNext))
+         OR (@StartDate IS NOT NULL AND @EndDate IS NULL AND i.InvDate >= @StartDate)
+         OR (@StartDate IS NULL AND @EndDate IS NOT NULL AND (@EndDate = '9999-12-31' OR i.InvDate < @EndDateNext))
+         OR (@StartDate IS NULL AND @EndDate IS NULL AND (@TargetDate = '9999-12-31' OR i.InvDate < @TargetDateNext))
+      )
+      AND (@PartnerID IS NULL OR @PartnerID = 0 OR i.PartnerID = @PartnerID)
+    ORDER BY DaysOverdue DESC, i.InvDate DESC;
+END
+GO
+
+IF OBJECT_ID(N'[Reports].[sp_Report_CustomerDebtAging_Journal]', N'P') IS NOT NULL
+    DROP PROCEDURE [Reports].[sp_Report_CustomerDebtAging_Journal];
+GO
+CREATE PROCEDURE [Reports].[sp_Report_CustomerDebtAging_Journal]
+    @StartDate DATE,
+    @EndDate   DATE,
+    @PartnerID INT = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @TargetStartDate DATE = ISNULL(@StartDate, DATEADD(MONTH, -6, CAST(GETDATE() AS DATE)));
+    DECLARE @TargetEndDate     DATE = ISNULL(@EndDate, CAST(GETDATE() AS DATE));
+    DECLARE @TargetEndDateNext DATE = CASE WHEN @TargetEndDate < '9999-12-31' THEN DATEADD(DAY, 1, @TargetEndDate) ELSE @TargetEndDate END;
+
+    ;WITH CustomerAccounts AS (
+        SELECT
+            p.PartnerID,
+            ISNULL(p.PartnerName, N'عميل غير مسمى') AS PartnerName,
+            ISNULL(NULLIF(LTRIM(RTRIM(p.Phone)), ''), N'-') AS Phone,
+            ISNULL(p.AccountID, 0) AS AccountID,
+            ISNULL(a.AccountCode, N'-') AS AccountCode,
+            ISNULL(a.AccountName, p.PartnerName) AS AccountName
+        FROM [Sales].[Partners] p
+        LEFT JOIN [Accounting].[ChartOfAccounts] a ON p.AccountID = a.AccountID
+        WHERE p.AccountID IS NOT NULL
+          AND (
+              (@PartnerID > 0 AND p.PartnerID = @PartnerID)
+              OR
+              (@PartnerID = 0 AND (
+                  p.PartnerType IN ('Customer', 'Both')
+                  OR p.PartnerType LIKE N'%عميل%'
+                  OR p.PartnerType LIKE N'%زبون%'
+                  OR a.AccountCode LIKE '12%'
+              ))
+          )
+    ),
+    JournalAgg AS (
+        SELECT
+            ca.PartnerID,
+            ca.PartnerName,
+            ca.Phone,
+            ca.AccountID,
+            ca.AccountCode,
+            ca.AccountName,
+
+            -- الرصيد الافتتاحي قبل بداية الفترة
+            ISNULL(SUM(CASE
+                WHEN je.EntryDate < @TargetStartDate
+                THEN (ISNULL(je.DebitAmount, 0) - ISNULL(je.CreditAmount, 0))
+                ELSE 0
+            END), 0) AS OpeningBalance,
+
+            -- الفترة 1: 0 - 30 يوم (فواتير / مدين + سداد / دائن في نفس الفترة)
+            ISNULL(SUM(CASE
+                WHEN je.EntryDate >= @TargetStartDate AND (@TargetEndDate = '9999-12-31' OR je.EntryDate < @TargetEndDateNext)
+                 AND DATEDIFF(DAY, CAST(je.EntryDate AS DATE), @TargetEndDate) BETWEEN 0 AND 30
+                THEN ISNULL(je.DebitAmount, 0)
+                ELSE 0
+            END), 0) AS Debit_0_30,
+
+            ISNULL(SUM(CASE
+                WHEN je.EntryDate >= @TargetStartDate AND (@TargetEndDate = '9999-12-31' OR je.EntryDate < @TargetEndDateNext)
+                 AND DATEDIFF(DAY, CAST(je.EntryDate AS DATE), @TargetEndDate) BETWEEN 0 AND 30
+                THEN ISNULL(je.CreditAmount, 0)
+                ELSE 0
+            END), 0) AS Paid_0_30,
+
+            COUNT(DISTINCT CASE
+                WHEN je.EntryDate >= @TargetStartDate AND (@TargetEndDate = '9999-12-31' OR je.EntryDate < @TargetEndDateNext)
+                 AND DATEDIFF(DAY, CAST(je.EntryDate AS DATE), @TargetEndDate) BETWEEN 0 AND 30
+                 AND ISNULL(je.DebitAmount, 0) > 0
+                THEN je.EntryID
+            END) AS Count_0_30,
+
+            COUNT(DISTINCT CASE
+                WHEN je.EntryDate >= @TargetStartDate AND (@TargetEndDate = '9999-12-31' OR je.EntryDate < @TargetEndDateNext)
+                 AND DATEDIFF(DAY, CAST(je.EntryDate AS DATE), @TargetEndDate) BETWEEN 0 AND 30
+                 AND ISNULL(je.CreditAmount, 0) > 0
+                THEN je.EntryID
+            END) AS PayCount_0_30,
+
+            -- الفترة 2: 31 - 60 يوم (فواتير / مدين + سداد / دائن في نفس الفترة)
+            ISNULL(SUM(CASE
+                WHEN je.EntryDate >= @TargetStartDate AND (@TargetEndDate = '9999-12-31' OR je.EntryDate < @TargetEndDateNext)
+                 AND DATEDIFF(DAY, CAST(je.EntryDate AS DATE), @TargetEndDate) BETWEEN 31 AND 60
+                THEN ISNULL(je.DebitAmount, 0)
+                ELSE 0
+            END), 0) AS Debit_31_60,
+
+            ISNULL(SUM(CASE
+                WHEN je.EntryDate >= @TargetStartDate AND (@TargetEndDate = '9999-12-31' OR je.EntryDate < @TargetEndDateNext)
+                 AND DATEDIFF(DAY, CAST(je.EntryDate AS DATE), @TargetEndDate) BETWEEN 31 AND 60
+                THEN ISNULL(je.CreditAmount, 0)
+                ELSE 0
+            END), 0) AS Paid_31_60,
+
+            COUNT(DISTINCT CASE
+                WHEN je.EntryDate >= @TargetStartDate AND (@TargetEndDate = '9999-12-31' OR je.EntryDate < @TargetEndDateNext)
+                 AND DATEDIFF(DAY, CAST(je.EntryDate AS DATE), @TargetEndDate) BETWEEN 31 AND 60
+                 AND ISNULL(je.DebitAmount, 0) > 0
+                THEN je.EntryID
+            END) AS Count_31_60,
+
+            COUNT(DISTINCT CASE
+                WHEN je.EntryDate >= @TargetStartDate AND (@TargetEndDate = '9999-12-31' OR je.EntryDate < @TargetEndDateNext)
+                 AND DATEDIFF(DAY, CAST(je.EntryDate AS DATE), @TargetEndDate) BETWEEN 31 AND 60
+                 AND ISNULL(je.CreditAmount, 0) > 0
+                THEN je.EntryID
+            END) AS PayCount_31_60,
+
+            -- الفترة 3: 61 - 90 يوم (فواتير / مدين + سداد / دائن في نفس الفترة)
+            ISNULL(SUM(CASE
+                WHEN je.EntryDate >= @TargetStartDate AND (@TargetEndDate = '9999-12-31' OR je.EntryDate < @TargetEndDateNext)
+                 AND DATEDIFF(DAY, CAST(je.EntryDate AS DATE), @TargetEndDate) BETWEEN 61 AND 90
+                THEN ISNULL(je.DebitAmount, 0)
+                ELSE 0
+            END), 0) AS Debit_61_90,
+
+            ISNULL(SUM(CASE
+                WHEN je.EntryDate >= @TargetStartDate AND (@TargetEndDate = '9999-12-31' OR je.EntryDate < @TargetEndDateNext)
+                 AND DATEDIFF(DAY, CAST(je.EntryDate AS DATE), @TargetEndDate) BETWEEN 61 AND 90
+                THEN ISNULL(je.CreditAmount, 0)
+                ELSE 0
+            END), 0) AS Paid_61_90,
+
+            COUNT(DISTINCT CASE
+                WHEN je.EntryDate >= @TargetStartDate AND (@TargetEndDate = '9999-12-31' OR je.EntryDate < @TargetEndDateNext)
+                 AND DATEDIFF(DAY, CAST(je.EntryDate AS DATE), @TargetEndDate) BETWEEN 61 AND 90
+                 AND ISNULL(je.DebitAmount, 0) > 0
+                THEN je.EntryID
+            END) AS Count_61_90,
+
+            COUNT(DISTINCT CASE
+                WHEN je.EntryDate >= @TargetStartDate AND (@TargetEndDate = '9999-12-31' OR je.EntryDate < @TargetEndDateNext)
+                 AND DATEDIFF(DAY, CAST(je.EntryDate AS DATE), @TargetEndDate) BETWEEN 61 AND 90
+                 AND ISNULL(je.CreditAmount, 0) > 0
+                THEN je.EntryID
+            END) AS PayCount_61_90,
+
+            -- الفترة 4: أكثر من 90 يوم (فواتير / مدين + سداد / دائن في نفس الفترة)
+            ISNULL(SUM(CASE
+                WHEN je.EntryDate >= @TargetStartDate AND (@TargetEndDate = '9999-12-31' OR je.EntryDate < @TargetEndDateNext)
+                 AND DATEDIFF(DAY, CAST(je.EntryDate AS DATE), @TargetEndDate) > 90
+                THEN ISNULL(je.DebitAmount, 0)
+                ELSE 0
+            END), 0) AS Debit_Over_90,
+
+            ISNULL(SUM(CASE
+                WHEN je.EntryDate >= @TargetStartDate AND (@TargetEndDate = '9999-12-31' OR je.EntryDate < @TargetEndDateNext)
+                 AND DATEDIFF(DAY, CAST(je.EntryDate AS DATE), @TargetEndDate) > 90
+                THEN ISNULL(je.CreditAmount, 0)
+                ELSE 0
+            END), 0) AS Paid_Over_90,
+
+            COUNT(DISTINCT CASE
+                WHEN je.EntryDate >= @TargetStartDate AND (@TargetEndDate = '9999-12-31' OR je.EntryDate < @TargetEndDateNext)
+                 AND DATEDIFF(DAY, CAST(je.EntryDate AS DATE), @TargetEndDate) > 90
+                 AND ISNULL(je.DebitAmount, 0) > 0
+                THEN je.EntryID
+            END) AS Count_Over_90,
+
+            COUNT(DISTINCT CASE
+                WHEN je.EntryDate >= @TargetStartDate AND (@TargetEndDate = '9999-12-31' OR je.EntryDate < @TargetEndDateNext)
+                 AND DATEDIFF(DAY, CAST(je.EntryDate AS DATE), @TargetEndDate) > 90
+                 AND ISNULL(je.CreditAmount, 0) > 0
+                THEN je.EntryID
+            END) AS PayCount_Over_90,
+
+            -- إجماليات الفترة
+            ISNULL(SUM(CASE
+                WHEN je.EntryDate >= @TargetStartDate AND (@TargetEndDate = '9999-12-31' OR je.EntryDate < @TargetEndDateNext)
+                THEN ISNULL(je.DebitAmount, 0)
+                ELSE 0
+            END), 0) AS TotalPeriodDebit,
+
+            ISNULL(SUM(CASE
+                WHEN je.EntryDate >= @TargetStartDate AND (@TargetEndDate = '9999-12-31' OR je.EntryDate < @TargetEndDateNext)
+                THEN ISNULL(je.CreditAmount, 0)
+                ELSE 0
+            END), 0) AS TotalPeriodCredit,
+
+            COUNT(DISTINCT CASE
+                WHEN je.EntryDate >= @TargetStartDate AND (@TargetEndDate = '9999-12-31' OR je.EntryDate < @TargetEndDateNext)
+                 AND ISNULL(je.DebitAmount, 0) > 0
+                THEN je.EntryID
+            END) AS TotalPeriodInvoicesCount,
+
+            COUNT(DISTINCT CASE
+                WHEN je.EntryDate >= @TargetStartDate AND (@TargetEndDate = '9999-12-31' OR je.EntryDate < @TargetEndDateNext)
+                 AND ISNULL(je.CreditAmount, 0) > 0
+                THEN je.EntryID
+            END) AS TotalPeriodPaymentsCount,
+
+            MAX(CASE
+                WHEN (@TargetEndDate = '9999-12-31' OR je.EntryDate < @TargetEndDateNext) AND ISNULL(je.DebitAmount, 0) > 0
+                THEN je.EntryDate
+            END) AS LastInvoiceDate,
+
+            MAX(CASE
+                WHEN (@TargetEndDate = '9999-12-31' OR je.EntryDate < @TargetEndDateNext) AND ISNULL(je.CreditAmount, 0) > 0
+                THEN je.EntryDate
+            END) AS LastPaymentDate
+
+        FROM CustomerAccounts ca
+        LEFT JOIN [Accounting].[JournalEntries] je
+            ON je.AccountID = ca.AccountID
+           AND (@TargetEndDate = '9999-12-31' OR je.EntryDate < @TargetEndDateNext)
+        GROUP BY
+            ca.PartnerID,
+            ca.PartnerName,
+            ca.Phone,
+            ca.AccountID,
+            ca.AccountCode,
+            ca.AccountName
+    )
+    SELECT
+        PartnerID,
+        PartnerName,
+        Phone,
+        AccountID,
+        AccountCode,
+        AccountName,
+        CAST(ROUND(OpeningBalance, 3, 1) AS DECIMAL(18, 3)) AS OpeningBalance,
+
+        CAST(ROUND(Debit_0_30, 3, 1) AS DECIMAL(18, 3)) AS Debit_0_30,
+        CAST(ROUND(Paid_0_30, 3, 1) AS DECIMAL(18, 3)) AS Paid_0_30,
+        Count_0_30,
+        PayCount_0_30,
+
+        CAST(ROUND(Debit_31_60, 3, 1) AS DECIMAL(18, 3)) AS Debit_31_60,
+        CAST(ROUND(Paid_31_60, 3, 1) AS DECIMAL(18, 3)) AS Paid_31_60,
+        Count_31_60,
+        PayCount_31_60,
+
+        CAST(ROUND(Debit_61_90, 3, 1) AS DECIMAL(18, 3)) AS Debit_61_90,
+        CAST(ROUND(Paid_61_90, 3, 1) AS DECIMAL(18, 3)) AS Paid_61_90,
+        Count_61_90,
+        PayCount_61_90,
+
+        CAST(ROUND(Debit_Over_90, 3, 1) AS DECIMAL(18, 3)) AS Debit_Over_90,
+        CAST(ROUND(Paid_Over_90, 3, 1) AS DECIMAL(18, 3)) AS Paid_Over_90,
+        Count_Over_90,
+        PayCount_Over_90,
+
+        CAST(ROUND(TotalPeriodDebit, 3, 1) AS DECIMAL(18, 3)) AS TotalPeriodDebit,
+        CAST(ROUND(TotalPeriodCredit, 3, 1) AS DECIMAL(18, 3)) AS TotalPeriodCredit,
+        TotalPeriodInvoicesCount,
+        TotalPeriodPaymentsCount,
+        CAST(ROUND((TotalPeriodDebit - TotalPeriodCredit), 3, 1) AS DECIMAL(18, 3)) AS NetPeriodBalance,
+        CAST(ROUND((OpeningBalance + TotalPeriodDebit - TotalPeriodCredit), 3, 1) AS DECIMAL(18, 3)) AS ClosingBalance,
+        LastInvoiceDate,
+        LastPaymentDate
+    FROM JournalAgg
+    WHERE @PartnerID > 0
+       OR TotalPeriodDebit > 0
+       OR TotalPeriodCredit > 0
+       OR OpeningBalance <> 0
+       OR (OpeningBalance + TotalPeriodDebit - TotalPeriodCredit) <> 0
+    ORDER BY
+        (OpeningBalance + TotalPeriodDebit - TotalPeriodCredit) DESC,
+        TotalPeriodDebit DESC,
+        PartnerName ASC;
+END
+GO
+
+IF OBJECT_ID(N'[Reports].[sp_Report_SlowMovingStock]', N'P') IS NOT NULL
+    DROP PROCEDURE [Reports].[sp_Report_SlowMovingStock];
+GO
+CREATE PROCEDURE [Reports].[sp_Report_SlowMovingStock]
+    @MonthsInactive INT = NULL,
+    @ThresholdDays INT = 30
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @EffectiveDays INT = CASE WHEN @MonthsInactive IS NOT NULL THEN @MonthsInactive * 30 ELSE ISNULL(@ThresholdDays, 30) END;
+    DECLARE @Today DATE = CAST(GETDATE() AS DATE);
+
+    SELECT 
+        p.ProductID,
+        ISNULL(p.Barcode, '') AS Barcode,
+        ISNULL(p.ProductName, N'صنف غير معرف') AS ProductName,
+        ISNULL(c.CatName, N'عام') AS CatName,
+        ISNULL(u.UnitName, N'حبة') AS UnitName,
+        ISNULL(SUM(s.CurrentQty), 0) AS CurrentTotalStock,
+        ISNULL(p.PurchasePrice, 0) AS PurchasePrice,
+        ISNULL(SUM(s.CurrentQty * ISNULL(p.PurchasePrice, 0)), 0) AS TotalCostValue,
+        MAX(i.InvDate) AS LastSoldDate,
+        ISNULL(DATEDIFF(DAY, CAST(MAX(i.InvDate) AS DATE), @Today), 999) AS DaysSinceLastSale
+    FROM [Inventory].[Products] p
+    LEFT JOIN [Settings].[Categories] c ON p.CategoryID = c.CatID
+    LEFT JOIN [Settings].[Units] u ON p.UnitID = u.UnitID
+    LEFT JOIN [Inventory].[ProductStock] s ON p.ProductID = s.ProductID
+    LEFT JOIN [Sales].[InvoiceDetails] d ON p.ProductID = d.ProductID
+    LEFT JOIN [Sales].[InvoiceHeader] i ON d.InvID = i.InvID
+    GROUP BY p.ProductID, p.Barcode, p.ProductName, c.CatName, u.UnitName, p.PurchasePrice
+    HAVING ISNULL(SUM(s.CurrentQty), 0) > 0 
+       AND (MAX(i.InvDate) IS NULL OR DATEDIFF(DAY, CAST(MAX(i.InvDate) AS DATE), @Today) >= @EffectiveDays)
+    ORDER BY DaysSinceLastSale DESC, TotalCostValue DESC;
+END
+GO
+
+IF OBJECT_ID(N'[Reports].[sp_Report_StockMovement]', N'P') IS NOT NULL
+    DROP PROCEDURE [Reports].[sp_Report_StockMovement];
+GO
+CREATE PROCEDURE [Reports].[sp_Report_StockMovement]
+    @ProductID   INT,
+    @WarehouseID INT = 0,
+    @StartDate   DATE,
+    @EndDate     DATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @StartDateOnly DATE = @StartDate;
+    DECLARE @EndDateOnly   DATE = @EndDate;
+    DECLARE @EndDateNext   DATE = CASE WHEN @EndDateOnly < '9999-12-31' THEN DATEADD(DAY, 1, @EndDateOnly) ELSE @EndDateOnly END;
+
+    DECLARE @OpeningBalance DECIMAL(18, 4) = ISNULL((
+        SELECT SUM(SM.QtyIn - SM.QtyOut)
+        FROM [Inventory].[StockMovements] SM
+        WHERE SM.ProductID = @ProductID
+          AND (@WarehouseID = 0 OR SM.WarehouseID = @WarehouseID)
+          AND SM.MovementDate < @StartDateOnly
+    ), 0);
+
+    SELECT
+        SM.SourceID AS InvID,
+        ISNULL(SM.ReferenceNo, CAST(SM.SourceID AS NVARCHAR(50))) AS ReferenceNo,
+        SM.MovementDate AS TransactionDate,
+        CASE SM.SourceType
+            WHEN N'Purchase' THEN N'فاتورة مشتريات'
+            WHEN N'Sales' THEN N'فاتورة مبيعات'
+            WHEN N'SalesRecipeConsumption' THEN N'استهلاك إنتاجي (مبيعات)'
+            WHEN N'TransferIn' THEN N'تحويل مخزني (وارد)'
+            WHEN N'TransferOut' THEN N'تحويل مخزني (صادر)'
+            WHEN N'TransferRecipeConsumption' THEN N'استهلاك إنتاجي (تحويل)'
+            WHEN N'Wastage' THEN N'إهلاك بضاعة'
+            WHEN N'WastageRecipeConsumption' THEN N'إهلاك مكونات وصفة'
+            WHEN N'StockTake' THEN CASE WHEN SM.QtyIn > 0 THEN N'تسوية جرد (زيادة)' ELSE N'تسوية جرد (عجز)' END
+            ELSE SM.SourceType
+        END AS TransactionType,
+        ISNULL(w.WarehouseName, N'المخزن الرئيسي') AS WarehouseName,
+        ISNULL(mu.UnitName, N'حبة') AS UnitName,
+        ISNULL(pu.UnitName, N'') AS ParentUnitName,
+        CASE
+            WHEN SM.ParentProductID IS NOT NULL THEN
+                N'وصفة: ' + ISNULL(pp.ProductName, N'-')
+                + CASE WHEN NULLIF(LTRIM(RTRIM(ISNULL(pu.UnitName, N''))), N'') IS NOT NULL THEN N' (' + LTRIM(RTRIM(pu.UnitName)) + N')' ELSE N'' END
+                + N' (×' + CAST(CAST(ISNULL(SM.ParentQty, 0) AS DECIMAL(18, 2)) AS NVARCHAR(30)) + N') | ' + ISNULL(w.WarehouseName, N'')
+            WHEN SM.SourceType IN (N'Purchase', N'Sales') THEN
+                ISNULL(p.PartnerName, CASE WHEN SM.SourceType = N'Purchase' THEN N'مورد نقدي' ELSE N'عميل نقدي' END) + N' | ' + ISNULL(w.WarehouseName, N'')
+            ELSE
+                ISNULL(w.WarehouseName, N'') + CASE WHEN NULLIF(LTRIM(RTRIM(ISNULL(SM.Notes, N''))), N'') IS NOT NULL THEN N' - ' + LTRIM(RTRIM(SM.Notes)) ELSE N'' END
+        END AS PartnerName,
+        ISNULL(pp.ProductName, N'') AS ParentProductName,
+        ISNULL(NULLIF(LTRIM(RTRIM(ISNULL(SM.UserName, N''))), N''), N'-') AS CashierName,
+        SM.QtyIn,
+        SM.QtyOut,
+        CASE WHEN SM.SourceType IN (N'Purchase', N'Sales') THEN SM.UnitPrice ELSE SM.UnitCost END AS UnitPrice,
+        @OpeningBalance AS OpeningBalance,
+        CAST(@OpeningBalance + SUM(SM.QtyIn - SM.QtyOut) OVER (ORDER BY SM.MovementDate ASC, SM.MovementID ASC ROWS UNBOUNDED PRECEDING) AS DECIMAL(18, 4)) AS RunningBalance
+    FROM [Inventory].[StockMovements] SM
+    LEFT JOIN [Settings].[Warehouses] w ON SM.WarehouseID = w.WarehouseID
+    LEFT JOIN [Sales].[Partners] p ON SM.PartnerID = p.PartnerID
+    LEFT JOIN [Inventory].[Products] mp ON SM.ProductID = mp.ProductID
+    LEFT JOIN [Settings].[Units] mu ON mp.UnitID = mu.UnitID
+    LEFT JOIN [Inventory].[Products] pp ON SM.ParentProductID = pp.ProductID
+    LEFT JOIN [Settings].[Units] pu ON pp.UnitID = pu.UnitID
+    WHERE SM.ProductID = @ProductID
+      AND (@WarehouseID = 0 OR SM.WarehouseID = @WarehouseID)
+      AND SM.MovementDate >= @StartDateOnly AND (@EndDateOnly = '9999-12-31' OR SM.MovementDate < @EndDateNext)
+    ORDER BY SM.MovementDate DESC, SM.MovementID DESC;
+END
+GO
+
+IF OBJECT_ID(N'[Reports].[sp_Report_ExpensesAnalysis]', N'P') IS NOT NULL
+    DROP PROCEDURE [Reports].[sp_Report_ExpensesAnalysis];
+GO
+CREATE PROCEDURE [Reports].[sp_Report_ExpensesAnalysis]
+    @StartDate DATE,
+    @EndDate   DATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @StartDateOnly DATE = @StartDate;
+    DECLARE @EndDateOnly   DATE = @EndDate;
+    DECLARE @EndDateNext   DATE = CASE WHEN @EndDateOnly < '9999-12-31' THEN DATEADD(DAY, 1, @EndDateOnly) ELSE @EndDateOnly END;
+
+    IF OBJECT_ID('[Accounting].[JournalEntries]', 'U') IS NOT NULL AND OBJECT_ID('[Accounting].[ChartOfAccounts]', 'U') IS NOT NULL
+    BEGIN
+        SELECT
+            ISNULL(c.AccountCode, 'EXP') AS AccountCode,
+            c.AccountName AS AccountName,
+            N'مصروفات تشغيلية' AS Category,
+            COUNT(je.EntryID) AS VoucherCount,
+            COUNT(je.EntryID) AS TransactionCount,
+            ISNULL(SUM(je.DebitAmount - je.CreditAmount), 0) AS TotalExpense,
+            MAX(je.EntryDate) AS LastExpenseDate
+        FROM [Accounting].[JournalEntries] je
+        INNER JOIN [Accounting].[ChartOfAccounts] c ON je.AccountID = c.AccountID
+        WHERE c.AccountType = 'Expenses'
+          AND je.EntryDate >= @StartDateOnly AND (@EndDateOnly = '9999-12-31' OR je.EntryDate < @EndDateNext)
+        GROUP BY c.AccountCode, c.AccountName
+        HAVING ISNULL(SUM(je.DebitAmount - je.CreditAmount), 0) > 0
+        ORDER BY TotalExpense DESC;
+    END
+    ELSE
+    BEGIN
+        SELECT
+            'EXP' AS AccountCode,
+            N'مصروفات تشغيلية' AS AccountName,
+            N'مصروفات تشغيلية' AS Category,
+            0 AS VoucherCount,
+            0 AS TransactionCount,
+            CAST(0.000 AS DECIMAL(18, 3)) AS TotalExpense,
+            GETDATE() AS LastExpenseDate
+        WHERE 1 = 0;
+    END
+END
+GO
+
+IF OBJECT_ID(N'[Reports].[sp_Report_QuotationsStatus]', N'P') IS NOT NULL
+    DROP PROCEDURE [Reports].[sp_Report_QuotationsStatus];
+GO
+CREATE PROCEDURE [Reports].[sp_Report_QuotationsStatus]
+    @Status NVARCHAR(20) = 'All'
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @Today DATE = CAST(GETDATE() AS DATE);
+    SELECT 
+        q.QuoteID,
+        p.PartnerName AS CustomerName,
+        q.QuoteDate,
+        q.ExpiryDate,
+        q.IsActive,
+        ISNULL((SELECT COUNT(*) FROM [Sales].[QuotationDetails] WHERE QuoteID = q.QuoteID), 0) AS ItemsCount,
+        ISNULL((SELECT SUM(QuotedPrice) FROM [Sales].[QuotationDetails] WHERE QuoteID = q.QuoteID), 0) AS QuoteTotalValue,
+        CASE 
+            WHEN q.IsActive = 0 THEN N'مغلق'
+            WHEN q.ExpiryDate IS NOT NULL AND q.ExpiryDate < @Today THEN N'منتهي الصلاحية'
+            ELSE N'فعال (قيد الانتظار)'
+        END AS QuoteStatus
+    FROM [Sales].[Quotations] q
+    INNER JOIN [Sales].[Partners] p ON q.PartnerID = p.PartnerID
+    WHERE (@Status = 'All')
+       OR (@Status = 'Active' AND q.IsActive = 1 AND (q.ExpiryDate IS NULL OR q.ExpiryDate >= @Today))
+       OR (@Status = 'Expired' AND (q.IsActive = 0 OR q.ExpiryDate < @Today))
+    ORDER BY q.QuoteDate DESC;
+END
+GO
+
+IF OBJECT_ID(N'[Reports].[sp_Report_CategoryProfits]', N'P') IS NOT NULL
+    DROP PROCEDURE [Reports].[sp_Report_CategoryProfits];
+GO
+CREATE PROCEDURE [Reports].[sp_Report_CategoryProfits]
+    @StartDate DATE,
+    @EndDate DATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @StartDateOnly DATE = @StartDate;
+    DECLARE @EndDateOnly   DATE = @EndDate;
+    DECLARE @EndDateNext   DATE = CASE WHEN @EndDateOnly < '9999-12-31' THEN DATEADD(DAY, 1, @EndDateOnly) ELSE @EndDateOnly END;
+    SELECT 
+        ISNULL(c.CatID, 0) AS CategoryID,
+        ISNULL(c.CatName, N'تصنيف عام') AS CategoryName,
+        COUNT(DISTINCT p.ProductID) AS ProductCount,
+        ISNULL(SUM(d.Quantity), 0) AS TotalQtySold,
+        ISNULL(SUM(ISNULL(d.TotalPrice, ISNULL(d.Quantity, 1) * ISNULL(d.UnitPrice, 0))), 0) AS TotalRevenue,
+        ISNULL(SUM(ISNULL(d.Quantity, 1) * ISNULL(d.CostPrice, ISNULL(p.PurchasePrice, 0))), 0) AS TotalCost,
+        ISNULL(SUM(ISNULL(d.TotalPrice, ISNULL(d.Quantity, 1) * ISNULL(d.UnitPrice, 0))) - SUM(ISNULL(d.Quantity, 1) * ISNULL(d.CostPrice, ISNULL(p.PurchasePrice, 0))), 0) AS NetProfit,
+        CASE WHEN ISNULL(SUM(ISNULL(d.TotalPrice, ISNULL(d.Quantity, 1) * ISNULL(d.UnitPrice, 0))), 0) > 0 
+             THEN ((ISNULL(SUM(ISNULL(d.TotalPrice, ISNULL(d.Quantity, 1) * ISNULL(d.UnitPrice, 0))), 0) - ISNULL(SUM(ISNULL(d.Quantity, 1) * ISNULL(d.CostPrice, ISNULL(p.PurchasePrice, 0))), 0)) / SUM(ISNULL(d.TotalPrice, ISNULL(d.Quantity, 1) * ISNULL(d.UnitPrice, 0)))) * 100 
+             ELSE 0 END AS ProfitMarginPercent
+    FROM [Sales].[InvoiceDetails] d
+    INNER JOIN [Sales].[InvoiceHeader] i ON d.InvID = i.InvID
+    INNER JOIN [Inventory].[Products] p ON d.ProductID = p.ProductID
+    LEFT JOIN [Settings].[Categories] c ON p.CategoryID = c.CatID
+    WHERE i.InvDate >= @StartDateOnly AND (@EndDateOnly = '9999-12-31' OR i.InvDate < @EndDateNext)
+      AND (i.InvType = 'Sales' OR i.InvType = 'Sale' OR i.InvType IS NULL OR i.InvType = '' OR i.InvType = N'مبيعات' OR i.InvType NOT LIKE '%Purchase%')
+    GROUP BY c.CatID, c.CatName
+    ORDER BY NetProfit DESC;
+END
+GO
+
+IF OBJECT_ID(N'[Reports].[sp_Report_CashierPerformance]', N'P') IS NOT NULL
+    DROP PROCEDURE [Reports].[sp_Report_CashierPerformance];
+GO
+CREATE PROCEDURE [Reports].[sp_Report_CashierPerformance]
+    @StartDate DATE,
+    @EndDate DATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @StartDateOnly DATE = @StartDate;
+    DECLARE @EndDateOnly   DATE = @EndDate;
+    DECLARE @EndDateNext   DATE = CASE WHEN @EndDateOnly < '9999-12-31' THEN DATEADD(DAY, 1, @EndDateOnly) ELSE @EndDateOnly END;
+    SELECT 
+        ISNULL(u.UserID, 0) AS UserID,
+        ISNULL(u.FullName, ISNULL(u.Username, N'غير محدد')) AS CashierName,
+        COUNT(i.InvID) AS InvoiceCount,
+        ISNULL(SUM(i.TotalAmount), 0) AS TotalGrossSales,
+        ISNULL(SUM(i.Discount), 0) AS TotalDiscountsGiven,
+        ISNULL(SUM(i.NetAmount), 0) AS TotalNetSales,
+        ISNULL(SUM(i.PaidAmount), 0) AS TotalCashCollected,
+        ISNULL(SUM(i.Remainder), 0) AS TotalCreditSales,
+        CASE WHEN COUNT(i.InvID) > 0 THEN ISNULL(SUM(i.NetAmount), 0) / COUNT(i.InvID) ELSE 0 END AS AverageInvoiceValue
+    FROM [Sales].[InvoiceHeader] i
+    LEFT JOIN [Security].[Users] u ON i.UserID = u.UserID
+    WHERE i.InvDate >= @StartDateOnly AND (@EndDateOnly = '9999-12-31' OR i.InvDate < @EndDateNext)
+      AND (i.InvType = 'Sales' OR i.InvType = 'Sale' OR i.InvType IS NULL OR i.InvType = '' OR i.InvType = N'مبيعات' OR i.InvType NOT LIKE '%Purchase%')
+    GROUP BY u.UserID, u.FullName, u.Username
+    ORDER BY TotalNetSales DESC;
+END
+GO
+
+IF OBJECT_ID(N'[Reports].[sp_Report_PaymentMethodsBreakdown]', N'P') IS NOT NULL
+    DROP PROCEDURE [Reports].[sp_Report_PaymentMethodsBreakdown];
+GO
+CREATE PROCEDURE [Reports].[sp_Report_PaymentMethodsBreakdown]
+    @StartDate DATE,
+    @EndDate DATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @StartDateOnly DATE = @StartDate;
+    DECLARE @EndDateOnly   DATE = @EndDate;
+    DECLARE @EndDateNext   DATE = CASE WHEN @EndDateOnly < '9999-12-31' THEN DATEADD(DAY, 1, @EndDateOnly) ELSE @EndDateOnly END;
+    SELECT 
+        ISNULL(a.AccountID, 0) AS AccountID,
+        ISNULL(a.AccountName, N'نقد / كاش') AS PaymentMethodName,
+        COUNT(DISTINCT i.InvID) AS InvoiceCount,
+        ISNULL(SUM(i.PaidAmount), 0) AS TotalAmountCollected
+    FROM [Sales].[InvoiceHeader] i
+    LEFT JOIN [Accounting].[ChartOfAccounts] a ON i.PaymentAccountID = a.AccountID
+    WHERE i.InvDate >= @StartDateOnly AND (@EndDateOnly = '9999-12-31' OR i.InvDate < @EndDateNext)
+      AND i.PaidAmount > 0
+      AND (i.InvType = 'Sales' OR i.InvType = 'Sale' OR i.InvType IS NULL OR i.InvType = '' OR i.InvType = N'مبيعات' OR i.InvType NOT LIKE '%Purchase%')
+    GROUP BY a.AccountID, a.AccountName
+    ORDER BY TotalAmountCollected DESC;
+END
+GO
+
+IF OBJECT_ID(N'[Reports].[sp_Report_ExecutivePnLSummary]', N'P') IS NOT NULL
+    DROP PROCEDURE [Reports].[sp_Report_ExecutivePnLSummary];
+GO
+CREATE PROCEDURE [Reports].[sp_Report_ExecutivePnLSummary]
+    @StartDate DATE,
+    @EndDate DATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @StartDateOnly DATE = @StartDate;
+    DECLARE @EndDateOnly   DATE = @EndDate;
+    DECLARE @EndDateNext   DATE = CASE WHEN @EndDateOnly < '9999-12-31' THEN DATEADD(DAY, 1, @EndDateOnly) ELSE @EndDateOnly END;
+    DECLARE @GrossRevenue DECIMAL(18, 3) = 0;
+    DECLARE @TotalDiscounts DECIMAL(18, 3) = 0;
+    DECLARE @NetRevenue DECIMAL(18, 3) = 0;
+    DECLARE @TotalCOGS DECIMAL(18, 3) = 0;
+    DECLARE @GrossProfit DECIMAL(18, 3) = 0;
+    DECLARE @OperatingExpenses DECIMAL(18, 3) = 0;
+    DECLARE @WastageLoss DECIMAL(18, 3) = 0;
+    DECLARE @NetOperatingProfit DECIMAL(18, 3) = 0;
+
+    -- 1. الاعتماد الكلي على قيود اليومية JournalEntries للعمليات المرحلة (مطابق لقائمة الأرباح والخسائر في WPF)
+    IF OBJECT_ID('[Accounting].[JournalEntries]', 'U') IS NOT NULL AND OBJECT_ID('[Accounting].[ChartOfAccounts]', 'U') IS NOT NULL
+    BEGIN
+        SELECT 
+            -- إجمالي الإيرادات الدائنة
+            @GrossRevenue = ISNULL(SUM(CASE WHEN (a.AccountType = 'Revenue' OR a.AccountCode LIKE '4%') THEN je.CreditAmount ELSE 0 END), 0),
+            -- الخصومات والتخفيضات والمردودات المدينة المسجلة على الإيرادات
+            @TotalDiscounts = ISNULL(SUM(CASE WHEN (a.AccountType = 'Revenue' OR a.AccountCode LIKE '4%') THEN je.DebitAmount ELSE 0 END), 0),
+            -- صافي الإيرادات (الدائن - المدين)
+            @NetRevenue = ISNULL(SUM(CASE WHEN (a.AccountType = 'Revenue' OR a.AccountCode LIKE '4%') THEN (je.CreditAmount - je.DebitAmount) ELSE 0 END), 0),
+            -- تكلفة البضاعة المباعة (COGS) من قيود اليومية
+            @TotalCOGS = ISNULL(SUM(CASE WHEN (a.AccountType = 'COGS' OR a.AccountCode LIKE '51%') THEN (je.DebitAmount - je.CreditAmount) ELSE 0 END), 0),
+            -- المصروفات التشغيلية من قيود اليومية (مع استبعاد تكلفة البضاعة لمنع الازدواجية)
+            @OperatingExpenses = ISNULL(SUM(CASE WHEN (a.AccountType = 'Expenses' AND a.AccountCode NOT LIKE '51%') THEN (je.DebitAmount - je.CreditAmount) ELSE 0 END), 0)
+        FROM [Accounting].[JournalEntries] je
+        INNER JOIN [Accounting].[ChartOfAccounts] a ON je.AccountID = a.AccountID
+        WHERE je.EntryDate >= @StartDateOnly AND (@EndDateOnly = '9999-12-31' OR je.EntryDate < @EndDateNext);
+    END
+
+    -- 2. اعتماد احتياطي ذكي في حال عدم وجود قيود بعد للفترة المحددة لضمان عدم توقف السيستم القديم
+    IF @NetRevenue = 0 AND @TotalCOGS = 0
+    BEGIN
+        SELECT 
+            @GrossRevenue = ISNULL(SUM(TotalAmount), 0),
+            @TotalDiscounts = ISNULL(SUM(Discount), 0),
+            @NetRevenue = ISNULL(SUM(NetAmount), 0)
+        FROM [Sales].[InvoiceHeader]
+        WHERE InvDate >= @StartDateOnly AND (@EndDateOnly = '9999-12-31' OR InvDate < @EndDateNext)
+          AND IsPosted = 1
+          AND (InvType = 'Sales' OR InvType = 'Sale' OR InvType IS NULL OR InvType = '' OR InvType = N'مبيعات' OR InvType NOT LIKE '%Purchase%');
+
+        SELECT 
+            @TotalCOGS = ISNULL(SUM(ISNULL(d.Quantity, 1) * ISNULL(d.CostPrice, ISNULL(p.PurchasePrice, 0))), 0)
+        FROM [Sales].[InvoiceDetails] d
+        INNER JOIN [Sales].[InvoiceHeader] i ON d.InvID = i.InvID
+        LEFT JOIN [Inventory].[Products] p ON d.ProductID = p.ProductID
+        WHERE i.InvDate >= @StartDateOnly AND (@EndDateOnly = '9999-12-31' OR i.InvDate < @EndDateNext)
+          AND i.IsPosted = 1
+          AND (i.InvType = 'Sales' OR i.InvType = 'Sale' OR i.InvType IS NULL OR i.InvType = '' OR i.InvType = N'مبيعات' OR i.InvType NOT LIKE '%Purchase%');
+    END
+
+    SET @GrossProfit = @NetRevenue - @TotalCOGS;
+
+    -- 3. خسائر الهالك والتوالف
+    IF OBJECT_ID('[Inventory].[WastageHeader]', 'U') IS NOT NULL
+    BEGIN
+        SELECT @WastageLoss = ISNULL(SUM(TotalValue), 0)
+        FROM [Inventory].[WastageHeader]
+        WHERE WastageDate >= @StartDateOnly AND (@EndDateOnly = '9999-12-31' OR WastageDate < @EndDateNext);
+    END
+
+    -- 6. صافي الربح التشغيلي النهائي
+    SET @NetOperatingProfit = @GrossProfit - @OperatingExpenses - @WastageLoss;
+
+    SELECT 
+        @GrossRevenue AS GrossRevenue,
+        @TotalDiscounts AS TotalDiscounts,
+        @NetRevenue AS NetRevenue,
+        @TotalCOGS AS CostOfGoodsSold,
+        @GrossProfit AS GrossProfit,
+        CASE WHEN @NetRevenue > 0 THEN (@GrossProfit / @NetRevenue) * 100 ELSE 0 END AS GrossProfitMarginPercent,
+        @OperatingExpenses AS OperatingExpenses,
+        @WastageLoss AS WastageLoss,
+        @NetOperatingProfit AS NetOperatingProfit,
+        CASE WHEN @NetRevenue > 0 THEN (@NetOperatingProfit / @NetRevenue) * 100 ELSE 0 END AS NetProfitMarginPercent;
+END
+GO
+
+IF OBJECT_ID(N'[Reports].[sp_Report_WastageAnalysis]', N'P') IS NOT NULL
+    DROP PROCEDURE [Reports].[sp_Report_WastageAnalysis];
+GO
+CREATE PROCEDURE [Reports].[sp_Report_WastageAnalysis]
+    @StartDate DATE,
+    @EndDate DATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @StartDateOnly DATE = @StartDate;
+    DECLARE @EndDateOnly   DATE = @EndDate;
+    DECLARE @EndDateNext   DATE = CASE WHEN @EndDateOnly < '9999-12-31' THEN DATEADD(DAY, 1, @EndDateOnly) ELSE @EndDateOnly END;
+    SELECT
+        p.ProductID,
+        p.Barcode,
+        p.ProductName,
+        ISNULL(c.CatName, N'عام') AS CategoryName,
+        ISNULL(u.UnitName, N'حبة') AS UnitName,
+        ISNULL(SUM(wd.Quantity), 0) AS TotalWastageQty,
+        ISNULL(SUM(wd.CostPrice * wd.Quantity), 0) AS TotalLossValue,
+        COUNT(DISTINCT wh.WastageID) AS IncidentsCount
+    FROM [Inventory].[WastageDetails] wd
+    INNER JOIN [Inventory].[WastageHeader] wh ON wd.WastageID = wh.WastageID
+    INNER JOIN [Inventory].[Products] p ON wd.ProductID = p.ProductID
+    LEFT JOIN [Settings].[Categories] c ON p.CategoryID = c.CatID
+    LEFT JOIN [Settings].[Units] u ON p.UnitID = u.UnitID
+    WHERE wh.WastageDate >= @StartDateOnly AND (@EndDateOnly = '9999-12-31' OR wh.WastageDate < @EndDateNext)
+    GROUP BY p.ProductID, p.Barcode, p.ProductName, c.CatName, u.UnitName
+    ORDER BY TotalLossValue DESC;
+END
+GO
+
+IF OBJECT_ID(N'[Reports].[sp_Report_ShiftsAnalytics]', N'P') IS NOT NULL
+    DROP PROCEDURE [Reports].[sp_Report_ShiftsAnalytics];
+GO
+CREATE PROCEDURE [Reports].[sp_Report_ShiftsAnalytics]
+    @StartDate DATE,
+    @EndDate DATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @StartDateOnly DATE = @StartDate;
+    DECLARE @EndDateOnly   DATE = @EndDate;
+    DECLARE @EndDateNext   DATE = CASE WHEN @EndDateOnly < '9999-12-31' THEN DATEADD(DAY, 1, @EndDateOnly) ELSE @EndDateOnly END;
+    SELECT 
+        s.ShiftID,
+        ISNULL(u.FullName, u.Username) AS CashierName,
+        s.StartTime,
+        s.EndTime,
+        s.Status,
+        ISNULL(s.StartingCash, 0) AS StartingCash,
+        ISNULL(s.EndingCash, 0) AS EndingCash,
+        COUNT(DISTINCT i.InvID) AS InvoiceCount,
+        ISNULL(SUM(CASE WHEN i.InvType = 'Sales' THEN i.NetAmount ELSE 0 END), 0) AS TotalSales,
+        ISNULL(SUM(CASE WHEN i.InvType = 'Sales' THEN i.NetAmount ELSE 0 END), 0) AS TotalInvoicesNet,
+        ISNULL(SUM(CASE WHEN i.InvType = 'Sales' THEN i.PaidAmount ELSE 0 END), 0) AS TotalPaidCollected,
+        0.00 AS TotalPurchases,
+        0.00 AS TotalCashIn,
+        0.00 AS TotalCashOut
+    FROM [Sales].[Shifts] s
+    LEFT JOIN [Security].[Users] u ON s.UserID = u.UserID
+    LEFT JOIN [Sales].[InvoiceHeader] i ON s.ShiftID = i.ShiftID
+    WHERE s.StartTime >= @StartDateOnly AND (@EndDateOnly = '9999-12-31' OR s.StartTime < @EndDateNext)
+    GROUP BY s.ShiftID, u.FullName, u.Username, s.StartTime, s.EndTime, s.Status, s.StartingCash, s.EndingCash
+    ORDER BY s.StartTime DESC;
+END
+GO
+
+IF OBJECT_ID(N'[Reports].[sp_Report_WarehouseSales]', N'P') IS NOT NULL
+    DROP PROCEDURE [Reports].[sp_Report_WarehouseSales];
+GO
+CREATE PROCEDURE [Reports].[sp_Report_WarehouseSales]
+    @StartDate DATE,
+    @EndDate DATE,
+    @WarehouseID INT = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @StartDateOnly DATE = @StartDate;
+    DECLARE @EndDateOnly   DATE = @EndDate;
+    DECLARE @EndDateNext   DATE = CASE WHEN @EndDateOnly < '9999-12-31' THEN DATEADD(DAY, 1, @EndDateOnly) ELSE @EndDateOnly END;
+
+    ;WITH InvoiceCosts AS (
+        SELECT 
+            d.InvID,
+            ISNULL(SUM(ISNULL(d.Quantity, 1) * ISNULL(d.CostPrice, ISNULL(p.PurchasePrice, 0))), 0) AS InvoiceCost
+        FROM [Sales].[InvoiceDetails] d
+        LEFT JOIN [Inventory].[Products] p ON d.ProductID = p.ProductID
+        GROUP BY d.InvID
+    ),
+    FilteredInvoices AS (
+        SELECT 
+            ISNULL(i.WarehouseID, 0) AS WarehouseID,
+            i.InvID,
+            ISNULL(i.TotalAmount, 0) AS TotalAmount,
+            ISNULL(i.Discount, 0) AS Discount,
+            ISNULL(i.NetAmount, 0) AS NetAmount,
+            ISNULL(i.PaidAmount, 0) AS PaidAmount,
+            ISNULL(i.Remainder, 0) AS Remainder,
+            ISNULL(ic.InvoiceCost, 0) AS InvoiceCost
+        FROM [Sales].[InvoiceHeader] i
+        LEFT JOIN InvoiceCosts ic ON i.InvID = ic.InvID
+        WHERE i.InvDate >= @StartDateOnly AND (@EndDateOnly = '9999-12-31' OR i.InvDate < @EndDateNext)
+          AND (i.InvType = 'Sales' OR i.InvType = 'Sale' OR i.InvType IS NULL OR i.InvType = '' OR i.InvType = N'مبيعات' OR i.InvType NOT LIKE '%Purchase%')
+          AND (@WarehouseID = 0 OR @WarehouseID IS NULL OR i.WarehouseID = @WarehouseID)
+    ),
+    WarehouseAgg AS (
+        SELECT 
+            ISNULL(w.WarehouseID, fi.WarehouseID) AS WarehouseID,
+            ISNULL(w.WarehouseName, N'المخزن / الفرع الرئيسي') AS WarehouseName,
+            COUNT(fi.InvID) AS InvoiceCount,
+            ISNULL(SUM(fi.TotalAmount), 0) AS TotalGrossSales,
+            ISNULL(SUM(fi.Discount), 0) AS TotalDiscounts,
+            ISNULL(SUM(fi.NetAmount), 0) AS TotalNetSales,
+            ISNULL(SUM(fi.PaidAmount), 0) AS TotalPaid,
+            ISNULL(SUM(fi.Remainder), 0) AS TotalRemainder,
+            ISNULL(SUM(fi.InvoiceCost), 0) AS TotalCost
+        FROM [Settings].[Warehouses] w
+        FULL OUTER JOIN FilteredInvoices fi ON w.WarehouseID = fi.WarehouseID
+        WHERE (@WarehouseID = 0 OR @WarehouseID IS NULL OR ISNULL(w.WarehouseID, fi.WarehouseID) = @WarehouseID)
+          AND (w.WarehouseID IS NOT NULL OR fi.InvID IS NOT NULL)
+        GROUP BY ISNULL(w.WarehouseID, fi.WarehouseID), ISNULL(w.WarehouseName, N'المخزن / الفرع الرئيسي')
+    ),
+    GrandTotal AS (
+        SELECT ISNULL(SUM(TotalNetSales), 0) AS AllWarehousesNetSales
+        FROM WarehouseAgg
+    )
+    SELECT 
+        wa.WarehouseID,
+        wa.WarehouseName,
+        wa.InvoiceCount,
+        wa.TotalGrossSales,
+        wa.TotalDiscounts,
+        wa.TotalNetSales,
+        wa.TotalPaid,
+        wa.TotalRemainder,
+        wa.TotalCost,
+        (wa.TotalNetSales - wa.TotalCost) AS NetProfit,
+        CASE WHEN wa.TotalNetSales > 0 
+             THEN ((wa.TotalNetSales - wa.TotalCost) / wa.TotalNetSales) * 100 
+             ELSE 0 END AS ProfitMarginPercent,
+        CASE WHEN gt.AllWarehousesNetSales > 0 
+             THEN (wa.TotalNetSales / gt.AllWarehousesNetSales) * 100 
+             ELSE 0 END AS SalesSharePercent
+    FROM WarehouseAgg wa
+    CROSS JOIN GrandTotal gt
+    ORDER BY wa.TotalNetSales DESC, wa.InvoiceCount DESC, wa.WarehouseID ASC;
+END
+GO
+
+IF OBJECT_ID(N'[Reports].[sp_Report_PurchaseInvoices]', N'P') IS NOT NULL
+    DROP PROCEDURE [Reports].[sp_Report_PurchaseInvoices];
+GO
+CREATE PROCEDURE [Reports].[sp_Report_PurchaseInvoices]
+    @StartDate   DATE,
+    @EndDate     DATE,
+    @PartnerID   INT = 0,
+    @WarehouseID INT = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @StartDateOnly DATE = @StartDate;
+    DECLARE @EndDateOnly   DATE = @EndDate;
+    DECLARE @EndDateNext   DATE = CASE WHEN @EndDateOnly < '9999-12-31' THEN DATEADD(DAY, 1, @EndDateOnly) ELSE @EndDateOnly END;
+
+    SELECT 
+        h.InvID,
+        h.InvDate,
+        ISNULL(h.ReferenceNo, N'-') AS ReferenceNo,
+        ISNULL(h.PartnerID, 0) AS PartnerID,
+        ISNULL(p.PartnerName, N'مورد نقدي') AS SupplierName,
+        ISNULL(p.Phone, N'-') AS SupplierPhone,
+        ISNULL(w.WarehouseName, N'المخزن الرئيسي') AS WarehouseName,
+        ISNULL(u.FullName, ISNULL(u.Username, N'-')) AS UserName,
+        ISNULL((SELECT COUNT(*) FROM [Sales].[InvoiceDetails] d WHERE d.InvID = h.InvID), 0) AS ItemsCount,
+        ISNULL(h.TotalAmount, 0) AS TotalAmount,
+        ISNULL(h.Discount, 0) AS Discount,
+        ISNULL(h.NetAmount, 0) AS NetAmount,
+        ISNULL(h.PaidAmount, 0) AS PaidAmount,
+        ISNULL(h.Remainder, 0) AS Remainder,
+        ISNULL(h.IsPosted, 0) AS IsPosted,
+        ISNULL(h.Notes, N'') AS Notes
+    FROM [Sales].[InvoiceHeader] h
+    LEFT JOIN [Sales].[Partners] p ON h.PartnerID = p.PartnerID
+    LEFT JOIN [Settings].[Warehouses] w ON h.WarehouseID = w.WarehouseID
+    LEFT JOIN [Security].[Users] u ON h.UserID = u.UserID
+    WHERE h.InvDate >= @StartDateOnly AND (@EndDateOnly = '9999-12-31' OR h.InvDate < @EndDateNext)
+      AND (h.InvType = 'Purchase' OR h.InvType = N'مشتريات')
+      AND (@PartnerID = 0 OR @PartnerID IS NULL OR h.PartnerID = @PartnerID)
+      AND (@WarehouseID = 0 OR @WarehouseID IS NULL OR h.WarehouseID = @WarehouseID)
+    ORDER BY h.InvDate DESC, h.InvID DESC;
+END
+GO
+
+IF OBJECT_ID(N'[Reports].[sp_Report_RawPurchasesDetailed]', N'P') IS NOT NULL
+    DROP PROCEDURE [Reports].[sp_Report_RawPurchasesDetailed];
+GO
+CREATE PROCEDURE [Reports].[sp_Report_RawPurchasesDetailed]
+    @StartDate   DATE,
+    @EndDate     DATE,
+    @ProductID   INT = 0,
+    @PartnerID   INT = 0,
+    @WarehouseID INT = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @StartDateOnly DATE = @StartDate;
+    DECLARE @EndDateOnly   DATE = @EndDate;
+    DECLARE @EndDateNext   DATE = CASE WHEN @EndDateOnly < '9999-12-31' THEN DATEADD(DAY, 1, @EndDateOnly) ELSE @EndDateOnly END;
+
+    SELECT
+        h.InvID,
+        h.InvDate,
+        d.ProductID,
+        ISNULL(p.Barcode, CAST(p.ProductID AS NVARCHAR(30))) AS Barcode,
+        p.ProductName,
+        ISNULL(p.ProductType, 1) AS ProductType,
+        CASE ISNULL(p.ProductType, 1)
+            WHEN 0 THEN N'مادة خام'
+            ELSE N'صنف عادي'
+        END AS ProductTypeLabel,
+        ISNULL(un.UnitName, N'-') AS UnitName,
+        ISNULL(pr.PartnerName, N'مورد نقدي') AS SupplierName,
+        ISNULL(w.WarehouseName, N'المخزن الرئيسي') AS WarehouseName,
+        CAST(ISNULL(d.Quantity, 0) AS DECIMAL(18, 3)) AS Quantity,
+        CAST(ISNULL(d.UnitPrice, 0) AS DECIMAL(18, 3)) AS UnitPrice,
+        CAST(ISNULL(d.TotalPrice, ISNULL(d.Quantity, 0) * ISNULL(d.UnitPrice, 0)) AS DECIMAL(18, 3)) AS TotalPrice,
+        ISNULL(h.Notes, N'') AS Notes
+    FROM [Sales].[InvoiceDetails] d
+    INNER JOIN [Sales].[InvoiceHeader] h ON h.InvID = d.InvID
+    INNER JOIN [Inventory].[Products] p ON p.ProductID = d.ProductID
+    LEFT JOIN [Settings].[Units] un ON un.UnitID = p.UnitID
+    LEFT JOIN [Sales].[Partners] pr ON pr.PartnerID = h.PartnerID
+    LEFT JOIN [Settings].[Warehouses] w ON w.WarehouseID = h.WarehouseID
+    WHERE (h.InvType = N'Purchase' OR h.InvType = N'مشتريات')
+      AND ISNULL(h.IsPosted, 0) = 1
+      AND h.InvDate >= @StartDateOnly AND (@EndDateOnly = '9999-12-31' OR h.InvDate < @EndDateNext)
+      AND ISNULL(p.ProductType, 1) IN (0, 1)
+      AND (ISNULL(@ProductID, 0) <= 0 OR d.ProductID = @ProductID)
+      AND (ISNULL(@PartnerID, 0) <= 0 OR h.PartnerID = @PartnerID)
+      AND (ISNULL(@WarehouseID, 0) <= 0 OR h.WarehouseID = @WarehouseID)
+    ORDER BY h.InvDate DESC, h.InvID DESC, d.DetID ASC;
+END
+GO
+
+IF OBJECT_ID(N'[Reports].[sp_Report_RawPurchasesSummaryByProduct]', N'P') IS NOT NULL
+    DROP PROCEDURE [Reports].[sp_Report_RawPurchasesSummaryByProduct];
+GO
+CREATE PROCEDURE [Reports].[sp_Report_RawPurchasesSummaryByProduct]
+    @StartDate   DATE,
+    @EndDate     DATE,
+    @ProductID   INT = 0,
+    @PartnerID   INT = 0,
+    @WarehouseID INT = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @StartDateOnly DATE = @StartDate;
+    DECLARE @EndDateOnly   DATE = @EndDate;
+    DECLARE @EndDateNext   DATE = CASE WHEN @EndDateOnly < '9999-12-31' THEN DATEADD(DAY, 1, @EndDateOnly) ELSE @EndDateOnly END;
+
+    SELECT
+        d.ProductID,
+        ISNULL(p.Barcode, CAST(d.ProductID AS NVARCHAR(30))) AS Barcode,
+        p.ProductName,
+        ISNULL(p.ProductType, 1) AS ProductType,
+        CASE ISNULL(p.ProductType, 1)
+            WHEN 0 THEN N'مادة خام'
+            ELSE N'صنف عادي'
+        END AS ProductTypeLabel,
+        ISNULL(un.UnitName, N'-') AS UnitName,
+        COUNT(DISTINCT h.InvID) AS InvoicesCount,
+        CAST(ISNULL(SUM(ISNULL(d.Quantity, 0)), 0) AS DECIMAL(18, 3)) AS TotalQuantity,
+        CAST(
+            CASE
+                WHEN ISNULL(SUM(ISNULL(d.Quantity, 0)), 0) > 0
+                    THEN SUM(ISNULL(d.TotalPrice, ISNULL(d.Quantity, 0) * ISNULL(d.UnitPrice, 0))) / SUM(ISNULL(d.Quantity, 0))
+                ELSE 0
+            END
+        AS DECIMAL(18, 3)) AS AvgUnitPrice,
+        CAST(ISNULL(MIN(d.UnitPrice), 0) AS DECIMAL(18, 3)) AS MinUnitPrice,
+        CAST(ISNULL(MAX(d.UnitPrice), 0) AS DECIMAL(18, 3)) AS MaxUnitPrice,
+        CAST(ISNULL(SUM(ISNULL(d.TotalPrice, ISNULL(d.Quantity, 0) * ISNULL(d.UnitPrice, 0))), 0) AS DECIMAL(18, 3)) AS TotalPurchaseAmount
+    FROM [Sales].[InvoiceDetails] d
+    INNER JOIN [Sales].[InvoiceHeader] h ON h.InvID = d.InvID
+    INNER JOIN [Inventory].[Products] p ON p.ProductID = d.ProductID
+    LEFT JOIN [Settings].[Units] un ON un.UnitID = p.UnitID
+    WHERE (h.InvType = N'Purchase' OR h.InvType = N'مشتريات')
+      AND ISNULL(h.IsPosted, 0) = 1
+      AND h.InvDate >= @StartDateOnly AND (@EndDateOnly = '9999-12-31' OR h.InvDate < @EndDateNext)
+      AND ISNULL(p.ProductType, 1) IN (0, 1)
+      AND (ISNULL(@ProductID, 0) <= 0 OR d.ProductID = @ProductID)
+      AND (ISNULL(@PartnerID, 0) <= 0 OR h.PartnerID = @PartnerID)
+      AND (ISNULL(@WarehouseID, 0) <= 0 OR h.WarehouseID = @WarehouseID)
+    GROUP BY d.ProductID, p.Barcode, p.ProductName, p.ProductType, un.UnitName
+    ORDER BY TotalPurchaseAmount DESC, p.ProductName ASC;
+END
+GO
+
+IF OBJECT_ID(N'[Reports].[sp_Report_WarehouseTransfersDetailed]', N'P') IS NOT NULL
+    DROP PROCEDURE [Reports].[sp_Report_WarehouseTransfersDetailed];
+GO
+CREATE PROCEDURE [Reports].[sp_Report_WarehouseTransfersDetailed]
+    @StartDate       DATE,
+    @EndDate         DATE,
+    @FromWarehouseID INT = 0,
+    @ToWarehouseID   INT = 0,
+    @StatusFilter    INT = -1
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @StartDateOnly DATE = @StartDate;
+    DECLARE @EndDateOnly   DATE = @EndDate;
+    DECLARE @EndDateNext   DATE = CASE WHEN @EndDateOnly < '9999-12-31' THEN DATEADD(DAY, 1, @EndDateOnly) ELSE @EndDateOnly END;
+
+    SELECT
+        h.TransferID,
+        h.TransferDate,
+        h.FromWarehouseID,
+        ISNULL(wf.WarehouseName, N'-') AS FromWarehouseName,
+        h.ToWarehouseID,
+        ISNULL(wt.WarehouseName, N'-') AS ToWarehouseName,
+        ISNULL((SELECT COUNT(*) FROM [Inventory].[TransferDetails] d WHERE d.TransferID = h.TransferID), 0) AS ItemsCount,
+        CAST(ISNULL(h.TotalQty, 0) AS DECIMAL(18, 3)) AS TotalQty,
+        CAST(ISNULL(h.TotalCost, 0) AS DECIMAL(18, 3)) AS TotalCost,
+        ISNULL(h.IsPosted, 0) AS IsPosted,
+        COALESCE(NULLIF(LTRIM(RTRIM(u.FullName)), N''), u.Username, N'-') AS UserName,
+        ISNULL(h.DeviceName, N'') AS DeviceName,
+        ISNULL(h.Notes, N'') AS Notes
+    FROM [Inventory].[TransferHeader] h
+    LEFT JOIN [Settings].[Warehouses] wf ON wf.WarehouseID = h.FromWarehouseID
+    LEFT JOIN [Settings].[Warehouses] wt ON wt.WarehouseID = h.ToWarehouseID
+    LEFT JOIN [Security].[Users] u ON u.UserID = h.UserID
+    WHERE h.TransferDate >= @StartDateOnly AND (@EndDateOnly = '9999-12-31' OR h.TransferDate < @EndDateNext)
+      AND (ISNULL(@FromWarehouseID, 0) <= 0 OR h.FromWarehouseID = @FromWarehouseID)
+      AND (ISNULL(@ToWarehouseID, 0) <= 0 OR h.ToWarehouseID = @ToWarehouseID)
+      AND (ISNULL(@StatusFilter, -1) = -1 OR CAST(ISNULL(h.IsPosted, 0) AS INT) = @StatusFilter)
+    ORDER BY h.TransferID DESC, h.TransferDate DESC;
+END
+GO
+
+IF OBJECT_ID(N'[Reports].[sp_Report_WarehouseTransfersByProduct]', N'P') IS NOT NULL
+    DROP PROCEDURE [Reports].[sp_Report_WarehouseTransfersByProduct];
+GO
+CREATE PROCEDURE [Reports].[sp_Report_WarehouseTransfersByProduct]
+    @StartDate       DATE,
+    @EndDate         DATE,
+    @FromWarehouseID INT = 0,
+    @ToWarehouseID   INT = 0,
+    @ProductID       INT = 0,
+    @StatusFilter    INT = -1
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @StartDateOnly DATE = @StartDate;
+    DECLARE @EndDateOnly   DATE = @EndDate;
+    DECLARE @EndDateNext   DATE = CASE WHEN @EndDateOnly < '9999-12-31' THEN DATEADD(DAY, 1, @EndDateOnly) ELSE @EndDateOnly END;
+
+    SELECT
+        d.ProductID,
+        ISNULL(p.Barcode, CAST(d.ProductID AS NVARCHAR(30))) AS Barcode,
+        p.ProductName,
+        ISNULL(p.ProductType, 1) AS ProductType,
+        CASE ISNULL(p.ProductType, 1)
+            WHEN 0 THEN N'مادة خام'
+            WHEN 1 THEN N'صنف عادي'
+            WHEN 2 THEN N'منتج مصنّع'
+            WHEN 3 THEN N'منتج وسيط'
+            ELSE N'صنف عادي'
+        END AS ProductTypeLabel,
+        ISNULL(un.UnitName, N'-') AS UnitName,
+        COUNT(DISTINCT h.TransferID) AS TransfersCount,
+        CAST(ISNULL(SUM(ISNULL(d.Quantity, 0)), 0) AS DECIMAL(18, 3)) AS TotalQuantity,
+        CAST(
+            CASE
+                WHEN ISNULL(SUM(ISNULL(d.Quantity, 0)), 0) > 0
+                    THEN SUM(ISNULL(d.TotalCost, ISNULL(d.Quantity, 0) * ISNULL(d.UnitCost, 0))) / SUM(ISNULL(d.Quantity, 0))
+                ELSE 0
+            END
+        AS DECIMAL(18, 3)) AS AvgUnitCost,
+        CAST(ISNULL(SUM(ISNULL(d.TotalCost, ISNULL(d.Quantity, 0) * ISNULL(d.UnitCost, 0))), 0) AS DECIMAL(18, 3)) AS TotalCost
+    FROM [Inventory].[TransferDetails] d
+    INNER JOIN [Inventory].[TransferHeader] h ON h.TransferID = d.TransferID
+    INNER JOIN [Inventory].[Products] p ON p.ProductID = d.ProductID
+    LEFT JOIN [Settings].[Units] un ON un.UnitID = p.UnitID
+    WHERE h.TransferDate >= @StartDateOnly AND (@EndDateOnly = '9999-12-31' OR h.TransferDate < @EndDateNext)
+      AND (ISNULL(@FromWarehouseID, 0) <= 0 OR h.FromWarehouseID = @FromWarehouseID)
+      AND (ISNULL(@ToWarehouseID, 0) <= 0 OR h.ToWarehouseID = @ToWarehouseID)
+      AND (ISNULL(@ProductID, 0) <= 0 OR d.ProductID = @ProductID)
+      AND (ISNULL(@StatusFilter, -1) = -1 OR CAST(ISNULL(h.IsPosted, 0) AS INT) = @StatusFilter)
+    GROUP BY d.ProductID, p.Barcode, p.ProductName, p.ProductType, un.UnitName
+    ORDER BY TotalCost DESC, TotalQuantity DESC, p.ProductName ASC;
+END
+GO
+
+IF OBJECT_ID(N'[Reports].[sp_Report_RawRecipeConsumption]', N'P') IS NOT NULL
+    DROP PROCEDURE [Reports].[sp_Report_RawRecipeConsumption];
+GO
+CREATE PROCEDURE [Reports].[sp_Report_RawRecipeConsumption]
+    @StartDate    DATE,
+    @EndDate      DATE,
+    @ProductID    INT = 0,
+    @WarehouseID  INT = 0,
+    @SourceFilter NVARCHAR(30) = N'ALL'
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @StartDateOnly DATE = @StartDate;
+    DECLARE @EndDateOnly   DATE = @EndDate;
+    DECLARE @EndDateNext   DATE = CASE WHEN @EndDateOnly < '9999-12-31' THEN DATEADD(DAY, 1, @EndDateOnly) ELSE @EndDateOnly END;
+
+    SELECT
+        SM.MovementID,
+        SM.MovementDate,
+        SM.SourceType,
+        CASE SM.SourceType
+            WHEN N'SalesRecipeConsumption' THEN N'مبيعات (وصفة)'
+            WHEN N'TransferRecipeConsumption' THEN N'تحويل مخزني (وصفة)'
+            WHEN N'WastageRecipeConsumption' THEN N'هالك (وصفة)'
+            ELSE SM.SourceType
+        END AS SourceTypeLabel,
+        SM.SourceID,
+        ISNULL(SM.ReferenceNo, CAST(SM.SourceID AS NVARCHAR(50))) AS ReferenceNo,
+        SM.WarehouseID,
+        ISNULL(w.WarehouseName, N'المخزن الرئيسي') AS WarehouseName,
+        SM.ProductID AS RawProductID,
+        ISNULL(rawP.Barcode, N'') AS RawBarcode,
+        rawP.ProductName AS RawProductName,
+        ISNULL(u.UnitName, N'حبة') AS RawUnitName,
+        ISNULL(SM.ParentProductID, 0) AS ParentProductID,
+        ISNULL(parentP.ProductName, N'-') AS ParentProductName,
+        ISNULL(pu.UnitName, N'حبة') AS ParentUnitName,
+        ISNULL(parentP.ProductType, 2) AS ParentProductType,
+        CAST(ISNULL(SM.ParentQty, 0) AS DECIMAL(18, 4)) AS ParentQty,
+        CAST(ISNULL(SM.RecipeShareRatio, 0) AS DECIMAL(18, 6)) AS RecipeShareRatio,
+        CAST(SM.QtyOut AS DECIMAL(18, 4)) AS ConsumedQty,
+        CAST(SM.UnitCost AS DECIMAL(18, 3)) AS UnitCost,
+        CAST(SM.TotalValue AS DECIMAL(18, 3)) AS TotalCost,
+        CAST(ISNULL(SM.QtyOut * 100.0 / NULLIF(SUM(SM.QtyOut) OVER (PARTITION BY SM.ProductID), 0), 0) AS DECIMAL(18, 2)) AS SharePercent,
+        ISNULL(NULLIF(LTRIM(RTRIM(ISNULL(SM.UserName, N''))), N''), N'-') AS UserName
+    FROM [Inventory].[StockMovements] SM
+    INNER JOIN [Inventory].[Products] rawP ON SM.ProductID = rawP.ProductID
+    LEFT JOIN [Inventory].[Products] parentP ON SM.ParentProductID = parentP.ProductID
+    LEFT JOIN [Settings].[Warehouses] w ON SM.WarehouseID = w.WarehouseID
+    LEFT JOIN [Settings].[Units] u ON rawP.UnitID = u.UnitID
+    LEFT JOIN [Settings].[Units] pu ON parentP.UnitID = pu.UnitID
+    WHERE SM.SourceType IN (N'SalesRecipeConsumption', N'TransferRecipeConsumption', N'WastageRecipeConsumption')
+      AND SM.MovementDate >= @StartDateOnly AND (@EndDateOnly = '9999-12-31' OR SM.MovementDate < @EndDateNext)
+      AND (@ProductID = 0 OR @ProductID IS NULL OR SM.ProductID = @ProductID)
+      AND (@WarehouseID = 0 OR @WarehouseID IS NULL OR SM.WarehouseID = @WarehouseID)
+      AND (
+            @SourceFilter = N'ALL'
+         OR (@SourceFilter = N'Sales' AND SM.SourceType = N'SalesRecipeConsumption')
+         OR (@SourceFilter = N'Transfer' AND SM.SourceType = N'TransferRecipeConsumption')
+         OR (@SourceFilter = N'Wastage' AND SM.SourceType = N'WastageRecipeConsumption')
+          )
+    ORDER BY SM.MovementDate DESC, SM.MovementID DESC;
+END
+GO
+
+IF OBJECT_ID(N'[Inventory].[sp_Wastage_Report]', N'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Wastage_Report];
+GO
+CREATE PROCEDURE [Inventory].[sp_Wastage_Report]
+    @StartDate   DATE,
+    @EndDate     DATE,
+    @WarehouseID INT = NULL,
+    @ProductID   INT = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @StartDateOnly DATE = @StartDate;
+    DECLARE @EndDateOnly   DATE = @EndDate;
+    DECLARE @EndDateNext   DATE = CASE WHEN @EndDateOnly < '9999-12-31' THEN DATEADD(DAY, 1, @EndDateOnly) ELSE @EndDateOnly END;
+    SELECT
+        h.WastageID,
+        h.WastageDate,
+        h.Notes,
+        h.IsPosted,
+        w.WarehouseName,
+        p.ProductName,
+        ISNULL(u.UnitName, N'حبة') AS UnitName,
+        ISNULL(p.Barcode, CAST(p.ProductID AS NVARCHAR)) AS ProductCode,
+        d.Quantity,
+        d.CostPrice,
+        d.Quantity * d.CostPrice AS TotalCost
+    FROM [Inventory].[WastageHeader] h
+    INNER JOIN [Inventory].[WastageDetails] d ON h.WastageID = d.WastageID
+    LEFT JOIN  [Settings].[Warehouses]      w ON h.WarehouseID = w.WarehouseID
+    LEFT JOIN  [Inventory].[Products]       p ON d.ProductID   = p.ProductID
+    LEFT JOIN  [Settings].[Units]           u ON p.UnitID      = u.UnitID
+    WHERE h.WastageDate >= @StartDateOnly AND (@EndDateOnly = '9999-12-31' OR h.WastageDate < @EndDateNext)
+      AND (@WarehouseID IS NULL OR h.WarehouseID = @WarehouseID)
+      AND (@ProductID   IS NULL OR d.ProductID   = @ProductID)
+    ORDER BY h.WastageDate DESC, h.WastageID;
+END
+GO
+
+IF OBJECT_ID(N'[Inventory].[sp_ProductCard_GetChartData]', N'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_ProductCard_GetChartData];
+GO
+CREATE PROCEDURE [Inventory].[sp_ProductCard_GetChartData]
+    @ProductID  INT,
+    @MonthsBack INT = 12
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @FromDate DATE = DATEADD(MONTH, -@MonthsBack, CAST(GETDATE() AS DATE));
+
+    WITH DailyTransactions AS (
+        SELECT
+            CAST(MovementDate AS DATE) AS MovementDate,
+            QtyIn AS InQty,
+            QtyOut AS OutQty
+        FROM [Inventory].[StockMovements]
+        WHERE ProductID = @ProductID
+          AND MovementDate >= @FromDate
+    )
+    SELECT
+        CASE WHEN @MonthsBack <= 1 THEN MovementDate ELSE EOMONTH(MovementDate) END AS MovementDate,
+        SUM(InQty) AS DailyInQty,
+        SUM(OutQty) AS DailyOutQty,
+        SUM(InQty - OutQty) AS NetDayMovement
+    FROM DailyTransactions
+    GROUP BY CASE WHEN @MonthsBack <= 1 THEN MovementDate ELSE EOMONTH(MovementDate) END
+    ORDER BY MovementDate ASC;
+END
+GO
+
+IF OBJECT_ID(N'[Sales].[sp_Report_TempOrderDeliveries]', N'P') IS NOT NULL
+    DROP PROCEDURE [Sales].[sp_Report_TempOrderDeliveries];
+GO
+CREATE PROCEDURE [Sales].[sp_Report_TempOrderDeliveries]
+    @StartDate      DATE,
+    @EndDate        DATE,
+    @DateFilterMode NVARCHAR(20) = N'DeliveryDate',
+    @WarehouseID    INT = 0,
+    @PartnerID      INT = 0,
+    @StatusFilter   INT = -1   -- -1 = الكل، 1 = تم التوصيل/مرحّل (IsPosted = 1)، 0 = قيد التجهيز/مسودة (IsPosted = 0)
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @StartDateOnly DATE = @StartDate;
+    DECLARE @EndDateOnly   DATE = @EndDate;
+    DECLARE @EndDateNext   DATE = CASE WHEN @EndDateOnly < '9999-12-31' THEN DATEADD(DAY, 1, @EndDateOnly) ELSE @EndDateOnly END;
+
+    DECLARE @Mode NVARCHAR(20) = CASE
+        WHEN LOWER(LTRIM(RTRIM(ISNULL(@DateFilterMode, N'')))) = N'orderdate' THEN N'OrderDate'
+        ELSE N'DeliveryDate'
+    END;
+
+    SELECT
+        t.TempOrderID,
+        h.InvID,
+        h.InvDate,
+        t.DeliveryDate,
+        ISNULL(NULLIF(LTRIM(RTRIM(t.DeliveryTime)), ''), N'-') AS DeliveryTime,
+        ISNULL(h.PartnerID, 0) AS PartnerID,
+        COALESCE(
+            NULLIF(LTRIM(RTRIM(t.CustomerName)), N''),
+            NULLIF(LTRIM(RTRIM(p.PartnerName)), N''),
+            N'عميل توصيل'
+        ) AS CustomerName,
+        ISNULL(p.PartnerName, N'-') AS PartnerName,
+        COALESCE(
+            NULLIF(LTRIM(RTRIM(t.Phone)), ''),
+            NULLIF(LTRIM(RTRIM(p.Phone)), ''),
+            N'-'
+        ) AS Phone,
+        ISNULL(NULLIF(LTRIM(RTRIM(t.Address)), N''), N'-') AS Address,
+        ISNULL(w.WarehouseName, N'المخزن الرئيسي') AS WarehouseName,
+        ISNULL(u.FullName, ISNULL(u.Username, N'-')) AS UserName,
+        ISNULL((SELECT COUNT(*) FROM [Sales].[InvoiceDetails] d WHERE d.InvID = h.InvID), 0) AS ItemsCount,
+        ISNULL(h.TotalAmount, 0) AS TotalAmount,
+        ISNULL(h.Discount, 0) AS Discount,
+        ISNULL(h.NetAmount, 0) AS NetAmount,
+        ISNULL(h.PaidAmount, 0) AS PaidAmount,
+        ISNULL(h.Remainder, 0) AS Remainder,
+        CAST(ISNULL(h.IsPosted, 0) AS BIT) AS IsPosted,
+        ISNULL(h.Notes, N'') AS Notes,
+        t.CreatedAt
+    FROM [Sales].[TempOrderInfo] t
+    INNER JOIN [Sales].[InvoiceHeader] h ON t.InvID = h.InvID
+    LEFT JOIN [Sales].[Partners] p ON h.PartnerID = p.PartnerID
+    LEFT JOIN [Settings].[Warehouses] w ON h.WarehouseID = w.WarehouseID
+    LEFT JOIN [Security].[Users] u ON h.UserID = u.UserID
+    WHERE ISNULL(h.InvType, N'Sales') NOT IN (N'Purchase', N'مشتريات')
+      AND (
+            (@Mode = N'DeliveryDate' AND t.DeliveryDate >= @StartDateOnly AND (@EndDateOnly = '9999-12-31' OR t.DeliveryDate < @EndDateNext))
+         OR (@Mode = N'OrderDate'    AND h.InvDate >= @StartDateOnly AND (@EndDateOnly = '9999-12-31' OR h.InvDate < @EndDateNext))
+      )
+      AND (@WarehouseID = 0 OR @WarehouseID IS NULL OR h.WarehouseID = @WarehouseID)
+      AND (@PartnerID   = 0 OR @PartnerID   IS NULL OR h.PartnerID   = @PartnerID)
+      AND (
+            @StatusFilter = -1
+         OR @StatusFilter IS NULL
+         OR (@StatusFilter = 1 AND ISNULL(h.IsPosted, 0) = 1)
+         OR (@StatusFilter = 0 AND ISNULL(h.IsPosted, 0) = 0)
+      )
+    ORDER BY
+        CASE WHEN @Mode = N'DeliveryDate' THEN CAST(ISNULL(t.DeliveryDate, h.InvDate) AS DATE) ELSE CAST(h.InvDate AS DATE) END DESC,
+        CASE WHEN NULLIF(LTRIM(RTRIM(t.DeliveryTime)), '') IS NULL THEN 1 ELSE 0 END,
+        t.DeliveryTime ASC,
+        h.InvID DESC;
+END
+GO
+
+IF OBJECT_ID(N'[Sales].[sp_TempOrder_GetDailyDeliveries]', N'P') IS NOT NULL
+    DROP PROCEDURE [Sales].[sp_TempOrder_GetDailyDeliveries];
+GO
+CREATE PROCEDURE [Sales].[sp_TempOrder_GetDailyDeliveries]
+    @DeliveryDate DATE
+	
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @DeliveryDateOnly DATE = @DeliveryDate;
+    DECLARE @DeliveryDateNext DATE = CASE WHEN @DeliveryDateOnly < '9999-12-31' THEN DATEADD(DAY, 1, @DeliveryDateOnly) ELSE @DeliveryDateOnly END;
+
+    SELECT 
+        t.InvID,
+        t.CustomerName,
+        t.Phone,
+        t.Address,
+        t.DeliveryDate,
+        t.DeliveryTime,
+        i.Notes,
+        i.NetAmount,
+        i.PaidAmount,
+        i.Remainder,
+        i.InvType
+    FROM [Sales].[TempOrderInfo] t
+    INNER JOIN [Sales].[InvoiceHeader] i ON t.InvID = i.InvID
+    WHERE t.DeliveryDate >= @DeliveryDateOnly AND (@DeliveryDateOnly = '9999-12-31' OR t.DeliveryDate < @DeliveryDateNext)
+    ORDER BY t.DeliveryTime ASC;
+END
+GO
+
+IF OBJECT_ID(N'[Sales].[sp_TempOrder_GetDailyDeliveriesReport]', N'P') IS NOT NULL
+    DROP PROCEDURE [Sales].[sp_TempOrder_GetDailyDeliveriesReport];
+GO
+CREATE PROCEDURE [Sales].[sp_TempOrder_GetDailyDeliveriesReport]
+    @DeliveryDate DATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @DeliveryDateOnly DATE = @DeliveryDate;
+    DECLARE @DeliveryDateNext DATE = CASE WHEN @DeliveryDateOnly < '9999-12-31' THEN DATEADD(DAY, 1, @DeliveryDateOnly) ELSE @DeliveryDateOnly END;
+
+    CREATE TABLE #DailyOrdersSnapshot (
+        InvID         INT            NOT NULL PRIMARY KEY,
+        CustomerName  NVARCHAR(150)  NULL,
+        Phone         VARCHAR(20)    NULL,
+        Address       NVARCHAR(255)  NULL,
+        DeliveryDate  DATE           NULL,
+        DeliveryTime  VARCHAR(50)    NULL,
+        Notes         NVARCHAR(255)  NULL,
+        TotalAmount   DECIMAL(18, 3) NOT NULL,
+        Discount      DECIMAL(18, 3) NOT NULL,
+        NetAmount     DECIMAL(18, 3) NOT NULL,
+        PaidAmount    DECIMAL(18, 3) NOT NULL,
+        Remainder     DECIMAL(18, 3) NOT NULL,
+        InvType       NVARCHAR(20)   NULL,
+        ShiftID       INT            NULL,
+        DeviceName    NVARCHAR(120)  NULL,
+        PartnerName   NVARCHAR(200)  NULL,
+        PaymentStatus NVARCHAR(20)   NOT NULL
+    );
+
+    INSERT INTO #DailyOrdersSnapshot (
+        InvID, CustomerName, Phone, Address, DeliveryDate, DeliveryTime,
+        Notes, TotalAmount, Discount, NetAmount, PaidAmount, Remainder,
+        InvType, ShiftID, DeviceName, PartnerName, PaymentStatus
+    )
+    SELECT
+        t.InvID,
+        t.CustomerName,
+        t.Phone,
+        t.Address,
+        t.DeliveryDate,
+        t.DeliveryTime,
+        i.Notes,
+        ISNULL(i.TotalAmount, 0),
+        ISNULL(i.Discount, 0),
+        ISNULL(i.NetAmount, 0),
+        ISNULL(i.PaidAmount, 0),
+        ISNULL(i.Remainder, 0),
+        i.InvType,
+        i.ShiftID,
+        i.DeviceName,
+        p.PartnerName,
+        CASE WHEN ISNULL(i.Remainder, 0) <= 0 THEN N'مسدد' ELSE N'آجل' END
+    FROM [Sales].[TempOrderInfo] t
+    INNER JOIN [Sales].[InvoiceHeader] i ON t.InvID = i.InvID
+    LEFT JOIN [Sales].[Partners] p ON i.PartnerID = p.PartnerID
+    WHERE t.DeliveryDate >= @DeliveryDateOnly AND (@DeliveryDateOnly = '9999-12-31' OR t.DeliveryDate < @DeliveryDateNext);
+
+    -- 1. بيانات الطلبات والتوصيل
+    SELECT
+        InvID, CustomerName, Phone, Address, DeliveryDate, DeliveryTime,
+        Notes, TotalAmount, Discount, NetAmount, PaidAmount, Remainder,
+        InvType, ShiftID, DeviceName, PartnerName, PaymentStatus
+    FROM #DailyOrdersSnapshot
+    ORDER BY
+        CASE WHEN NULLIF(LTRIM(RTRIM(DeliveryTime)), '') IS NULL THEN 1 ELSE 0 END,
+        DeliveryTime ASC,
+        InvID ASC;
+
+    -- 2. تفاصيل الأصناف لكل طلب
+    SELECT
+        d.InvID,
+        d.ProductID,
+        ISNULL(pr.Barcode, N'') AS Barcode,
+        ISNULL(pr.ProductName, N'') AS ProductName,
+        ISNULL(pr.ProductNameEn, N'') AS ProductNameEn,
+        ISNULL(un.UnitName, N'') AS UnitName,
+        ISNULL(d.Quantity, 0) AS Quantity,
+        ISNULL(d.UnitPrice, 0) AS UnitPrice,
+        ISNULL(d.TotalPrice, 0) AS TotalPrice
+    FROM #DailyOrdersSnapshot s
+    INNER JOIN [Sales].[InvoiceDetails] d ON s.InvID = d.InvID
+    LEFT JOIN [Inventory].[Products] pr ON d.ProductID = pr.ProductID
+    LEFT JOIN [Settings].[Units] un ON pr.UnitID = un.UnitID
+    ORDER BY d.InvID ASC, d.DetID ASC;
+
+    -- 3. الملخص المجمع للأصناف المطلوبة في هذا التاريخ
+    SELECT
+        d.ProductID,
+        ISNULL(pr.Barcode, N'') AS Barcode,
+        ISNULL(pr.ProductName, N'') AS ProductName,
+        ISNULL(pr.ProductNameEn, N'') AS ProductNameEn,
+        ISNULL(un.UnitName, N'') AS UnitName,
+        SUM(ISNULL(d.Quantity, 0)) AS TotalQuantity,
+        COUNT(DISTINCT d.InvID) AS OrdersCount,
+        SUM(ISNULL(d.TotalPrice, 0)) AS TotalAmount
+    FROM #DailyOrdersSnapshot s
+    INNER JOIN [Sales].[InvoiceDetails] d ON s.InvID = d.InvID
+    LEFT JOIN [Inventory].[Products] pr ON d.ProductID = pr.ProductID
+    LEFT JOIN [Settings].[Units] un ON pr.UnitID = un.UnitID
+    GROUP BY
+        d.ProductID,
+        ISNULL(pr.Barcode, N''),
+        ISNULL(pr.ProductName, N''),
+        ISNULL(pr.ProductNameEn, N''),
+        ISNULL(un.UnitName, N'')
+    ORDER BY
+        TotalQuantity DESC,
+        ProductName ASC;
+
+    DROP TABLE #DailyOrdersSnapshot;
+END
+GO
+
+IF OBJECT_ID(N'[Sales].[sp_Invoice_GetDashboardStats]', N'P') IS NOT NULL
+    DROP PROCEDURE [Sales].[sp_Invoice_GetDashboardStats];
+GO
+CREATE PROCEDURE [Sales].[sp_Invoice_GetDashboardStats]
+    @DateFrom DATE = NULL,
+    @DateTo   DATE = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @DateToNext DATE = CASE WHEN @DateTo IS NOT NULL AND @DateTo < '9999-12-31' THEN DATEADD(DAY, 1, @DateTo) ELSE @DateTo END;
+    SELECT
+        COUNT(CASE WHEN InvType = 'Sales'    THEN 1 END)            AS TotalSalesCount,
+        ISNULL(SUM(CASE WHEN InvType = 'Sales'    THEN NetAmount END), 0) AS TotalSalesAmount,
+        ISNULL(SUM(CASE WHEN InvType = 'Sales'    THEN Remainder END), 0) AS SalesRemainder,
+        COUNT(CASE WHEN InvType = 'Purchase' THEN 1 END)            AS TotalPurchaseCount,
+        ISNULL(SUM(CASE WHEN InvType = 'Purchase' THEN NetAmount END), 0) AS TotalPurchaseAmount,
+        ISNULL(SUM(CASE WHEN InvType = 'Purchase' THEN Remainder END), 0) AS PurchaseRemainder,
+        COUNT(*) AS TotalInvoices
+    FROM [Sales].[InvoiceHeader]
+    WHERE IsPosted = 1
+      AND (@DateFrom IS NULL OR InvDate >= @DateFrom)
+      AND (@DateTo   IS NULL OR @DateTo = '9999-12-31' OR InvDate < @DateToNext);
+END
+GO
+
+IF OBJECT_ID(N'[Sales].[sp_SalesQuote_GetActivePartners]', N'P') IS NOT NULL
+    DROP PROCEDURE [Sales].[sp_SalesQuote_GetActivePartners];
+GO
+CREATE PROCEDURE [Sales].[sp_SalesQuote_GetActivePartners]
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @Today DATE = CAST(GETDATE() AS DATE);
+    SELECT DISTINCT p.PartnerID, p.PartnerName, p.Phone, p.Address, p.CurrentBalance
+    FROM [Sales].[Partners] p
+    INNER JOIN [Sales].[Quotations] h ON p.PartnerID = h.PartnerID
+    WHERE h.IsActive = 1 AND (h.ExpiryDate IS NULL OR h.ExpiryDate >= @Today)
+    ORDER BY p.PartnerName;
+END
+GO
+
+IF OBJECT_ID(N'[Purchases].[sp_PurchaseQuote_GetActivePartners]', N'P') IS NOT NULL
+    DROP PROCEDURE [Purchases].[sp_PurchaseQuote_GetActivePartners];
+GO
+CREATE PROCEDURE [Purchases].[sp_PurchaseQuote_GetActivePartners]
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @Today DATE = CAST(GETDATE() AS DATE);
+    SELECT DISTINCT p.PartnerID, p.PartnerName, p.Phone, p.Address, p.CurrentBalance
+    FROM [Sales].[Partners] p
+    INNER JOIN [Purchases].[PurchaseQuoteHeader] h ON p.PartnerID = h.PartnerID
+    WHERE h.ExpiryDate IS NULL OR h.ExpiryDate >= @Today
+    ORDER BY p.PartnerName;
+END
+GO
+
+IF OBJECT_ID(N'[Inventory].[sp_Maintenance_GetNegativeStockWithRecipes]', N'P') IS NOT NULL
+    DROP PROCEDURE [Inventory].[sp_Maintenance_GetNegativeStockWithRecipes];
+GO
+CREATE PROCEDURE [Inventory].[sp_Maintenance_GetNegativeStockWithRecipes]
+    @WarehouseID     INT = 0,
+    @IncludeAllTypes BIT = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @From30Days DATE = DATEADD(DAY, -30, CAST(GETDATE() AS DATE));
+
+    SELECT
+        ps.StockID,
+        ps.ProductID,
+        p.ProductName,
+        ISNULL(p.Barcode, N'') AS Barcode,
+        ISNULL(p.ProductType, 1) AS ProductType,
+        CASE ISNULL(p.ProductType, 1)
+            WHEN 0 THEN N'مادة خام'
+            WHEN 1 THEN N'صنف عادي'
+            WHEN 2 THEN N'منتج مصنع'
+            WHEN 3 THEN N'منتج وسيط'
+            ELSE N'أخرى'
+        END AS ProductTypeName,
+        ISNULL(c.CatName, N'بدون تصنيف') AS CategoryName,
+        ISNULL(u.UnitName, N'') AS UnitName,
+        ps.WarehouseID,
+        ISNULL(w.WarehouseName, N'-') AS WarehouseName,
+        CAST(ISNULL(ps.CurrentQty, 0) AS DECIMAL(18, 3)) AS CurrentQty,
+        CAST(ISNULL(ps.AvgCostPrice, 0) AS DECIMAL(18, 3)) AS AvgCostPrice,
+        CAST(ISNULL(p.PurchasePrice, 0) AS DECIMAL(18, 3)) AS PurchasePrice,
+        CAST(ISNULL(ABS(ps.CurrentQty) * COALESCE(NULLIF(ps.AvgCostPrice, 0), p.PurchasePrice, 0), 0) AS DECIMAL(18, 3)) AS EstimatedShortageValue,
+        ISNULL((
+            SELECT COUNT(DISTINCT rd.RecipeID)
+            FROM [Inventory].[RecipeDetails] rd
+            WHERE rd.IngredientProductID = ps.ProductID
+        ), 0) AS UsedInRecipesCount,
+        ISNULL(STUFF((
+            SELECT N'، ' + ISNULL(rp.ProductName, N'')
+            FROM [Inventory].[RecipeDetails] rd
+            INNER JOIN [Inventory].[Recipes] r ON r.RecipeID = rd.RecipeID
+            INNER JOIN [Inventory].[Products] rp ON rp.ProductID = r.ProductID
+            WHERE rd.IngredientProductID = ps.ProductID
+            ORDER BY rp.ProductName
+            FOR XML PATH(''), TYPE
+        ).value('.', 'NVARCHAR(MAX)'), 1, 2, N''), N'غير مستخدم في وصفة') AS AffectedRecipeNames,
+        (
+            SELECT MAX(sm.MovementDate)
+            FROM [Inventory].[StockMovements] sm
+            WHERE sm.ProductID = ps.ProductID AND sm.WarehouseID = ps.WarehouseID AND sm.QtyOut > 0
+        ) AS LastPullDate,
+        ISNULL((
+            SELECT TOP 1 sm.SourceType
+            FROM [Inventory].[StockMovements] sm
+            WHERE sm.ProductID = ps.ProductID AND sm.WarehouseID = ps.WarehouseID AND sm.QtyOut > 0
+            ORDER BY sm.MovementDate DESC, sm.MovementID DESC
+        ), N'') AS LastPullSource,
+        CAST(ISNULL((
+            SELECT SUM(sm.QtyOut)
+            FROM [Inventory].[StockMovements] sm
+            WHERE sm.ProductID = ps.ProductID
+              AND sm.WarehouseID = ps.WarehouseID
+              AND sm.QtyOut > 0
+              AND sm.MovementDate >= @From30Days
+        ), 0) AS DECIMAL(18, 3)) AS Last30DaysPullQty
+    FROM [Inventory].[ProductStock] ps
+    INNER JOIN [Inventory].[Products] p ON p.ProductID = ps.ProductID
+    LEFT JOIN [Settings].[Warehouses] w ON w.WarehouseID = ps.WarehouseID
+    LEFT JOIN [Settings].[Categories] c ON c.CatID = p.CategoryID
+    LEFT JOIN [Settings].[Units] u ON u.UnitID = p.UnitID
+    WHERE ps.CurrentQty < 0
+      AND ISNULL(p.IsActive, 1) = 1
+      AND (@WarehouseID <= 0 OR ps.WarehouseID = @WarehouseID)
+      AND (@IncludeAllTypes = 1 OR ISNULL(p.ProductType, 1) IN (0, 1))
+    ORDER BY ps.CurrentQty ASC, p.ProductName ASC;
+END
+GO

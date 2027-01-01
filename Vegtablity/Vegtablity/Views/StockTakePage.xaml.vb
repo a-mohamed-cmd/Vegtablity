@@ -205,7 +205,7 @@ Namespace Views
             Dim detail = TryCast(rowCtrl.DataContext, StockTakeDetails)
             If detail IsNot Nothing AndAlso _viewModel IsNot Nothing AndAlso _viewModel.CurrentStockTake IsNot Nothing Then
                 _viewModel.CurrentStockTake.Details.Remove(detail)
-                _viewModel.CurrentStockTake.TotalDifferenceValue = _viewModel.CurrentStockTake.Details.Sum(Function(d) d.DifferenceValue)
+                _viewModel.CurrentStockTake.RecalculateTotals()
                 _viewModel.SyncUsedProductsDimState()
                 _viewModel.NotifyDetailsCountStats()
             End If
@@ -213,7 +213,7 @@ Namespace Views
 
         Private Sub StockTakeItemRow_AmountChanged(sender As Object, e As EventArgs)
             If _viewModel IsNot Nothing AndAlso _viewModel.CurrentStockTake IsNot Nothing Then
-                _viewModel.CurrentStockTake.TotalDifferenceValue = _viewModel.CurrentStockTake.Details.Sum(Function(d) d.DifferenceValue)
+                _viewModel.CurrentStockTake.RecalculateTotals()
                 _viewModel.NotifyDetailsCountStats()
             End If
         End Sub

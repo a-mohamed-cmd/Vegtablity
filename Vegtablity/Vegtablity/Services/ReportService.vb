@@ -22,8 +22,8 @@ Namespace Services
                         Return conn.Query(Of ReportProductProfit)(
                             StoredProcedures.SP_REPORT_PRODUCTPROFITS,
                             New With {
-                                .StartDate = startDate,
-                                .EndDate = endDate,
+                                .StartDate = startDate.Date,
+                                .EndDate = endDate.Date,
                                 .OrderBy = orderBy,
                                 .WarehouseID = warehouseId,
                                 .GroupByWarehouse = groupByWarehouse
@@ -33,7 +33,7 @@ Namespace Services
                     Catch sqlEx As System.Data.SqlClient.SqlException When sqlEx.Number = 8145
                         Return conn.Query(Of ReportProductProfit)(
                             StoredProcedures.SP_REPORT_PRODUCTPROFITS,
-                            New With {.StartDate = startDate, .EndDate = endDate, .OrderBy = orderBy},
+                            New With {.StartDate = startDate.Date, .EndDate = endDate.Date, .OrderBy = orderBy},
                             commandType:=CommandType.StoredProcedure
                         ).AsList()
                     End Try
@@ -50,13 +50,13 @@ Namespace Services
                     Try
                         Return conn.Query(Of ReportInvoiceProfit)(
                             StoredProcedures.SP_REPORT_INVOICEPROFITS,
-                            New With {.StartDate = startDate, .EndDate = endDate, .WarehouseID = warehouseId},
+                            New With {.StartDate = startDate.Date, .EndDate = endDate.Date, .WarehouseID = warehouseId},
                             commandType:=CommandType.StoredProcedure
                         ).AsList()
                     Catch exSql As Global.System.Data.SqlClient.SqlException When exSql.Number = 8145
                         Dim rows = conn.Query(Of ReportInvoiceProfit)(
                             StoredProcedures.SP_REPORT_INVOICEPROFITS,
-                            New With {.StartDate = startDate, .EndDate = endDate},
+                            New With {.StartDate = startDate.Date, .EndDate = endDate.Date},
                             commandType:=CommandType.StoredProcedure
                         ).AsList()
                         If warehouseId > 0 Then
@@ -76,7 +76,7 @@ Namespace Services
                 Using conn As IDbConnection = _dbHelper.GetConnection()
                     Return conn.Query(Of ReportSalesSummary)(
                         StoredProcedures.SP_REPORT_SALESSUMMARYBYPERIOD,
-                        New With {.StartDate = startDate, .EndDate = endDate, .PeriodType = periodType},
+                        New With {.StartDate = startDate.Date, .EndDate = endDate.Date, .PeriodType = periodType},
                         commandType:=CommandType.StoredProcedure
                     ).AsList()
                 End Using
@@ -91,7 +91,7 @@ Namespace Services
                 Using conn As IDbConnection = _dbHelper.GetConnection()
                     Return conn.Query(Of ReportTopCustomer)(
                         StoredProcedures.SP_REPORT_TOPCUSTOMERS,
-                        New With {.StartDate = startDate, .EndDate = endDate},
+                        New With {.StartDate = startDate.Date, .EndDate = endDate.Date},
                         commandType:=CommandType.StoredProcedure
                     ).AsList()
                 End Using
@@ -201,7 +201,7 @@ Namespace Services
                 Using conn As IDbConnection = _dbHelper.GetConnection()
                     Return conn.Query(Of ReportCustomerSalesSummary)(
                         StoredProcedures.SP_REPORT_CUSTOMERSALESSUMMARY,
-                        New With {.StartDate = startDate, .EndDate = endDate},
+                        New With {.StartDate = startDate.Date, .EndDate = endDate.Date},
                         commandType:=CommandType.StoredProcedure
                     ).AsList()
                 End Using
@@ -216,7 +216,7 @@ Namespace Services
                 Using conn As IDbConnection = _dbHelper.GetConnection()
                     Return conn.Query(Of ReportCustomerInvoiceDetail)(
                         StoredProcedures.SP_REPORT_CUSTOMERINVOICESDETAIL,
-                        New With {.PartnerID = partnerID, .StartDate = startDate, .EndDate = endDate},
+                        New With {.PartnerID = partnerID, .StartDate = startDate.Date, .EndDate = endDate.Date},
                         commandType:=CommandType.StoredProcedure
                     ).AsList()
                 End Using
@@ -231,7 +231,7 @@ Namespace Services
                 Using conn As IDbConnection = _dbHelper.GetConnection()
                     Return conn.Query(Of ReportCustomerProductSale)(
                         StoredProcedures.SP_REPORT_CUSTOMERPRODUCTSALES,
-                        New With {.PartnerID = partnerID, .StartDate = startDate, .EndDate = endDate},
+                        New With {.PartnerID = partnerID, .StartDate = startDate.Date, .EndDate = endDate.Date},
                         commandType:=CommandType.StoredProcedure
                     ).AsList()
                 End Using
