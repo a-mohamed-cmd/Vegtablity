@@ -51,6 +51,11 @@
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
                 <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="BtnGoBack" Content="← رجوع" Click="BtnGoBack_Click"
+                            Visibility="Collapsed"
+                            Style="{StaticResource ModernButtonStyle}" Height="32" Padding="10,0" FontSize="12.5" FontWeight="Bold"
+                            Background="#F1F5F9" Foreground="#475569" BorderBrush="#CBD5E1" BorderThickness="1" Margin="0,0,10,0"
+                            ToolTip="الرجوع للصفحة السابقة"/>
                     <Button Content="{Binding ToggleIconText}" Command="{Binding ToggleListCommand}" Click="ToggleButton_Click"
                             Style="{StaticResource ModernButtonStyle}" Width="36" Height="32" FontSize="14" FontWeight="Bold"
                             Background="#f3e5f5" Foreground="#8e44ad" BorderBrush="#e1bee7" BorderThickness="1" Margin="0,0,10,0"

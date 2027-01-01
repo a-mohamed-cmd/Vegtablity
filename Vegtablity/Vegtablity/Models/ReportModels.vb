@@ -426,10 +426,22 @@ Namespace Models
         Private _creditAmount As Decimal
         Private _balance As Decimal
 
+        Public Property EntryID As Integer
         Public Property EntryNo As Integer
         Public Property EntryDate As DateTime
         Public Property ReferenceType As String
+        Public Property ReferenceID As Integer?
         Public Property Description As String
+
+        ''' <summary>تشير إلى ما إذا كانت الحركة ناتجة عن قيد يومية يدوي أو قيد إقفال مسجل في JournalHeader</summary>
+        Public ReadOnly Property IsManualJournal As Boolean
+            Get
+                If Not ReferenceID.HasValue OrElse ReferenceID.Value <= 0 Then Return False
+                Dim refType = If(ReferenceType, String.Empty).Trim()
+                Return String.Equals(refType, "Manual", StringComparison.OrdinalIgnoreCase) OrElse
+                       String.Equals(refType, "YearEndClose", StringComparison.OrdinalIgnoreCase)
+            End Get
+        End Property
 
         Public Property DebitAmount As Decimal
             Get
@@ -508,18 +520,68 @@ Namespace Models
         Public Property EndDate As DateTime
         Public Property Items As New List(Of FinancialReportItem)
         Public Property TotalBalance As Decimal
+        Public Property TotalAssets As Decimal
+        Public Property TotalLiabilities As Decimal
+        Public Property TotalEquity As Decimal
+        Public Property TotalLiabilitiesAndEquity As Decimal
+        Public Property NetPeriodProfitLoss As Decimal
+        Public Property BalanceDifference As Decimal
     End Class
 
     Public Class FinancialReportItem
+        Public Property AccountID As Integer
         Public Property AccountCode As String
         Public Property AccountName As String
         Public Property Balance As Decimal
         Public Property AccountType As String
+        Public Property IsTransactional As Boolean
+        Public Property IsCurrentPeriodPL As Boolean
         Public Property PercentageOfSales As Decimal = 0
-        
+        Public Property PercentageOfAssets As Decimal = 0
+
         Public ReadOnly Property PercentageOfSalesText As String
             Get
                 Return PercentageOfSales.ToString("F1") & " %"
+            End Get
+        End Property
+
+        Public ReadOnly Property PercentageOfAssetsText As String
+            Get
+                Return PercentageOfAssets.ToString("F1") & " %"
+            End Get
+        End Property
+
+        Public ReadOnly Property AccountCodeAndName As String
+            Get
+                If String.IsNullOrWhiteSpace(AccountCode) Then Return If(AccountName, String.Empty)
+                Return $"{AccountCode} - {AccountName}"
+            End Get
+        End Property
+
+        Public ReadOnly Property IsCurrentPeriodProfit As Boolean
+            Get
+                Return IsCurrentPeriodPL AndAlso Balance >= 0D
+            End Get
+        End Property
+
+        Public ReadOnly Property IsCurrentPeriodLoss As Boolean
+            Get
+                Return IsCurrentPeriodPL AndAlso Balance < 0D
+            End Get
+        End Property
+
+        Public ReadOnly Property ProfitLossBadgeText As String
+            Get
+                If Not IsCurrentPeriodPL Then Return String.Empty
+                Return If(Balance >= 0D, "ربح الفترة", "خسارة الفترة")
+            End Get
+        End Property
+
+        Public ReadOnly Property DrilldownHint As String
+            Get
+                If IsCurrentPeriodPL Then Return "فتح تقرير الأرباح والخسائر لمراجعة تفاصيل الربح والخسارة"
+                If IsTransactional Then Return "فتح كشف حساب هذا البند التفصيلي"
+                Return "عرض الحسابات التفصيلية التابعة لهذا البند"
             End Get
         End Property
     End Class

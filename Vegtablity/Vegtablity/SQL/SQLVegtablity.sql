@@ -53074,3 +53074,297 @@ BEGIN
     END CATCH
 END
 GO
+
+
+-- ============================================================================
+-- SECTION 106: تطوير قائمة المركز المالي (صافي ربح/خسارة الفترة المفتوحة + المستوى التفصيلي + الفلترة + الفهرسة)
+-- ============================================================================
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_ChartOfAccounts_TypeLevel' AND object_id = OBJECT_ID('[Accounting].[ChartOfAccounts]'))
+BEGIN
+    CREATE NONCLUSTERED INDEX [IX_ChartOfAccounts_TypeLevel]
+    ON [Accounting].[ChartOfAccounts] ([AccountType], [AccountLevel])
+    INCLUDE ([AccountCode], [AccountName], [ParentAccountID], [IsTransactional]);
+END
+GO
+
+IF OBJECT_ID('[Accounting].[sp_Report_BalanceSheet]', 'P') IS NOT NULL
+    DROP PROCEDURE [Accounting].[sp_Report_BalanceSheet];
+GO
+
+CREATE PROCEDURE [Accounting].[sp_Report_BalanceSheet]
+    @AsOfDate               DATETIME,
+    @ReportLevel            INT = 0, -- 0: Main, 1: Sub, 2: Group, 3: Detailed Transactional
+    @HideZeroBalances       BIT = 0,
+    @IncludeCurrentPeriodPL BIT = 1
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @AsOfDateOnly DATE = CAST(@AsOfDate AS DATE);
+
+    IF OBJECT_ID('tempdb..#BalanceSheetRows') IS NOT NULL
+        DROP TABLE #BalanceSheetRows;
+
+    CREATE TABLE #BalanceSheetRows (
+        AccountID         INT            NOT NULL,
+        AccountCode       NVARCHAR(50)   NULL,
+        AccountName       NVARCHAR(200)  NOT NULL,
+        AccountType       NVARCHAR(50)   NOT NULL,
+        Balance           DECIMAL(18, 3) NOT NULL,
+        IsTransactional   BIT            NOT NULL,
+        IsCurrentPeriodPL BIT            NOT NULL
+    );
+
+    -- 1. تجميع أرصدة الحسابات الفعلية حتى تاريخ التقرير (شامل كامل اليوم)
+    IF @ReportLevel >= 3
+    BEGIN
+        INSERT INTO #BalanceSheetRows (AccountID, AccountCode, AccountName, AccountType, Balance, IsTransactional, IsCurrentPeriodPL)
+        SELECT
+            A.AccountID,
+            A.AccountCode,
+            A.AccountName,
+            Norm.NormType AS AccountType,
+            ISNULL(SUM(
+                CASE
+                    WHEN Norm.NormType = 'Assets' THEN ISNULL(JE.DebitAmount, 0) - ISNULL(JE.CreditAmount, 0)
+                    ELSE ISNULL(JE.CreditAmount, 0) - ISNULL(JE.DebitAmount, 0)
+                END
+            ), 0) AS Balance,
+            CAST(ISNULL(A.IsTransactional, 1) AS BIT) AS IsTransactional,
+            CAST(0 AS BIT) AS IsCurrentPeriodPL
+        FROM [Accounting].[ChartOfAccounts] A
+        CROSS APPLY (
+            SELECT CASE
+                WHEN A.AccountType IN ('Assets', N'أصول', N'الأصول', N'الموجودات') OR A.AccountCode LIKE '1%' THEN 'Assets'
+                WHEN A.AccountType IN ('Liabilities', N'التزامات', N'الالتزامات', N'الخصوم', N'المطلوبات') OR A.AccountCode LIKE '2%' THEN 'Liabilities'
+                WHEN A.AccountType IN ('Equity', N'حقوق الملكية', N'رأس المال') OR A.AccountCode LIKE '3%' THEN 'Equity'
+                ELSE NULL
+            END AS NormType
+        ) Norm
+        LEFT JOIN [Accounting].[JournalEntries] JE
+            ON JE.AccountID = A.AccountID
+           AND CAST(JE.EntryDate AS DATE) <= @AsOfDateOnly
+        WHERE Norm.NormType IS NOT NULL
+          AND (
+                ISNULL(A.IsTransactional, 0) = 1
+                OR NOT EXISTS (SELECT 1 FROM [Accounting].[ChartOfAccounts] ch WHERE ch.ParentAccountID = A.AccountID)
+                OR JE.AccountID IS NOT NULL
+          )
+        GROUP BY A.AccountID, A.AccountCode, A.AccountName, Norm.NormType, A.IsTransactional;
+    END
+    ELSE
+    BEGIN
+        ;WITH RawTotals AS (
+            SELECT
+                A.AccountID,
+                Norm.NormType,
+                SUM(
+                    CASE
+                        WHEN Norm.NormType = 'Assets' THEN ISNULL(JE.DebitAmount, 0) - ISNULL(JE.CreditAmount, 0)
+                        ELSE ISNULL(JE.CreditAmount, 0) - ISNULL(JE.DebitAmount, 0)
+                    END
+                ) AS CurrentBalance
+            FROM [Accounting].[JournalEntries] JE
+            INNER JOIN [Accounting].[ChartOfAccounts] A ON JE.AccountID = A.AccountID
+            CROSS APPLY (
+                SELECT CASE
+                    WHEN A.AccountType IN ('Assets', N'أصول', N'الأصول', N'الموجودات') OR A.AccountCode LIKE '1%' THEN 'Assets'
+                    WHEN A.AccountType IN ('Liabilities', N'التزامات', N'الالتزامات', N'الخصوم', N'المطلوبات') OR A.AccountCode LIKE '2%' THEN 'Liabilities'
+                    WHEN A.AccountType IN ('Equity', N'حقوق الملكية', N'رأس المال') OR A.AccountCode LIKE '3%' THEN 'Equity'
+                    ELSE NULL
+                END AS NormType
+            ) Norm
+            WHERE Norm.NormType IS NOT NULL
+              AND CAST(JE.EntryDate AS DATE) <= @AsOfDateOnly
+            GROUP BY A.AccountID, Norm.NormType
+        ),
+        Hierarchy AS (
+            SELECT
+                A.AccountID,
+                A.ParentAccountID,
+                A.AccountCode,
+                A.AccountName,
+                A.AccountLevel,
+                A.IsTransactional,
+                Norm.NormType,
+                A.AccountID AS RootParentID
+            FROM [Accounting].[ChartOfAccounts] A
+            CROSS APPLY (
+                SELECT CASE
+                    WHEN A.AccountType IN ('Assets', N'أصول', N'الأصول', N'الموجودات') OR A.AccountCode LIKE '1%' THEN 'Assets'
+                    WHEN A.AccountType IN ('Liabilities', N'التزامات', N'الالتزامات', N'الخصوم', N'المطلوبات') OR A.AccountCode LIKE '2%' THEN 'Liabilities'
+                    WHEN A.AccountType IN ('Equity', N'حقوق الملكية', N'رأس المال') OR A.AccountCode LIKE '3%' THEN 'Equity'
+                    ELSE NULL
+                END AS NormType
+            ) Norm
+            WHERE Norm.NormType IS NOT NULL
+              AND (
+                    A.AccountLevel = @ReportLevel
+                    OR (@ReportLevel = 0 AND A.ParentAccountID IS NULL)
+                    OR (A.AccountLevel < @ReportLevel AND ISNULL(A.IsTransactional, 0) = 1)
+              )
+
+            UNION ALL
+
+            SELECT
+                c.AccountID,
+                c.ParentAccountID,
+                c.AccountCode,
+                c.AccountName,
+                c.AccountLevel,
+                c.IsTransactional,
+                h.NormType,
+                h.RootParentID
+            FROM [Accounting].[ChartOfAccounts] c
+            INNER JOIN Hierarchy h ON c.ParentAccountID = h.AccountID
+        ),
+        AggregatedData AS (
+            SELECT
+                h.RootParentID AS AccountID,
+                p.AccountCode,
+                p.AccountName,
+                h.NormType AS AccountType,
+                SUM(ISNULL(r.CurrentBalance, 0)) AS Balance,
+                CAST(ISNULL(p.IsTransactional, 0) AS BIT) AS IsTransactional
+            FROM Hierarchy h
+            LEFT JOIN RawTotals r ON h.AccountID = r.AccountID
+            INNER JOIN [Accounting].[ChartOfAccounts] p ON h.RootParentID = p.AccountID
+            WHERE ISNULL(h.IsTransactional, 0) = 1
+               OR NOT EXISTS (SELECT 1 FROM [Accounting].[ChartOfAccounts] ch WHERE ch.ParentAccountID = h.AccountID)
+               OR r.CurrentBalance IS NOT NULL
+            GROUP BY h.RootParentID, p.AccountCode, p.AccountName, h.NormType, p.IsTransactional
+
+            UNION ALL
+
+            -- ضمان الأمان المحاسبي: أي حساب عليه قيود وسقط تسلسله الهرمي
+            SELECT
+                a.AccountID,
+                a.AccountCode,
+                a.AccountName,
+                r.NormType AS AccountType,
+                r.CurrentBalance AS Balance,
+                CAST(ISNULL(a.IsTransactional, 1) AS BIT) AS IsTransactional
+            FROM RawTotals r
+            INNER JOIN [Accounting].[ChartOfAccounts] a ON r.AccountID = a.AccountID
+            WHERE r.AccountID NOT IN (SELECT AccountID FROM Hierarchy)
+        )
+        INSERT INTO #BalanceSheetRows (AccountID, AccountCode, AccountName, AccountType, Balance, IsTransactional, IsCurrentPeriodPL)
+        SELECT
+            AccountID,
+            AccountCode,
+            AccountName,
+            AccountType,
+            SUM(Balance) AS Balance,
+            CAST(MAX(CAST(IsTransactional AS INT)) AS BIT) AS IsTransactional,
+            CAST(0 AS BIT) AS IsCurrentPeriodPL
+        FROM AggregatedData
+        GROUP BY AccountID, AccountCode, AccountName, AccountType;
+    END
+
+    -- 2. احتساب صافي الربح / (الخسارة) للفترة المفتوحة (غير المقفلة) وإدراجه تحت حقوق الملكية
+    IF @IncludeCurrentPeriodPL = 1
+    BEGIN
+        DECLARE @TotalRevenues DECIMAL(18, 3) = 0;
+        DECLARE @TotalExpenses DECIMAL(18, 3) = 0;
+
+        SELECT
+            @TotalRevenues = ISNULL(SUM(
+                CASE
+                    WHEN A.AccountType IN ('Revenue', N'إيرادات', N'الايرادات') OR A.AccountCode LIKE '4%'
+                    THEN ISNULL(JE.CreditAmount, 0) - ISNULL(JE.DebitAmount, 0)
+                    ELSE 0
+                END
+            ), 0),
+            @TotalExpenses = ISNULL(SUM(
+                CASE
+                    WHEN A.AccountType IN ('Expenses', 'COGS', N'مصروفات', N'المصروفات', N'تكلفة المبيعات')
+                      OR A.AccountCode LIKE '5%' OR A.AccountCode LIKE '6%'
+                    THEN ISNULL(JE.DebitAmount, 0) - ISNULL(JE.CreditAmount, 0)
+                    ELSE 0
+                END
+            ), 0)
+        FROM [Accounting].[JournalEntries] JE
+        INNER JOIN [Accounting].[ChartOfAccounts] A ON JE.AccountID = A.AccountID
+        WHERE CAST(JE.EntryDate AS DATE) <= @AsOfDateOnly
+          AND (
+                A.AccountType IN ('Revenue', 'Expenses', 'COGS', N'إيرادات', N'الايرادات', N'مصروفات', N'المصروفات', N'تكلفة المبيعات')
+                OR A.AccountCode LIKE '4%'
+                OR A.AccountCode LIKE '5%'
+                OR A.AccountCode LIKE '6%'
+          );
+
+        DECLARE @NetPeriodIncome DECIMAL(18, 3) = ROUND(@TotalRevenues - @TotalExpenses, 3);
+
+        IF @NetPeriodIncome <> 0 OR @HideZeroBalances = 0
+        BEGIN
+            INSERT INTO #BalanceSheetRows (AccountID, AccountCode, AccountName, AccountType, Balance, IsTransactional, IsCurrentPeriodPL)
+            VALUES (
+                0,
+                '3999',
+                CASE
+                    WHEN @NetPeriodIncome >= 0 THEN N'صافي ربح الفترة المفتوحة (غير مقفل)'
+                    ELSE N'صافي خسارة الفترة المفتوحة (غير مقفل)'
+                END,
+                'Equity',
+                @NetPeriodIncome,
+                0,
+                1
+            );
+        END
+    END
+
+    -- 3. إرجاع النتائج المصفاة ومرتبة حسب التصنيف والكود
+    SELECT
+        AccountID,
+        AccountCode,
+        AccountName,
+        AccountType,
+        Balance,
+        IsTransactional,
+        IsCurrentPeriodPL
+    FROM #BalanceSheetRows
+    WHERE (@HideZeroBalances = 0 OR Balance <> 0)
+    ORDER BY
+        CASE AccountType
+            WHEN 'Assets' THEN 1
+            WHEN 'Liabilities' THEN 2
+            WHEN 'Equity' THEN 3
+            ELSE 4
+        END,
+        IsCurrentPeriodPL,
+        AccountCode;
+
+    DROP TABLE #BalanceSheetRows;
+END
+GO
+
+
+-- ============================================================================
+-- SECTION 107: جلب رأس قيد يومية محدد عبر المعرّف (للفتح المباشر من كشف الحساب)
+-- ============================================================================
+IF OBJECT_ID('[Accounting].[sp_JournalEntry_GetByID]', 'P') IS NOT NULL
+    DROP PROCEDURE [Accounting].[sp_JournalEntry_GetByID];
+GO
+
+CREATE PROCEDURE [Accounting].[sp_JournalEntry_GetByID]
+    @JID INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT
+        JH.JID,
+        JH.JournalNo,
+        JH.JDate,
+        JH.Description,
+        JH.UserID,
+        JH.TotalAmount,
+        JH.IsPosted,
+        JH.ReferenceType,
+        JH.ReferenceID,
+        U.FullName AS UserName
+    FROM [Accounting].[JournalHeader] JH
+    LEFT JOIN [Security].[Users] U ON JH.UserID = U.UserID
+    WHERE JH.JID = @JID;
+END
+GO

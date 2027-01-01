@@ -1,55 +1,68 @@
-﻿Imports System.Windows.Controls
+Imports System
+Imports System.Windows
+Imports System.Windows.Controls
+Imports System.Windows.Input
+Imports System.Windows.Threading
+Imports Vegtablity.Models
 Imports Vegtablity.ViewModels
 
 Namespace Views
-    Public Class BalanceSheetPage
+    Partial Public Class BalanceSheetPage
+        Inherits UserControl
+
+        Private ReadOnly _syncHandler As EventHandler = Sub(s, ev) SyncLevelDropdownText()
+
         Public Sub New()
             InitializeComponent()
         End Sub
 
-        ' ══════════════════════════════════════════════════
-        '  Date TextBox Handlers
-        ' ══════════════════════════════════════════════════
-        Private Sub Date_LostFocus(sender As Object, e As System.Windows.RoutedEventArgs)
-            Dim tb = TryCast(sender, TextBox)
-            If tb Is Nothing Then Return
+        Private Sub BalanceSheetPage_DataContextChanged(sender As Object, e As DependencyPropertyChangedEventArgs) Handles Me.DataContextChanged
+            Dim oldVm = TryCast(e.OldValue, BalanceSheetViewModel)
+            If oldVm IsNot Nothing Then RemoveHandler oldVm.SyncDropdownsRequested, _syncHandler
 
-            Dim raw = tb.Text.Trim().Replace("-", "/").Replace(".", "/")
-            If raw.Length = 8 AndAlso Not raw.Contains("/") Then
-                raw = raw.Substring(0, 2) & "/" & raw.Substring(2, 2) & "/" & raw.Substring(4, 4)
+            Dim newVm = TryCast(e.NewValue, BalanceSheetViewModel)
+            If newVm IsNot Nothing Then AddHandler newVm.SyncDropdownsRequested, _syncHandler
+        End Sub
+
+        Private Sub BalanceSheetPage_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
+            Dim vm = TryCast(Me.DataContext, BalanceSheetViewModel)
+            If vm IsNot Nothing Then
+                RemoveHandler vm.SyncDropdownsRequested, _syncHandler
+                AddHandler vm.SyncDropdownsRequested, _syncHandler
+                SyncLevelDropdownText()
             End If
+        End Sub
 
-            Dim parsed As DateTime
-            If DateTime.TryParseExact(raw, {"dd/MM/yyyy", "d/M/yyyy", "dd/MM/yy"},
-                                      System.Globalization.CultureInfo.InvariantCulture,
-                                      System.Globalization.DateTimeStyles.None, parsed) Then
-                Dim vm = TryCast(Me.DataContext, BalanceSheetViewModel)
-                If vm IsNot Nothing Then
-                    vm.AsOfDate = parsed       ' تحديث الـ DateTime الأصلي
-                    tb.Text = parsed.ToString("dd/MM/yyyy")
-                    tb.Foreground = System.Windows.Media.Brushes.Black
-                    tb.ToolTip = "أدخل التاريخ: dd/MM/yyyy أو ddMMyyyy"
+        Private Sub SyncLevelDropdownText()
+            Dim vm = TryCast(Me.DataContext, BalanceSheetViewModel)
+            If vm Is Nothing OrElse LevelDropdown Is Nothing Then Return
+            Dispatcher.BeginInvoke(New Action(Sub()
+                If vm.SelectedLevelOption IsNot Nothing Then
+                    LevelDropdown.SetDisplayText(vm.SelectedLevelOption.DisplayText)
                 End If
-            Else
-                tb.Foreground = System.Windows.Media.Brushes.Red
-                tb.ToolTip = "صيغة تاريخ غير صحيحة — استخدم: dd/MM/yyyy"
+            End Sub), DispatcherPriority.Loaded)
+        End Sub
+
+        Private Sub LevelDropdown_SearchChanged(sender As Object, e As String)
+            Dim vm = TryCast(Me.DataContext, BalanceSheetViewModel)
+            If vm IsNot Nothing Then vm.FilterLevels(e)
+        End Sub
+
+        Private Sub LevelDropdown_ItemSelected(sender As Object, e As Object)
+            Dim selected = TryCast(e, BalanceSheetLevelOption)
+            Dim vm = TryCast(Me.DataContext, BalanceSheetViewModel)
+            If vm IsNot Nothing AndAlso selected IsNot Nothing Then
+                vm.SelectedLevelOption = selected
             End If
         End Sub
 
-        Private Sub Date_GotFocus(sender As Object, e As System.Windows.RoutedEventArgs)
-            Dim tb = TryCast(sender, TextBox)
-            If tb IsNot Nothing Then tb.SelectAll()
-        End Sub
-    
-        Private Sub Date_PreviewKeyDown(sender As Object, e As System.Windows.Input.KeyEventArgs)
-            If e.Key = System.Windows.Input.Key.Enter Then
-                e.Handled = True
-                Dim tb = TryCast(sender, System.Windows.Controls.TextBox)
-                If tb IsNot Nothing Then
-                    Dim request As New System.Windows.Input.TraversalRequest(System.Windows.Input.FocusNavigationDirection.Next)
-                    tb.MoveFocus(request)
-                End If
+        Private Sub DataGrid_MouseDoubleClick(sender As Object, e As MouseButtonEventArgs)
+            Dim dg = TryCast(sender, DataGrid)
+            Dim item = TryCast(dg?.SelectedItem, FinancialReportItem)
+            Dim vm = TryCast(Me.DataContext, BalanceSheetViewModel)
+            If vm IsNot Nothing AndAlso item IsNot Nothing AndAlso vm.InspectItemCommand IsNot Nothing Then
+                vm.InspectItemCommand.Execute(item)
             End If
         End Sub
-End Class
+    End Class
 End Namespace

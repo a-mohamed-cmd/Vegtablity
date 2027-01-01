@@ -2554,8 +2554,17 @@ Namespace Helpers
             End Try
         End Sub
 
-        Public Shared Sub ExportBalanceSheetToPdf(report As FinancialReport, asOfDate As Date)
+        Public Shared Sub ExportBalanceSheetToPdf(report As FinancialReport,
+                                                   asOfDate As Date,
+                                                   Optional showCode As Boolean = True,
+                                                   Optional showName As Boolean = True,
+                                                   Optional showAmount As Boolean = True,
+                                                   Optional showPercentage As Boolean = False)
             Try
+                If Not (showCode OrElse showName OrElse showAmount OrElse showPercentage) Then
+                    showCode = True : showName = True : showAmount = True
+                End If
+
                 Dim dlg As New SaveFileDialog() With {
                     .Filter = "PDF Files (*.pdf)|*.pdf",
                     .FileName = "Balance_Sheet_" & DateTime.Now.ToString("yyyyMMdd_HHmm") & ".pdf"
@@ -2577,62 +2586,168 @@ Namespace Helpers
                 DrawReportHeader(gfx, company, page, currentY, margin, width, 1)
 
                 ' Title
-                gfx.DrawString(ArabicTextHelper.Fix(report.Title), _fontTitle, XBrushes.DarkBlue, New XRect(margin, currentY, width, 30), XStringFormats.TopCenter)
-                currentY += 35
-                gfx.DrawString(ArabicTextHelper.Fix("كما في تاريخ: " & asOfDate.ToString("yyyy/MM/dd")), fontReg, XBrushes.Gray, New XRect(margin, currentY, width, 20), XStringFormats.TopCenter)
-                currentY += 35
+                gfx.DrawString(ArabicTextHelper.Fix(report.Title), _fontTitle, XBrushes.DarkBlue, New XRect(margin, currentY, width, 28), XStringFormats.TopCenter)
+                currentY += 30
+                gfx.DrawString(ArabicTextHelper.Fix("كما في تاريخ: " & asOfDate.ToString("yyyy/MM/dd")), fontReg, XBrushes.Gray, New XRect(margin, currentY, width, 18), XStringFormats.TopCenter)
+                currentY += 28
 
-                ' Assets
-                DrawFinancialSection(gfx, "الأصول", report.Items.Where(Function(i) i.AccountType = "Assets").ToList(), currentY, margin, width)
+                Dim assets = report.Items.Where(Function(i) String.Equals(i.AccountType, "Assets", StringComparison.OrdinalIgnoreCase)).ToList()
+                Dim liabilities = report.Items.Where(Function(i) String.Equals(i.AccountType, "Liabilities", StringComparison.OrdinalIgnoreCase)).ToList()
+                Dim equity = report.Items.Where(Function(i) String.Equals(i.AccountType, "Equity", StringComparison.OrdinalIgnoreCase)).ToList()
 
-                ' Liabilities
-                currentY += 20
-                DrawFinancialSection(gfx, "الالتزامات", report.Items.Where(Function(i) i.AccountType = "Liabilities").ToList(), currentY, margin, width)
+                DrawFinancialSection(doc, gfx, page, company, "الأصول (الموجودات)", assets, currentY, margin, width, showCode, showName, showAmount, showPercentage, XColor.FromArgb(239, 246, 255), XBrushes.DarkBlue)
+                currentY += 14
+                DrawFinancialSection(doc, gfx, page, company, "الالتزامات (المطلوبات)", liabilities, currentY, margin, width, showCode, showName, showAmount, showPercentage, XColor.FromArgb(255, 247, 237), XBrushes.SaddleBrown)
+                currentY += 14
+                DrawFinancialSection(doc, gfx, page, company, "حقوق الملكية ونتيجة الفترة", equity, currentY, margin, width, showCode, showName, showAmount, showPercentage, XColor.FromArgb(245, 243, 255), XBrushes.Indigo)
+                currentY += 16
 
-                ' Equity
-                currentY += 20
-                DrawFinancialSection(gfx, "حقوق الملكية", report.Items.Where(Function(i) i.AccountType = "Equity").ToList(), currentY, margin, width)
+                ' Balance Sheet Equation Summary Card
+                Dim totAssets = assets.Sum(Function(x) x.Balance)
+                Dim totLiabAndEq = liabilities.Sum(Function(x) x.Balance) + equity.Sum(Function(x) x.Balance)
+                Dim diff = Math.Round(totAssets - totLiabAndEq, 3)
+                Dim isBal = Math.Abs(diff) < 0.005D
+
+                If currentY + 56 > page.Height.Point - margin - 26 Then
+                    page = doc.AddPage()
+                    page.Size = PdfSharp.PageSize.A4
+                    gfx = XGraphics.FromPdfPage(page)
+                    currentY = 20
+                    DrawReportHeader(gfx, company, page, currentY, margin, width, doc.PageCount)
+                End If
+
+                Dim boxBg = If(isBal, New XSolidBrush(XColor.FromArgb(236, 253, 245)), New XSolidBrush(XColor.FromArgb(254, 242, 242)))
+                Dim boxBorder = If(isBal, New XPen(XColor.FromArgb(22, 163, 74), 1.0), New XPen(XColor.FromArgb(220, 38, 38), 1.0))
+                gfx.DrawRectangle(boxBg, margin, currentY, width, 46)
+                gfx.DrawRectangle(boxBorder, margin, currentY, width, 46)
+                Dim statusLbl = If(isBal, "⚖️ الميزانية متوازنة 100%", $"⚠️ فرق عدم توازن: {FormatAmount(diff)}")
+                gfx.DrawString(ArabicTextHelper.Fix($"إجمالي الأصول: {FormatAmount(totAssets)}    |    إجمالي الالتزامات وحقوق الملكية: {FormatAmount(totLiabAndEq)}"),
+                               fontBold, XBrushes.Black, New XRect(margin + 8, currentY + 5, width - 16, 18), XStringFormats.TopCenter)
+                gfx.DrawString(ArabicTextHelper.Fix(statusLbl), fontBold, If(isBal, XBrushes.DarkGreen, XBrushes.DarkRed),
+                               New XRect(margin + 8, currentY + 24, width - 16, 18), XStringFormats.TopCenter)
+                currentY += 54
 
                 DrawReportSignaturesPdf(doc, gfx, page, currentY, margin, width, company,
                     Function() As XGraphics
                         Dim np = doc.AddPage()
                         np.Size = PdfSharp.PageSize.A4
                         Dim ng = XGraphics.FromPdfPage(np)
-                        Dim curY As Double = margin
+                        Dim curY As Double = 20
                         DrawReportHeader(ng, company, np, curY, margin, width, doc.PageCount)
                         Return ng
                     End Function)
 
                 doc.Save(dlg.FileName)
-                Process.Start(New Diagnostics.ProcessStartInfo(dlg.FileName) With {.UseShellExecute = True})
+                If Global.System.IO.File.Exists(dlg.FileName) Then
+                    Process.Start(New Diagnostics.ProcessStartInfo(dlg.FileName) With {.UseShellExecute = True})
+                End If
             Catch ex As Exception
-                MessageBox.Show("خطأ أثناء تصدير PDF: " & ex.Message)
+                Errors.SnapMessageService.ShowError(ex, "حدث خطأ أثناء تصدير قائمة المركز المالي PDF", NameOf(ReportExporter))
             End Try
         End Sub
 
-        Private Shared Sub DrawFinancialSection(gfx As XGraphics, title As String, items As List(Of FinancialReportItem), ByRef currentY As Double, margin As Double, width As Double)
+        Private Shared Sub DrawFinancialSection(doc As PdfDocument,
+                                                ByRef gfx As XGraphics,
+                                                ByRef page As PdfPage,
+                                                company As CompanyInfo,
+                                                title As String,
+                                                items As List(Of FinancialReportItem),
+                                                ByRef currentY As Double,
+                                                margin As Double,
+                                                width As Double,
+                                                showCode As Boolean,
+                                                showName As Boolean,
+                                                showAmount As Boolean,
+                                                showPercentage As Boolean,
+                                                accentBg As XColor,
+                                                accentBrush As XBrush)
+            Dim codeW As Double = If(showCode, 75.0, 0.0)
+            Dim pctW As Double = If(showPercentage, 58.0, 0.0)
+            Dim amtW As Double = If(showAmount, 115.0, 0.0)
+            Dim nameW As Double = If(showName, Math.Max(80.0, width - codeW - pctW - amtW), 0.0)
+
+            ' توزيع عرض إضافي إن أُخفي عمود الاسم
+            If Not showName Then
+                If showAmount Then amtW = width - codeW - pctW Else If showCode Then codeW = width - pctW Else pctW = width
+            End If
+
+            Dim drawTableHeader = Sub(g As XGraphics, yPos As Double)
+                                      Dim curX As Double = margin
+                                      If showAmount Then
+                                          g.DrawRectangle(XBrushes.LightGray, curX, yPos, amtW, 20)
+                                          g.DrawString(ArabicTextHelper.Fix("المبلغ"), fontBold, XBrushes.Black, New XRect(curX + 4, yPos + 3, amtW - 8, 16), XStringFormats.TopLeft)
+                                          curX += amtW
+                                      End If
+                                      If showPercentage Then
+                                          g.DrawRectangle(XBrushes.LightGray, curX, yPos, pctW, 20)
+                                          g.DrawString(ArabicTextHelper.Fix("%"), fontBold, XBrushes.Black, New XRect(curX, yPos + 3, pctW, 16), XStringFormats.TopCenter)
+                                          curX += pctW
+                                      End If
+                                      If showName Then
+                                          g.DrawRectangle(XBrushes.LightGray, curX, yPos, nameW, 20)
+                                          g.DrawString(ArabicTextHelper.Fix("اسم الحساب"), fontBold, XBrushes.Black, New XRect(curX + 6, yPos + 3, nameW - 12, 16), XStringFormats.TopRight)
+                                          curX += nameW
+                                      End If
+                                      If showCode Then
+                                          g.DrawRectangle(XBrushes.LightGray, curX, yPos, codeW, 20)
+                                          g.DrawString(ArabicTextHelper.Fix("رقم الحساب"), fontBold, XBrushes.Black, New XRect(curX, yPos + 3, codeW, 16), XStringFormats.TopCenter)
+                                      End If
+                                  End Sub
+
+            If currentY + 64 > page.Height.Point - margin - 26 Then
+                page = doc.AddPage()
+                page.Size = PdfSharp.PageSize.A4
+                gfx = XGraphics.FromPdfPage(page)
+                currentY = 20
+                DrawReportHeader(gfx, company, page, currentY, margin, width, doc.PageCount)
+            End If
+
             ' Section Header
-            gfx.DrawRectangle(XBrushes.AntiqueWhite, margin, currentY, width, 25)
-            gfx.DrawString(ArabicTextHelper.Fix(title), headerFont, XBrushes.Black, New XRect(margin + 5, currentY + 5, width, 20), XStringFormats.TopLeft)
-            currentY += 25
+            gfx.DrawRectangle(New XSolidBrush(accentBg), margin, currentY, width, 22)
+            gfx.DrawString(ArabicTextHelper.Fix(title), headerFont, accentBrush, New XRect(margin + 6, currentY + 3, width - 12, 18), XStringFormats.TopRight)
+            currentY += 22
 
-            ' Table Headers
-            gfx.DrawRectangle(XBrushes.LightGray, margin, currentY, 100, 20)
-            gfx.DrawString(ArabicTextHelper.Fix("الكود"), fontBold, XBrushes.Black, New XRect(margin, currentY + 3, 100, 20), XStringFormats.TopCenter)
-
-            gfx.DrawRectangle(XBrushes.LightGray, margin + 100, currentY, width - 220, 20)
-            gfx.DrawString(ArabicTextHelper.Fix("اسم الحساب"), fontBold, XBrushes.Black, New XRect(margin + 105, currentY + 3, width - 230, 20), XStringFormats.TopLeft)
-
-            gfx.DrawRectangle(XBrushes.LightGray, margin + width - 120, currentY, 120, 20)
-            gfx.DrawString(ArabicTextHelper.Fix("المبلغ"), fontBold, XBrushes.Black, New XRect(margin + width - 115, currentY + 3, 110, 20), XStringFormats.TopRight)
+            drawTableHeader(gfx, currentY)
             currentY += 20
 
-            ' Items
-            Dim total As Decimal = 0
+            Dim total As Decimal = 0D
             For Each itm In items
-                gfx.DrawString(itm.AccountCode, fontReg, XBrushes.Black, New XRect(margin, currentY + 3, 100, 20), XStringFormats.TopCenter)
-                gfx.DrawString(ArabicTextHelper.Fix(itm.AccountName), fontReg, XBrushes.Black, New XRect(margin + 105, currentY + 3, width - 230, 20), XStringFormats.TopLeft)
-                gfx.DrawString(FormatAmount(itm.Balance), fontReg, XBrushes.Black, New XRect(margin + width - 115, currentY + 3, 110, 20), XStringFormats.TopRight)
+                If currentY + 22 > page.Height.Point - margin - 26 Then
+                    page = doc.AddPage()
+                    page.Size = PdfSharp.PageSize.A4
+                    gfx = XGraphics.FromPdfPage(page)
+                    currentY = 20
+                    DrawReportHeader(gfx, company, page, currentY, margin, width, doc.PageCount)
+                    gfx.DrawRectangle(New XSolidBrush(accentBg), margin, currentY, width, 22)
+                    gfx.DrawString(ArabicTextHelper.Fix(title & " (تابع)"), headerFont, accentBrush, New XRect(margin + 6, currentY + 3, width - 12, 18), XStringFormats.TopRight)
+                    currentY += 22
+                    drawTableHeader(gfx, currentY)
+                    currentY += 20
+                End If
+
+                Dim rowBrush As XBrush = XBrushes.Black
+                If itm.IsCurrentPeriodPL Then
+                    Dim plBg = If(itm.Balance >= 0D, New XSolidBrush(XColor.FromArgb(236, 253, 245)), New XSolidBrush(XColor.FromArgb(254, 242, 242)))
+                    gfx.DrawRectangle(plBg, margin, currentY, width, 20)
+                    rowBrush = If(itm.Balance >= 0D, XBrushes.DarkGreen, XBrushes.DarkRed)
+                End If
+
+                Dim curX As Double = margin
+                If showAmount Then
+                    gfx.DrawString(FormatAmount(itm.Balance), fontReg, rowBrush, New XRect(curX + 4, currentY + 3, amtW - 8, 16), XStringFormats.TopLeft)
+                    curX += amtW
+                End If
+                If showPercentage Then
+                    gfx.DrawString(itm.PercentageOfAssetsText, fontSmall, XBrushes.DimGray, New XRect(curX, currentY + 3, pctW, 16), XStringFormats.TopCenter)
+                    curX += pctW
+                End If
+                If showName Then
+                    gfx.DrawString(ArabicTextHelper.Fix(If(itm.AccountName, "")), fontReg, rowBrush, New XRect(curX + 6, currentY + 3, nameW - 12, 16), XStringFormats.TopRight)
+                    curX += nameW
+                End If
+                If showCode Then
+                    gfx.DrawString(If(itm.AccountCode, ""), fontReg, rowBrush, New XRect(curX, currentY + 3, codeW, 16), XStringFormats.TopCenter)
+                End If
 
                 gfx.DrawLine(XPens.LightGray, margin, currentY + 20, margin + width, currentY + 20)
                 currentY += 20
@@ -2640,18 +2755,28 @@ Namespace Helpers
             Next
 
             ' Section Total
-            gfx.DrawString(ArabicTextHelper.Fix("إجمالي " & title), fontBold, XBrushes.Black, New XRect(margin + 105, currentY + 3, width - 230, 20), XStringFormats.TopLeft)
-            gfx.DrawString(FormatAmount(total), fontBold, XBrushes.Black, New XRect(margin + width - 115, currentY + 3, 110, 20), XStringFormats.TopRight)
-            currentY += 25
+            gfx.DrawRectangle(New XSolidBrush(XColor.FromArgb(248, 250, 252)), margin, currentY, width, 22)
+            If showAmount Then
+                gfx.DrawString(FormatAmount(total), fontBold, accentBrush, New XRect(margin + 4, currentY + 3, amtW - 8, 16), XStringFormats.TopLeft)
+            End If
+            gfx.DrawString(ArabicTextHelper.Fix("إجمالي " & title), fontBold, accentBrush, New XRect(margin + amtW + 6, currentY + 3, width - amtW - 12, 16), XStringFormats.TopRight)
+            currentY += 24
         End Sub
 
-        Public Shared Sub ExportFinancialToCsv(report As FinancialReport)
+        Public Shared Sub ExportFinancialToCsv(report As FinancialReport,
+                                                Optional showCode As Boolean = True,
+                                                Optional showName As Boolean = True,
+                                                Optional showAmount As Boolean = True,
+                                                Optional showPercentage As Boolean = False)
             Try
+                If Not (showCode OrElse showName OrElse showAmount OrElse showPercentage) Then
+                    showCode = True : showName = True : showAmount = True
+                End If
+
                 Dim dlg As New SaveFileDialog() With {.Filter = "CSV Files (*.csv)|*.csv", .FileName = report.Title & ".csv"}
                 If dlg.ShowDialog() <> True Then Return
 
-                Using sw As New Global.System.IO.StreamWriter(dlg.FileName, False, System.Text.Encoding.UTF8)
-                    ' Header
+                Using sw As New Global.System.IO.StreamWriter(dlg.FileName, False, New System.Text.UTF8Encoding(True))
                     sw.WriteLine(report.Title)
                     If report.StartDate.HasValue Then
                         sw.WriteLine("الفترة: " & report.StartDate.Value.ToString("yyyy/MM/dd") & " - " & report.EndDate.ToString("yyyy/MM/dd"))
@@ -2660,26 +2785,42 @@ Namespace Helpers
                     End If
                     sw.WriteLine()
 
-                    ' Table
-                    sw.WriteLine("الكود,اسم الحساب,المبلغ,النوع")
+                    Dim hdrs As New List(Of String)()
+                    If showCode Then hdrs.Add("رقم الحساب")
+                    If showName Then hdrs.Add("اسم الحساب")
+                    If showAmount Then hdrs.Add("المبلغ")
+                    If showPercentage Then hdrs.Add("النسبة %")
+                    hdrs.Add("التصنيف")
+                    sw.WriteLine(String.Join(",", hdrs))
+
                     For Each itm In report.Items
-                        sw.WriteLine(String.Format("{0},{1},{2},{3}",
-                            itm.AccountCode,
-                            itm.AccountName,
-                            itm.Balance.ToString("F3"),
-                            itm.AccountType))
+                        Dim cols As New List(Of String)()
+                        If showCode Then cols.Add("""" & If(itm.AccountCode, "").Replace("""", """""") & """")
+                        If showName Then cols.Add("""" & If(itm.AccountName, "").Replace("""", """""") & """")
+                        If showAmount Then cols.Add(itm.Balance.ToString("F3"))
+                        If showPercentage Then cols.Add(itm.PercentageOfAssets.ToString("F1") & "%")
+                        cols.Add(If(itm.AccountType, ""))
+                        sw.WriteLine(String.Join(",", cols))
                     Next
 
                     sw.WriteLine()
-                    Dim totalPrefix As String = If(report.Title IsNot Nothing AndAlso (report.Title.Contains("الأرباح") OrElse report.Title.Contains("Profit")),
-                                                   GetProfitLossDescriptor(report.TotalBalance, includePeriodSuffix:=True) & ":",
-                                                   "الإجمالي:")
-                    sw.WriteLine(totalPrefix & "," & report.TotalBalance.ToString("F3"))
-                    AppendSignaturesToCsv(sw)
+                    If report.TotalAssets <> 0D OrElse report.TotalLiabilitiesAndEquity <> 0D Then
+                        sw.WriteLine("إجمالي الأصول," & report.TotalAssets.ToString("F3"))
+                        sw.WriteLine("إجمالي الالتزامات," & report.TotalLiabilities.ToString("F3"))
+                        sw.WriteLine("إجمالي حقوق الملكية," & report.TotalEquity.ToString("F3"))
+                        sw.WriteLine("إجمالي الالتزامات وحقوق الملكية," & report.TotalLiabilitiesAndEquity.ToString("F3"))
+                        sw.WriteLine("فرق التوازن," & report.BalanceDifference.ToString("F3"))
+                    Else
+                        Dim totalPrefix As String = If(report.Title IsNot Nothing AndAlso (report.Title.Contains("الأرباح") OrElse report.Title.Contains("Profit")),
+                                                       GetProfitLossDescriptor(report.TotalBalance, includePeriodSuffix:=True) & ":",
+                                                       "الإجمالي:")
+                        sw.WriteLine(totalPrefix & "," & report.TotalBalance.ToString("F3"))
+                    End If
+                    AppendSignaturesToCsv(sw, New SettingsService().GetCompanyInfo())
                 End Using
                 Process.Start(New Diagnostics.ProcessStartInfo(dlg.FileName) With {.UseShellExecute = True})
             Catch ex As Exception
-                MessageBox.Show("خطأ أثناء تصدير CSV: " & ex.Message)
+                Errors.SnapMessageService.ShowError(ex, "حدث خطأ أثناء تصدير التقرير إلى CSV", NameOf(ReportExporter))
             End Try
         End Sub
 

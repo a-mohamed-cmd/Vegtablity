@@ -65,6 +65,9 @@ Namespace Helpers
         Public Shared Event ReadinessInvalidated As EventHandler(Of String)
         Public Shared Event NavigationRequested As Action(Of String, Integer)
 
+        Public Shared PendingAccountStatementAccountID As Integer = 0
+        Public Shared PendingAccountStatementEndDate As DateTime? = Nothing
+
         Public Shared Sub NotifySettingsChanged(Optional source As String = "Settings")
             RaiseEvent ReadinessInvalidated(Nothing, If(source, "Settings"))
         End Sub
@@ -72,6 +75,13 @@ Namespace Helpers
         Public Shared Sub RequestNavigation(formName As String, Optional tabIndex As Integer = 0)
             If String.IsNullOrWhiteSpace(formName) Then Return
             RaiseEvent NavigationRequested(formName, tabIndex)
+        End Sub
+
+        Public Shared Sub OpenAccountStatement(accountId As Integer, asOfDate As DateTime)
+            If accountId <= 0 Then Return
+            PendingAccountStatementAccountID = accountId
+            PendingAccountStatementEndDate = asOfDate.Date
+            RequestNavigation("AccountStatement", 0)
         End Sub
     End Class
 

@@ -68,6 +68,7 @@
     *   [SearchableDropdown.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Controls/SearchableDropdown.xaml) & [SearchableDropdown.xaml.vb](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Controls/SearchableDropdown.xaml.vb) - أداة القائمة المنسدلة الذكية القابلة للبحث البديلة للـ ComboBox، والمستخدمة على نطاق واسع في النظام (اختيار الموظفين، الشركاء، الحسابات، والأصناف). تم تطويرها وتحديثها لمعالجة تداخل أحداث ماوس WPF، دعم التحديد الكلي الفوري بنقرة واحدة (Single-Click SelectAll) والنقر المزدوج، إضافة أزرار الإجراء السريع (زر المسح المباشر ✕ وزر السهم المنسدل ▼)، دعم زر Esc الذكي، وتكييف الارتفاع تلقائياً مع دعم كامل لاتجاه RTL.
 
 *   **شاشات سطح المكتب المطورة (WPF Desktop Pages):**
+    *   [BalanceSheetPage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/BalanceSheetPage.xaml) & [BalanceSheetPage.xaml.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/BalanceSheetPage.xaml.vb) & [BalanceSheetViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/BalanceSheetViewModel.vb) - شاشة قائمة المركز المالي المطوّرة بنمط العمودين المتقابلين (`T-Account`) مع زر التبديل للعرض العمودي، إدراج صافي ربح/خسارة الفترة المفتوحة مع التمييز والقدرة على الإخفاء/الإظهار، المستوى التفصيلي (`3`) مع إظهار رقم واسم الحساب والتفريع التفاعلي إلى كشف الحساب والأرباح والخسائر، أدوات `DateBoxControl` و`SearchableDropdown` و`ReportColumnSelectorControl`، البطاقة الإرشادية القابلة للإظهار والإخفاء `ℹ️`، وتصدير PDF/CSV متعدد الصفحات.
     *   [SalesInvoicePage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/SalesInvoicePage.xaml) & [PurchaseInvoicePage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/PurchaseInvoicePage.xaml) - فواتير المبيعات والمشتريات المطورة بالـ ItemsControl وسطور `InvoiceItemRowControl` وسرعة الإضافة المباشرة للسطور والفوكس التلقائي على الكمية وتصدير PDF.
     *   [QuotePage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/QuotePage.xaml) & [PurchaseQuotePage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/PurchaseQuotePage.xaml) - شاشات عروض أسعار العملاء والموردين مع سطور `QuoteItemRowControl` المتجاوبة وأداة البحث السريع في أصناف العرض (`QuoteItemSearchDropdown` باستخدام `SearchableDropdown`) للانتقال الفوري لصفحة الصنف وتحديده للتعديل دون التأثير على باقي الأصناف عند الحفظ.
     *   [JournalEntryPage.xaml](file:///d:/VB.NET/backup/Vegtablity/Vegtablity/Vegtablity/Views/JournalEntryPage.xaml) - كارت البحث والتصفية المتقدم المتحرك (Animation) للبحث برقم القيد والحالة ونطاق التاريخ.
@@ -3361,17 +3362,6 @@
 
 ### ب- تحليل المشكلة (لماذا الورقة الأولى مظبوطة والورقة الثانية متباعدة؟):
 * **الورقة الأولى:** تبدأ الأصناف عند `ITEM_START_CM = 7.0F` (7.0 سم) وتنتهي عند `ITEM_END_CM = 22.0F` (22.0 سم)، والورقة ارتفاعها 28.0 سم، فيتبقى في ذيل الورقة الأولى فراغ قدره **6.5 سم**.
-* **الورقة الثانية (سابقاً):** كان الكود يطبق نفس بداية الورقة الأولى (`7.0 سم`) على الورقة الثانية أيضاً، فتصبح المسافة الفارغة الإجمالية بين آخر سطر في الورقة الأولى وأول سطر في الورقة الثانية = **13.5 سم** (6.5 سم في نهاية الأولى + 7.0 سم في بداية الثانية)، مما يسبب تباعداً كبيراً ونزول أسطر الورقة الثانية للأسفل.
-
----
-
-### ج- التعديلات المنفذة (مع حماية الورقة الأولى 100%):
-1. **عزل وحماية الورقة الأولى بالكامل (`_currentPageNumber = 1`):**
-   * بقيت بداية جدول الأصناف في الورقة الأولى عند `ITEM_START_CM = 7.0F` (7.0 سم) دون أي تغيير.
-   * بقيت إحداثيات الترويسة في الورقة الأولى كما هي تماماً (`gt(3.0F)`, `gt(4.0F)`, `gt(5.0F)`).
-   * بقيت نهاية الجدول `ITEM_END_CM = 22.0F` وأبعاد الورقة المعتمدة (21×28 سم) ثابتة تماماً.
-2. **تقليص المسافة في الورقة الثانية وما بعدها (`_currentPageNumber > 1`):**
-   * إضافة ثابت مستقل لبداية الأصناف في الورقة الثانية:
      ```vb
      Private Const ITEM_START_CM As Single = 7.0F          ' بداية جدول الأصناف (الورقة الأولى - مظبوطة تماماً)
      Private Const ITEM_START_CM_PAGE2 As Single = 5.2F    ' بداية جدول الأصناف (الورقة الثانية: 3.2 سم لـ Account No + 2.0 سم مسافة = 5.2 سم)
@@ -3704,6 +3694,23 @@
 - تحديث [StoredProcedures.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Helpers/StoredProcedures.vb)، [SystemMessages.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Errors/SystemMessages.vb)، [LeaveType.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Models/HR/LeaveType.vb)، [PayrollSettings.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Models/HR/PayrollSettings.vb)، [EmployeeLeave.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Models/HR/EmployeeLeave.vb)، [EndOfServiceSettlement.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Models/HR/EndOfServiceSettlement.vb) (تصحيح شريحة الاستقالة `3-<5` إلى `50%`)، و[HRService.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Services/HRService.vb).
 - إنشاء [HRLeaveTypesWindow.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/HRLeaveTypesWindow.xaml) و[HRLeaveTypesWindow.xaml.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/HRLeaveTypesWindow.xaml.vb) وتسجيلها في [Vegtablity.vbproj](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Vegtablity.vbproj).
 - تطوير [HRSettingsViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/HRSettingsViewModel.vb)، [HRSettingsPage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/HRSettingsPage.xaml) / `.xaml.vb`، [HRLeavesViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/HRLeavesViewModel.vb)، [HRLeavesPage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/HRLeavesPage.xaml)، [HREndOfServiceViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/HREndOfServiceViewModel.vb)، [HREndOfServicePage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/HREndOfServicePage.xaml)، و[HRDocumentPrinter.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Helpers/HRDocumentPrinter.vb) لطباعة مفردات تصفية الإجازة وراتب الشهر الأخير بنهاية الخدمة.
+
+---
+
+## 106. تطوير قائمة المركز المالي (`BalanceSheetPage`) وإضافة قاعدة الإرشادات القابلة للإظهار والإخفاء في `rolles.md`
+### أ- ضوابط التصميم (`rolles.md`):
+- إضافة **قاعدة البطاقة الإرشادية القابلة للإظهار والإخفاء (`Collapsible Contextual Guidance Card Standard`)** إلى [rolles.md](file:///d:/VB.NET/backup/Vegtablity_V2/Plans/rolles.md) للاعتماد في الشاشات المحاسبية والقانونية والتحليلية عبر زر `ℹ️` (`IsGuidanceVisible = False` افتراضياً) مع زر إغلاق `✕`.
+
+### ب- قاعدة البيانات والفهرسة ([SQLVegtablity.sql](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/SQL/SQLVegtablity.sql)):
+- إضافة الفهرس المغطي `IX_ChartOfAccounts_TypeLevel` على `[Accounting].[ChartOfAccounts]`.
+- ترقية `[Accounting].[sp_Report_BalanceSheet]` بدعم المستويات الهرمية `0..3` (بما فيها **المستوى التفصيلي لحسابات الحركة `3`**)، تصفية التاريخ `CAST(JE.EntryDate AS DATE) <= @AsOfDateOnly` لضمان شمول كامل اليوم المحدد، دعم أسماء الحسابات العربية/الإنجليزية وعدم فقدان الحسابات المعزولة، **احتساب وإدراج صافي ربح أو خسارة الفترة المفتوحة (`@IncludeCurrentPeriodPL = 1`)** تحت حقوق الملكية مع التمييز الصريح بين الربح والخسارة، وإضافة `@HideZeroBalances BIT = 0` مع التوافق الرجعي الكامل.
+
+### ج- طبقة النماذج والخدمات والواجهات والتصدير (WPF):
+- تحديث [ReportModels.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Models/ReportModels.vb) (`FinancialReport` و`FinancialReportItem` بإضافة `AccountID`, `IsTransactional`, `IsCurrentPeriodPL`, `PercentageOfAssets`, `AccountCodeAndName`, `ProfitLossBadgeText`) و[AccountingService.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Services/AccountingService.vb) (`GetBalanceSheet` مع مسار احتياطي `SqlException 8144/201`).
+- إضافة التنقل التفاعلي المباشر إلى كشف الحساب عبر [SetupReadinessHelper.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Helpers/SetupReadinessHelper.vb)، [DashboardViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/DashboardViewModel.vb)، [AccountStatementViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/AccountStatementViewModel.vb)، و[AccountStatementPage.xaml.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/AccountStatementPage.xaml.vb).
+- إعادة تصميم [BalanceSheetViewModel.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/ViewModels/BalanceSheetViewModel.vb)، [BalanceSheetPage.xaml](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/BalanceSheetPage.xaml)، و[BalanceSheetPage.xaml.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Views/BalanceSheetPage.xaml.vb): إصلاح جمع الالتزامات وحقوق الملكية بالجمع الجبري السليم بدون `Math.Abs`، شارة حالة التوازن وربح/خسارة الفترة، كروت المؤشرات المالية (`KPI`)، العرض الافتراضي **بنمط العمودين المتقابلين (`T-Account`)** مع زر التبديل `⇄` للعرض العمودي، التحكم بالأعمدة عبر `ReportColumnSelectorControl`، `DateBoxControl` وفترات التاريخ السريعة، `SearchableDropdown` للمستويات `0–3`، البحث اللحظي و`حذف الأصفار` وإظهار/إخفاء ربح/خسارة الفترة، والبطاقة الإرشادية `ℹ️`، وتفريع `🔎` / النقر المزدوج.
+- ترقية [ReportExporter.vb](file:///d:/VB.NET/backup/Vegtablity_V2/Vegtablity/Vegtablity/Helpers/ReportExporter.vb) (`ExportBalanceSheetToPdf` و`ExportFinancialToCsv`) لدعم تعدد الصفحات التلقائي، الأعمدة المختارة مع إظهار رقم واسم الحساب، تمييز صافي الربح/الخسارة، صندوق ملخص التوازن، والتوقيعات الديناميكية.
+
 
 
 

@@ -676,6 +676,18 @@ Namespace ViewModels
                     CurrentPage = New Views.QuoteDashboardPage()
                     IsHomePage = False
 
+                Case "AccountStatement"
+                    CurrentPage = New Views.AccountStatementPage()
+                    IsHomePage = False
+
+                Case "ProfitLoss"
+                    CurrentPage = New Views.ProfitLossPage()
+                    IsHomePage = False
+
+                Case "BalanceSheet"
+                    CurrentPage = New Views.BalanceSheetPage()
+                    IsHomePage = False
+
                 Case "UserManagement"
                     CurrentPage = New Views.UserManagementPage()
                     IsHomePage = False

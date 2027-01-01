@@ -84,8 +84,8 @@ Namespace Services
             Dim report As New AccountStatementReport()
             Using conn As IDbConnection = _dbHelper.GetConnection()
                 Using multi = conn.QueryMultiple(
-                    "DECLARE @OpeningBalance DECIMAL(18, 3) = 0; SELECT @OpeningBalance = CAST(ROUND(ISNULL(SUM(CAST(DebitAmount AS DECIMAL(18, 3)) - CAST(CreditAmount AS DECIMAL(18, 3))), 0), 3, 1) AS DECIMAL(18, 3)) FROM [Accounting].[JournalEntries] WHERE AccountID = @AccountID AND CAST(EntryDate AS DATE) < @StartDate; SELECT @OpeningBalance AS OpeningBalance; SELECT JE.EntryID, JE.EntryNo, JE.EntryDate, JE.ReferenceType, JE.ReferenceID, JE.Description, CAST(ROUND(JE.DebitAmount, 3, 1) AS DECIMAL(18, 3)) AS DebitAmount, CAST(ROUND(JE.CreditAmount, 3, 1) AS DECIMAL(18, 3)) AS CreditAmount, CAST(ROUND(@OpeningBalance + SUM(CAST(JE.DebitAmount AS DECIMAL(18, 3)) - CAST(JE.CreditAmount AS DECIMAL(18, 3))) OVER (ORDER BY JE.EntryDate, JE.EntryID ROWS UNBOUNDED PRECEDING), 3, 1) AS DECIMAL(18, 3)) AS Balance FROM [Accounting].[JournalEntries] JE WHERE JE.AccountID = @AccountID AND CAST(JE.EntryDate AS DATE) BETWEEN @StartDate AND @EndDate ORDER BY JE.EntryDate, JE.EntryID;",
-                    New With {.AccountID = accountID, .StartDate = startDate, .EndDate = endDate}, commandType:=CommandType.Text) : If False Then Dim unusedMulti = conn.QueryMultiple("", Nothing,
+                    Helpers.StoredProcedures.SP_REPORT_ACCOUNTSTATEMENT,
+                    New With {.AccountID = accountID, .StartDate = startDate.Date, .EndDate = endDate.Date},
                     commandType:=CommandType.StoredProcedure)
 
                     ' 1. Opening Balance
@@ -103,11 +103,11 @@ Namespace Services
                         tx.Balance = runningBal
                     Next
                     report.TotalDebit = AccountStatementReport.TruncateTo3Decimals(report.Transactions.Sum(Function(t) t.DebitAmount))
-                    report.TotalCredit = report.Transactions.Sum(Function(t) t.CreditAmount)
-                    
+                    report.TotalCredit = AccountStatementReport.TruncateTo3Decimals(report.Transactions.Sum(Function(t) t.CreditAmount))
+
                     ' Ending Balance = Opening + Total Debit - Total Credit
                     ' (Note: The SQL procedure already calculates running balance per line)
-                    report.EndingBalance = report.OpeningBalance + (report.TotalDebit - report.TotalCredit)
+                    report.EndingBalance = AccountStatementReport.TruncateTo3Decimals(report.OpeningBalance + (report.TotalDebit - report.TotalCredit))
                 End Using
             End Using
             Return report
@@ -157,6 +157,21 @@ Namespace Services
                     New With {.JID = jid},
                     commandType:=CommandType.StoredProcedure).AsList()
             End Using
+        End Function
+
+        Public Function GetJournalHeaderByID(jid As Integer) As JournalHeader
+            If jid <= 0 Then Return Nothing
+            Try
+                Using conn As IDbConnection = _dbHelper.GetConnection()
+                    Return conn.QueryFirstOrDefault(Of JournalHeader)(
+                        Helpers.StoredProcedures.SP_JOURNALENTRY_GETBYID,
+                        New With {.JID = jid},
+                        commandType:=CommandType.StoredProcedure)
+                End Using
+            Catch ex As Exception
+                ' Fallback if sp_JournalEntry_GetByID has not been deployed yet
+                Return GetAllJournalHeaders().FirstOrDefault(Function(j) j.JID = jid)
+            End Try
         End Function
 
         Public Function SaveJournalEntry(header As JournalHeader) As Integer
@@ -369,17 +384,33 @@ Namespace Services
             Return report
         End Function
 
-        Public Function GetBalanceSheet(asOfDate As Date, Optional reportLevel As Integer = 0) As FinancialReport
+        Public Function GetBalanceSheet(asOfDate As Date,
+                                        Optional reportLevel As Integer = 0,
+                                        Optional hideZeroBalances As Boolean = False,
+                                        Optional includeCurrentPeriodPL As Boolean = True) As FinancialReport
             Dim report As New FinancialReport() With {
                 .Title = "قائمة المركز المالي",
                 .EndDate = asOfDate
             }
             Using conn As IDbConnection = _dbHelper.GetConnection()
-                Dim results = conn.Query(Of FinancialReportItem)(
-                    Helpers.StoredProcedures.SP_REPORT_BALANCESHEET,
-                    New With {.AsOfDate = asOfDate, .ReportLevel = reportLevel},
-                    commandType:=CommandType.StoredProcedure)
-                report.Items = results.ToList()
+                Try
+                    Dim results = conn.Query(Of FinancialReportItem)(
+                        Helpers.StoredProcedures.SP_REPORT_BALANCESHEET,
+                        New With {
+                            .AsOfDate = asOfDate,
+                            .ReportLevel = reportLevel,
+                            .HideZeroBalances = hideZeroBalances,
+                            .IncludeCurrentPeriodPL = includeCurrentPeriodPL
+                        },
+                        commandType:=CommandType.StoredProcedure)
+                    report.Items = results.ToList()
+                Catch sqlEx As System.Data.SqlClient.SqlException When sqlEx.Number = 8144 OrElse sqlEx.Number = 201
+                    Dim results = conn.Query(Of FinancialReportItem)(
+                        Helpers.StoredProcedures.SP_REPORT_BALANCESHEET,
+                        New With {.AsOfDate = asOfDate, .ReportLevel = reportLevel},
+                        commandType:=CommandType.StoredProcedure)
+                    report.Items = results.ToList()
+                End Try
             End Using
             Return report
         End Function

@@ -103,6 +103,19 @@ Namespace ViewModels
             End Set
         End Property
 
+        Private _selectedTransaction As AccountStatementItem
+        Public Property SelectedTransaction As AccountStatementItem
+            Get
+                Return _selectedTransaction
+            End Get
+            Set(value As AccountStatementItem)
+                _selectedTransaction = value
+                OnPropertyChanged()
+            End Set
+        End Property
+
+        Public Event RequestOpenManualJournal As Action(Of Integer)
+
         Private _reportData As AccountStatementReport
         Public Property ReportData As AccountStatementReport
             Get
@@ -370,6 +383,7 @@ Namespace ViewModels
         ' === Commands ===
         Public Property SearchCommand As RelayCommand
         Public Property ClearTransactionSearchCommand As RelayCommand
+        Public Property OpenJournalCommand As RelayCommand
         Public Property PrintCommand As RelayCommand
         Public Property ExportCsvCommand As RelayCommand
         Public Property ExportPdfCommand As RelayCommand
@@ -382,12 +396,30 @@ Namespace ViewModels
             LoadAccounts()
             SearchCommand = New RelayCommand(AddressOf ExecuteSearch, AddressOf CanSearch)
             ClearTransactionSearchCommand = New RelayCommand(AddressOf ExecuteClearTransactionSearch)
+            OpenJournalCommand = New RelayCommand(AddressOf ExecuteOpenJournal, AddressOf CanOpenJournal)
             PrintCommand = New RelayCommand(AddressOf ExecutePrint, AddressOf CanPrint)
             ExportCsvCommand = New RelayCommand(AddressOf ExecuteExportCsv, AddressOf CanPrint)
             ExportPdfCommand = New RelayCommand(AddressOf ExecuteExportPdf, AddressOf CanPrint)
             ToggleColumnSelectorCommand = New RelayCommand(Sub(o) IsColumnSelectorOpen = Not IsColumnSelectorOpen)
             ShowAllColumnsCommand = New RelayCommand(Sub(o) ExecuteShowAllColumns())
             CloseColumnSelectorCommand = New RelayCommand(Sub(o) IsColumnSelectorOpen = False)
+
+            If SetupReadinessHub.PendingAccountStatementAccountID > 0 Then
+                Dim targetId = SetupReadinessHub.PendingAccountStatementAccountID
+                Dim targetEnd = If(SetupReadinessHub.PendingAccountStatementEndDate, DateTime.Today)
+                SetupReadinessHub.PendingAccountStatementAccountID = 0
+                SetupReadinessHub.PendingAccountStatementEndDate = Nothing
+
+                Dim matched = Accounts?.FirstOrDefault(Function(a) a.AccountID = targetId)
+                If matched IsNot Nothing Then
+                    SelectedAccount = matched
+                    StartDate = New DateTime(targetEnd.Year, 1, 1)
+                    StartDateText = StartDate.ToString("dd/MM/yyyy")
+                    EndDate = targetEnd
+                    EndDateText = EndDate.ToString("dd/MM/yyyy")
+                    ExecuteSearch(Nothing)
+                End If
+            End If
         End Sub
 
         Private Sub ExecuteShowAllColumns()
@@ -455,7 +487,7 @@ Namespace ViewModels
                 Accounts = New ObservableCollection(Of Account)(all.Where(Function(a) a.IsTransactional))
                 FilteredAccounts = Accounts
             Catch ex As Exception
-                ' Error handling if needed
+                Errors.SnapMessageService.ShowError(ex, "تعذر تحميل قائمة الحسابات", "AccountStatementViewModel")
             End Try
         End Sub
 
@@ -464,11 +496,42 @@ Namespace ViewModels
         End Function
 
         Private Sub ExecuteSearch(obj As Object)
+            If SelectedAccount Is Nothing Then Return
+            If StartDate.Date > EndDate.Date Then
+                Errors.SnapMessageService.ShowWarning("تاريخ البداية يجب أن يكون قبل أو مساوياً لتاريخ النهاية.", "نطاق التاريخ", "AccountStatementViewModel")
+                Return
+            End If
+
             Try
                 ReportData = _accountingService.GetAccountStatement(SelectedAccount.AccountID, StartDate, EndDate)
             Catch ex As Exception
-                ' Error handling
+                Errors.SnapMessageService.ShowError(ex, "تعذر تحميل كشف الحساب", "AccountStatementViewModel")
             End Try
+        End Sub
+
+        Private Function CanOpenJournal(obj As Object) As Boolean
+            Dim item = If(TryCast(obj, AccountStatementItem), SelectedTransaction)
+            Return item IsNot Nothing
+        End Function
+
+        Private Sub ExecuteOpenJournal(obj As Object)
+            Dim item = If(TryCast(obj, AccountStatementItem), SelectedTransaction)
+            If item Is Nothing Then Return
+
+            If Not item.IsManualJournal Then
+                Errors.SnapMessageService.ShowWarning($"الحركة المختارة من نوع ({If(item.ReferenceType, "غير محدد")}) وليست قيداً يدوياً.", "فتح القيد اليدوي", "AccountStatementViewModel")
+                Return
+            End If
+
+            If Session.CurrentUser IsNot Nothing Then
+                Dim permService As New PermissionService()
+                If Not permService.CanViewForm(Session.CurrentUser.RoleID, "JournalEntries") Then
+                    Errors.SnapMessageService.ShowWarning(Errors.SystemMessages.SystemAndNavigation.NoViewFormPermission, Errors.SystemMessages.SystemAndNavigation.SystemMessageTitle, "AccountStatementViewModel")
+                    Return
+                End If
+            End If
+
+            RaiseEvent RequestOpenManualJournal(item.ReferenceID.Value)
         End Sub
 
         Private Function CanPrint(obj As Object) As Boolean

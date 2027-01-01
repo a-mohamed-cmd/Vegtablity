@@ -9,6 +9,20 @@ Namespace Views
             InitializeComponent()
         End Sub
 
+        Private Sub JournalEntryPage_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
+            Dim parent = TryCast(Window.GetWindow(Me), DashboardWindow)
+            If BtnGoBack IsNot Nothing Then
+                BtnGoBack.Visibility = If(parent IsNot Nothing AndAlso parent.CanGoBack, Visibility.Visible, Visibility.Collapsed)
+            End If
+        End Sub
+
+        Private Sub BtnGoBack_Click(sender As Object, e As RoutedEventArgs)
+            Dim parent = TryCast(Window.GetWindow(Me), DashboardWindow)
+            If parent IsNot Nothing AndAlso parent.CanGoBack Then
+                parent.GoBack()
+            End If
+        End Sub
+
         ' ══════════════════════════════════════════════════
         '  Global Page Keyboard Shortcuts (F2, F5, Ctrl+S, Ctrl+P)
         ' ══════════════════════════════════════════════════

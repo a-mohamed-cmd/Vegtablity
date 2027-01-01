@@ -636,22 +636,36 @@ Namespace ViewModels
             IsJournalListCollapsed = Not IsJournalListCollapsed
         End Sub
 
+        Public Sub OpenJournalById(jid As Integer)
+            If jid <= 0 Then Return
+
+            Dim existing = If(JournalList IsNot Nothing, JournalList.FirstOrDefault(Function(j) j.JID = jid), Nothing)
+            If existing IsNot Nothing Then
+                SelectedJournal = existing
+            Else
+                LoadJournal(jid)
+            End If
+        End Sub
+
         Private Sub LoadJournal(jid As Integer)
-            ' Fetch details from DB directly to ensure header & details are complete
-            Dim details = _accountingService.GetJournalDetails(jid)
-            
-            Dim header = JournalList.FirstOrDefault(Function(j) j.JID = jid)
+            ' Fetch header from list or DB directly to ensure header & details are complete even if not on page 1
+            Dim header = If(JournalList IsNot Nothing, JournalList.FirstOrDefault(Function(j) j.JID = jid), Nothing)
             If header Is Nothing Then
-                header = New JournalHeader() With {.JID = jid}
+                header = _accountingService.GetJournalHeaderByID(jid)
+            End If
+            If header Is Nothing Then
+                Errors.SnapMessageService.ShowWarning("لم يتم العثور على القيد اليدوي المطلوب.", "القيد غير موجود", "JournalEntryViewModel")
+                Return
             End If
 
+            Dim details = _accountingService.GetJournalDetails(jid)
             header.Details = New ObservableCollection(Of JournalDetail)(details)
-            
+
             ' Add listeners to existing rows
             For Each d In header.Details
                 AddHandler d.PropertyChanged, AddressOf OnDetailPropertyChanged
             Next
-            
+
             CurrentJournal = header
             UpdateTotals()
         End Sub
